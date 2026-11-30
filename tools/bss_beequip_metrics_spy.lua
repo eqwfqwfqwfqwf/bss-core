@@ -468,8 +468,18 @@ local function buildProtocolAutoSection()
     return okC and cls == "ModuleScript"
   end
 
+  local function isStaticDataScript(inst)
+    local nm = getNameSafe(inst)
+    local okN, rawName = pcall(function() return inst.Name end)
+    local shortName = okN and tostring(rawName) or ""
+    return string.find(nm, "BeequipTypes", 1, true) ~= nil
+      or string.find(nm, "BeequipTypeDefs", 1, true) ~= nil
+      or string.find(shortName, "BeequipTypes", 1, true) ~= nil
+      or string.find(shortName, "BeequipTypeDefs", 1, true) ~= nil
+  end
+
   local function addCandidateScript(inst, markRequireSafe)
-    if not isScriptObj(inst) then return false end
+    if not isScriptObj(inst) or isStaticDataScript(inst) then return false end
     if markRequireSafe and isModuleObj(inst) then
       requireSafeSet[inst] = true
     end
@@ -527,12 +537,34 @@ local function buildProtocolAutoSection()
     end
   end
 
-  -- Layer A: Candidate scripts in ReplicatedStorage & LocalPlayer
+  -- Layer A: Priority BSS controller scripts FIRST, then container discovery
   local bqFolder = ReplicatedStorage and ReplicatedStorage:FindFirstChild("Beequips")
   local rsGui = ReplicatedStorage and ReplicatedStorage:FindFirstChild("Gui")
   local bqMenus = rsGui and rsGui:FindFirstChild("BeequipMenus")
-  collectFiltered(bqFolder, nil, false, true)
+  local rsEvents = ReplicatedStorage and ReplicatedStorage:FindFirstChild("Events")
+  local rsAct = ReplicatedStorage and ReplicatedStorage:FindFirstChild("Activatables")
+
+  local function findChildSafe(parent, name)
+    if not parent then return nil end
+    local ok, ch = pcall(function() return parent:FindFirstChild(name) end)
+    return ok and ch or nil
+  end
+
+  addCandidateScript(findChildSafe(bqMenus, "BeequipInspector"), true)
+  addCandidateScript(findChildSafe(rsGui, "BQInspector"), true)
+  addCandidateScript(findChildSafe(bqMenus, "BeequipRow"), true)
+  addCandidateScript(findChildSafe(bqMenus, "BeequipRowSet"), true)
+  addCandidateScript(findChildSafe(bqMenus, "BeequipMenuManager"), true)
+  addCandidateScript(bqMenus, true)
+  addCandidateScript(findChildSafe(bqFolder, "BeequipHiveView"), true)
+  addCandidateScript(bqFolder, true)
+  addCandidateScript(findChildSafe(bqFolder, "BeequipCaseEntry"), true)
+  addCandidateScript(findChildSafe(bqFolder, "BeequipFile"), true)
+  addCandidateScript(rsEvents, true)
+  addCandidateScript(findChildSafe(rsAct, "Hives"), false)
+
   collectFiltered(bqMenus, nil, false, true)
+  collectFiltered(bqFolder, nil, false, true)
   collectFiltered(rsGui, { "beequip", "bq", "hive", "tile", "equip", "case", "storage", "wax" }, false, false)
 
   if ReplicatedStorage then
@@ -567,9 +599,10 @@ local function buildProtocolAutoSection()
         end
         table.sort(expKeys, function(a, b) return a.k < b.k end)
         local keyLabels = {}
-        for idx = 1, math.min(#expKeys, 60) do
-          local item = expKeys[idx]
-          table.insert(keyLabels, item.k .. "(" .. item.t .. ")")
+        for idx, item in ipairs(expKeys) do
+          if idx <= 60 then
+            table.insert(keyLabels, item.k .. "(" .. item.t .. ")")
+          end
           if type(item.val) == "function" then
             table.insert(seedFuncs, { fn = item.val, tag = full .. "." .. item.k })
           elseif type(item.val) == "table" then
@@ -598,9 +631,12 @@ local function buildProtocolAutoSection()
     end
   end
 
-  local protoHitLines = {}
-  local protoHitsCount = 0
-  local MAX_PROTO_HITS = 50
+  local netHitLines = {}
+  local helperHitLines = {}
+  local netHitsCount = 0
+  local helperHitsCount = 0
+  local MAX_NET_HITS = 100
+  local MAX_HELPER_HITS = 20
   local visitedFns = {}
 
   local function isLuaClosure(fn)
@@ -667,11 +703,13 @@ local function buildProtocolAutoSection()
     Case = true, Storage = true, Hive = true, HiveCell = true, Cell = true,
     Apply = true, Wax = true, BeequipID = true, IDs = true, Slot = true,
     EquipBeequip = true, UnequipBeequip = true, MoveToCase = true, MoveToStorage = true,
+    Organize = true, BeequipCommand = true,
   }
 
   local function classifyConstants(consts, srcOrTag)
     local hasBeequipEvent = false
     local hasFireOrInvoke = false
+    local hasClientCall = false
     local hasAnyBeequipStr = false
     local hasActionOrField = false
     local ordered = {}
@@ -687,11 +725,14 @@ local function buildProtocolAutoSection()
       local k = idxKeys[i]
       local v = consts[k]
       if type(v) == "string" then
-        if string.find(v, "BeequipEvent", 1, true) then
+        if string.find(v, "BeequipEvent", 1, true) or string.find(v, "BeequipCommand", 1, true) then
           hasBeequipEvent = true
         end
         if v == "FireServer" or v == "InvokeServer" or string.find(v, "FireServer", 1, true) or string.find(v, "InvokeServer", 1, true) then
           hasFireOrInvoke = true
+        end
+        if v == "ClientCall" or string.find(v, "ClientCall", 1, true) then
+          hasClientCall = true
         end
         local low = string.lower(v)
         if string.find(low, "beequip", 1, true) then
@@ -718,15 +759,18 @@ local function buildProtocolAutoSection()
       table.insert(ordered, string.format("...+%d more", #idxKeys - 60))
     end
 
-    local matched = hasBeequipEvent or (hasFireOrInvoke and hasAnyBeequipStr)
-    if not matched then
-      local scopeLow = string.lower(tostring(srcOrTag or ""))
-      if (string.find(scopeLow, "beequip", 1, true) or string.find(scopeLow, "bq", 1, true))
-        and (hasFireOrInvoke or hasActionOrField) then
-        matched = true
-      end
+    local hasNetworkCall = hasFireOrInvoke or hasClientCall
+    local scopeLow = string.lower(tostring(srcOrTag or ""))
+    local inBqScope = string.find(scopeLow, "beequip", 1, true) ~= nil or string.find(scopeLow, "bq", 1, true) ~= nil
+    local inNetScope = inBqScope or string.find(scopeLow, "events", 1, true) ~= nil
+
+    local tier = 0
+    if hasBeequipEvent or (hasNetworkCall and (hasAnyBeequipStr or inNetScope)) then
+      tier = 1
+    elseif inBqScope and hasActionOrField then
+      tier = 2
     end
-    return matched, ordered, hasFireOrInvoke
+    return tier, ordered, hasNetworkCall
   end
 
   local function hasBeequipUpvalue(fn)
@@ -757,7 +801,7 @@ local function buildProtocolAutoSection()
   end
 
   local function inspectClosure(fn, tag, depth, recurseProtos)
-    if protoHitsCount >= MAX_PROTO_HITS then return end
+    if netHitsCount >= MAX_NET_HITS then return end
     if visitedFns[fn] or not isLuaClosure(fn) then return end
     visitedFns[fn] = true
 
@@ -782,34 +826,44 @@ local function buildProtocolAutoSection()
     local scopeLow = string.lower(scopeHint)
     local inBeequipScope = string.find(scopeLow, "beequip", 1, true) ~= nil or string.find(scopeLow, "bq", 1, true) ~= nil
 
-    local matched = false
+    local matchedTier = 0
     if apis.getconstants then
       local okC, consts = pcall(apis.getconstants, fn)
       if okC and type(consts) == "table" then
-        local ordered, hasFireOrInvoke
-        matched, ordered, hasFireOrInvoke = classifyConstants(consts, scopeHint)
-        if not matched and hasFireOrInvoke and hasBeequipUpvalue(fn) then
-          matched = true
+        local ordered, hasNetworkCall
+        matchedTier, ordered, hasNetworkCall = classifyConstants(consts, scopeHint)
+        if matchedTier == 0 and hasNetworkCall and hasBeequipUpvalue(fn) then
+          matchedTier = 1
         end
-        if matched and protoHitsCount < MAX_PROTO_HITS then
-          protoHitsCount += 1
+        if matchedTier == 1 and netHitsCount < MAX_NET_HITS then
+          netHitsCount += 1
           autoHits += 1
           if envScript then
             addCandidateScript(envScript, false)
           end
-          table.insert(protoHitLines, string.format("  [HIT #%02d] tag=%s src=%s:%s fn=%s script=%s",
-            protoHitsCount, tostring(tag), srcStr, lineStr, nameStr, envScriptName ~= "" and envScriptName or "-"))
-          table.insert(protoHitLines, "    consts: " .. (#ordered > 0 and table.concat(ordered, ", ") or "(empty)"))
-          table.insert(protoHitLines, "    upvalues: " .. summarizeUpvalues(fn))
+          table.insert(netHitLines, string.format("  [NET #%02d] tag=%s src=%s:%s fn=%s script=%s",
+            netHitsCount, tostring(tag), srcStr, lineStr, nameStr, envScriptName ~= "" and envScriptName or "-"))
+          table.insert(netHitLines, "    consts: " .. (#ordered > 0 and table.concat(ordered, ", ") or "(empty)"))
+          table.insert(netHitLines, "    upvalues: " .. summarizeUpvalues(fn))
+        elseif matchedTier == 2 and helperHitsCount < MAX_HELPER_HITS then
+          helperHitsCount += 1
+          autoHits += 1
+          if envScript then
+            addCandidateScript(envScript, false)
+          end
+          table.insert(helperHitLines, string.format("  [HELPER #%02d] tag=%s src=%s:%s fn=%s script=%s",
+            helperHitsCount, tostring(tag), srcStr, lineStr, nameStr, envScriptName ~= "" and envScriptName or "-"))
+          table.insert(helperHitLines, "    consts: " .. (#ordered > 0 and table.concat(ordered, ", ") or "(empty)"))
+          table.insert(helperHitLines, "    upvalues: " .. summarizeUpvalues(fn))
         end
       end
     end
 
-    if (recurseProtos or matched or inBeequipScope) and depth < 4 and apis.getprotos then
+    if (recurseProtos or matchedTier > 0 or inBeequipScope) and depth < 4 and apis.getprotos then
       local okP, protos = pcall(apis.getprotos, fn)
       if okP and type(protos) == "table" then
         for idx, p in ipairs(protos) do
-          if protoHitsCount >= MAX_PROTO_HITS then break end
+          if netHitsCount >= MAX_NET_HITS then break end
           inspectClosure(p, tostring(tag) .. ">p" .. tostring(idx), depth + 1, true)
         end
       end
@@ -818,7 +872,7 @@ local function buildProtocolAutoSection()
 
   if apis.getconstants then
     for _, item in ipairs(seedFuncs) do
-      if protoHitsCount >= MAX_PROTO_HITS then break end
+      if netHitsCount >= MAX_NET_HITS then break end
       inspectClosure(item.fn, item.tag, 0, true)
     end
     if apis.getgc then
@@ -827,7 +881,7 @@ local function buildProtocolAutoSection()
         local t0 = os.clock()
         local checked = 0
         for _, obj in ipairs(gcList) do
-          if protoHitsCount >= MAX_PROTO_HITS or checked >= 15000 then break end
+          if netHitsCount >= MAX_NET_HITS or checked >= 15000 then break end
           if (checked % 500 == 0) and (os.clock() - t0 > 2.5) then break end
           if type(obj) == "function" then
             checked += 1
@@ -838,13 +892,23 @@ local function buildProtocolAutoSection()
     end
   end
 
-  -- Layer C: Multi-line context decompile scan (uses expanded candList including GC discoveries)
+  local protoHitLines = {}
+  for _, hl in ipairs(netHitLines) do table.insert(protoHitLines, hl) end
+  for _, hl in ipairs(helperHitLines) do table.insert(protoHitLines, hl) end
+  local protoHitsCount = netHitsCount + helperHitsCount
+
+  -- Layer C: Two-pass noise-free context decompile scan
   local decLines = {}
   local decWindowsCount = 0
   if apis.decompile then
-    local MAX_DEC_LINES = 280
-    local HIGH_PATS = { "BeequipEvent", "FireServer", "InvokeServer" }
-    local LOW_PATS = { "Equip", "Unequip", "Discard", "HiveCell", "BeequipID", "Case", "Storage", "ApplyWax", "Wax" }
+    local MAX_DEC_LINES = 900
+    local HIGH_PATS = { "BeequipEvent", "ClientCall", "FireServer", "InvokeServer", "BeequipCommand" }
+    local PASS2_PATS = { "Equip", "Unequip", "Discard", "MoveToCase", "MoveToStorage", "MoveBeequip", "Organize", "ApplyWax", "Inbox" }
+    local PASS2_SKIP_SCRIPTS = {
+      "BeequipTypes", "BeequipTypeDefs", "GuiBadgeTile", "StickerTile",
+      "BuffTile", "PassiveTile", "MemoryMatchGuiTile", "GuiTile", "PAGuiTiles",
+    }
+
     local function matchAnyPat(ln, pats)
       for _, p in ipairs(pats) do
         if string.find(ln, p, 1, true) then return true end
@@ -852,46 +916,130 @@ local function buildProtocolAutoSection()
       return false
     end
 
+    local function isPass2SkippedScript(scr)
+      local nm = getNameSafe(scr)
+      local okN, shortN = pcall(function() return scr.Name end)
+      local sName = okN and tostring(shortN) or ""
+      for _, skipPat in ipairs(PASS2_SKIP_SCRIPTS) do
+        if string.find(nm, skipPat, 1, true) or string.find(sName, skipPat, 1, true) then
+          return true
+        end
+      end
+      return sName == "Tiles" or string.sub(nm, -6) == ".Tiles"
+    end
+
+    local function mergeIntervals(intervals)
+      if #intervals == 0 then return {} end
+      table.sort(intervals, function(a, b) return a.s < b.s end)
+      local merged = { { s = intervals[1].s, e = intervals[1].e } }
+      for i = 2, #intervals do
+        local cur = merged[#merged]
+        local nxt = intervals[i]
+        if nxt.s <= cur.e + 1 then
+          if nxt.e > cur.e then cur.e = nxt.e end
+        else
+          table.insert(merged, { s = nxt.s, e = nxt.e })
+        end
+      end
+      return merged
+    end
+
+    local function subtractIntervals(win, covered)
+      if not covered or #covered == 0 then return { win } end
+      local out = {}
+      local curS = win.s
+      for _, c in ipairs(covered) do
+        if c.e >= curS then
+          if c.s > win.e then break end
+          if c.s > curS then
+            table.insert(out, { s = curS, e = c.s - 1 })
+          end
+          curS = math.max(curS, c.e + 1)
+          if curS > win.e then break end
+        end
+      end
+      if curS <= win.e then
+        table.insert(out, { s = curS, e = win.e })
+      end
+      return out
+    end
+
+    local decompCache = {}
+    for _, scr in ipairs(candList) do
+      if not isStaticDataScript(scr) then
+        local okD, src = pcall(apis.decompile, scr)
+        if okD and type(src) == "string" and #src > 0 then
+          local srcLines = {}
+          for ln in string.gmatch(src .. "\n", "(.-)\r?\n") do
+            table.insert(srcLines, ln)
+          end
+          if #srcLines > 0 and srcLines[#srcLines] == "" and string.sub(src, -1) == "\n" then
+            table.remove(srcLines)
+          end
+          if #srcLines > 0 then
+            decompCache[scr] = srcLines
+          end
+        end
+      end
+    end
+
+    local emittedPass1 = {}
+    -- Pass 1: Network dispatch calls across all scripts first
     for _, scr in ipairs(candList) do
       if #decLines >= MAX_DEC_LINES then break end
-      local okD, src = pcall(apis.decompile, scr)
-      if okD and type(src) == "string" and #src > 0 then
-        local srcLines = {}
-        for ln in string.gmatch(src .. "\n", "(.-)\r?\n") do
-          table.insert(srcLines, ln)
-        end
-        if #srcLines > 0 and srcLines[#srcLines] == "" and string.sub(src, -1) == "\n" then
-          table.remove(srcLines)
-        end
+      local srcLines = decompCache[scr]
+      if srcLines then
         local intervals = {}
         for idx, ln in ipairs(srcLines) do
           if matchAnyPat(ln, HIGH_PATS) then
-            table.insert(intervals, { s = math.max(1, idx - 4), e = math.min(#srcLines, idx + 14) })
-          elseif matchAnyPat(ln, LOW_PATS) then
-            table.insert(intervals, { s = math.max(1, idx - 2), e = math.min(#srcLines, idx + 6) })
+            table.insert(intervals, { s = math.max(1, idx - 8), e = math.min(#srcLines, idx + 20) })
           end
         end
         if #intervals > 0 then
-          table.sort(intervals, function(a, b) return a.s < b.s end)
-          local merged = { intervals[1] }
-          for i = 2, #intervals do
-            local cur = merged[#merged]
-            local nxt = intervals[i]
-            if nxt.s <= cur.e + 1 then
-              if nxt.e > cur.e then cur.e = nxt.e end
-            else
-              table.insert(merged, nxt)
-            end
-          end
+          local merged = mergeIntervals(intervals)
+          emittedPass1[scr] = merged
           local full = getNameSafe(scr)
           for _, win in ipairs(merged) do
             if #decLines >= MAX_DEC_LINES then break end
             decWindowsCount += 1
             autoHits += 1
-            table.insert(decLines, string.format("  --- [%s] lines %d..%d ---", full, win.s, win.e))
+            table.insert(decLines, string.format("  --- [NET:%s] lines %d..%d ---", full, win.s, win.e))
             for lno = win.s, win.e do
               if #decLines >= MAX_DEC_LINES then break end
               table.insert(decLines, string.format("    %4d: %s", lno, clampStr(srcLines[lno], 180)))
+            end
+          end
+        end
+      end
+    end
+
+    -- Pass 2: Focused Beequip controller actions if budget remains
+    for _, scr in ipairs(candList) do
+      if #decLines >= MAX_DEC_LINES then break end
+      local srcLines = decompCache[scr]
+      if srcLines and not isPass2SkippedScript(scr) then
+        local intervals = {}
+        for idx, ln in ipairs(srcLines) do
+          if not string.find(ln, "EquipLimit", 1, true)
+            and not string.find(ln, '["Description"]', 1, true)
+            and matchAnyPat(ln, PASS2_PATS) then
+            table.insert(intervals, { s = math.max(1, idx - 3), e = math.min(#srcLines, idx + 12) })
+          end
+        end
+        if #intervals > 0 then
+          local merged = mergeIntervals(intervals)
+          local full = getNameSafe(scr)
+          for _, win in ipairs(merged) do
+            if #decLines >= MAX_DEC_LINES then break end
+            for _, subWin in ipairs(subtractIntervals(win, emittedPass1[scr])) do
+              if #decLines >= MAX_DEC_LINES then break end
+              decWindowsCount += 1
+              autoHits += 1
+              table.insert(decLines, string.format("  --- [%s] lines %d..%d ---", full, subWin.s, subWin.e))
+              for lno = subWin.s, subWin.e do
+                if #decLines >= MAX_DEC_LINES then break end
+                table.insert(decLines, string.format("    %4d: %s", lno, clampStr(srcLines[lno], 180)))
+              end
             end
           end
         end
@@ -975,7 +1123,7 @@ local function buildProtocolAutoSection()
     for _, el in ipairs(exportLines) do table.insert(lines, el) end
   end
 
-  table.insert(lines, string.format("-- Closure / Proto / GC Protocol Hits (%d) --", protoHitsCount))
+  table.insert(lines, string.format("-- Closure / Proto / GC Protocol Hits (net=%d, helper=%d) --", netHitsCount, helperHitsCount))
   if not apis.getconstants then
     table.insert(lines, "  (getconstants unavailable on executor)")
   elseif #protoHitLines == 0 then
@@ -1099,10 +1247,10 @@ local function buildBeequipsLiveSection()
         end
         table.insert(lines, "summary: " .. table.concat(summary, " | "))
         local fullSample = {}
-        for idx = 1, math.min(#keys, 5) do
+        for idx = 1, math.min(#keys, 2) do
           fullSample[keys[idx]] = typesTbl[keys[idx]]
         end
-        table.insert(lines, "sampleDefs(5): " .. serialize(fullSample, 0, 4))
+        table.insert(lines, "sampleDefs(2): " .. serialize(fullSample, 0, 4))
       end
     end
 
