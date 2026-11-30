@@ -167,6 +167,227 @@ return function(Atlas)
       end
     end
   end)(Atlas.Features.AmuletUtils)
+  Atlas.Features.AmuletUtils.ResolvePopupChoice = function(want, rewardPayload, popupRef)
+    if not popupRef then
+      local lp = Atlas.Player and Atlas.Player.LocalPlayer
+      local pg = lp and lp:FindFirstChild("PlayerGui")
+      local sg = pg and pg:FindFirstChild("ScreenGui")
+      popupRef = sg and sg:FindFirstChild("RewardsPopUp")
+    end
+
+    local function isPopupVisible()
+      if not popupRef then
+        return false
+      end
+      local okV, vNow = pcall(function()
+        return popupRef.Visible == true
+      end)
+      return okV and vNow == true
+    end
+
+    -- When a reward just arrived, allow mobile UI animation up to 2.5s to present RewardsPopUp (0 waits if already visible)
+    if rewardPayload ~= nil and popupRef and not isPopupVisible() then
+      local waitStart = os.clock()
+      while (os.clock() - waitStart) < 2.5 do
+        task.wait(0.05)
+        if isPopupVisible() then
+          break
+        end
+      end
+    end
+
+    if isPopupVisible() then
+      local btn = want and popupRef:FindFirstChild("YesButton") or popupRef:FindFirstChild("NoButton")
+      if btn then
+        if Atlas.Runtime and Atlas.Runtime.clickButton then
+          Atlas.Runtime.clickButton(btn, popupRef, 0.25)
+          if isPopupVisible() then
+            task.wait(0.1)
+            Atlas.Runtime.clickButton(btn, popupRef, 0.25)
+          end
+        elseif Atlas.Runtime and Atlas.Runtime.fireSignal then
+          Atlas.Runtime.fireSignal(btn.MouseButton1Click)
+        end
+      end
+    end
+
+    -- Authoritative remote fallback if UI click failed or popup never appeared (never guess when want == false)
+    local acceptedViaRemote = false
+    if (not popupRef or isPopupVisible()) and want == true then
+      local am = (type(rewardPayload) == "table" and type(rewardPayload[1]) == "table" and rewardPayload[1]) or nil
+      if not am then
+        local lastOff = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.lastOfferedReward
+        if type(lastOff) == "table" and (os.clock() - (lastOff.time or 0)) < 15 and type(lastOff.data) == "table" and type(lastOff.data[1]) == "table" then
+          local af = popupRef and popupRef:FindFirstChild("AmuletFrame")
+          local titleObj = af and af:FindFirstChild("Title")
+          local titleTxt = titleObj and titleObj.Text
+          if type(titleTxt) ~= "string" or titleTxt == "" or (type(lastOff.type) == "string" and string.find(titleTxt, lastOff.type, 1, true)) then
+            am = lastOff.data[1]
+          end
+        end
+      end
+      if type(am) == "table" and type(am.Type) == "string" then
+        local def = Atlas.Modules and Atlas.Modules.AmuletTypes and Atlas.Modules.AmuletTypes[am.Type]
+        local desc = nil
+        if Atlas.Modules and type(Atlas.Modules.Amulets) == "function" then
+          local okD, d = pcall(Atlas.ClientStatCache, Atlas.Modules.Amulets, am)
+          if okD and type(d) == "string" then
+            desc = d
+          end
+        end
+        if type(def) == "table" and type(def.Group) == "string" and type(desc) == "string"
+          and Atlas.Events and Atlas.Events.ClientAcceptAmulet
+          and type(Atlas.Events.ClientAcceptAmulet.FireServer) == "function" then
+          local okFire = pcall(Atlas.Events.ClientAcceptAmulet.FireServer, Atlas.Events.ClientAcceptAmulet, def.Group, am.Type, desc)
+          if okFire then
+            acceptedViaRemote = true
+          end
+        end
+      end
+    end
+
+    -- Close/hide stuck popup ONLY if rejecting OR if we actually accepted via ClientAcceptAmulet
+    if isPopupVisible() and (want == false or acceptedViaRemote == true) then
+      if Atlas.Modules and type(Atlas.Modules.RewardsPopUp) == "table" then
+        for _, fnName in ipairs({ "Close", "Hide", "ClosePopUp" }) do
+          local fn = Atlas.Modules.RewardsPopUp[fnName]
+          if type(fn) == "function" then
+            pcall(fn)
+            if not isPopupVisible() then
+              break
+            end
+          end
+        end
+      end
+      if isPopupVisible() then
+        pcall(function()
+          popupRef.Visible = false
+        end)
+      end
+    end
+
+    return (not isPopupVisible()), acceptedViaRemote
+  end
+  Atlas.Features.DismissBeePopUp = function(waitUpToSec)
+    local lp = Atlas.Player and Atlas.Player.LocalPlayer
+    local pg = lp and (lp:FindFirstChildOfClass("PlayerGui") or lp:FindFirstChild("PlayerGui"))
+    local sg = pg and pg:FindFirstChild("ScreenGui")
+    local beePopUp = sg and sg:FindFirstChild("BeePopUp")
+    if not beePopUp then
+      return false
+    end
+    local okF, isF = pcall(beePopUp.IsA, beePopUp, "Frame")
+    if not (okF and isF) then
+      return false
+    end
+
+    local function isPopVis()
+      local okV, v = pcall(function()
+        return beePopUp.Visible == true
+      end)
+      return okV and v == true
+    end
+
+    if not isPopVis() and type(waitUpToSec) == "number" and waitUpToSec > 0 then
+      local deadline = os.clock() + waitUpToSec
+      while os.clock() < deadline do
+        task.wait(0.05)
+        if isPopVis() then
+          break
+        end
+      end
+    end
+
+    if not isPopVis() then
+      return false
+    end
+
+    local function clickChildBtn(name)
+      local btn = beePopUp:FindFirstChild(name)
+      if not btn then
+        return false
+      end
+      local okTB, isTB = pcall(btn.IsA, btn, "TextButton")
+      local okIB, isIB = false, false
+      if not (okTB and isTB) then
+        okIB, isIB = pcall(btn.IsA, btn, "ImageButton")
+      end
+      local okGB, isGB = false, false
+      if not ((okTB and isTB) or (okIB and isIB)) then
+        okGB, isGB = pcall(btn.IsA, btn, "GuiButton")
+      end
+      if not ((okTB and isTB) or (okIB and isIB) or (okGB and isGB)) then
+        return false
+      end
+      if Atlas.Runtime and Atlas.Runtime.clickButton then
+        Atlas.Runtime.clickButton(btn, beePopUp, 0.2)
+      elseif Atlas.Runtime and Atlas.Runtime.fireSignal then
+        Atlas.Runtime.fireSignal(btn.MouseButton1Click)
+      end
+      return not isPopVis()
+    end
+
+    if clickChildBtn("CloseButton") then
+      return true
+    end
+    if clickChildBtn("CloseOverlay") then
+      return true
+    end
+    if isPopVis() then
+      pcall(function()
+        beePopUp.Visible = false
+      end)
+    end
+    return not isPopVis()
+  end
+  do
+    local lp = Atlas.Player and Atlas.Player.LocalPlayer
+    local pg = lp and (lp:FindFirstChildOfClass("PlayerGui") or lp:FindFirstChild("PlayerGui"))
+    local sg = pg and pg:FindFirstChild("ScreenGui")
+    local beePopUp = sg and sg:FindFirstChild("BeePopUp")
+    local okF, isF = false, false
+    if beePopUp then
+      okF, isF = pcall(beePopUp.IsA, beePopUp, "Frame")
+    end
+    if okF and isF and type(beePopUp.GetPropertyChangedSignal) == "function" and Atlas.ConnectionManager then
+      local lastAutoClose = 0
+      Atlas.ConnectionManager:Add("beepopup_auto", beePopUp:GetPropertyChangedSignal("Visible"):Connect(function()
+        local okV, vis = pcall(function()
+          return beePopUp.Visible == true
+        end)
+        if not (okV and vis) then
+          return
+        end
+        if not (Atlas.State and Atlas.State.IsRunning) then
+          return
+        end
+        local apActive = Atlas.Config and Atlas.Config.autoprog and Atlas.Config.autoprog.enabled
+        local hiveActive = Atlas.Config and Atlas.Config.hive and (Atlas.Config.hive.rj or Atlas.Config.hive.giftedbasic or Atlas.Config.hive.mutations)
+        local t1Name = Atlas.TaskManager and Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name
+        local taskActive = (t1Name == "progression" or t1Name == "hive")
+        if not (apActive or hiveActive or taskActive) then
+          return
+        end
+        local now = os.clock()
+        if (now - lastAutoClose) < 0.2 then
+          return
+        end
+        lastAutoClose = now
+        local function doDismiss()
+          if Atlas.Features and type(Atlas.Features.DismissBeePopUp) == "function" then
+            pcall(Atlas.Features.DismissBeePopUp, 0)
+          end
+        end
+        if type(task) == "table" and type(task.delay) == "function" then
+          task.delay(0.15, doDismiss)
+        elseif type(task) == "table" and type(task.spawn) == "function" then
+          task.spawn(doDismiss)
+        else
+          doDismiss()
+        end
+      end))
+    end
+  end
   _R[111] = function(p1)
     local v1
     Atlas.ThreadManager:Cancel("discard")
@@ -1359,7 +1580,11 @@ return function(Atlas)
             i = item.Children.Eggs.Content
             task.wait(1)
             if i:FindFirstChild("EggRows") then
-              Atlas.ClientStatCache(Atlas.Runtime.fireSignal, item.ChildTabs["Eggs Tab"].MouseButton1Click)
+              if Atlas.Runtime.clickButton then
+                Atlas.Runtime.clickButton(item.ChildTabs["Eggs Tab"])
+              else
+                Atlas.ClientStatCache(Atlas.Runtime.fireSignal, item.ChildTabs["Eggs Tab"].MouseButton1Click)
+              end
               return
             else
               return
@@ -1514,19 +1739,23 @@ return function(Atlas)
   end
   _R[7] = getConnFn(Atlas.Events.ServerOfferReward.OnClientEvent)
   v6 = Atlas.Player.LocalPlayer.PlayerGui.ScreenGui.RewardsPopUp
-  v11 = getConnFn(v6.NoButton.MouseButton1Click)
-  v12 = getConnFn(v6.YesButton.MouseButton1Click)
   do
-    local rawNo, rawYes, popupRef = v11, v12, v6
-    v11 = function()
-      if type(rawNo) == "function" then
-        return rawNo()
+    local popupRef = v6
+    v11 = function(payload)
+      if Atlas.Features.AmuletUtils and type(Atlas.Features.AmuletUtils.ResolvePopupChoice) == "function" then
+        return Atlas.Features.AmuletUtils.ResolvePopupChoice(false, payload, popupRef)
+      end
+      if Atlas.Runtime and Atlas.Runtime.clickButton then
+        return Atlas.Runtime.clickButton(popupRef.NoButton, popupRef, 0.25)
       end
       return Atlas.Runtime.fireSignal(popupRef.NoButton.MouseButton1Click)
     end
-    v12 = function()
-      if type(rawYes) == "function" then
-        return rawYes()
+    v12 = function(payload)
+      if Atlas.Features.AmuletUtils and type(Atlas.Features.AmuletUtils.ResolvePopupChoice) == "function" then
+        return Atlas.Features.AmuletUtils.ResolvePopupChoice(true, payload, popupRef)
+      end
+      if Atlas.Runtime and Atlas.Runtime.clickButton then
+        return Atlas.Runtime.clickButton(popupRef.YesButton, popupRef, 0.25)
       end
       return Atlas.Runtime.fireSignal(popupRef.YesButton.MouseButton1Click)
     end
@@ -1534,7 +1763,17 @@ return function(Atlas)
   v13 = (function(_c1_1, _c1_2, _c1_3)
     return function(p1)
       local i, item, v4, v5, v10, v11, v12, v13
-      if Atlas.State.IsRunning and Atlas.Config.autofarm.enabled then
+      if type(p1) ~= "table" or type(p1[1]) ~= "table" or type(p1[1].Type) ~= "string" then
+        return
+      end
+      if Atlas.State and Atlas.State.Trackers then
+        Atlas.State.Trackers.lastOfferedReward = {
+          data = p1,
+          type = p1[1].Type,
+          time = os.clock(),
+        }
+      end
+      if Atlas.State.IsRunning and (Atlas.Config.autofarm.enabled or (Atlas.Config.autoprog and Atlas.Config.autoprog.enabled)) then
         v13 = p1[1].Type
         if Atlas.TaskManager.task1 and not (Atlas.TaskManager.task1.name ~= "amulet") and not (v13 ~= "Moon Amulet" and not string.find(v13, "Star Amulet", 1, true)) then
           i = Atlas.ClientStatCache
@@ -1572,10 +1811,11 @@ return function(Atlas)
           item[2] = { "cog", "Cog Amulet", Atlas.UI.Elements.rbc.amulet }
           item[3] = { "kb", "King Beetle Amulet", Atlas.UI.Elements.combat.kbamulet }
           item[4] = { "snail", "Shell Amulet", Atlas.UI.Elements.combat.snailamulet }
+          item[5] = { "stickbug", "Stick Bug Amulet", nil }
           for i, item in ipairs(v11) do
             if string.find(v13, item[2], 1, true) then
               v12 = Atlas.Config.amulet[item[1] .. "2"]
-              if Atlas.Config.autoprog and Atlas.Config.autoprog.enabled and Atlas.Config.autoprog.auto_amulets and item[1] ~= "cog" and not Atlas.Config.amulet[item[1]] then
+              if Atlas.Config.autoprog and Atlas.Config.autoprog.enabled and Atlas.Config.autoprog.auto_amulets and item[1] ~= "cog" then
                 local okSt, st = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get)
                 local ams = (okSt and type(st) == "table" and type(st.Amulets) == "table") and st.Amulets or {}
                 local want = false
@@ -1589,36 +1829,26 @@ return function(Atlas)
                   want = (ams.KingBeetle == nil)
                 elseif item[1] == "snail" then
                   want = (ams.Shell == nil)
+                elseif item[1] == "stickbug" then
+                  want = (ams.StickBug == nil)
                 end
-                task.wait(0.5)
-                Atlas.ClientStatCache(want and (_c1_3 or _c1_2) or _c1_2)
+                Atlas.ClientStatCache(want and (_c1_3 or _c1_2) or _c1_2, p1)
                 return
               elseif v12 and Atlas.Config.amulet[item[1]] then
                 if Atlas.Config.amulet[item[1] .. "old"] then
-                  task.wait(0.5)
-                  Atlas.ClientStatCache(_c1_2)
+                  Atlas.ClientStatCache(_c1_2, p1)
                   return
                 elseif v12.P1 and v12.Type then
                   v10 = Atlas.ClientStatCache(_c1_1.ShouldReplace, v12, v13, p1)
                   if v10 ~= "disable" then
-                    task.wait(0.5)
-                    i = Atlas.ClientStatCache
-                    if v10 then
-                      v5 = _c1_3
-                      if not _c1_3 then
-                        v5 = _c1_2
-                      end
-                    else
-                      v5 = _c1_2
-                    end
-                    i(v5)
+                    Atlas.ClientStatCache((v10 and (_c1_3 or _c1_2)) or _c1_2, p1)
                   else
-                    Atlas.UI.Controls.ToggleSwitch(item[3], false)
+                    if item[3] then Atlas.UI.Controls.ToggleSwitch(item[3], false) end
                   end
-                  Atlas.UI.Controls.ToggleSwitch(item[3], false)
+                  if item[3] then Atlas.UI.Controls.ToggleSwitch(item[3], false) end
                   return
                 else
-                  Atlas.UI.Controls.ToggleSwitch(item[3], false)
+                  if item[3] then Atlas.UI.Controls.ToggleSwitch(item[3], false) end
                   return
                 end
               else
@@ -1906,7 +2136,7 @@ return function(Atlas)
               Atlas.State.Gates.gates[string.gsub(item, " ", "")] = true
             end
           end
-          if Atlas.UI.ActiveBeeSelect and Atlas.UI.ActiveBeeSelect[2] then
+          if Atlas.UI.ActiveBeeSelect and Atlas.UI.ActiveBeeSelect[2] and Atlas.UI.ActiveBeeSelect[3] == "Select Position" then
             Atlas.ClientStatCache(Atlas.UI.ActiveBeeSelect[2], Atlas.UI.ActiveBeeSelect[1], Atlas.Config.hive, "bee", i3)
           end
           if Atlas.Player.BeeCount % 5 ~= 0 then
@@ -4385,7 +4615,7 @@ return function(Atlas)
         elseif Atlas.State.IsRunning then
           if Atlas.Config.autofarm.enabled then
             if Atlas.TaskManager.task1 then
-              if Atlas.TaskManager.task1.name ~= "amulet" then
+              if Atlas.TaskManager.task1.name ~= "amulet" and Atlas.TaskManager.task1.name ~= "progression" and Atlas.TaskManager.task1.name ~= "autoprog" then
                 return _u1_1[1][_u1_1[2]](p1, p2)
               elseif Atlas.Config.amulet.rolldouble then
                 return true

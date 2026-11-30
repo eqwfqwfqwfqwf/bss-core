@@ -83,7 +83,11 @@ function M.initCore(Atlas)
                   _pc = 120
                 end
               else
-                Atlas.ClientStatCache(Atlas.Runtime.fireSignal, visible.MouseButton1Click)
+                if Atlas.Runtime.clickButton then
+                  Atlas.Runtime.clickButton(visible, v13, 0.15)
+                else
+                  Atlas.ClientStatCache(Atlas.Runtime.fireSignal, visible.MouseButton1Click)
+                end
                 _pc = 29
               end
             end
@@ -665,7 +669,7 @@ function M.initCore(Atlas)
                       end
                     end
                   else
-                    k2 = v11.blooms
+                    k2 = v11.nearblooms or v11.petals
                     if k2 then
                       _pc = 351
                     else
@@ -675,7 +679,7 @@ function M.initCore(Atlas)
                 else
                   if _pc <= 278 then
                     k2 = v25.Type == "Collect Tokens"
-                    if k2 and string.find(v25.Tag, "Planter", 1, true) then
+                    if k2 and type(v25.Tag) == "string" and string.find(v25.Tag, "Planter", 1, true) then
                       _pc = 304
                     else
                       _pc = 301
@@ -1119,12 +1123,10 @@ function M.initCore(Atlas)
                     k = function(p1_2, p2)
                       local v1, v3_2, v4, v5
                       if p1.Current then
-                        if p1_2.Title ~= p1.Current.Title or not (p1_2.Description == p1.Current.Description) then
-                          if not (p2.Title ~= p1.Current.Title or p2.Description ~= p1.Current.Description) then
-                            return false
-                          end
-                        else
-                          return true
+                        local aCur = (p1_2.Title == p1.Current.Title and p1_2.Description == p1.Current.Description)
+                        local bCur = (p2.Title == p1.Current.Title and p2.Description == p1.Current.Description)
+                        if aCur ~= bCur then
+                          return aCur
                         end
                       end
                       v4 = 0
@@ -2623,7 +2625,8 @@ function M.registerQuestFarming(Atlas)
   -- === Task: planterfield ===
   v147 = function(p1)
     local i, item, v4, i2, item2, v10
-    v10 = Atlas.Runtime.getUpvalue(Atlas.GameModules.CheckNearbyPlanters, 1)
+    v10 = (Atlas.Features and Atlas.Features.GetActivePlanters) and Atlas.Features.GetActivePlanters()
+      or Atlas.Runtime.getUpvalue(Atlas.GameModules.CheckNearbyPlanters, 1)
     if type(v10) ~= "table" then
       return
     end

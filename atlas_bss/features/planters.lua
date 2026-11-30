@@ -1160,6 +1160,16 @@ function M.registerTasks(Atlas)
 
   local v8, v9, v10, v11, v12, v13, v15, task_Planters
   _R[6] = nil
+  Atlas.Features.GetActivePlanters = function()
+    if Atlas.Runtime and Atlas.Runtime.hasGetUpvalue and not Atlas.Runtime.hasGetUpvalue() then
+      return nil
+    end
+    local list = Atlas.Runtime and Atlas.Runtime.getUpvalue and Atlas.Runtime.getUpvalue(Atlas.GameModules and Atlas.GameModules.CheckNearbyPlanters, 1)
+    if type(list) == "table" then
+      return list
+    end
+    return nil
+  end
   v8 = (function(_c1_1)
     return function(ctx, p2, p3, p4)
       local v1, now, now2, now3
@@ -1255,8 +1265,11 @@ function M.registerTasks(Atlas)
         if ctx.cancelled or not (os.clock() - now < 10) or not Atlas.Services.RunService.Heartbeat:Wait() then
           return
         else
-          local _pl = Atlas.Runtime.getUpvalue(Atlas.GameModules.CheckNearbyPlanters, 1)
-          for i, v2 in ipairs(type(_pl) == "table" and _pl or {}) do
+          local _pl = Atlas.Features.GetActivePlanters()
+          if type(_pl) ~= "table" then
+            return
+          end
+          for i, v2 in ipairs(_pl) do
             if v2.IsMine and not (v2.PotModel.Name ~= p2) then
               return true
             end
@@ -1278,9 +1291,9 @@ function M.registerTasks(Atlas)
   end
   v11 = function()
     local k, v, v4, v5, v9
-    v9 = Atlas.Runtime.getUpvalue(Atlas.GameModules.CheckNearbyPlanters, 1)
+    v9 = Atlas.Features.GetActivePlanters()
     if type(v9) ~= "table" then
-      v9 = {}
+      return
     end
     k, v, v4 = ipairs(v9)
     v5 = 0
@@ -4590,8 +4603,11 @@ function M.registerTasks(Atlas)
         return
       else
         _u1_1[1][_u1_1[2]] = nil
-        local _activePlanters = Atlas.Runtime.getUpvalue(Atlas.GameModules.CheckNearbyPlanters, 1)
-        if _c1_2(p1, type(_activePlanters) == "table" and _activePlanters or {}) then
+        local _activePlanters = Atlas.Features.GetActivePlanters()
+        if type(_activePlanters) ~= "table" then
+          return
+        end
+        if _c1_2(p1, _activePlanters) then
           return true
         else
           return

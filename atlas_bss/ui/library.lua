@@ -2796,7 +2796,7 @@ return function(Atlas)
       else
         _c1_2.Stickers(v8, p3, p4)
       end
-      Atlas.UI.ActiveBeeSelect = { modal, _c1_2.Bee }
+      Atlas.UI.ActiveBeeSelect = { modal, _c1_2.Bee, p1 }
       modal.Parent = Atlas.UI.ScreenGui
       return
     end

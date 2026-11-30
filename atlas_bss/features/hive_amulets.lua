@@ -80,6 +80,9 @@ return function(Atlas)
                         pcall(Atlas.Features.SyncBeeCountAndFields, v17)
                       end
                       task.wait(0.3)
+                      if Atlas.Features and type(Atlas.Features.DismissBeePopUp) == "function" then
+                        pcall(Atlas.Features.DismissBeePopUp, 0.25)
+                      end
                       return true
                     else
                       v4 = Atlas.UI.Console.error
@@ -481,6 +484,9 @@ return function(Atlas)
                 v14.Totals.EggUses = k4
                 Atlas.ClientStatCache(Atlas.Modules.GateManager)
                 task.wait(0.3)
+                if Atlas.Features and type(Atlas.Features.DismissBeePopUp) == "function" then
+                  pcall(Atlas.Features.DismissBeePopUp, 0.25)
+                end
                 return true
               end
             end
@@ -1112,28 +1118,27 @@ return function(Atlas)
           return p1.priority < p2.priority
         end
         table.sort(v11, k)
-        v3 = v16.ModifierCaches.Value.TreatBondMultiplier
+        v3 = v16.ModifierCaches and v16.ModifierCaches.Value and v16.ModifierCaches.Value.TreatBondMultiplier
         if v3 then
-          v10 = v3._
-          if not v10 then
-            v10 = 1
-          end
+          v10 = tonumber(v3._) or 1
         else
+          v10 = 1
+        end
+        if not v10 or v10 <= 0 then
           v10 = 1
         end
         k3, v4, v32 = ipairs(v11)
         v3 = 0
+        local perBeeTreats = 0
         for k3, v4 in k3, v4, v32 do
           if v4.neededbond then
             v3 = v3 + v4.neededbond
+            perBeeTreats = perBeeTreats + math.ceil(v4.neededbond / (10 * v10))
           end
         end
         if v3 ~= 0 then
-          k2 = math.ceil(v3 / (10 * v10))
-          v3 = v16.Eggs.Treat
-          if not v3 then
-            v3 = 0
-          end
+          k2 = perBeeTreats
+          v3 = (v16.Eggs and tonumber(v16.Eggs.Treat)) or 0
           v12 = k2 - v3
           v = v12 * 10000
           if p2 then
@@ -1148,8 +1153,8 @@ return function(Atlas)
               k = 0
               if k < v12 then
                 while true do
-                  if ctx.cancelled then
-                    return true
+                  if ctx and ctx.cancelled then
+                    return true, "cancelled"
                   elseif Atlas.Movement.WalkTo(ctx, Atlas.Data.Shops.TreatShop, "Treat Shop") then
                     if Atlas.Config.hive.buyall2 and v12 then
                       v13 = v12
@@ -1171,69 +1176,81 @@ return function(Atlas)
                       if not (k < v12) then
                         if v12 <= k then
                           Atlas.State.Trackers.lvlupnextwake = nil
-                          return true
+                          return true, "purchased"
                         else
                           Atlas.State.Trackers.lvlupnextwake = os.clock() + 300
-                          return
+                          return nil, "failed"
                         end
                       end
                     else
                       Atlas.UI.Console.error("Failed to buy treats")
                       Atlas.State.Trackers.lvlupnextwake = os.clock() + 300
-                      return
+                      return nil, "failed"
                     end
+                  elseif ctx and ctx.cancelled then
+                    return true, "cancelled"
                   else
-                    return true
+                    Atlas.State.Trackers.lvlupnextwake = os.clock() + 30
+                    return nil, "walk_failed"
                   end
                 end
               end
               if v12 <= k then
                 Atlas.State.Trackers.lvlupnextwake = nil
-                return true
+                return true, "purchased"
               end
             end
             Atlas.State.Trackers.lvlupnextwake = os.clock() + 300
-            return
+            return nil, "failed"
           else
+            local fedAny = false
             for i2, item2 in ipairs(v11) do
-              if ctx.cancelled then
-                return true
-              elseif item2.neededbond then
-                v44 = math.ceil(item2.neededbond / (10 * v10))
+              local ownedTreats = (v16.Eggs and tonumber(v16.Eggs.Treat)) or 0
+              if ctx and ctx.cancelled then
+                return true, "cancelled"
+              elseif item2.neededbond and ownedTreats > 0 then
+                v44 = math.min(math.ceil(item2.neededbond / (10 * v10)), ownedTreats)
                 Atlas.UI.Console.status(nil, "Feeding x" .. v44, "treats to cell x" .. item2.x .. " y" .. item2.y)
                 if Atlas.Movement.WalkTo(ctx, Atlas.Player.LocalPlayer.SpawnPos.Value.Position, "Hive") then
                   v39, v40, v41, v42, v43 = Atlas.Events.ConstructHiveCellFromEgg:InvokeServer(item2.x, item2.y, "Treat", v44, false)
                   if v40 then
-                    v16.Eggs.Treat = v39
+                    fedAny = true
+                    if v16.Eggs then v16.Eggs.Treat = v39 end
                     v16.Honeycomb = v41
                     v16.DiscoveredBees = v42
-                    v16.Totals.EggUses = v43
+                    if v16.Totals then v16.Totals.EggUses = v43 end
                     Atlas.ClientStatCache(Atlas.Modules.GateManager)
                     task.wait(0.3)
                   else
                     Atlas.UI.Console.error("Failed to use", "Treat", "on cell x" .. item2.x .. " y" .. item2.y)
                     Atlas.State.Trackers.lvlupnextwake = os.clock() + 300
-                    return
+                    return nil, "feed_failed"
                   end
+                elseif ctx and ctx.cancelled then
+                  return true, "cancelled"
                 else
-                  return true
+                  Atlas.State.Trackers.lvlupnextwake = os.clock() + 30
+                  return nil, "walk_failed"
                 end
               end
             end
-            return
+            if fedAny then
+              Atlas.State.Trackers.lvlupnextwake = nil
+            end
+            return nil, fedAny and "fed" or "noop"
           end
         else
           Atlas.UI.Controls.ToggleSwitch(Atlas.UI.Elements.toys.lvlup, false)
           if p2 then
             return 0
           else
-            return nil
+            return nil, "done"
           end
         end
       else
         Atlas.UI.Notify("Auto Level Up", "Invalid target level")
         Atlas.UI.Controls.ToggleSwitch(Atlas.UI.Elements.toys.lvlup, false)
-        return
+        return nil, "invalid"
       end
     end
   end)(v20, v21, v6)

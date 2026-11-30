@@ -243,7 +243,8 @@ return function(Atlas)
                 end
                 pcall(v7)
                 do
-                  local _pl = _RT.getUpvalue(Atlas.GameModules.CheckNearbyPlanters, 1)
+                  local _pl = (Atlas.Features and Atlas.Features.GetActivePlanters) and Atlas.Features.GetActivePlanters()
+                    or _RT.getUpvalue(Atlas.GameModules.CheckNearbyPlanters, 1)
                   v58 = table.pack(type(_pl) == "table" and _pl or {})
                 end
                 do local _i, _s, _c = ipairs(table.unpack(v58, 1, v58.n)); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end

@@ -2604,7 +2604,11 @@ return function(Atlas)
                   visible = v7.Option1
                 end
               end
-              Atlas.ClientStatCache(Atlas.Runtime.fireSignal, visible.MouseButton1Click)
+              if Atlas.Runtime.clickButton then
+                Atlas.Runtime.clickButton(visible, v7, 0.15)
+              else
+                Atlas.ClientStatCache(Atlas.Runtime.fireSignal, visible.MouseButton1Click)
+              end
               Atlas.Services.RunService.Heartbeat:Wait()
             else
               visible = Atlas.Player.LocalPlayer.PlayerGui.Camera.Controllers.NPC.IncrementDialogue

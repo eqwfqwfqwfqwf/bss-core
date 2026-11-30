@@ -615,7 +615,13 @@ function M.registerProgression(Atlas)
     elseif shopName == "RedHQ" then
       return beeCount >= 15 and gates.RedHQ == true
     elseif shopName == "GummyBearShop" then
-      local gooBadge = (stats and stats.Badges and stats.Badges.Goo) or 0
+      local gooBadge = (stats and type(stats.Badges) == "table" and tonumber(stats.Badges.Goo)) or 0
+      if Atlas.Modules and Atlas.Modules.Badges and type(Atlas.Modules.Badges.GetSetData) == "function" then
+        local okGoo, gooData = pcall(Atlas.ClientStatCache, Atlas.Modules.Badges.GetSetData, "Goo", stats)
+        if okGoo and type(gooData) == "table" and tonumber(gooData.LastTier) then
+          gooBadge = math.max(gooBadge, tonumber(gooData.LastTier))
+        end
+      end
       return beeCount >= 15 and gooBadge >= 2
     elseif shopName == "LavaShop" then
       return Atlas.Config.vars.movement == "Tween"
@@ -839,6 +845,9 @@ function M.registerProgression(Atlas)
       end
       refreshGates(stats)
       task.wait(0.3)
+      if eggType ~= "Treat" and Atlas.Features and type(Atlas.Features.DismissBeePopUp) == "function" then
+        pcall(Atlas.Features.DismissBeePopUp, 0.35)
+      end
       return true
     end
     Atlas.UI.Console.error("Auto Progression: Failed to use", eggType, "on cell x" .. x .. " y" .. y)
@@ -1182,10 +1191,18 @@ function M.registerProgression(Atlas)
                 end
                 if presentBtn then
                   Atlas.UI.Console.status(nil, "Auto Progression: Giving Present to", npcName)
-                  Atlas.ClientStatCache(Atlas.Runtime.fireSignal, presentBtn.MouseButton1Click)
+                  if Atlas.Runtime.clickButton then
+                    Atlas.Runtime.clickButton(presentBtn, optionFrame, 0.15)
+                  else
+                    Atlas.ClientStatCache(Atlas.Runtime.fireSignal, presentBtn.MouseButton1Click)
+                  end
                   gavePresent = true
                 elseif cancelBtn then
-                  Atlas.ClientStatCache(Atlas.Runtime.fireSignal, cancelBtn.MouseButton1Click)
+                  if Atlas.Runtime.clickButton then
+                    Atlas.Runtime.clickButton(cancelBtn, optionFrame, 0.15)
+                  else
+                    Atlas.ClientStatCache(Atlas.Runtime.fireSignal, cancelBtn.MouseButton1Click)
+                  end
                   break
                 else
                   break
@@ -2214,6 +2231,18 @@ function M.registerBadges(Atlas)
     "Master",
     "Grandmaster",
   }
+  local function isBadgeFieldBlockedByBoss(fieldName)
+    if fieldName == "Coconut Field" and Atlas.Features and type(Atlas.Features.IsMonsterReady) == "function" and Atlas.Features.IsMonsterReady("CoconutCrab") then
+      return true
+    end
+    if fieldName == "Stump Field" and Atlas.Features and type(Atlas.Features.IsMonsterReady) == "function" and Atlas.Features.IsMonsterReady("StumpSnail") then
+      return true
+    end
+    if fieldName == "Mountain Top Field" and Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.mondo then
+      return true
+    end
+    return false
+  end
   v7 = (function(_u1_1, _c1_2)
     return function(ctx, p2)
       local v1, k, v3, v4, v5, v6, v7, v13, v14, v15, v16
@@ -2233,12 +2262,16 @@ function M.registerBadges(Atlas)
                   table.insert(_forStack, _prepGenIter(k, v3, v4))
                   _pc = 193
                 else
-                  v5 = string.gsub(string.gsub(string.gsub(k, " Field", ""), " Patch", ""), " Forest", "")
-                  v6 = Atlas.ClientStatCache(Atlas.Modules.Badges.GetSetData, v5, p2)
-                  if v6 then
-                    _pc = 146
+                  if isBadgeFieldBlockedByBoss(k) then
+                    _pc = 193
                   else
-                    _pc = 144
+                    v5 = string.gsub(string.gsub(string.gsub(k, " Field", ""), " Patch", ""), " Forest", "")
+                    v6 = Atlas.ClientStatCache(Atlas.Modules.Badges.GetSetData, v5, p2)
+                    if v6 then
+                      _pc = 146
+                    else
+                      _pc = 144
+                    end
                   end
                 end
               else
@@ -2476,6 +2509,9 @@ function M.registerBadges(Atlas)
     return function(p1)
       local v1, v2, v4, v11
       v4 = v11
+      if _u1_1[1][_u1_1[2]] and isBadgeFieldBlockedByBoss(_u1_1[1][_u1_1[2]].field) then
+        _u1_1[1][_u1_1[2]] = nil
+      end
       if _u1_1[1][_u1_1[2]] then
         v4 = nil
         if 0.25 < os.clock() - _u1_1[1][_u1_1[2]].time then

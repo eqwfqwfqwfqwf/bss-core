@@ -422,7 +422,8 @@ return function(Atlas)
                 v19 = p2.fields
                 k2 = p2.planters
                 v21 = p2.nectars
-                v9 = Atlas.Runtime.getUpvalue(Atlas.GameModules.CheckNearbyPlanters, 1)
+                v9 = (Atlas.Features and Atlas.Features.GetActivePlanters) and Atlas.Features.GetActivePlanters()
+                  or Atlas.Runtime.getUpvalue(Atlas.GameModules.CheckNearbyPlanters, 1)
                 for v8, v9 in ipairs(type(v9) == "table" and v9 or {}) do
                   if v9.IsMine then
                     now = Atlas.Movement.RawHelper(v9.Pos)
@@ -1151,7 +1152,8 @@ return function(Atlas)
                   else
                     if _pc <= 227 then
                       table.remove(_forStack)
-                      v8 = Atlas.Runtime.getUpvalue(Atlas.GameModules.CheckNearbyPlanters, 1)
+                      v8 = (Atlas.Features and Atlas.Features.GetActivePlanters) and Atlas.Features.GetActivePlanters()
+                        or Atlas.Runtime.getUpvalue(Atlas.GameModules.CheckNearbyPlanters, 1)
                       do local _i, _s, _c = ipairs(type(v8) == "table" and v8 or {}); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
                       _pc = 284
                     else
@@ -2935,7 +2937,8 @@ return function(Atlas)
       Atlas.State.Gates.honey_earned = v4 - v30.honey_values["0"]
       Atlas.State.Gates.honey_average = i2 / v18 * 3600
       v26 = {}
-      v5 = Atlas.Runtime.getUpvalue(Atlas.GameModules.CheckNearbyPlanters, 1)
+      v5 = (Atlas.Features and Atlas.Features.GetActivePlanters) and Atlas.Features.GetActivePlanters()
+        or Atlas.Runtime.getUpvalue(Atlas.GameModules.CheckNearbyPlanters, 1)
       for v4, v5 in ipairs(type(v5) == "table" and v5 or {}) do
         if v5.IsMine then
           i, item = Atlas.Movement.RawHelper(v5.Pos)

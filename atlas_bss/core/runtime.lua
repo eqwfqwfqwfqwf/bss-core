@@ -92,6 +92,11 @@ function Runtime.getUpvalue(fn, idx)
   return nil
 end
 
+function Runtime.hasGetUpvalue()
+  return (type(debug) == "table" and type(debug.getupvalue) == "function")
+    or type(getupvalue) == "function"
+end
+
 function Runtime.isFunctionHooked(Atlas, fn)
   if type(isfunctionhooked) == "function" then
     local ok, res = pcall(isfunctionhooked, fn)
@@ -150,6 +155,210 @@ function Runtime.fireSignal(sig, ...)
     end
   end
   return fired
+end
+
+function Runtime.clickButton(btn, containerToClose, waitSec)
+  if btn == nil then
+    return false
+  end
+
+  local function isClosed()
+    if containerToClose == nil then
+      return false
+    end
+    local ok, closed = pcall(function()
+      return containerToClose.Parent == nil or containerToClose.Visible == false
+    end)
+    return ok and closed == true
+  end
+
+  local function waitClosed(maxWait)
+    if containerToClose == nil then
+      return false
+    end
+    if isClosed() then
+      return true
+    end
+    local limit = tonumber(maxWait) or 0.2
+    local deadline = os.clock() + limit
+    while os.clock() < deadline do
+      task.wait(0.05)
+      if isClosed() then
+        return true
+      end
+    end
+    return isClosed()
+  end
+
+  local function getSignal(name)
+    local okS, sig = pcall(function()
+      return btn[name]
+    end)
+    if not okS or sig == nil then
+      return nil
+    end
+    if type(typeof) == "function" then
+      local okT, t = pcall(typeof, sig)
+      if okT and t == "RBXScriptSignal" then
+        return sig
+      end
+    end
+    if type(sig) == "table" and rawget(sig, "_props") == nil and rawget(sig, "_children") == nil and type(sig.Connect) == "function" then
+      return sig
+    end
+    return nil
+  end
+
+  local function fireOneSignal(sig)
+    if sig == nil then
+      return false
+    end
+    local fired = false
+    if type(firesignal) == "function" then
+      local okF = pcall(firesignal, sig)
+      if okF then
+        fired = true
+        if isClosed() then
+          return true
+        end
+        if containerToClose == nil then
+          return true
+        end
+        if waitClosed(0.05) then
+          return true
+        end
+      end
+    end
+    local conns = Runtime.getConnections(sig)
+    for _, c in ipairs(conns) do
+      if type(c) == "table" or type(c) == "userdata" then
+        local okAct, connActive = pcall(function()
+          return c.Connected
+        end)
+        if not (okAct and connActive == false) then
+          local okFire = false
+          if type(c.Fire) == "function" then
+            okFire = pcall(c.Fire, c)
+            if okFire then
+              fired = true
+            end
+            if isClosed() then
+              return true
+            end
+          end
+          if (not okFire or (containerToClose ~= nil and not isClosed())) and type(c.Function) == "function" then
+            local okFn = pcall(c.Function)
+            if okFn then
+              fired = true
+            end
+            if isClosed() then
+              return true
+            end
+          end
+        end
+      end
+    end
+    return fired
+  end
+
+  -- Phase 1: Roblox button signals (MouseButton1Click, Activated, TouchTap, Down/Up)
+  local clickSig = getSignal("MouseButton1Click")
+  if clickSig then
+    local f = fireOneSignal(clickSig)
+    if isClosed() or (containerToClose == nil and f) then
+      return true
+    end
+  end
+
+  local actSig = getSignal("Activated")
+  if actSig then
+    local f = fireOneSignal(actSig)
+    if isClosed() or (containerToClose == nil and f) then
+      return true
+    end
+  end
+
+  local tapSig = getSignal("TouchTap")
+  if tapSig then
+    local f = fireOneSignal(tapSig)
+    if isClosed() or (containerToClose == nil and f) then
+      return true
+    end
+  end
+
+  local downSig = getSignal("MouseButton1Down")
+  local upSig = getSignal("MouseButton1Up")
+  if downSig or upSig then
+    local f1 = downSig and fireOneSignal(downSig) or false
+    local f2 = upSig and fireOneSignal(upSig) or false
+    if isClosed() or (containerToClose == nil and (f1 or f2)) then
+      return true
+    end
+  end
+
+  if containerToClose ~= nil and waitClosed(math.min(tonumber(waitSec) or 0.25, 0.15)) then
+    return true
+  end
+
+  -- Phase 2: Engine-native VirtualInputManager mouse/tap click with GuiInset
+  local okVim, vim = pcall(function()
+    return game:GetService("VirtualInputManager")
+  end)
+  local okGuiSvc, guiSvc = pcall(function()
+    return game:GetService("GuiService")
+  end)
+  if okVim and vim and type(vim.SendMouseButtonEvent) == "function" then
+    local okPos, pos = pcall(function()
+      return btn.AbsolutePosition
+    end)
+    local okSz, size = pcall(function()
+      return btn.AbsoluteSize
+    end)
+    if okPos and okSz and pos and size and type(pos.X) == "number" and type(pos.Y) == "number" and type(size.X) == "number" and type(size.Y) == "number" and size.X > 0 and size.Y > 0 then
+      local insetX, insetY = 0, 0
+      if okGuiSvc and guiSvc and type(guiSvc.GetGuiInset) == "function" then
+        local okIn, topLeft = pcall(guiSvc.GetGuiInset, guiSvc)
+        if okIn and topLeft and type(topLeft.X) == "number" and type(topLeft.Y) == "number" then
+          insetX, insetY = topLeft.X, topLeft.Y
+        end
+      end
+      local cx = math.floor(pos.X + size.X * 0.5 + insetX)
+      local cy = math.floor(pos.Y + size.Y * 0.5 + insetY)
+      pcall(vim.SendMouseButtonEvent, vim, cx, cy, 0, true, game, 1)
+      task.wait(0.05)
+      pcall(vim.SendMouseButtonEvent, vim, cx, cy, 0, false, game, 1)
+      if containerToClose == nil then
+        return true
+      end
+      if waitClosed(0.15) then
+        return true
+      end
+    end
+  end
+
+  -- Phase 3: Engine-native GuiService.SelectedObject + Return key
+  if okGuiSvc and guiSvc and okVim and vim and type(vim.SendKeyEvent) == "function" and Enum and Enum.KeyCode and Enum.KeyCode.Return then
+    local okPrev, prevSel = pcall(function()
+      return guiSvc.SelectedObject
+    end)
+    pcall(function()
+      guiSvc.SelectedObject = btn
+    end)
+    pcall(vim.SendKeyEvent, vim, true, Enum.KeyCode.Return, false, game)
+    task.wait(0.05)
+    pcall(vim.SendKeyEvent, vim, false, Enum.KeyCode.Return, false, game)
+    pcall(function()
+      guiSvc.SelectedObject = okPrev and prevSel or nil
+    end)
+    if containerToClose == nil then
+      return true
+    end
+    if waitClosed(tonumber(waitSec) or 0.2) then
+      return true
+    end
+  end
+
+  return isClosed()
 end
 
 local function createAtlasContext()

@@ -2241,7 +2241,7 @@ function M.registerToysAndShrine(Atlas)
                     _pc = 186
                   end
                 else
-                  v7 = not p1.Eggs.Gumdrops
+                  v7 = (tonumber(p1.Eggs and p1.Eggs.Gumdrops) or 0) <= 0
                   _pc = 214
                 end
               end
@@ -2852,7 +2852,7 @@ function M.registerToysAndShrine(Atlas)
                     end
                   else
                     v7 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get)
-                    if (p1 ~= "Glue Dispenser" or v7.Eggs.Gumdrops) and (p1 ~= "Sticker Printer" or _c1_4(v7)) then
+                    if (p1 ~= "Glue Dispenser" or (tonumber(v7.Eggs and v7.Eggs.Gumdrops) or 0) > 0) and (p1 ~= "Sticker Printer" or _c1_4(v7)) then
                       _pc_3 = 233
                     else
                       _pc_3 = 27

@@ -136,8 +136,8 @@ return function(Atlas)
       BlueTicket = { "Tabby", "Photon", "Cobalt", "Festive", "Crimson" },
       RedTicket = { "Tabby", "Photon", "Crimson", "Festive", "Cobalt" },
       Resource = { "Vicious", "Gummy" },
-      BlueStarTreat = { "Tabby", "Vicious", "Gummy", "Photon", "Cobalt", "Festive", "Crimson" },
-      RedStarTreat = { "Tabby", "Vicious", "Gummy", "Photon", "Crimson", "Festive", "Cobalt" },
+      BlueStarTreat = { "Tabby", "Vicious", "Gummy", "Photon", "Cobalt", "Festive", "Crimson", "Puppy" },
+      RedStarTreat = { "Tabby", "Vicious", "Gummy", "Photon", "Crimson", "Festive", "Cobalt", "Puppy" },
     },
 
     MaskPreference = {

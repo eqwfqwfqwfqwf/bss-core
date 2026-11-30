@@ -3625,6 +3625,10 @@ function M.registerAntChallenge(Atlas)
                 return true
               end
             else
+              if not ctx.cancelled then
+                _u1_1[1][_u1_1[2]] = os.clock() + 30
+                return
+              end
               return true
             end
           else
@@ -3684,9 +3688,17 @@ function M.registerStumpSnail(Atlas)
           if Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= "Stump Field" then
             if (Atlas.Config.vars.movement ~= "Tween" or Atlas.Movement.TweenTo(ctx, Atlas.State.CurrentFieldPos)) and (Atlas.Config.vars.movement ~= "Walk" or Atlas.Movement.FindPath(ctx, Atlas.State.CurrentFieldPos, "Stump Field")) then
               if Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= "Stump Field" then
+                if not ctx.cancelled then
+                  _u1_2[1][_u1_2[2]] = os.clock() + 30
+                  return
+                end
                 return true
               end
             else
+              if not ctx.cancelled then
+                _u1_2[1][_u1_2[2]] = os.clock() + 30
+                return
+              end
               return true
             end
           end

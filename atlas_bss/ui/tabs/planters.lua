@@ -88,7 +88,8 @@ return function(Atlas)
               end
             else
               do
-                local _pl = Atlas.Runtime.getUpvalue(Atlas.GameModules.CheckNearbyPlanters, 1)
+                local _pl = (Atlas.Features and Atlas.Features.GetActivePlanters) and Atlas.Features.GetActivePlanters()
+                  or Atlas.Runtime.getUpvalue(Atlas.GameModules.CheckNearbyPlanters, 1)
                 v2, v3, v4 = ipairs(type(_pl) == "table" and _pl or {})
               end
               v11 = 1
