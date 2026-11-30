@@ -550,6 +550,8 @@ local function buildProtocolAutoSection()
     return ok and ch or nil
   end
 
+  addCandidateScript(findChildSafe(ReplicatedStorage, "HoneycombTools"), true)
+  addCandidateScript(findChildSafe(ReplicatedStorage, "HoneycombFileTools"), true)
   addCandidateScript(findChildSafe(bqMenus, "BeequipInspector"), true)
   addCandidateScript(findChildSafe(rsGui, "BQInspector"), true)
   addCandidateScript(findChildSafe(bqMenus, "BeequipRow"), true)
@@ -571,7 +573,7 @@ local function buildProtocolAutoSection()
     local okCh, rsCh = pcall(function() return ReplicatedStorage:GetChildren() end)
     if okCh and type(rsCh) == "table" then
       for _, ch in ipairs(rsCh) do
-        if isScriptObj(ch) and nameMatchesHints(ch.Name, { "beequip", "bq", "hive" }) then
+        if isScriptObj(ch) and nameMatchesHints(ch.Name, { "beequip", "bq", "hive", "honeycomb", "wax" }) then
           addCandidateScript(ch, false)
         end
       end
@@ -902,7 +904,7 @@ local function buildProtocolAutoSection()
   local decWindowsCount = 0
   if apis.decompile then
     local MAX_DEC_LINES = 900
-    local HIGH_PATS = { "BeequipEvent", "ClientCall", "FireServer", "InvokeServer", "BeequipCommand" }
+    local HIGH_PATS = { "BeequipEvent", "ClientCall", "FireServer", "InvokeServer", "BeequipCommand", "BuildBeequipEquipEditor" }
     local PASS2_PATS = { "Equip", "Unequip", "Discard", "MoveToCase", "MoveToStorage", "MoveBeequip", "Organize", "ApplyWax", "Inbox" }
     local PASS2_SKIP_SCRIPTS = {
       "BeequipTypes", "BeequipTypeDefs", "GuiBadgeTile", "StickerTile",
@@ -991,7 +993,9 @@ local function buildProtocolAutoSection()
       if srcLines then
         local intervals = {}
         for idx, ln in ipairs(srcLines) do
-          if matchAnyPat(ln, HIGH_PATS) then
+          if string.find(ln, "BuildBeequipEquipEditor", 1, true) then
+            table.insert(intervals, { s = math.max(1, idx - 4), e = math.min(#srcLines, idx + 45) })
+          elseif matchAnyPat(ln, HIGH_PATS) then
             table.insert(intervals, { s = math.max(1, idx - 8), e = math.min(#srcLines, idx + 20) })
           end
         end
