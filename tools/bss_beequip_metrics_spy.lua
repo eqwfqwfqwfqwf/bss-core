@@ -35,8 +35,35 @@ local dumpCache = ""
 local spyEntries = {}
 local MAX_SPY_ENTRIES = 40
 local hookMode = "none"
+local autoHits = 0
 local saveGen = 0
 local inHook = false
+
+local function pickFn(...)
+  for idx = 1, select("#", ...) do
+    local candidate = select(idx, ...)
+    if type(candidate) == "function" then
+      return candidate
+    end
+  end
+  return nil
+end
+
+local function getExecApis()
+  local dbg = type(debug) == "table" and debug or nil
+  return {
+    getconstants = pickFn(getconstants, dbg and dbg.getconstants),
+    getprotos = pickFn(getprotos, dbg and dbg.getprotos),
+    getupvalues = pickFn(getupvalues, dbg and dbg.getupvalues),
+    getupvalue = pickFn(getupvalue, dbg and dbg.getupvalue),
+    getscriptbytecode = pickFn(getscriptbytecode, dumpstring),
+    getscriptclosure = pickFn(getscriptclosure),
+    iscclosure = pickFn(iscclosure),
+    getfenv = pickFn(getfenv),
+    getgc = pickFn(getgc),
+    decompile = pickFn(decompile),
+  }
+end
 
 local WATCH_EXACT = {
   ItemPackageEvent = true,
@@ -356,15 +383,25 @@ local function buildEnvSection()
     tostring(touch), tostring(kbd), tostring(mouse), vp and (fmtNum(vp.X) .. "x" .. fmtNum(vp.Y)) or "?"))
 
   local caps = {}
+  local dbg = type(debug) == "table" and debug or nil
   local capChecks = {
     { "hookmetamethod", hookmetamethod },
     { "getnamecallmethod", getnamecallmethod },
     { "newcclosure", newcclosure },
     { "hookfunction", hookfunction },
-    { "debug.getupvalue", type(debug) == "table" and debug.getupvalue or nil },
+    { "debug.getupvalue", dbg and dbg.getupvalue or nil },
     { "getupvalue", getupvalue },
+    { "getupvalues", getupvalues },
+    { "debug.getupvalues", dbg and dbg.getupvalues or nil },
     { "getconstants", getconstants },
+    { "debug.getconstants", dbg and dbg.getconstants or nil },
+    { "getprotos", getprotos },
+    { "debug.getprotos", dbg and dbg.getprotos or nil },
     { "getgc", getgc },
+    { "iscclosure", iscclosure },
+    { "getscriptbytecode", getscriptbytecode },
+    { "getscriptclosure", getscriptclosure },
+    { "getfenv", getfenv },
     { "firesignal", firesignal },
     { "fireclickdetector", fireclickdetector },
     { "getconnections", getconnections },
@@ -396,6 +433,575 @@ local function buildEnvSection()
     end
     table.insert(lines, "CoreStats = " .. table.concat(parts, " "))
   end
+  return table.concat(lines, "\n")
+end
+
+local function buildProtocolAutoSection()
+  autoHits = 0
+  local apis = getExecApis()
+  local lines = { "=== [BEEQUIP_PROTOCOL_AUTO] ===" }
+
+  local candList = {}
+  local candSeen = {}
+  local requireSafeSet = {}
+
+  local function getNameSafe(inst)
+    local ok, full = pcall(function() return inst:GetFullName() end)
+    return ok and tostring(full) or tostring(inst)
+  end
+
+  local function isScriptObj(inst)
+    if not isInstanceLike(inst) then return false end
+    local ok, res = pcall(function()
+      return inst:IsA("ModuleScript") or inst:IsA("LocalScript")
+    end)
+    if ok and res then return true end
+    local okC, cls = pcall(function() return inst.ClassName end)
+    return okC and (cls == "ModuleScript" or cls == "LocalScript")
+  end
+
+  local function isModuleObj(inst)
+    if not isInstanceLike(inst) then return false end
+    local ok, res = pcall(function() return inst:IsA("ModuleScript") end)
+    if ok then return res == true end
+    local okC, cls = pcall(function() return inst.ClassName end)
+    return okC and cls == "ModuleScript"
+  end
+
+  local function addCandidateScript(inst, markRequireSafe)
+    if not isScriptObj(inst) then return false end
+    if markRequireSafe and isModuleObj(inst) then
+      requireSafeSet[inst] = true
+    end
+    if candSeen[inst] then return false end
+    candSeen[inst] = true
+    table.insert(candList, inst)
+    return true
+  end
+
+  local function nameMatchesHints(str, hints)
+    if type(str) ~= "string" then return false end
+    local low = string.lower(str)
+    for _, h in ipairs(hints) do
+      if string.find(low, h, 1, true) then
+        return true
+      end
+    end
+    return false
+  end
+
+  local function getDescendantsSafe(container)
+    if not container then return {} end
+    local ok, descs = pcall(function() return container:GetDescendants() end)
+    if ok and type(descs) == "table" then
+      return descs
+    end
+    local out = {}
+    local function walk(node)
+      local okCh, chs = pcall(function() return node:GetChildren() end)
+      if okCh and type(chs) == "table" then
+        for _, ch in ipairs(chs) do
+          table.insert(out, ch)
+          walk(ch)
+        end
+      end
+    end
+    walk(container)
+    return out
+  end
+
+  local function collectFiltered(container, hints, checkParent, markRequireSafe)
+    if not container then return end
+    for _, desc in ipairs(getDescendantsSafe(container)) do
+      if isScriptObj(desc) then
+        if not hints then
+          addCandidateScript(desc, markRequireSafe)
+        else
+          local okN, nm = pcall(function() return desc.Name end)
+          local okP, pnm = pcall(function() return desc.Parent and desc.Parent.Name end)
+          if (okN and nameMatchesHints(nm, hints)) or (checkParent and okP and nameMatchesHints(pnm, hints)) then
+            addCandidateScript(desc, markRequireSafe)
+          end
+        end
+      end
+    end
+  end
+
+  -- Layer A: Candidate scripts in ReplicatedStorage & LocalPlayer
+  local bqFolder = ReplicatedStorage and ReplicatedStorage:FindFirstChild("Beequips")
+  local rsGui = ReplicatedStorage and ReplicatedStorage:FindFirstChild("Gui")
+  local bqMenus = rsGui and rsGui:FindFirstChild("BeequipMenus")
+  collectFiltered(bqFolder, nil, false, true)
+  collectFiltered(bqMenus, nil, false, true)
+  collectFiltered(rsGui, { "beequip", "bq", "hive", "tile", "equip", "case", "storage", "wax" }, false, false)
+
+  if ReplicatedStorage then
+    local okCh, rsCh = pcall(function() return ReplicatedStorage:GetChildren() end)
+    if okCh and type(rsCh) == "table" then
+      for _, ch in ipairs(rsCh) do
+        if isScriptObj(ch) and nameMatchesHints(ch.Name, { "beequip", "bq", "hive" }) then
+          addCandidateScript(ch, false)
+        end
+      end
+    end
+    for _, subName in ipairs({ "Activatables", "ClientEvents", "ShopTools" }) do
+      collectFiltered(ReplicatedStorage:FindFirstChild(subName), { "beequip", "bq", "hive" }, true, false)
+    end
+  end
+  if LocalPlayer then
+    collectFiltered(LocalPlayer:FindFirstChild("PlayerScripts"), { "beequip", "bq", "hive", "case", "storage" }, true, false)
+    collectFiltered(LocalPlayer:FindFirstChild("PlayerGui"), { "beequip", "bq", "hive", "case", "storage" }, true, false)
+  end
+
+  -- Layer B: Safe module exports + Closure/Proto/GC constant introspection
+  local seedFuncs = {}
+  local exportLines = {}
+  for _, inst in ipairs(candList) do
+    local full = getNameSafe(inst)
+    if requireSafeSet[inst] then
+      local okReq, mod = pcall(require, inst)
+      if okReq and type(mod) == "table" then
+        local expKeys = {}
+        for k, v in pairs(mod) do
+          table.insert(expKeys, { k = tostring(k), t = typeOf(v), val = v })
+        end
+        table.sort(expKeys, function(a, b) return a.k < b.k end)
+        local keyLabels = {}
+        for idx = 1, math.min(#expKeys, 60) do
+          local item = expKeys[idx]
+          table.insert(keyLabels, item.k .. "(" .. item.t .. ")")
+          if type(item.val) == "function" then
+            table.insert(seedFuncs, { fn = item.val, tag = full .. "." .. item.k })
+          elseif type(item.val) == "table" then
+            for k2, v2 in pairs(item.val) do
+              if type(v2) == "function" then
+                table.insert(seedFuncs, { fn = v2, tag = full .. "." .. item.k .. "." .. tostring(k2) })
+              end
+            end
+          end
+        end
+        if #expKeys > 60 then
+          table.insert(keyLabels, string.format("...+%d more", #expKeys - 60))
+        end
+        table.insert(exportLines, string.format("  %s -> {%s}", full, table.concat(keyLabels, ", ")))
+      elseif okReq and type(mod) == "function" then
+        table.insert(exportLines, string.format("  %s -> <function>", full))
+        table.insert(seedFuncs, { fn = mod, tag = full })
+      else
+        table.insert(exportLines, string.format("  %s -> require failed/other (%s)", full, clampStr(tostring(mod), 80)))
+      end
+    elseif apis.getscriptclosure then
+      local okSC, scFn = pcall(apis.getscriptclosure, inst)
+      if okSC and type(scFn) == "function" then
+        table.insert(seedFuncs, { fn = scFn, tag = full .. ":closure" })
+      end
+    end
+  end
+
+  local protoHitLines = {}
+  local protoHitsCount = 0
+  local MAX_PROTO_HITS = 50
+  local visitedFns = {}
+
+  local function isLuaClosure(fn)
+    if type(fn) ~= "function" then return false end
+    if apis.iscclosure then
+      local okC, isC = pcall(apis.iscclosure, fn)
+      if okC and isC then return false end
+    end
+    if type(debug) == "table" and type(debug.info) == "function" then
+      local okS, s = pcall(debug.info, fn, "s")
+      if okS and s == "[C]" then return false end
+    end
+    return true
+  end
+
+  local function summarizeUpvalues(fn)
+    local items = {}
+    if apis.getupvalues then
+      local okU, uvs = pcall(apis.getupvalues, fn)
+      if okU and type(uvs) == "table" then
+        local keys = {}
+        for k in pairs(uvs) do table.insert(keys, k) end
+        table.sort(keys, function(a, b)
+          if type(a) == "number" and type(b) == "number" then return a < b end
+          return tostring(a) < tostring(b)
+        end)
+        for idx = 1, math.min(#keys, 12) do
+          local k = keys[idx]
+          local v = uvs[k]
+          local desc
+          if isInstanceLike(v) then
+            desc = serialize(v)
+          elseif type(v) == "table" then
+            local tk = {}
+            local c = 0
+            for subk in pairs(v) do
+              c += 1
+              if c <= 6 then table.insert(tk, tostring(subk)) end
+            end
+            table.sort(tk)
+            desc = "table(" .. table.concat(tk, ",") .. (c > 6 and ",..." or "") .. ")"
+          elseif type(v) == "string" then
+            desc = string.format("%q", clampStr(v, 48))
+          else
+            desc = clampStr(tostring(v), 48)
+          end
+          table.insert(items, tostring(k) .. "=" .. desc)
+        end
+      end
+    elseif apis.getupvalue then
+      for i = 1, 12 do
+        local okU, v = pcall(apis.getupvalue, fn, i)
+        if not okU then break end
+        if v ~= nil then
+          table.insert(items, tostring(i) .. "=" .. (isInstanceLike(v) and serialize(v) or clampStr(tostring(v), 48)))
+        end
+      end
+    end
+    return #items > 0 and table.concat(items, "; ") or "none"
+  end
+
+  local ACTION_TOKENS = {
+    Equip = true, Unequip = true, Discard = true, Move = true, Swap = true,
+    Case = true, Storage = true, Hive = true, HiveCell = true, Cell = true,
+    Apply = true, Wax = true, BeequipID = true, IDs = true, Slot = true,
+    EquipBeequip = true, UnequipBeequip = true, MoveToCase = true, MoveToStorage = true,
+  }
+
+  local function classifyConstants(consts, srcOrTag)
+    local hasBeequipEvent = false
+    local hasFireOrInvoke = false
+    local hasAnyBeequipStr = false
+    local hasActionOrField = false
+    local ordered = {}
+
+    local idxKeys = {}
+    for k in pairs(consts) do table.insert(idxKeys, k) end
+    table.sort(idxKeys, function(a, b)
+      if type(a) == "number" and type(b) == "number" then return a < b end
+      return tostring(a) < tostring(b)
+    end)
+
+    for i = 1, math.min(#idxKeys, 120) do
+      local k = idxKeys[i]
+      local v = consts[k]
+      if type(v) == "string" then
+        if string.find(v, "BeequipEvent", 1, true) then
+          hasBeequipEvent = true
+        end
+        if v == "FireServer" or v == "InvokeServer" or string.find(v, "FireServer", 1, true) or string.find(v, "InvokeServer", 1, true) then
+          hasFireOrInvoke = true
+        end
+        local low = string.lower(v)
+        if string.find(low, "beequip", 1, true) then
+          hasAnyBeequipStr = true
+        end
+        if ACTION_TOKENS[v] then
+          hasActionOrField = true
+        else
+          for tok in pairs(ACTION_TOKENS) do
+            if #tok >= 4 and string.find(v, tok, 1, true) then
+              hasActionOrField = true
+              break
+            end
+          end
+        end
+      end
+      if #ordered < 60 then
+        local valStr = (type(v) == "string") and string.format("%q", clampStr(v, 80)) or clampStr(tostring(v), 48)
+        table.insert(ordered, "[" .. tostring(k) .. "]=" .. valStr)
+      end
+    end
+
+    if #idxKeys > 60 then
+      table.insert(ordered, string.format("...+%d more", #idxKeys - 60))
+    end
+
+    local matched = hasBeequipEvent or (hasFireOrInvoke and hasAnyBeequipStr)
+    if not matched then
+      local scopeLow = string.lower(tostring(srcOrTag or ""))
+      if (string.find(scopeLow, "beequip", 1, true) or string.find(scopeLow, "bq", 1, true))
+        and (hasFireOrInvoke or hasActionOrField) then
+        matched = true
+      end
+    end
+    return matched, ordered, hasFireOrInvoke
+  end
+
+  local function hasBeequipUpvalue(fn)
+    local function isBqVal(v)
+      if type(v) == "string" then
+        return string.find(string.lower(v), "beequip", 1, true) ~= nil
+      elseif isInstanceLike(v) then
+        local okN, nm = pcall(function() return v.Name end)
+        return okN and type(nm) == "string" and string.find(string.lower(nm), "beequip", 1, true) ~= nil
+      end
+      return false
+    end
+    if apis.getupvalues then
+      local okU, uvs = pcall(apis.getupvalues, fn)
+      if okU and type(uvs) == "table" then
+        for _, v in pairs(uvs) do
+          if isBqVal(v) then return true end
+        end
+      end
+    elseif apis.getupvalue then
+      for i = 1, 12 do
+        local okU, v = pcall(apis.getupvalue, fn, i)
+        if not okU then break end
+        if isBqVal(v) then return true end
+      end
+    end
+    return false
+  end
+
+  local function inspectClosure(fn, tag, depth, recurseProtos)
+    if protoHitsCount >= MAX_PROTO_HITS then return end
+    if visitedFns[fn] or not isLuaClosure(fn) then return end
+    visitedFns[fn] = true
+
+    local srcStr, lineStr, nameStr = "?", "?", "?"
+    if type(debug) == "table" and type(debug.info) == "function" then
+      local okI, s, l, n = pcall(debug.info, fn, "sln")
+      if okI and s then
+        srcStr = tostring(s)
+        lineStr = tostring(l or "?")
+        nameStr = tostring(n or "?")
+      end
+    end
+    local envScript = nil
+    if apis.getfenv then
+      local okE, env = pcall(apis.getfenv, fn)
+      if okE and type(env) == "table" and isInstanceLike(env.script) then
+        envScript = env.script
+      end
+    end
+    local envScriptName = envScript and getNameSafe(envScript) or ""
+    local scopeHint = tostring(tag) .. " " .. srcStr .. " " .. envScriptName
+    local scopeLow = string.lower(scopeHint)
+    local inBeequipScope = string.find(scopeLow, "beequip", 1, true) ~= nil or string.find(scopeLow, "bq", 1, true) ~= nil
+
+    local matched = false
+    if apis.getconstants then
+      local okC, consts = pcall(apis.getconstants, fn)
+      if okC and type(consts) == "table" then
+        local ordered, hasFireOrInvoke
+        matched, ordered, hasFireOrInvoke = classifyConstants(consts, scopeHint)
+        if not matched and hasFireOrInvoke and hasBeequipUpvalue(fn) then
+          matched = true
+        end
+        if matched and protoHitsCount < MAX_PROTO_HITS then
+          protoHitsCount += 1
+          autoHits += 1
+          if envScript then
+            addCandidateScript(envScript, false)
+          end
+          table.insert(protoHitLines, string.format("  [HIT #%02d] tag=%s src=%s:%s fn=%s script=%s",
+            protoHitsCount, tostring(tag), srcStr, lineStr, nameStr, envScriptName ~= "" and envScriptName or "-"))
+          table.insert(protoHitLines, "    consts: " .. (#ordered > 0 and table.concat(ordered, ", ") or "(empty)"))
+          table.insert(protoHitLines, "    upvalues: " .. summarizeUpvalues(fn))
+        end
+      end
+    end
+
+    if (recurseProtos or matched or inBeequipScope) and depth < 4 and apis.getprotos then
+      local okP, protos = pcall(apis.getprotos, fn)
+      if okP and type(protos) == "table" then
+        for idx, p in ipairs(protos) do
+          if protoHitsCount >= MAX_PROTO_HITS then break end
+          inspectClosure(p, tostring(tag) .. ">p" .. tostring(idx), depth + 1, true)
+        end
+      end
+    end
+  end
+
+  if apis.getconstants then
+    for _, item in ipairs(seedFuncs) do
+      if protoHitsCount >= MAX_PROTO_HITS then break end
+      inspectClosure(item.fn, item.tag, 0, true)
+    end
+    if apis.getgc then
+      local okG, gcList = pcall(apis.getgc)
+      if okG and type(gcList) == "table" then
+        local t0 = os.clock()
+        local checked = 0
+        for _, obj in ipairs(gcList) do
+          if protoHitsCount >= MAX_PROTO_HITS or checked >= 15000 then break end
+          if (checked % 500 == 0) and (os.clock() - t0 > 2.5) then break end
+          if type(obj) == "function" then
+            checked += 1
+            inspectClosure(obj, "gc", 0, false)
+          end
+        end
+      end
+    end
+  end
+
+  -- Layer C: Multi-line context decompile scan (uses expanded candList including GC discoveries)
+  local decLines = {}
+  local decWindowsCount = 0
+  if apis.decompile then
+    local MAX_DEC_LINES = 280
+    local HIGH_PATS = { "BeequipEvent", "FireServer", "InvokeServer" }
+    local LOW_PATS = { "Equip", "Unequip", "Discard", "HiveCell", "BeequipID", "Case", "Storage", "ApplyWax", "Wax" }
+    local function matchAnyPat(ln, pats)
+      for _, p in ipairs(pats) do
+        if string.find(ln, p, 1, true) then return true end
+      end
+      return false
+    end
+
+    for _, scr in ipairs(candList) do
+      if #decLines >= MAX_DEC_LINES then break end
+      local okD, src = pcall(apis.decompile, scr)
+      if okD and type(src) == "string" and #src > 0 then
+        local srcLines = {}
+        for ln in string.gmatch(src .. "\n", "(.-)\r?\n") do
+          table.insert(srcLines, ln)
+        end
+        if #srcLines > 0 and srcLines[#srcLines] == "" and string.sub(src, -1) == "\n" then
+          table.remove(srcLines)
+        end
+        local intervals = {}
+        for idx, ln in ipairs(srcLines) do
+          if matchAnyPat(ln, HIGH_PATS) then
+            table.insert(intervals, { s = math.max(1, idx - 4), e = math.min(#srcLines, idx + 14) })
+          elseif matchAnyPat(ln, LOW_PATS) then
+            table.insert(intervals, { s = math.max(1, idx - 2), e = math.min(#srcLines, idx + 6) })
+          end
+        end
+        if #intervals > 0 then
+          table.sort(intervals, function(a, b) return a.s < b.s end)
+          local merged = { intervals[1] }
+          for i = 2, #intervals do
+            local cur = merged[#merged]
+            local nxt = intervals[i]
+            if nxt.s <= cur.e + 1 then
+              if nxt.e > cur.e then cur.e = nxt.e end
+            else
+              table.insert(merged, nxt)
+            end
+          end
+          local full = getNameSafe(scr)
+          for _, win in ipairs(merged) do
+            if #decLines >= MAX_DEC_LINES then break end
+            decWindowsCount += 1
+            autoHits += 1
+            table.insert(decLines, string.format("  --- [%s] lines %d..%d ---", full, win.s, win.e))
+            for lno = win.s, win.e do
+              if #decLines >= MAX_DEC_LINES then break end
+              table.insert(decLines, string.format("    %4d: %s", lno, clampStr(srcLines[lno], 180)))
+            end
+          end
+        end
+      end
+    end
+  end
+
+  -- Layer D: Bytecode printable-string fallback when decompile unavailable/empty
+  local bcLines = {}
+  local bcHitsCount = 0
+  if apis.getscriptbytecode and (not apis.decompile or #decLines < 5) then
+    local MAX_BC_LINES = 140
+    local BC_ANCHORS = { "BeequipEvent", "FireServer", "InvokeServer", "Equip", "Unequip", "Discard", "BeequipID", "HiveCell", "MoveToCase", "Storage" }
+    local function isAnchorTok(tok)
+      for _, a in ipairs(BC_ANCHORS) do
+        if string.find(tok, a, 1, true) then return true end
+      end
+      return false
+    end
+    for _, scr in ipairs(candList) do
+      if #bcLines >= MAX_BC_LINES then break end
+      local okB, raw = pcall(apis.getscriptbytecode, scr)
+      if okB and type(raw) == "string" and #raw > 0 then
+        local tokens = {}
+        for tok in string.gmatch(raw, "[%w_%-%.]+") do
+          if #tok >= 3 and #tok <= 48 then
+            table.insert(tokens, tok)
+            if #tokens >= 3000 then break end
+          end
+        end
+        local wins = {}
+        for idx, tok in ipairs(tokens) do
+          if isAnchorTok(tok) then
+            table.insert(wins, { s = math.max(1, idx - 10), e = math.min(#tokens, idx + 24) })
+          end
+        end
+        if #wins > 0 then
+          table.sort(wins, function(a, b) return a.s < b.s end)
+          local merged = { wins[1] }
+          for i = 2, #wins do
+            local cur = merged[#merged]
+            local nxt = wins[i]
+            if nxt.s <= cur.e + 1 then
+              if nxt.e > cur.e then cur.e = nxt.e end
+            else
+              table.insert(merged, nxt)
+            end
+          end
+          local full = getNameSafe(scr)
+          for _, win in ipairs(merged) do
+            if #bcLines >= MAX_BC_LINES then break end
+            bcHitsCount += 1
+            autoHits += 1
+            local slice = {}
+            for ti = win.s, win.e do
+              table.insert(slice, tokens[ti])
+            end
+            table.insert(bcLines, string.format("  [%s] tokens[%d..%d]: %s", full, win.s, win.e, clampStr(table.concat(slice, " "), 320)))
+          end
+        end
+      end
+    end
+  end
+
+  lines[1] = string.format("=== [BEEQUIP_PROTOCOL_AUTO] (autoHits=%d, scripts=%d) ===", autoHits, #candList)
+  table.insert(lines, string.format("-- Candidate Scripts (%d) --", #candList))
+  if #candList == 0 then
+    table.insert(lines, "  (none found)")
+  else
+    for idx = 1, math.min(#candList, 60) do
+      local scr = candList[idx]
+      local okC, cls = pcall(function() return scr.ClassName end)
+      table.insert(lines, string.format("  %s (%s)", getNameSafe(scr), tostring(okC and cls or "Script")))
+    end
+  end
+
+  table.insert(lines, string.format("-- Module Exports (Beequips & BeequipMenus, %d) --", #exportLines))
+  if #exportLines == 0 then
+    table.insert(lines, "  (none)")
+  else
+    for _, el in ipairs(exportLines) do table.insert(lines, el) end
+  end
+
+  table.insert(lines, string.format("-- Closure / Proto / GC Protocol Hits (%d) --", protoHitsCount))
+  if not apis.getconstants then
+    table.insert(lines, "  (getconstants unavailable on executor)")
+  elseif #protoHitLines == 0 then
+    table.insert(lines, "  (no matching closures found)")
+  else
+    for _, pl in ipairs(protoHitLines) do table.insert(lines, pl) end
+  end
+
+  table.insert(lines, string.format("-- Decompile Context Scan (%d windows, %d lines) --", decWindowsCount, #decLines))
+  if not apis.decompile then
+    table.insert(lines, "  (decompile unavailable on executor)")
+  elseif #decLines == 0 then
+    table.insert(lines, "  (no matching decompile lines)")
+  else
+    for _, dl in ipairs(decLines) do table.insert(lines, dl) end
+  end
+
+  if #bcLines > 0 or (apis.getscriptbytecode and (not apis.decompile or #decLines < 5)) then
+    table.insert(lines, string.format("-- Bytecode String Fallback (%d hits, %d lines) --", bcHitsCount, #bcLines))
+    if #bcLines == 0 then
+      table.insert(lines, "  (no matching bytecode tokens)")
+    else
+      for _, bl in ipairs(bcLines) do table.insert(lines, bl) end
+    end
+  end
+
   return table.concat(lines, "\n")
 end
 
@@ -451,35 +1057,112 @@ local function buildBeequipsLiveSection()
     end
 
     -- BeequipTypes summary + up to 5 full type schemas
+    local apis = getExecApis()
     local btMod = bqFolder and bqFolder:FindFirstChild("BeequipTypes")
     if btMod then
       local okBT, bt = pcall(require, btMod)
-      local typesTbl = okBT and bt or nil
+      local typesTbl = (okBT and type(bt) == "table") and bt or nil
       if type(bt) == "table" and type(bt.GetTypes) == "function" then
         local okG, resG = pcall(bt.GetTypes)
-        if okG and type(resG) == "table" then
+        if okG and type(resG) == "table" and next(resG) ~= nil then
           typesTbl = resG
+        elseif apis.getupvalue then
+          local okU, resU = pcall(apis.getupvalue, bt.GetTypes, 1)
+          if okU and type(resU) == "table" then
+            typesTbl = resU
+          end
         end
       end
       if type(typesTbl) == "table" then
         local keys = {}
         for k in pairs(typesTbl) do
-          table.insert(keys, tostring(k))
+          if k ~= "GetTypes" then
+            table.insert(keys, tostring(k))
+          end
         end
         table.sort(keys)
         table.insert(lines, string.format("-- BeequipTypes (%d entries) --", #keys))
         local summary = {}
         for _, k in ipairs(keys) do
           local v = typesTbl[k]
-          local disp = (type(v) == "table" and v.DisplayName) or "?"
-          table.insert(summary, k .. "=" .. tostring(disp))
+          if type(v) == "table" then
+            local extras = {}
+            for _, fn in ipairs({ "DisplayName", "Color", "MaxLevel", "Slots", "Equippable", "Reqs", "Requirements" }) do
+              if v[fn] ~= nil then
+                table.insert(extras, fn .. "=" .. (type(v[fn]) == "table" and flatSerialize(v[fn]) or tostring(v[fn])))
+              end
+            end
+            table.insert(summary, k .. "{" .. (#extras > 0 and table.concat(extras, ",") or "?") .. "}")
+          else
+            table.insert(summary, k .. "=" .. tostring(v))
+          end
         end
-        table.insert(lines, "summary: " .. table.concat(summary, ", "))
+        table.insert(lines, "summary: " .. table.concat(summary, " | "))
         local fullSample = {}
         for idx = 1, math.min(#keys, 5) do
           fullSample[keys[idx]] = typesTbl[keys[idx]]
         end
         table.insert(lines, "sampleDefs(5): " .. serialize(fullSample, 0, 4))
+      end
+    end
+
+    -- BlenderRecipes keys + up to 5 full recipe schemas
+    local brMod = ReplicatedStorage:FindFirstChild("BlenderRecipes")
+    if brMod then
+      local okBR, br = pcall(require, brMod)
+      local recipesTbl = nil
+      if okBR and type(br) == "table" then
+        if type(br.Get) == "function" and apis.getupvalue then
+          local okU, resU = pcall(apis.getupvalue, br.Get, 1)
+          if okU and type(resU) == "table" and next(resU) ~= nil then
+            recipesTbl = resU
+          end
+        end
+        if not recipesTbl then
+          local hasDataKey = false
+          for k, v in pairs(br) do
+            if k ~= "Get" and type(v) == "table" then
+              hasDataKey = true
+              break
+            end
+          end
+          if hasDataKey then
+            recipesTbl = br
+          elseif type(br.Get) == "function" then
+            recipesTbl = {}
+            local known = {
+              "Red Extract", "Blue Extract", "Enzymes", "Oil", "Glue",
+              "Tropical Drink", "Gumdrops", "Moon Charm", "Glitter",
+              "Star Jelly", "Purple Potion", "Soft Wax", "Hard Wax",
+              "Swirled Wax", "Caustic Wax", "Super Smoothie", "Turpentine",
+            }
+            for _, rn in ipairs(known) do
+              local okR, def = pcall(br.Get, rn)
+              if not okR or def == nil then
+                okR, def = pcall(br.Get, br, rn)
+              end
+              if okR and type(def) == "table" then
+                recipesTbl[rn] = def
+              end
+            end
+          end
+        end
+      end
+      if type(recipesTbl) == "table" then
+        local brKeys = {}
+        for k in pairs(recipesTbl) do
+          if k ~= "Get" then
+            table.insert(brKeys, tostring(k))
+          end
+        end
+        table.sort(brKeys)
+        table.insert(lines, string.format("-- BlenderRecipes (%d entries) --", #brKeys))
+        table.insert(lines, "keys: " .. (#brKeys > 0 and table.concat(brKeys, ", ") or "(empty)"))
+        local brSample = {}
+        for idx = 1, math.min(#brKeys, 5) do
+          brSample[brKeys[idx]] = recipesTbl[brKeys[idx]]
+        end
+        table.insert(lines, "sampleDefs(5): " .. serialize(brSample, 0, 4))
       end
     end
 
@@ -496,41 +1179,6 @@ local function buildBeequipsLiveSection()
         else
           table.insert(lines, "GetCache failed: " .. tostring(cache))
         end
-      end
-    end
-
-    -- Optional decompile scan if executor supports decompile()
-    if type(decompile) == "function" then
-      local matchedLines = {}
-      local function scanContainer(container)
-        if not container then return end
-        for _, desc in ipairs(container:GetDescendants()) do
-          if #matchedLines >= 40 then break end
-          if desc:IsA("ModuleScript") or desc:IsA("LocalScript") then
-            local okD, src = pcall(decompile, desc)
-            if okD and type(src) == "string" then
-              local lnNo = 0
-              for line in string.gmatch(src, "[^\r\n]+") do
-                lnNo += 1
-                if string.find(line, "BeequipEvent") or string.find(line, "FireServer") or string.find(line, "InvokeServer")
-                  or string.find(line, "Equip") or string.find(line, "Unequip") then
-                  table.insert(matchedLines, string.format("[%s:%d] %s", desc:GetFullName(), lnNo, clampStr(line, 140)))
-                  if #matchedLines >= 40 then break end
-                end
-              end
-            end
-          end
-        end
-      end
-      scanContainer(bqFolder)
-      scanContainer(bqGui)
-      table.insert(lines, "-- Decompile Scan (Beequips / BeequipMenus, max 40 lines) --")
-      if #matchedLines > 0 then
-        for _, ml in ipairs(matchedLines) do
-          table.insert(lines, ml)
-        end
-      else
-        table.insert(lines, "(no matches or empty decompile)")
       end
     end
   end
@@ -687,6 +1335,7 @@ local function buildFullReport()
   local sections = {
     "=== BSS BEEQUIP & LIVE METRICS DUMP (os.time=" .. tostring(os.time()) .. ") ===",
     buildEnvSection(),
+    buildProtocolAutoSection(),
     buildRemoteSpySection(),
     buildBeequipDiffSection(),
     buildBeequipsLiveSection(),
@@ -703,7 +1352,7 @@ end
 local function refreshStatusLabel()
   if not statusLbl then return end
   local dCount = afterSnap and #computeSnapshotDiff(beforeSnap, afterSnap) or 0
-  statusLbl.Text = string.format("BSS Spy | hook=%s | cap=%d | diff=%d", hookMode, #spyEntries, dCount)
+  statusLbl.Text = string.format("BSS Spy | auto=%d | hook=%s | cap=%d | diff=%d", autoHits, hookMode, #spyEntries, dCount)
 end
 
 local function saveAndCopy(silent)
@@ -1031,6 +1680,7 @@ _G.__BSS_METRICS_SPY = {
   end,
   getSpyEntries = function() return spyEntries end,
   getHookMode = function() return hookMode end,
+  getAutoHits = function() return autoHits end,
   cleanup = cleanup,
 }
 
