@@ -2191,7 +2191,9 @@ function M.initBuffs(Atlas)
                             _pc = 496
                           end
                         else
-                          if v28.method ~= "BodyGyro" then
+                          local _uisFace = Atlas.Services and Atlas.Services.UserInputService
+                          local _touchOnlyFace = _uisFace and _uisFace.TouchEnabled and not _uisFace.KeyboardEnabled
+                          if v28.method ~= "BodyGyro" and not _touchOnlyFace then
                             _pc = 628
                           else
                             _pc = 510
@@ -3233,18 +3235,39 @@ function M.initRunner(Atlas)
                     local nowT = os.clock()
                     local ft = Atlas.State.FarmTelemetry
                     if not ft then
-                      ft = { startTime = nowT, lastTick = nowT, fieldTime = 0, travelTime = 0, convertTime = 0, stuckAborts = 0 }
+                      ft = { startTime = nowT, lastTick = nowT, fieldTime = 0, travelTime = 0, convertTime = 0, stuckAborts = 0, pollenPrev = nil, pollenRate = 0, smoothFieldStreak = 0 }
                       Atlas.State.FarmTelemetry = ft
                     end
                     local dt = math.min(math.max(nowT - (ft.lastTick or nowT), 0), 2)
                     ft.lastTick = nowT
                     local curStatus = Atlas.TaskManager.status
+                    local onFieldNow = (curStatus == "farm") and Atlas.State.CurrentField and Atlas.Player and Atlas.Player.HRP and Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) == Atlas.State.CurrentField
                     if curStatus == "convert" or (Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name == "convert") then
                       ft.convertTime = ft.convertTime + dt
-                    elseif curStatus == "farm" and Atlas.State.CurrentField and Atlas.Player and Atlas.Player.HRP and Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) == Atlas.State.CurrentField then
+                      ft.smoothFieldStreak = 0
+                    elseif onFieldNow then
                       ft.fieldTime = ft.fieldTime + dt
+                      ft.smoothFieldStreak = (ft.smoothFieldStreak or 0) + dt
+                      if ft.smoothFieldStreak >= 20 then
+                        ft.unstuckResets = 0
+                        ft.smoothFieldStreak = 0
+                      end
                     else
                       ft.travelTime = ft.travelTime + dt
+                      ft.smoothFieldStreak = 0
+                    end
+                    local curPollen = Atlas.Player and Atlas.Player.LocalPlayer and Atlas.Player.LocalPlayer.CoreStats and Atlas.Player.LocalPlayer.CoreStats.Pollen and Atlas.Player.LocalPlayer.CoreStats.Pollen.Value
+                    if type(curPollen) == "number" then
+                      if ft.pollenPrev ~= nil and dt > 0 then
+                        local dPollen = curPollen - ft.pollenPrev
+                        if dPollen > 0 then
+                          local instRate = dPollen / dt
+                          ft.pollenRate = (ft.pollenRate and ft.pollenRate > 0) and (ft.pollenRate * 0.7 + instRate * 0.3) or instRate
+                        elseif curStatus ~= "farm" then
+                          ft.pollenRate = (ft.pollenRate or 0) * 0.92
+                        end
+                      end
+                      ft.pollenPrev = curPollen
                     end
                   end
                   table.clear(v15.context)
@@ -6373,11 +6396,27 @@ function M.registerFieldModes(Atlas)
     return
   end
   Atlas.TaskManager:Add("follow", v147, _R[5], "follow")
+  local function isActiveQuestField(fieldName)
+    if not fieldName then return false end
+    local q = Atlas.State and Atlas.State.Quests
+    if type(q) ~= "table" then return false end
+    if q.Current and q.Current.Field == fieldName then
+      return true
+    end
+    if type(q.list) == "table" then
+      for _, qItem in ipairs(q.list) do
+        if type(qItem) == "table" and qItem.Field == fieldName then
+          return true
+        end
+      end
+    end
+    return false
+  end
   Atlas.Features.PickBestField = function(p1, p2)
     local v2, v3
-    v2 = p1.combo
-    v3 = p2.combo
-    if v2 == v3 then
+    v2 = (tonumber(p1.combo) or 0) + (isActiveQuestField(p1.field) and 0.75 or 0)
+    v3 = (tonumber(p2.combo) or 0) + (isActiveQuestField(p2.field) and 0.75 or 0)
+    if math.abs(v2 - v3) < 0.001 then
       if p1.field ~= Atlas.Config.autofarm.field1 then
         if p1.field ~= "Pepper Patch" then
           if p1.field ~= "Coconut Field" then

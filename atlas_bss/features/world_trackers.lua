@@ -610,203 +610,205 @@ return function(Atlas)
       end
     end,
     Do = function(p1, ctx, p3, p4, p5)
-      local i, item, v4, k, v6, v7, textCount, v15, now, now2, v19, v20
-      local v22, v24, v25, v26, v30, v31, v33
-      v30 = p3.ChancesFrame.CountLabel
-      v22 = {}
-      for i, item in ipairs(p4) do
-        v7 = item.StageGrow.StagePop.StageFlip.ObjCard.ObjContent.GuiTile.StageGrow.StagePop.StageFlip.ObjCard
-        textCount = v7.ObjContent.ObjImage:FindFirstChild("TextCount")
-        if textCount then
-          v15 = string.gsub(v7.ObjContent.ObjImage.TextCount.Text, "x", "")
-          textCount = tonumber(v15)
-          if not textCount then
-            textCount = 1
-          end
-        else
-          textCount = 1
-        end
-        k = string.match(v7.ObjContent.ObjImage.Image, "%d+")
-        if k ~= "3690982763" then
-          v15, now, now2 = p1.Get(p4, v22, k, textCount, true)
-          if v15 == 2 then
-            v22[now[2]] = true
-            v22[now2[2]] = true
-          end
-        end
-      end
-      v6 = os.clock()
-      i = Atlas.Runtime.getUpvalue(Atlas.Modules.MemoryMatchManager, 2)
-      if type(i) == "table" and i.Grid then
-        while not (ctx.cancelled or i.Grid.InputActive or not (os.clock() - v6 < 4)) do
-          Atlas.Services.RunService.Heartbeat:Wait()
-        end
-        v20 = 0
-        if ctx.cancelled then
-          return true
-        else
-          while true do
-            if not (ctx.cancelled or not (v20 < 20)) then
-              if v30.Text ~= "0" then
-                if 0 < #p4 then
-                  v20 = v20 + 1
-                  v31 = {}
-                  k, v6, v7 = ipairs(p4)
-                  v19 = nil
-                  v33 = nil
-                  for k, v6 in k, v6, v7 do
-                    if not v22[k] then
-                      v24 = v6.StageGrow.StagePop.StageFlip.ObjCard.ObjContent.GuiTile.StageGrow.StagePop.StageFlip.ObjCard
-                      textCount = v24.ObjContent.ObjImage:FindFirstChild("TextCount")
-                      if textCount then
-                        v15 = string.gsub(v24.ObjContent.ObjImage.TextCount.Text, "x", "")
-                        textCount = tonumber(v15)
-                        if not textCount then
-                          textCount = 1
-                        end
-                      else
-                        textCount = 1
-                      end
-                      v15 = string.match(v24.ObjContent.ObjImage.Image, "%d+")
-                      if v15 ~= "3690982763" then
-                        v24, v25, v26 = p1.Get(p4, v22, v15, textCount, false)
-                        item = v30.Text ~= "1"
-                        if item and v24 == 1 then
-                          v31[v6] = true
-                        elseif p1.blacklist[v15] then
-                          v31[v6] = true
-                        elseif v24 == 2 then
-                          v19 = v25
-                          v33 = v26
-                        end
-                      end
-                    end
-                  end
-                  if v19 and v33 then
-                    item = v19[1].StageGrow.StagePop.StageFlip.ObjCard.ObjContent.GuiTile.StageGrow.StagePop.StageFlip.ObjCard
-                    now = v33[1].StageGrow.StagePop.StageFlip.ObjCard.ObjContent.GuiTile.StageGrow.StagePop.StageFlip.ObjCard
-                    now2 = os.clock()
-                    if not item.ObjBorder.Visible then
-                      Atlas.ClientStatCache(Atlas.Modules.MemoryMatch, i, Atlas.ClientStatCache(i.Grid.GetTileAtIndex, i.Grid, v19[2]))
-                      while true do
-                        item = ctx.cancelled
-                        v4 = not item
-                        if item then
-                          if v4 then
-                            v4 = not i.Finished
-                            if v4 and os.clock() - now2 < 2 then
-                              Atlas.Services.RunService.Heartbeat:Wait()
-                              continue
-                            end
-                          end
-                        else
-                          v4 = not i.Grid.InputActive
-                          if v4 then
-                            v4 = not i.Finished
-                            if v4 and os.clock() - now2 < 2 then
-                              Atlas.Services.RunService.Heartbeat:Wait()
-                              continue
-                            end
-                          end
-                        end
-                        break
-                      end
-                      if ctx.cancelled then
-                        return true
-                      else
-                        task.wait(0.15)
-                      end
-                    end
-                    if not now.ObjBorder.Visible then
-                      Atlas.ClientStatCache(Atlas.Modules.MemoryMatch, i, Atlas.ClientStatCache(i.Grid.GetTileAtIndex, i.Grid, v33[2]))
-                      while true do
-                        item = ctx.cancelled
-                        v4 = not item
-                        if item then
-                          if v4 then
-                            v4 = not i.Finished
-                            if v4 and os.clock() - now2 < 2 then
-                              Atlas.Services.RunService.Heartbeat:Wait()
-                              continue
-                            end
-                          end
-                        else
-                          v4 = not i.Grid.InputActive
-                          if v4 then
-                            v4 = not i.Finished
-                            if v4 and os.clock() - now2 < 2 then
-                              Atlas.Services.RunService.Heartbeat:Wait()
-                              continue
-                            end
-                          end
-                        end
-                        break
-                      end
-                      if ctx.cancelled then
-                        return true
-                      else
-                        task.wait(0.15)
-                      end
-                    end
-                    v22[v19[2]] = true
-                    v22[v33[2]] = true
-                    continue
-                  else
-                    v6 = math.random(#p4)
-                    k = p4[v6]
-                    while true do
-                      item = v31[k]
-                      if item or v22[v6] then
-                        v6 = math.random(#p4)
-                        k = p4[v6]
-                        continue
-                      end
-                      break
-                    end
-                    now = os.clock()
-                    Atlas.ClientStatCache(Atlas.Modules.MemoryMatch, i, Atlas.ClientStatCache(i.Grid.GetTileAtIndex, i.Grid, v6))
-                    while true do
-                      item = ctx.cancelled
-                      v4 = not item
-                      if item then
-                        if v4 then
-                          v4 = not i.Finished
-                          if v4 and os.clock() - now < 2 then
-                            Atlas.Services.RunService.Heartbeat:Wait()
-                            continue
-                          end
-                        end
-                      else
-                        v4 = not i.Grid.InputActive
-                        if v4 then
-                          v4 = not i.Finished
-                          if v4 and os.clock() - now < 2 then
-                            Atlas.Services.RunService.Heartbeat:Wait()
-                            continue
-                          end
-                        end
-                      end
-                      break
-                    end
-                    if ctx.cancelled then
-                      return true
-                    else
-                      task.wait(0.15)
-                      continue
-                    end
-                  end
-                end
-              else
-                return
-              end
-            end
-            return
-          end
-        end
-      else
-        Atlas.UI.Console.error("Active memory match game is nil")
+      local countLbl = p3 and p3.ChancesFrame and p3.ChancesFrame.CountLabel
+      local slots = (type(p4) == "table") and p4 or {}
+      if #slots == 0 or (countLbl and tostring(countLbl.Text) == "0") then
         return
       end
+
+      local mmMgr = Atlas.Runtime and Atlas.Runtime.getUpvalue and Atlas.Modules and Atlas.Modules.MemoryMatchManager
+        and Atlas.Runtime.getUpvalue(Atlas.Modules.MemoryMatchManager, 2)
+      local hasGrid = (type(mmMgr) == "table" and mmMgr.Grid ~= nil)
+      local canUiClick = (not hasGrid) and (type(firesignal) == "function")
+      if not hasGrid and not canUiClick then
+        if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.error then
+          Atlas.UI.Console.error("Active memory match game is nil")
+        end
+        return
+      end
+
+      if hasGrid then
+        local waitStart = os.clock()
+        while not ctx.cancelled and not mmMgr.Grid.InputActive and (os.clock() - waitStart < 4) do
+          Atlas.Services.RunService.Heartbeat:Wait()
+        end
+        if ctx.cancelled then
+          return true
+        end
+      end
+
+      local function readTile(slotObj)
+        local okTile, tile = pcall(function()
+          return slotObj.StageGrow.StagePop.StageFlip.ObjCard.ObjContent.GuiTile.StageGrow.StagePop.StageFlip.ObjCard
+        end)
+        if not okTile or not tile then
+          return nil, nil, nil
+        end
+        local img
+        local okImg, rawImg = pcall(function() return tile.ObjContent.ObjImage.Image end)
+        if okImg and rawImg then
+          img = string.match(tostring(rawImg), "%d+")
+        end
+        local cnt = 1
+        pcall(function()
+          local tc = tile.ObjContent.ObjImage:FindFirstChild("TextCount")
+          if tc and tc.Text then
+            local numStr = string.gsub(tostring(tc.Text), "x", "")
+            cnt = tonumber(numStr) or 1
+          end
+        end)
+        return img, cnt, tile
+      end
+
+      local function isBorderVisible(tile)
+        if not tile then return false end
+        local ok, vis = pcall(function() return tile.ObjBorder and tile.ObjBorder.Visible end)
+        return ok and vis == true
+      end
+
+      local seenTiles = {}
+      local function recordSlot(idx, slotObj)
+        local img, cnt, tile = readTile(slotObj)
+        if img and img ~= "3690982763" then
+          seenTiles[idx] = { img = img, count = cnt }
+        end
+        return img, cnt, tile
+      end
+
+      local function clickTile(idx, slotObj)
+        if hasGrid then
+          local tStart = os.clock()
+          Atlas.ClientStatCache(Atlas.Modules.MemoryMatch, mmMgr, Atlas.ClientStatCache(mmMgr.Grid.GetTileAtIndex, mmMgr.Grid, idx))
+          while not ctx.cancelled and not mmMgr.Grid.InputActive and not mmMgr.Finished and (os.clock() - tStart < 2) do
+            Atlas.Services.RunService.Heartbeat:Wait()
+          end
+        else
+          local btn = slotObj and (
+            (type(slotObj.FindFirstChildWhichIsA) == "function" and slotObj:FindFirstChildWhichIsA("GuiButton", true))
+            or (type(slotObj.FindFirstChild) == "function" and (slotObj:FindFirstChild("TextButton", true) or slotObj:FindFirstChild("ImageButton", true)))
+          )
+          if btn then
+            if btn.MouseButton1Click then pcall(firesignal, btn.MouseButton1Click) end
+            if btn.Activated then pcall(firesignal, btn.Activated) end
+          end
+          local tStart = os.clock()
+          while not ctx.cancelled and (os.clock() - tStart < 0.35) do
+            Atlas.Services.RunService.Heartbeat:Wait()
+          end
+        end
+        if ctx.cancelled then
+          return true
+        end
+        recordSlot(idx, slotObj)
+        return false
+      end
+
+      local matched = {}
+      local bl = (type(p1) == "table" and type(p1.blacklist) == "table") and p1.blacklist or {}
+
+      -- Initial scan of currently visible cards.
+      for idx, slotObj in ipairs(slots) do
+        local img, cnt = recordSlot(idx, slotObj)
+        if img and img ~= "3690982763" then
+          local nMatch, mA, mB = p1.Get(slots, matched, img, cnt, true)
+          if nMatch == 2 and mA and mB then
+            matched[mA[2]] = true
+            matched[mB[2]] = true
+            seenTiles[mA[2]] = nil
+            seenTiles[mB[2]] = nil
+          end
+        end
+      end
+
+      local step = 0
+      while not ctx.cancelled and step < 30 do
+        if countLbl and tostring(countLbl.Text) == "0" then
+          return
+        end
+        if #slots == 0 then
+          return
+        end
+        step += 1
+
+        -- Refresh any currently face-up unmatched cards into persistent seenTiles memory.
+        for idx, slotObj in ipairs(slots) do
+          if not matched[idx] then
+            recordSlot(idx, slotObj)
+          end
+        end
+
+        -- Search remembered tiles for a matching pair (prefer non-blacklisted unless final chance "1").
+        local pairA, pairB
+        local allowBlacklisted = countLbl and tostring(countLbl.Text) == "1"
+        for pass = 1, (allowBlacklisted and 2 or 1) do
+          local byKey = {}
+          for idx, info in pairs(seenTiles) do
+            if not matched[idx] and slots[idx] and info and info.img then
+              if pass == 2 or not bl[info.img] then
+                local key = tostring(info.img) .. "#" .. tostring(info.count or 1)
+                local firstIdx = byKey[key]
+                if firstIdx and firstIdx ~= idx then
+                  pairA, pairB = firstIdx, idx
+                  break
+                else
+                  byKey[key] = idx
+                end
+              end
+            end
+          end
+          if pairA then break end
+        end
+
+        if pairA and pairB then
+          local _, _, tileA = readTile(slots[pairA])
+          local _, _, tileB = readTile(slots[pairB])
+          if not isBorderVisible(tileA) then
+            if clickTile(pairA, slots[pairA]) then return true end
+            task.wait(0.15)
+          end
+          if not isBorderVisible(tileB) then
+            if clickTile(pairB, slots[pairB]) then return true end
+            task.wait(0.15)
+          end
+          matched[pairA] = true
+          matched[pairB] = true
+          seenTiles[pairA] = nil
+          seenTiles[pairB] = nil
+        else
+          -- Deterministic 3-tier fallback: (1) unseen tile, (2) non-blacklisted seen tile, (3) any unmatched tile.
+          local pickIdx
+          for idx = 1, #slots do
+            if not matched[idx] and not seenTiles[idx] then
+              pickIdx = idx
+              break
+            end
+          end
+          if not pickIdx then
+            for idx = 1, #slots do
+              if not matched[idx] and seenTiles[idx] and not bl[seenTiles[idx].img] then
+                pickIdx = idx
+                break
+              end
+            end
+          end
+          if not pickIdx then
+            for idx = 1, #slots do
+              if not matched[idx] then
+                pickIdx = idx
+                break
+              end
+            end
+          end
+          if not pickIdx then
+            return
+          end
+          if clickTile(pickIdx, slots[pickIdx]) then
+            return true
+          end
+          task.wait(0.15)
+        end
+      end
+      return
     end,
   }
   Atlas.State.Trackers = {
@@ -2454,6 +2456,30 @@ return function(Atlas)
       else
         return
       end
+    end
+  end)(_R[7], v8)
+  Atlas.Features.SoftRejoin = (function(_c1_1, _c1_2)
+    return function(reason)
+      if not (Atlas.Config and Atlas.Config.misc and Atlas.Config.misc.autorejoin) then
+        return false
+      end
+      if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.warn then
+        Atlas.UI.Console.warn("[Rejoin]", tostring(reason or "SoftRejoin triggered"))
+      end
+      Atlas.State.IsRunning = nil
+      Atlas.State.Gates.disconnect = true
+      if Atlas.TaskManager and Atlas.TaskManager.context then
+        Atlas.TaskManager.context.cancelled = true
+      end
+      pcall(function() Atlas.Services.TeleportService:TeleportCancel() end)
+      if _c1_1 then
+        pcall(_c1_1)
+      end
+      if _c1_2 then
+        pcall(_c1_2, buildRejoinPayload())
+      end
+      pcall(function() Atlas.Services.TeleportService:Teleport(game.PlaceId, Atlas.Player.LocalPlayer) end)
+      return true
     end
   end)(_R[7], v8)
   Atlas.Features.CheckDemonMask(Atlas.Features.SetTaskContext, "disconnect", v6:Connect(v143))

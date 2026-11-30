@@ -41,6 +41,32 @@ return function(Atlas)
           v13.Text = "Server Uptime: " .. string.format("%02i:%02i:%02i", math.floor(_srvSec / 60 / 60), math.floor(_srvSec / 60 % 60), math.floor(_srvSec % 60))
           v14.Text = "Session Honey: " .. Atlas.Utils.FormatNumber(_honey)
           v16.Text = "Honey Per Hour: " .. Atlas.Utils.FormatNumber(_honey / math.max(v17, 0.001) * 3600)
+          do
+            local ft = Atlas.State and Atlas.State.FarmTelemetry
+            local rate, fPct, tPct, cPct, aborts = 0, 0, 0, 0, 0
+            if ft then
+              rate = math.max(0, math.floor((ft.pollenRate or 0) + 0.5))
+              local tot = (ft.fieldTime or 0) + (ft.travelTime or 0) + (ft.convertTime or 0)
+              if tot > 0 then
+                fPct = math.floor((ft.fieldTime or 0) / tot * 100 + 0.5)
+                tPct = math.floor((ft.travelTime or 0) / tot * 100 + 0.5)
+                cPct = math.max(0, 100 - fPct - tPct)
+              end
+              aborts = ft.stuckAborts or 0
+            end
+            if v2.pollen_per_sec then
+              v2.pollen_per_sec.Text = "Pollen/s: " .. Atlas.Utils.FormatNumber(rate) .. "/s"
+            end
+            if v2.farm_efficiency then
+              v2.farm_efficiency.Text = string.format("Field %d%% | Travel %d%% | Conv %d%% | Stuck %d", fPct, tPct, cPct, aborts)
+            end
+            if v2.quick_hud_label then
+              v2.quick_hud_label.Text = string.format("F:%d%% T:%d%% S:%d", fPct, tPct, aborts)
+            end
+            if v2.quick_hud_btn then
+              v2.quick_hud_btn.Text = Atlas.State.IsRunning and "PAUSE" or "PLAY"
+            end
+          end
           task.wait(1)
         end
       end

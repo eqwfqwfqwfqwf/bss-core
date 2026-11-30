@@ -99,6 +99,7 @@ return function(Atlas)
   progUI.itemcosts.RichText = true
   Atlas.UI.AddDivider(statusSec, 6)
   progUI.subsystems = Atlas.UI.AddLabel("Active: Autofarm Off", statusSec, true)
+  progUI.telemetry = Atlas.UI.AddLabel("Farm: 0/s | Field 0% | Trav 0% | Conv 0% | Stuck 0", statusSec, true)
   progUI.statusfolder = statusSec
   Atlas.UI.Controls.ToggleFolder(statusSec, true)
 

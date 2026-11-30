@@ -917,7 +917,7 @@ return function(Atlas)
     local hasUpv = (Atlas.Runtime and Atlas.Runtime.hasGetUpvalue) and Atlas.Runtime.hasGetUpvalue()
       or (type(debug) == "table" and type(debug.getupvalue) == "function")
     local canTrackPlanters = hasUpv
-    local canTrackMM = hasUpv
+    local canTrackMM = hasUpv or (type(firesignal) == "function")
     local hasPlanters = (tel.ownedPlanterCount > 0) and canTrackPlanters
     local allowedPlanters = hasPlanters and buildAllowedPlantersMap(tel) or false
     local reservedHoney = computeReservedHoney(tel, st, stats, cfg)
@@ -1009,6 +1009,30 @@ return function(Atlas)
       boosterFieldsBl["Bamboo Field"] = true
     end
 
+    local planterFieldsBl = { ["Ant Field"] = true }
+    for fName, blocked in pairs(boosterFieldsBl) do
+      if blocked then
+        planterFieldsBl[fName] = true
+      end
+    end
+    if Atlas.Features and Atlas.Features.IsMonsterReady and Atlas.Features.IsMonsterReady("CoconutCrab") then
+      planterFieldsBl["Coconut Field"] = true
+    end
+    local enableBqBuy = (tel.beeCount >= 15) and (gates.DapperShop == true) and (not st.gearSprint) and (freeHoney >= 25000000)
+    local bqBuyMap = enableBqBuy and {
+      Thumbtack = { true, 2 },
+      Paperclip = { true, 2 },
+      Thimble = { true, 2 },
+      Kazoo = { true, 2 },
+      Whistle = { true, 2 },
+      Sweatband = { true, 2 },
+      ["Camphor Lip Balm"] = { true, 2 },
+      Beret = { true, 2 },
+      Barrette = { true, 2 },
+      ["Autumn Sunhat"] = { true, 2 },
+      ["Rose Headband"] = { true, 2 },
+    } or false
+
     local desired = {
       vars = {
         movement = moveMode,
@@ -1053,7 +1077,7 @@ return function(Atlas)
         flames = isRed and ((tel.hiveCounts.Fire or 0) > 0 or (tel.hiveCounts.Demon or 0) > 0 or tel.hasSpicy or st.stage >= 3),
         fuzzbombs = (tel.hiveCounts.Fuzzy or 0) > 0,
         leaves = true,
-        marks = (tel.carpenterCount >= 2),
+        marks = (((tel.carpenterCount or 0) + (tel.hiveCounts.Vector or 0)) >= 3),
         precise = isRed and tel.hasPrecise,
         precisemark = isRed and tel.hasPrecise,
         precisemarkstand = false,
@@ -1211,7 +1235,7 @@ return function(Atlas)
           ignorefielddeg = true,
           preset = cfg.hive_color,
           allowedplanters = allowedPlanters,
-          blacklistedfields = false,
+          blacklistedfields = next(planterFieldsBl) and planterFieldsBl or false,
           harvestatpercentage = true,
           harvestat = 100,
           harvestaftertime = not hasActivePlanterQuest,
@@ -1366,7 +1390,8 @@ return function(Atlas)
         follow = false,
         followfieldsbl = false,
         sprinkleronly = false,
-        bqbuy = false,
+        bqbuy = enableBqBuy,
+        bqbuy2 = bqBuyMap,
         bqdel = false,
       },
       antilag = {
@@ -1497,6 +1522,7 @@ return function(Atlas)
       tostring(desired.planters.enabled),
       tostring(desired.planters.nectar.preset),
       serializeMap(desired.planters.nectar.allowedplanters),
+      serializeMap(desired.planters.nectar.blacklistedfields),
       tostring(desired.planters.nectar.harvestaftertime),
       tostring(desired.planters.nectar.timetoharvest),
       tostring(desired.puffshrooms.enabled),
@@ -1523,6 +1549,7 @@ return function(Atlas)
       tostring(desired.memorymatch.mega),
       tostring(desired.memorymatch.extreme),
       tostring(desired.misc.autorejoin),
+      tostring(desired.misc.bqbuy),
       tostring(desired.antilag.main),
       tostring(desired.antilag.tokens),
       tostring(desired.antilag.honeytokens),
@@ -1732,6 +1759,7 @@ return function(Atlas)
       local changedPlanters = (Atlas.Config.planters.enabled ~= desired.planters.enabled)
         or (Atlas.Config.planters.method ~= desired.planters.method)
         or not shallowTableEqual(Atlas.Config.planters.nectar.allowedplanters, desired.planters.nectar.allowedplanters)
+        or not shallowTableEqual(Atlas.Config.planters.nectar.blacklistedfields, desired.planters.nectar.blacklistedfields)
         or (Atlas.Config.planters.nectar.preset ~= desired.planters.nectar.preset)
         or (Atlas.Config.planters.nectar.harvestatpercentage ~= desired.planters.nectar.harvestatpercentage)
         or (Atlas.Config.planters.nectar.harvestat ~= desired.planters.nectar.harvestat)
@@ -1755,6 +1783,12 @@ return function(Atlas)
               and Atlas.Utils.DeepCopy(desired.planters.nectar.allowedplanters)
               or desired.planters.nectar.allowedplanters
             pcall(Atlas.UI.Controls.SetDropdown, els.planters.nectar.allowedplanters, apCopy, true)
+          end
+          if els.planters.nectar.blacklistedfields then
+            local blCopy = (type(desired.planters.nectar.blacklistedfields) == "table" and Atlas.Utils and Atlas.Utils.DeepCopy)
+              and Atlas.Utils.DeepCopy(desired.planters.nectar.blacklistedfields)
+              or desired.planters.nectar.blacklistedfields
+            pcall(Atlas.UI.Controls.SetDropdown, els.planters.nectar.blacklistedfields, blCopy, true)
           end
           if els.planters.nectar.harvestatpercentage then
             pcall(Atlas.UI.Controls.ToggleSwitch, els.planters.nectar.harvestatpercentage, desired.planters.nectar.harvestatpercentage, true)
@@ -1817,6 +1851,10 @@ return function(Atlas)
     end
 
     -- Debug / Misc / Antilag
+    Atlas.Config.misc.bqbuy2 = (type(desired.misc.bqbuy2) == "table" and Atlas.Utils and Atlas.Utils.DeepCopy)
+      and Atlas.Utils.DeepCopy(desired.misc.bqbuy2)
+      or (desired.misc.bqbuy2 or false)
+    syncCtrl("toys", "bqbuy", "misc", "bqbuy", "toggle")
     syncCtrl("debug", "autorejoin", "misc", "autorejoin", "toggle", true)
     syncCtrl("debug", "main", "antilag", "main", "toggle")
     syncCtrl("debug", "tokens", "antilag", "tokens", "toggle")
@@ -3522,12 +3560,12 @@ return function(Atlas)
     end
 
     local eggs = type(stats.Eggs) == "table" and stats.Eggs or {}
-    local candidates = {}
+    local rawCandidates = {}
     if cfg.craft_gear_mats and st.nextGear then
       for _, req in ipairs(st.nextGear.allMissingMats or st.nextGear.missingMats or {}) do
         local rName = req.Cost and req.Cost.Type
         if rName then
-          table.insert(candidates, {
+          table.insert(rawCandidates, {
             recipe = rName,
             needed = math.max(1, (req.Cost.Amount or 1) - (eggs[rName] or 0)),
             label = req.Item,
@@ -3537,11 +3575,77 @@ return function(Atlas)
     end
     if questNeeds and type(questNeeds.craft) == "table" then
       for _, qc in ipairs(questNeeds.craft) do
-        table.insert(candidates, {
+        table.insert(rawCandidates, {
           recipe = qc.recipe,
           needed = math.max(1, qc.amount or 1),
           label = qc.quest or "Quest",
         })
+      end
+    end
+    if cfg.craft_gear_mats and st.stage >= 5 and Atlas.Modules.ItemPackages and type(Atlas.Modules.ItemPackages.GetCost) == "function" then
+      local prof = P()
+      if prof and type(prof.GetGearLadder) == "function" then
+        h.ensureShopItemIndex()
+        local bestIdxCache = {}
+        local maskPref, maskRank = buildMaskRankMap(prof, tel.color)
+        for _, stageGroup in ipairs(prof.GetGearLadder(tel.color, cfg.first_petal)) do
+          if (stageGroup.stage or 0) >= 5 then
+            for _, itemName in ipairs(stageGroup.items or {}) do
+              local owned, cat, _, _, pkgCat = hasGearOrBetter(h, tel, stats, itemName, bestIdxCache, maskPref, maskRank)
+              if not owned and cat then
+                local pkg = { Type = itemName, Category = pkgCat }
+                if cat == "planters" then pkg.Amount = 1 end
+                local okCost, rawCosts = pcall(Atlas.ClientStatCache, Atlas.Modules.ItemPackages.GetCost, pkg, stats)
+                if okCost and type(rawCosts) == "table" then
+                  local costs = rawCosts[1] and rawCosts or { rawCosts }
+                  for _, cost in ipairs(costs) do
+                    if type(cost) == "table" and cost.Category ~= "Honey" and cost.Type and Atlas.Modules.BlenderRecipes and Atlas.Modules.BlenderRecipes[cost.Type] then
+                      local needAmt = tonumber(cost.Amount) or 1
+                      if (eggs[cost.Type] or 0) < needAmt then
+                        table.insert(rawCandidates, {
+                          recipe = cost.Type,
+                          needed = math.max(1, needAmt - (eggs[cost.Type] or 0)),
+                          label = itemName,
+                        })
+                      end
+                    end
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+
+    local candidates = {}
+    local seenRecipe = {}
+    local function pushCand(rName, neededAmt, lbl)
+      if not rName or seenRecipe[rName] then return end
+      seenRecipe[rName] = true
+      table.insert(candidates, { recipe = rName, needed = neededAmt, label = lbl })
+    end
+    for _, cand in ipairs(rawCandidates) do
+      pushCand(cand.recipe, cand.needed, cand.label)
+      local parentRec = cand.recipe and Atlas.Modules.BlenderRecipes and Atlas.Modules.BlenderRecipes[cand.recipe]
+      local pIng = type(parentRec) == "table" and (parentRec.Ingredients or parentRec.Costs)
+      if type(pIng) == "table" then
+        for k, v in pairs(pIng) do
+          local ingCat, ingType, ingAmt
+          if type(v) == "table" then ingCat, ingType, ingAmt = v.Category, v.Type or k, v.Amount or 1
+          elseif type(k) == "string" and type(v) == "number" then ingCat, ingType, ingAmt = "Eggs", k, v
+          end
+          if ingCat ~= "Honey" and ingType and type(ingAmt) == "number" and ingAmt > 0 and Atlas.Modules.BlenderRecipes[ingType] then
+            local rsv = getIngredientReserve(ingType, tel)
+            if rsv ~= math.huge then
+              local needSub = ingAmt * cand.needed
+              local availSub = math.max(0, (eggs[ingType] or 0) - rsv)
+              if availSub < needSub then
+                pushCand(ingType, math.max(1, needSub - availSub), tostring(cand.label) .. " -> " .. tostring(cand.recipe))
+              end
+            end
+          end
+        end
       end
     end
 
@@ -3871,6 +3975,25 @@ return function(Atlas)
       )
     end
 
+    local telemetryText = "Farm: 0/s | Field 0% | Trav 0% | Conv 0% | Stuck 0"
+    do
+      local ft = Atlas.State and Atlas.State.FarmTelemetry
+      if ft then
+        local rate = math.max(0, math.floor((ft.pollenRate or 0) + 0.5))
+        local fPct, tPct, cPct = 0, 0, 0
+        local tot = (ft.fieldTime or 0) + (ft.travelTime or 0) + (ft.convertTime or 0)
+        if tot > 0 then
+          fPct = math.floor((ft.fieldTime or 0) / tot * 100 + 0.5)
+          tPct = math.floor((ft.travelTime or 0) / tot * 100 + 0.5)
+          cPct = math.max(0, 100 - fPct - tPct)
+        end
+        local aborts = ft.stuckAborts or 0
+        local rateStr = (Atlas.Utils and Atlas.Utils.FormatNumber) and Atlas.Utils.FormatNumber(rate) or tostring(rate)
+        telemetryText = string.format("Farm: %s/s | Field %d%% | Trav %d%% | Conv %d%% | Stuck %d", tostring(rateStr), fPct, tPct, cPct, aborts)
+      end
+      cachedStatus.telemetryText = telemetryText
+    end
+
     local progUI = Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.progression
     if progUI then
       local changed = false
@@ -3887,6 +4010,7 @@ return function(Atlas)
       setL(progUI.nextitem, cachedStatus.itemText)
       setL(progUI.itemcosts, cachedStatus.reqText)
       setL(progUI.subsystems, cachedStatus.subsystemsText)
+      setL(progUI.telemetry, cachedStatus.telemetryText)
       if changed and progUI.statusfolder and Atlas.UI.Controls and Atlas.UI.Controls.RefreshFolder then
         pcall(Atlas.UI.Controls.RefreshFolder, progUI.statusfolder)
       end

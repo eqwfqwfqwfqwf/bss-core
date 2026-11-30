@@ -1027,10 +1027,7 @@ return function(Atlas)
                   Atlas.Movement.JumpHelper()
                 end
                 if 0.6 < v13 then
-                  if Atlas.State then
-                    Atlas.State.FarmTelemetry = Atlas.State.FarmTelemetry or { startTime = os.clock(), fieldTime = 0, travelTime = 0, convertTime = 0, stuckAborts = 0 }
-                    Atlas.State.FarmTelemetry.stuckAborts = (Atlas.State.FarmTelemetry.stuckAborts or 0) + 1
-                  end
+                  Atlas.Movement.RecordStuckAbort(ctx, pos and Atlas.Player and Atlas.Player.HRP and (pos - Atlas.Player.HRP.Position) or nil)
                   return
                 end
               else
@@ -1114,13 +1111,98 @@ return function(Atlas)
     return true
   end
 
+  -- Centralized adaptive stuck tracking: sidestep+jump (T1), character reset at 4+/90s (T2), SoftRejoin on chronic resets (T3).
+  Atlas.Movement.RecordStuckAbort = function(ctx, moveDir)
+    if not Atlas.State then
+      return "strafe"
+    end
+    local now = os.clock()
+    local ft = Atlas.State.FarmTelemetry
+    if not ft then
+      ft = {
+        startTime = now,
+        lastTick = now,
+        fieldTime = 0,
+        travelTime = 0,
+        convertTime = 0,
+        stuckAborts = 0,
+      }
+      Atlas.State.FarmTelemetry = ft
+    end
+    ft.stuckAborts = (ft.stuckAborts or 0) + 1
+    local recent = ft.recentStucks
+    if type(recent) ~= "table" then
+      recent = {}
+      ft.recentStucks = recent
+    end
+    local pruned = {}
+    for _, ts in ipairs(recent) do
+      if (now - ts) <= 90 then
+        table.insert(pruned, ts)
+      end
+    end
+    table.insert(pruned, now)
+    ft.recentStucks = pruned
+
+    local hum = Atlas.Player and Atlas.Player.Humanoid
+    if #pruned >= 4 and Atlas.State.IsRunning and (now - (ft.lastUnstuckReset or 0)) >= 45 then
+      ft.recentStucks = {}
+      ft.lastUnstuckReset = now
+      if not ft.resetWindowStart or (now - ft.resetWindowStart) > 300 then
+        ft.resetWindowStart = now
+        ft.unstuckResets = 0
+      end
+      ft.unstuckResets = (ft.unstuckResets or 0) + 1
+
+      if ft.unstuckResets >= 3
+        and Atlas.Config and Atlas.Config.misc and Atlas.Config.misc.autorejoin == true
+        and (now - (ft.lastSoftRejoin or 0)) >= 120
+        and Atlas.Features and type(Atlas.Features.SoftRejoin) == "function" then
+        ft.lastSoftRejoin = now
+        if type(ctx) == "table" then
+          ctx.cancelled = true
+        end
+        if Atlas.TaskManager and Atlas.TaskManager.context then
+          Atlas.TaskManager.context.cancelled = true
+        end
+        pcall(Atlas.Features.SoftRejoin, "Chronic stuck loop (" .. tostring(ft.unstuckResets) .. " resets)")
+        return "rejoin"
+      end
+
+      if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.warn then
+        Atlas.UI.Console.warn("[Movement] Adaptive unstuck: 4+ stucks in 90s -> resetting character")
+      end
+      if type(ctx) == "table" then
+        ctx.cancelled = true
+      end
+      if hum and hum.Health and hum.Health > 0 then
+        pcall(function() hum.Health = 0 end)
+      end
+      return "reset"
+    end
+
+    if hum and hum.Health and hum.Health > 0 then
+      local side = (#pruned % 2 == 1) and 1 or -1
+      local perp = Vector3.new(side, 0, 0)
+      if moveDir and (moveDir.X * moveDir.X + moveDir.Z * moveDir.Z) > 0.01 then
+        local horiz = Vector3.new(-moveDir.Z * side, 0, moveDir.X * side)
+        if horiz.Magnitude > 0.001 then
+          perp = horiz.Unit
+        end
+      end
+      pcall(function() hum:Move(perp, false) end)
+      pcall(Atlas.Movement.JumpHelper)
+    end
+    return "strafe"
+  end
+
   -- Classify fixed map regions by minimum Bee Gate requirement so A* never routes through locked gates.
   Atlas.Movement.GetZoneBeeRequirement = function(p)
     if not p then
       return 0
     end
     local x, y, z = p.X, p.Y, p.Z
-    if x <= -175 and z >= 355 then
+    if y >= 38 and ((x <= -175 and z >= 355) or (x <= -100 and z >= 440)) then
       return 35
     end
     if y >= 200 or (z <= -290 and x < 250) then
@@ -2101,8 +2183,11 @@ return function(Atlas)
                   if _pc <= 53 then
                     v1("No path found", item)
                     if Atlas.State then
-                      Atlas.State.FarmTelemetry = Atlas.State.FarmTelemetry or { startTime = os.clock(), fieldTime = 0, travelTime = 0, convertTime = 0, stuckAborts = 0 }
-                      Atlas.State.FarmTelemetry.stuckAborts = (Atlas.State.FarmTelemetry.stuckAborts or 0) + 1
+                      local _dirNP = (type(p2) == "table" or typeof and typeof(p2) == "Vector3" or (p2 and p2.X)) and Atlas.Player and Atlas.Player.HRP and (p2 - Atlas.Player.HRP.Position) or nil
+                      local _stuckAct = Atlas.Movement.RecordStuckAbort(ctx, _dirNP)
+                      if _stuckAct ~= "strafe" then
+                        return
+                      end
                       Atlas.State._noPathRetry = (Atlas.State._noPathRetry or 0) + 1
                       if Atlas.State._noPathRetry == 1 and Atlas.Player and Atlas.Player.Humanoid and Atlas.Player.Humanoid.Health ~= 0 then
                         Atlas.Movement.JumpHelper()
@@ -2401,10 +2486,7 @@ return function(Atlas)
                     Atlas.Movement.JumpHelper()
                   end
                   if 0.6 < v15 then
-                    if Atlas.State then
-                      Atlas.State.FarmTelemetry = Atlas.State.FarmTelemetry or { startTime = os.clock(), fieldTime = 0, travelTime = 0, convertTime = 0, stuckAborts = 0 }
-                      Atlas.State.FarmTelemetry.stuckAborts = (Atlas.State.FarmTelemetry.stuckAborts or 0) + 1
-                    end
+                    Atlas.Movement.RecordStuckAbort(ctx, item and item.Position and Atlas.Player and Atlas.Player.HRP and (item.Position - Atlas.Player.HRP.Position) or nil)
                     _pc = 476
                   else
                     _pc = 438
@@ -2861,10 +2943,7 @@ return function(Atlas)
                     Atlas.Movement.JumpHelper()
                   end
                   if 0.5 < v17 then
-                    if Atlas.State then
-                      Atlas.State.FarmTelemetry = Atlas.State.FarmTelemetry or { startTime = os.clock(), fieldTime = 0, travelTime = 0, convertTime = 0, stuckAborts = 0 }
-                      Atlas.State.FarmTelemetry.stuckAborts = (Atlas.State.FarmTelemetry.stuckAborts or 0) + 1
-                    end
+                    Atlas.Movement.RecordStuckAbort(ctx, p3 and Atlas.Player and Atlas.Player.HRP and (p3 - Atlas.Player.HRP.Position) or nil)
                     _pc = 11
                   else
                     _pc = 12

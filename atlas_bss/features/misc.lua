@@ -626,7 +626,7 @@ function M.registerProgression(Atlas)
     elseif shopName == "LavaShop" then
       return Atlas.Config.vars.movement == "Tween"
     elseif shopName == "CoconutShop" then
-      return not Atlas.Features.IsMonsterReady("CoconutCrab")
+      return beeCount >= 35 and not Atlas.Features.IsMonsterReady("CoconutCrab")
     elseif shopName == "DapperPlanterShop" then
       return beeCount >= 10 and gates.DapperShop == true
     elseif shopName == "BadgeBearersGuild" then

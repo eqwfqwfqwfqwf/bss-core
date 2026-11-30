@@ -23,6 +23,11 @@ return function(Atlas)
     Melody = 1,
     ["Baby Love"] = 1,
     ["Flame Fuel"] = 1,
+    ["Pollen Haze"] = 1,
+    ["Inflate Balloon"] = 1,
+    ["Target Practice"] = 1,
+    ["Festive Gift"] = 1,
+    ["Fuzz Bombs"] = 1,
   }
   _R[6] = Atlas.Config.autofarm
   _R[7] = nil
@@ -8851,12 +8856,17 @@ return function(Atlas)
         local dz = pos.Z - hrpPos.Z
         local score = dx * dx + dz * dz
 
-        -- Slightly prioritize tokens expiring soon (< 2.5s left).
+        -- Prioritize high-value expiring tokens (< 3.0s) strongly, and normal expiring tokens (< 2.5s) slightly.
         local tm = tokensMap and tokensMap[id]
         if tm and tm[5] then
           local rem = tm[5] - nowClock
-          if rem > 0 and rem < 2.5 then
-            score = score - (2.5 - rem) * 80
+          if rem > 0 then
+            local isHighVal = (tm[2] == "tokenlink" or tm[2] == "priotoken" or tm[2] == "priotokenloot" or tm[4] == "rare")
+            if isHighVal and rem < 3.0 then
+              score = score - (3.0 - rem) * 220
+            elseif rem < 2.5 then
+              score = score - (2.5 - rem) * 90
+            end
           end
         end
 
@@ -9239,6 +9249,12 @@ return function(Atlas)
     end
   end)(_openUpv(_uv, _R, 6))
 
+  local _flowerPatternStep = 0
+  local FLOWER_PATTERN = {
+    { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 },
+    { -1, 1 }, { -1, 0 }, { -1, -1 }, { 0, -1 }, { 1, -1 },
+  }
+
   -- === Task: flower ===
   v161 = (function(_u1_1, _c1_2, _u1_3, _u1_4, _c1_5)
     return function(ctx)
@@ -9525,19 +9541,59 @@ return function(Atlas)
                       local _maxX = Atlas.State.CurrentFieldPos.X + math.max(v17 / 2 - 1, 1)
                       local _minZ = Atlas.State.CurrentFieldPos.Z - math.max(v18 / 2 - 1, 1)
                       local _maxZ = Atlas.State.CurrentFieldPos.Z + math.max(v18 / 2 - 1, 1)
-                      local _hx = (v21 < 40) and math.min(math.max(v17 / 2 - 2, 4), 20) or (v17 / 2)
-                      local _hz = (v21 < 40) and math.min(math.max(v18 / 2 - 2, 4), 20) or (v18 / 2)
+                      local _hx = math.min(math.max(v17 / 2 - 2, 4), 20)
+                      local _hz = math.min(math.max(v18 / 2 - 2, 4), 20)
                       local _cx = Atlas.State.CurrentFieldPos.X
                       local _cz = Atlas.State.CurrentFieldPos.Z
-                      if v21 < 40 and Atlas.Config.autofarm.sprinklers then
+                      if Atlas.Config.autofarm.sprinklers then
                         if Atlas.Config.autofarm.sprinklerpos == "Top" then
                           _cz = _cz - Atlas.State.CurrentFieldSize.Z / 4
                         elseif Atlas.Config.autofarm.sprinklerpos == "Bottom" then
                           _cz = _cz + Atlas.State.CurrentFieldSize.Z / 4
                         end
                       end
-                      v11 = math.clamp(_cx + math.random(-_hx, _hx), _minX, _maxX)
-                      v9 = math.clamp(_cz + math.random(-_hz, _hz), _minZ, _maxZ)
+                      local _pickedX, _pickedZ = nil, nil
+                      local _hrpP = Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position
+                      if v21 == 0 and not ctx.avoid and not ctx.loot and (Atlas.Config.autofarm.marks or Atlas.Config.autofarm.balloons) and _hrpP then
+                        local _tr = Atlas.State and Atlas.State.Trackers
+                        local _curFld = Atlas.State and Atlas.State.CurrentField
+                        if Atlas.Config.autofarm.balloons and _tr and type(_tr.balloon) == "table" then
+                          for _, b in pairs(_tr.balloon) do
+                            local bp = b and ((b.Body and b.Body.Position) or b.Position)
+                            if bp and b.Field == _curFld then
+                              local dx, dz = bp.X - _hrpP.X, bp.Z - _hrpP.Z
+                              if (dx * dx + dz * dz) > 36 then
+                                _pickedX, _pickedZ = bp.X, bp.Z
+                                break
+                              end
+                            end
+                          end
+                        end
+                        if not _pickedX and Atlas.Config.autofarm.marks and _tr and type(_tr.mark) == "table" then
+                          for _, m in pairs(_tr.mark) do
+                            local mp = (type(m) == "table" and (m.Position or (m.Part and m.Part.Position) or (m.X and m))) or (m and m.X and m)
+                            if mp and (type(m) ~= "table" or m.Field == nil or m.Field == _curFld) then
+                              local dx, dz = mp.X - _hrpP.X, mp.Z - _hrpP.Z
+                              if (dx * dx + dz * dz) > 36 then
+                                _pickedX, _pickedZ = mp.X, mp.Z
+                                break
+                              end
+                            end
+                          end
+                        end
+                      end
+                      if _pickedX then
+                        v11 = math.clamp(_pickedX, _minX, _maxX)
+                        v9 = math.clamp(_pickedZ, _minZ, _maxZ)
+                      elseif v21 < 18 then
+                        _flowerPatternStep = (_flowerPatternStep % #FLOWER_PATTERN) + 1
+                        local _pt = FLOWER_PATTERN[_flowerPatternStep]
+                        v11 = math.clamp(_cx + _pt[1] * _hx, _minX, _maxX)
+                        v9 = math.clamp(_cz + _pt[2] * _hz, _minZ, _maxZ)
+                      else
+                        v11 = math.clamp(_cx + math.random(-v17 / 2, v17 / 2), _minX, _maxX)
+                        v9 = math.clamp(_cz + math.random(-v18 / 2, v18 / 2), _minZ, _maxZ)
+                      end
                     end
                     v21 = v21 + 1
                     k = v11 - Atlas.Player.HRP.Position.X
