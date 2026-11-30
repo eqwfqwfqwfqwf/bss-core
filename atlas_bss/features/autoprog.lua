@@ -46,6 +46,9 @@ return function(Atlas)
     goalStopDone = false,
     completedClaimBears = {},
     appliedClaimBears = {},
+    beequipNextWake = 0,
+    beequipFailCounts = {},
+    beequipCooldowns = {},
   }
 
   local cachedStatus = {
@@ -1019,19 +1022,28 @@ return function(Atlas)
       planterFieldsBl["Coconut Field"] = true
     end
     local enableBqBuy = (tel.beeCount >= 15) and (gates.DapperShop == true) and (not st.gearSprint) and (freeHoney >= 25000000)
-    local bqBuyMap = enableBqBuy and {
-      Thumbtack = { true, 2 },
-      Paperclip = { true, 2 },
-      Thimble = { true, 2 },
-      Kazoo = { true, 2 },
-      Whistle = { true, 2 },
-      Sweatband = { true, 2 },
-      ["Camphor Lip Balm"] = { true, 2 },
-      Beret = { true, 2 },
-      Barrette = { true, 2 },
-      ["Autumn Sunhat"] = { true, 2 },
-      ["Rose Headband"] = { true, 2 },
-    } or false
+    local bqBuyMap = false
+    if enableBqBuy then
+      bqBuyMap = {
+        Bandage = { true, 2 },
+        Thimble = { true, 2 },
+        Sweatband = { true, 2 },
+        Paperclip = { true, 2 },
+        Whistle = { true, 2 },
+        Kazoo = { true, 2 },
+        ["Candy Ring"] = { true, 2 },
+        ["Charm Bracelet"] = { true, 2 },
+        ["Camphor Lip Balm"] = { true, 2 },
+        ["Autumn Sunhat"] = { true, 2 },
+        ["Smiley Sticker"] = { true, 2 },
+      }
+      local colorPicks = isRed
+        and { "Thumbtack", "Rose Headband", "Camo Bandana", "Bang Snap", "Pan Lid" }
+        or { "Beret", "Pinecone", "Bubble Light", "Bead Lizard", "Bottle Cap" }
+      for _, bqName in ipairs(colorPicks) do
+        bqBuyMap[bqName] = { true, 2 }
+      end
+    end
 
     local desired = {
       vars = {
@@ -1886,6 +1898,9 @@ return function(Atlas)
       session.equipCooldowns = {}
       session.equipFailCounts = {}
       session.equipFailBeeCount = 0
+      session.beequipNextWake = 0
+      session.beequipFailCounts = {}
+      session.beequipCooldowns = {}
       session.gearNextWake = 0
       session.gearFailCount = 0
       session.gearFailBeeCount = 0
@@ -2009,6 +2024,9 @@ return function(Atlas)
       session.equipCooldowns = {}
       session.equipFailCounts = {}
       session.equipFailBeeCount = 0
+      session.beequipNextWake = 0
+      session.beequipFailCounts = {}
+      session.beequipCooldowns = {}
       session.gearNextWake = 0
       session.gearFailCount = 0
       session.gearFailBeeCount = 0
@@ -3901,6 +3919,518 @@ return function(Atlas)
     return nil
   end
 
+  -- === Beequip Auto-Management (protocol observed live: BeequipEvent via Events.ClientCall) ===
+  -- Payloads: Keep/MoveToCase/Unequip/Store/Discard = { BeequipIDs = IDs }, Equip = { BeequipIDs = IDs, X = x, Y = y }
+  local tryManageBeequips
+  do
+    local RARITY_BASE = { Mythic = 50, Legendary = 38, Epic = 28, Rare = 20, Common = 12 }
+    local BEE_RARITY_RANK = { Common = 1, Rare = 2, Epic = 3, Legendary = 4, Mythic = 5, Event = 6 }
+    local BLUE_META = {
+      Pinecone = 45, ["Festive Wreath"] = 38, ["Reindeer Antlers"] = 36, Beret = 35, ["Candy Ring"] = 35,
+      ["Camphor Lip Balm"] = 32, ["Elf Cap"] = 30, ["Bubble Light"] = 30, Whistle = 28, ["Snow Tiara"] = 28,
+      ["Beesmas Tree Hat"] = 26, Kazoo = 25, ["Charm Bracelet"] = 24, ["Beekeeper's Medal"] = 24,
+      ["Paper Angel"] = 20, Icicles = 18, ["Bead Lizard"] = 16, Paperclip = 15, Sweatband = 15,
+      Snowglobe = 15, Thimble = 10, Bandage = 10, ["Bottle Cap"] = 10,
+    }
+    local RED_META = {
+      ["Demon Talisman"] = 42, Poinsettia = 40, ["Horn Ornament"] = 38, ["Festive Wreath"] = 38,
+      ["Electric Candle"] = 35, ["Rose Headband"] = 35, ["Pink Shades"] = 34, ["Toy Drum"] = 32,
+      ["Heroic Helm"] = 30, ["Autumn Sunhat"] = 28, Whistle = 28, Kazoo = 25, Thumbtack = 24,
+      ["Charm Bracelet"] = 24, ["Beekeeper's Medal"] = 24, ["Warm Scarf"] = 22, ["Beesmas Top"] = 20,
+      ["Camo Bandana"] = 18, ["Bang Snap"] = 16, Sweatband = 15, Thimble = 10, Bandage = 10,
+    }
+
+    local function idsKey(ids)
+      if type(ids) ~= "table" or #ids < 1 then
+        return nil
+      end
+      local parts = {}
+      for i, v in ipairs(ids) do
+        parts[i] = tostring(v)
+      end
+      return table.concat(parts, "_")
+    end
+
+    local function typeDefOf(name)
+      local defs = Atlas.Modules and Atlas.Modules.BeequipTypes
+      local def = type(defs) == "table" and defs[name] or nil
+      return type(def) == "table" and def or nil
+    end
+
+    local function maxPerBee()
+      local m = Atlas.GameModules and Atlas.GameModules.BeequipsMod
+      return (type(m) == "table" and tonumber(m.MAX_PER_BEE)) or 1
+    end
+
+    local function forEachBee(stats, fn)
+      if type(stats.Honeycomb) ~= "table" then
+        return
+      end
+      for xKey, col in pairs(stats.Honeycomb) do
+        local x = tonumber(string.match(tostring(xKey), "^x(%d+)$"))
+        if x and type(col) == "table" then
+          for yKey, cell in pairs(col) do
+            local y = tonumber(string.match(tostring(yKey), "^y(%d+)$"))
+            if y and type(cell) == "table" and type(cell.Type) == "string" then
+              fn(x, y, cell)
+            end
+          end
+        end
+      end
+    end
+
+    local function beeIsGifted(cell)
+      local h = H()
+      if h and type(h.isCellGifted) == "function" then
+        local ok, res = pcall(h.isCellGifted, cell)
+        if ok then
+          return res == true
+        end
+      end
+      local tr = cell.Traits
+      if type(tr) == "table" then
+        if tr.Gifted == true then
+          return true
+        end
+        for _, v in ipairs(tr) do
+          if v == "Gifted" then
+            return true
+          end
+        end
+      end
+      return false
+    end
+
+    local function listHas(list, value)
+      if type(list) ~= "table" then
+        return false
+      end
+      for _, v in ipairs(list) do
+        if v == value then
+          return true
+        end
+      end
+      return false
+    end
+
+    local function resolveCaseEntryFile(entry, stats)
+      if type(entry) ~= "table" or not idsKey(entry.IDs) then
+        return nil
+      end
+      if type(entry.File) == "table" then
+        return entry.File
+      end
+      local bx, by = tonumber(entry.BX), tonumber(entry.BY)
+      if bx and by and type(stats.Honeycomb) == "table" then
+        local col = stats.Honeycomb["x" .. bx]
+        local cell = type(col) == "table" and col["y" .. by] or nil
+        if type(cell) == "table" and type(cell.Equips) == "table" then
+          local want = idsKey(entry.IDs)
+          for _, eq in ipairs(cell.Equips) do
+            if type(eq) == "table" and idsKey(eq.IDs) == want then
+              return eq
+            end
+          end
+        end
+      end
+      local ce = Atlas.GameModules and Atlas.GameModules.BeequipCaseEntry
+      if type(ce) == "table" and type(ce.FromData) == "function" then
+        local ok, obj = pcall(ce.FromData, entry)
+        if ok and type(obj) == "table" and type(obj.FetchBeequip) == "function" then
+          local ok2, f = pcall(obj.FetchBeequip, obj, stats, false)
+          if ok2 and type(f) == "table" then
+            return f
+          end
+        end
+      end
+      return nil
+    end
+
+    function AutoProg.ScoreBeequip(bqFile, typeDef, hiveColor)
+      if type(bqFile) ~= "table" or type(typeDef) ~= "table" or typeDef.Unready == true or not idsKey(bqFile.IDs) then
+        return -1
+      end
+      local score = RARITY_BASE[typeDef.Rarity] or 12
+      score = score + (tonumber(bqFile.Q) or 0) * 20
+      score = score + (type(bqFile.W) == "table" and #bqFile.W or 0) * 2
+      if type(typeDef.HiveBonuses) == "table" and next(typeDef.HiveBonuses) ~= nil then
+        score = score + 12
+      end
+      local meta = (hiveColor == "Red") and RED_META or BLUE_META
+      score = score + (meta[bqFile.T] or 0)
+      return score
+    end
+
+    -- Native check order: typeDef:CheckReqs(beeCell) (used by HoneycombTools.BuildBeequipEquipEditor),
+    -- then BeequipFile:BeeFileMeetsReqs(beeCell), then a conservative pure fallback.
+    function AutoProg.BeeMeetsBeequipReqs(typeName, typeDef, beeCell, bqFile)
+      if type(beeCell) ~= "table" or type(beeCell.Type) ~= "string" or type(typeDef) ~= "table" then
+        return false
+      end
+      if type(typeDef.CheckReqs) == "function" then
+        local okR, res = pcall(typeDef.CheckReqs, typeDef, beeCell)
+        if okR and type(res) == "boolean" then
+          return res
+        end
+      end
+      local btm = Atlas.GameModules and Atlas.GameModules.BeequipTypesMod
+      if type(btm) == "table" and type(btm.Get) == "function" then
+        local okG, def2 = pcall(btm.Get, typeName)
+        if okG and type(def2) == "table" and type(def2.CheckReqs) == "function" then
+          local okR, res = pcall(def2.CheckReqs, def2, beeCell)
+          if okR and type(res) == "boolean" then
+            return res
+          end
+        end
+      end
+      local bf = Atlas.GameModules and Atlas.GameModules.BeequipFile
+      if type(bqFile) == "table" and type(bf) == "table" and type(bf.FromData) == "function" then
+        local okF, obj = pcall(bf.FromData, bqFile)
+        if okF and type(obj) == "table" and type(obj.BeeFileMeetsReqs) == "function" then
+          local okR, res = pcall(obj.BeeFileMeetsReqs, obj, beeCell)
+          if okR and type(res) == "boolean" then
+            return res
+          end
+        end
+      end
+      local reqs = typeDef.Requirements
+      if type(reqs) ~= "table" then
+        return true
+      end
+      if reqs.Lvl ~= nil and (tonumber(beeCell.Lvl) or 1) < (tonumber(reqs.Lvl) or 0) then
+        return false
+      end
+      if reqs.Types ~= nil and not listHas(reqs.Types, beeCell.Type) then
+        return false
+      end
+      local beeTypes = Atlas.Modules and Atlas.Modules.BeeTypes
+      local bt = type(beeTypes) == "table" and beeTypes[beeCell.Type] or nil
+      if reqs.Color ~= nil and not (type(bt) == "table" and bt.ColorType == reqs.Color) then
+        return false
+      end
+      if reqs.Rarities ~= nil and not (type(bt) == "table" and listHas(reqs.Rarities, bt.Rarity)) then
+        return false
+      end
+      if reqs.Gifted == true and not beeIsGifted(beeCell) then
+        return false
+      end
+      if reqs.Mutation ~= nil then
+        if reqs.Mutation == true then
+          if type(beeCell.Mutas) ~= "table" or next(beeCell.Mutas) == nil then
+            return false
+          end
+        else
+          return false
+        end
+      end
+      if reqs.MutationGroup ~= nil or reqs.AbilityTags ~= nil then
+        return false
+      end
+      return true
+    end
+
+    local function findBestBee(stats, typeName, typeDef, bqFile, allowKey)
+      local reqs = type(typeDef.Requirements) == "table" and typeDef.Requirements or {}
+      local restricted = reqs.Types ~= nil or reqs.Gifted ~= nil or reqs.Mutation ~= nil
+      local beeTypes = Atlas.Modules and Atlas.Modules.BeeTypes
+      local limit = maxPerBee()
+      local bestKey, bx, by, bType = nil, nil, nil, nil
+      forEachBee(stats, function(x, y, cell)
+        local k = x .. "," .. y
+        local equips = cell.Equips
+        local free = (k == allowKey) or type(equips) ~= "table" or #equips < limit
+        if free and AutoProg.BeeMeetsBeequipReqs(typeName, typeDef, cell, bqFile) then
+          local lvl = tonumber(cell.Lvl) or 1
+          local key
+          if restricted then
+            key = -lvl * 1000 + x * 10 + y
+          else
+            local bt = type(beeTypes) == "table" and beeTypes[cell.Type] or nil
+            local rank = BEE_RARITY_RANK[type(bt) == "table" and bt.Rarity or ""] or 3
+            key = rank * 1000000 + (beeIsGifted(cell) and 100000 or 0) - lvl * 1000 + x * 10 + y
+          end
+          if bestKey == nil or key < bestKey then
+            bestKey, bx, by, bType = key, x, y, cell.Type
+          end
+        end
+      end)
+      if bx then
+        return bx, by, bType
+      end
+      return nil
+    end
+
+    local function describeBeequipLocation(stats, key)
+      local bq = type(stats) == "table" and stats.Beequips or nil
+      if type(bq) ~= "table" or not key then
+        return "unknown"
+      end
+      for _, section in ipairs({ "Inbox", "Storage", "Permanents" }) do
+        if type(bq[section]) == "table" then
+          for _, f in ipairs(bq[section]) do
+            if type(f) == "table" and idsKey(f.IDs) == key then
+              return section
+            end
+          end
+        end
+      end
+      if type(bq.Case) == "table" then
+        for _, e in ipairs(bq.Case) do
+          if type(e) == "table" and idsKey(e.IDs) == key then
+            if e.BX ~= nil and e.BY ~= nil then
+              return "Case:" .. tostring(e.BX) .. "," .. tostring(e.BY)
+            end
+            return "Case:unequipped"
+          end
+        end
+      end
+      return "missing"
+    end
+
+    function AutoProg.PlanBeequipAction(stats, hiveColor, nowClock, cooldowns)
+      if type(stats) ~= "table" or type(stats.Beequips) ~= "table" then
+        return nil
+      end
+      cooldowns = cooldowns or {}
+      local bq = stats.Beequips
+      local inbox = type(bq.Inbox) == "table" and bq.Inbox or {}
+      local storage = type(bq.Storage) == "table" and bq.Storage or {}
+      local permanents = type(bq.Permanents) == "table" and bq.Permanents or {}
+      local storageSize = tonumber(bq.StorageSize) or 10
+      local storageHasSpace = #storage < storageSize
+
+      local function info(file, source)
+        if type(file) ~= "table" or type(file.T) ~= "string" then
+          return nil
+        end
+        local key = idsKey(file.IDs)
+        local def = typeDefOf(file.T)
+        if not key or not def then
+          return nil
+        end
+        return {
+          file = file, def = def, T = file.T, key = key, ids = file.IDs, source = source,
+          name = def.DisplayName or file.T,
+          score = AutoProg.ScoreBeequip(file, def, hiveColor),
+        }
+      end
+      local function cooled(i)
+        return (tonumber(cooldowns[i.key]) or 0) > nowClock
+      end
+      local function plan(action, i, extra)
+        local p = { action = action, ids = i.ids, idKey = i.key, name = i.name, typeName = i.T }
+        if extra then
+          for k, v in pairs(extra) do
+            p[k] = v
+          end
+        end
+        return p
+      end
+
+      -- P0: claim Inbox items into Storage before they expire
+      if #inbox > 0 and storageHasSpace then
+        local best = nil
+        for _, f in ipairs(inbox) do
+          local i = info(f, "Inbox")
+          if i and not cooled(i) and (not best or i.score > best.score) then
+            best = i
+          end
+        end
+        if best then
+          return plan("Keep", best)
+        end
+      end
+
+      local caseSize = tonumber(bq.CaseSize) or 0
+      if caseSize <= 0 then
+        return nil
+      end
+
+      local caseInfos, occupied = {}, 0
+      local equippedByType, inCaseByType = {}, {}
+      if type(bq.Case) == "table" then
+        for _, entry in ipairs(bq.Case) do
+          if type(entry) == "table" and idsKey(entry.IDs) then
+            occupied = occupied + 1
+            local file = resolveCaseEntryFile(entry, stats)
+            local i = file and info(file, "Case") or nil
+            if i then
+              i.ids = entry.IDs
+              i.key = idsKey(entry.IDs)
+              i.equipped = entry.BX ~= nil and entry.BY ~= nil
+              i.cellKey = i.equipped and (tostring(entry.BX) .. "," .. tostring(entry.BY)) or nil
+              table.insert(caseInfos, i)
+              inCaseByType[i.T] = (inCaseByType[i.T] or 0) + 1
+              if i.equipped then
+                equippedByType[i.T] = (equippedByType[i.T] or 0) + 1
+              end
+            end
+          end
+        end
+      end
+
+      local candidates = {}
+      for _, pair in ipairs({ { storage, "Storage" }, { permanents, "Permanents" } }) do
+        for _, f in ipairs(pair[1]) do
+          local i = info(f, pair[2])
+          if i and i.score >= 0 and not cooled(i) then
+            table.insert(candidates, i)
+          end
+        end
+      end
+      table.sort(candidates, function(a, b)
+        if a.score ~= b.score then
+          return a.score > b.score
+        end
+        return a.key < b.key
+      end)
+
+      local function limitOf(i)
+        return tonumber(i.def.EquipLimit) or 1
+      end
+      -- can candidate be moved to Case and equipped, given that `removed` (a Case entry) is leaving the Case
+      local function feasible(c, removed, allowKey)
+        local inCase = (inCaseByType[c.T] or 0) - ((removed and removed.T == c.T) and 1 or 0)
+        if inCase >= limitOf(c) then
+          return false
+        end
+        return findBestBee(stats, c.T, c.def, c.file, allowKey) ~= nil
+      end
+
+      if occupied >= caseSize then
+        -- Full Case: store dead unequipped entries, then swap clearly weaker entries for better ones
+        local canStore = storageHasSpace
+        for _, i in ipairs(caseInfos) do
+          if not i.equipped and not cooled(i) and (canStore or i.def.Permanent == true) then
+            local dead = (equippedByType[i.T] or 0) >= limitOf(i)
+              or findBestBee(stats, i.T, i.def, i.file, nil) == nil
+            if dead then
+              for _, c in ipairs(candidates) do
+                if feasible(c, i, nil) then
+                  return plan("Store", i)
+                end
+              end
+            end
+          end
+        end
+        local worst = nil
+        for _, i in ipairs(caseInfos) do
+          if not cooled(i) and i.score >= 0 then
+            if not worst or i.score < worst.score or (i.score == worst.score and not i.equipped and worst.equipped) then
+              worst = i
+            end
+          end
+        end
+        if worst and (canStore or worst.def.Permanent == true) then
+          for _, c in ipairs(candidates) do
+            if c.score >= worst.score + 15 then
+              if feasible(c, worst, worst.cellKey) then
+                if worst.equipped then
+                  return plan("Unequip", worst)
+                end
+                return plan("Store", worst)
+              end
+            else
+              break
+            end
+          end
+        end
+      end
+
+      -- P1: equip unequipped Case entries
+      local unequipped = {}
+      for _, i in ipairs(caseInfos) do
+        if not i.equipped and i.score >= 0 and not cooled(i) then
+          table.insert(unequipped, i)
+        end
+      end
+      table.sort(unequipped, function(a, b)
+        if a.score ~= b.score then
+          return a.score > b.score
+        end
+        return a.key < b.key
+      end)
+      for _, i in ipairs(unequipped) do
+        if (equippedByType[i.T] or 0) < limitOf(i) then
+          local bx, by, beeType = findBestBee(stats, i.T, i.def, i.file, nil)
+          if bx then
+            return plan("Equip", i, { x = bx, y = by, beeType = beeType })
+          end
+        end
+      end
+
+      -- P2: fill an open Case slot
+      if occupied < caseSize then
+        for _, c in ipairs(candidates) do
+          if feasible(c, nil, nil) then
+            return plan("MoveToCase", c)
+          end
+        end
+      end
+      return nil
+    end
+
+    tryManageBeequips = function(ctx, tel, stats, cfg)
+      if cfg.auto_beequips ~= true or os.clock() < (session.beequipNextWake or 0) then
+        return nil
+      end
+      if (ctx and ctx.cancelled) or type(stats) ~= "table" or type(stats.Beequips) ~= "table" then
+        return nil
+      end
+      local ev = Atlas.Events and Atlas.Events.BeequipEvent
+      if not ev then
+        session.beequipNextWake = os.clock() + 30
+        return nil
+      end
+      local plan = AutoProg.PlanBeequipAction(stats, tel.color, os.clock(), session.beequipCooldowns)
+      if not plan then
+        session.beequipNextWake = os.clock() + 15
+        return nil
+      end
+      local before = describeBeequipLocation(stats, plan.idKey)
+      local payload = { BeequipIDs = plan.ids }
+      if plan.action == "Equip" then
+        payload.X = plan.x
+        payload.Y = plan.y
+      end
+      Atlas.UI.Console.status(nil, "AutoProg: Beequip", plan.action, tostring(plan.name))
+      pcall(ev.FireServer, ev, plan.action, payload)
+
+      local after = before
+      for _ = 1, 3 do
+        task.wait(0.3)
+        local okU, fresh = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
+        if not (okU and type(fresh) == "table") then
+          local okG, got = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get)
+          fresh = (okG and type(got) == "table") and got or stats
+        end
+        after = describeBeequipLocation(fresh, plan.idKey)
+        if after ~= before then
+          break
+        end
+      end
+
+      if after ~= before then
+        session.beequipFailCounts[plan.idKey] = nil
+        session.beequipCooldowns[plan.idKey] = nil
+        session.beequipNextWake = os.clock() + 1.5
+        logMsg("AutoProg", "Beequip " .. plan.action .. " " .. tostring(plan.name) .. ": " .. before .. " -> " .. after)
+        return "restart"
+      end
+      local fails = (session.beequipFailCounts[plan.idKey] or 0) + 1
+      session.beequipFailCounts[plan.idKey] = fails
+      local backoff = (fails == 1 and 30) or (fails == 2 and 120) or 600
+      session.beequipCooldowns[plan.idKey] = os.clock() + backoff
+      session.beequipNextWake = os.clock() + 2
+      logMsg("AutoProg", "Beequip " .. plan.action .. " " .. tostring(plan.name) .. " had no effect (backoff " .. backoff .. "s)")
+      return nil
+    end
+
+    function AutoProg.TryManageBeequips(ctx, tel, stats, cfg)
+      return tryManageBeequips(ctx, tel, stats, cfg)
+    end
+  end
+
   -- === Live UI Dashboard Updater ===
 
   refreshUI = function(customTel, customSt, customSlotText, customDesired, customStats)
@@ -4153,6 +4683,12 @@ return function(Atlas)
 
     -- 3. Auto-equip best already owned item
     if tryEquipBestOwned(ctx, tel, stats, cfg) == "restart" then
+      refreshUI(tel, st, nil, desired, stats)
+      return true
+    end
+
+    -- 3.5. Auto-manage and equip Beequips (BeequipEvent protocol observed in live dump)
+    if tryManageBeequips(ctx, tel, stats, cfg) == "restart" then
       refreshUI(tel, st, nil, desired, stats)
       return true
     end

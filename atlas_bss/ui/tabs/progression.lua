@@ -49,6 +49,7 @@ return function(Atlas)
     if progUI.roll_gifted_basic then Atlas.UI.Controls.ToggleSwitch(progUI.roll_gifted_basic, ap.roll_gifted_basic, true) end
     if progUI.craft_gear_mats then Atlas.UI.Controls.ToggleSwitch(progUI.craft_gear_mats, ap.craft_gear_mats, true) end
     if progUI.auto_amulets then Atlas.UI.Controls.ToggleSwitch(progUI.auto_amulets, ap.auto_amulets, true) end
+    if progUI.auto_beequips then Atlas.UI.Controls.ToggleSwitch(progUI.auto_beequips, ap.auto_beequips, true) end
     if progUI.farm_crab then Atlas.UI.Controls.ToggleSwitch(progUI.farm_crab, ap.farm_crab, true) end
     if progUI.farm_snail then Atlas.UI.Controls.ToggleSwitch(progUI.farm_snail, ap.farm_snail, true) end
     if progUI.do_beesmas then Atlas.UI.Controls.ToggleSwitch(progUI.do_beesmas, ap.do_beesmas, true) end
@@ -113,6 +114,7 @@ return function(Atlas)
   progUI.roll_gifted_basic = Atlas.UI.AddToggle("Auto Roll Gifted Basic Bee", resSec, onOptionChanged, cfg, "roll_gifted_basic")
   progUI.craft_gear_mats = Atlas.UI.AddToggle("Auto Craft Gear Mats", resSec, onOptionChanged, cfg, "craft_gear_mats")
   progUI.auto_amulets = Atlas.UI.AddToggle("Auto Roll Amulets (to SSA)", resSec, onOptionChanged, cfg, "auto_amulets")
+  progUI.auto_beequips = Atlas.UI.AddToggle("Auto Equip Beequips", resSec, onOptionChanged, cfg, "auto_beequips")
   progUI.farm_crab = Atlas.UI.AddToggle("Farm Coconut Crab", resSec, onOptionChanged, cfg, "farm_crab")
   progUI.farm_snail = Atlas.UI.AddToggle("Farm Stump Snail", resSec, onOptionChanged, cfg, "farm_snail")
   progUI.do_beesmas = Atlas.UI.AddToggle("Do Beesmas Quests", resSec, onOptionChanged, cfg, "do_beesmas")
@@ -138,6 +140,7 @@ return function(Atlas)
       roll_gifted_basic = true,
       craft_gear_mats = true,
       auto_amulets = true,
+      auto_beequips = true,
       farm_crab = true,
       farm_snail = false,
       do_beesmas = false,

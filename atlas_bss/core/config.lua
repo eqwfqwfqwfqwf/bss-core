@@ -657,6 +657,7 @@ return function(Atlas)
     roll_gifted_basic = true,
     craft_gear_mats = true,
     auto_amulets = true,
+    auto_beequips = true,
     farm_crab = true,
     farm_snail = false,
     do_beesmas = false,

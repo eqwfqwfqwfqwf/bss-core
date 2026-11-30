@@ -312,6 +312,7 @@ return function(Atlas)
       return
     end
   end
+  local _bqTypesMod = require(Atlas.Services.ReplicatedStorage.Beequips.BeequipTypes)
   Atlas.Modules = {
     Hives = require(Atlas.Services.ReplicatedStorage.Activatables.Hives).ButtonEffect,
     HivesText = require(Atlas.Services.ReplicatedStorage.Activatables.Hives).ButtonText,
@@ -357,7 +358,7 @@ return function(Atlas)
     HiddenStickers = safeGetUpv(require(Atlas.Services.ReplicatedStorage.Stickers.HiddenStickers).ClientInit, 1),
     BeeMutationTypes = safeMod(require(Atlas.Services.ReplicatedStorage.BeeStats.BeeMutations), "GetMutationTypes", 1),
     BeeStatModsTypes = safeMod(require(Atlas.Services.ReplicatedStorage.BeeStats.BeeStatMods), "GetTypes", 1),
-    BeequipTypes = safeMod(require(Atlas.Services.ReplicatedStorage.Beequips.BeequipTypes), "GetTypes", 1),
+    BeequipTypes = safeMod(_bqTypesMod, "GetTypes", 1),
     EggTypes = safeMod(require(Atlas.Services.ReplicatedStorage.EggTypes), "GetTypes", 1),
     BeeTypes = safeMod(require(Atlas.Services.ReplicatedStorage.BeeTypes), "GetTypes", 1),
   }
@@ -366,6 +367,27 @@ return function(Atlas)
   Atlas.GameModules.ClientMonsterTools = require(Atlas.Services.ReplicatedStorage.ClientMonsterTools)
   Atlas.GameModules.CheckNearbyPlanters = require(Atlas.Services.ReplicatedStorage.LocalPlanters).CheckForNearbyHarvestablePlanters
   Atlas.GameModules.ToyButtonText = require(Atlas.Services.ReplicatedStorage.Activatables.Toys).ButtonText
+  Atlas.GameModules.BeequipTypesMod = _bqTypesMod
+  do
+    local okCE, modCE = pcall(function()
+      return require(Atlas.Services.ReplicatedStorage.Beequips.BeequipCaseEntry)
+    end)
+    if okCE and type(modCE) == "table" then
+      Atlas.GameModules.BeequipCaseEntry = modCE
+    end
+    local okBF, modBF = pcall(function()
+      return require(Atlas.Services.ReplicatedStorage.Beequips.BeequipFile)
+    end)
+    if okBF and type(modBF) == "table" then
+      Atlas.GameModules.BeequipFile = modBF
+    end
+    local okBQ, modBQ = pcall(function()
+      return require(Atlas.Services.ReplicatedStorage.Beequips)
+    end)
+    if okBQ and type(modBQ) == "table" then
+      Atlas.GameModules.BeequipsMod = modBQ
+    end
+  end
   Atlas.State.IsBeesmas = Atlas.Services.GetService("ReplicatedFirst").IsBeesmas.Value
   Atlas.Events = Atlas.Services.ReplicatedStorage.Events
   v7 = function(p1, ...)
