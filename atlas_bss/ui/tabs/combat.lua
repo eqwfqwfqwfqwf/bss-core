@@ -198,7 +198,7 @@ return function(Atlas)
   combatUI.windymax = Atlas.UI.AddSlider("Max Level", section, nil, 1, 25, v13, "windymax", { Left = true })
   combatUI.windydegrade = Atlas.UI.AddToggle("Stop Farming Degraded Loot", section, nil, v13, "windydegrade")
   combatUI.windymaxkills = Atlas.UI.AddSlider("Max Daily Kills", section, nil, 1, 20, v13, "windymaxkills", { Left = true })
-  combatUI.vialsdonate = Atlas.UI.AddToggle("Auto Donate Cloud Vials", section, nil, v13, "vialsdonate", { Tooltip = "Auto toys also needs to be enabled" })
+  combatUI.vialsdonate = Atlas.UI.AddToggle("Auto Donate Cloud Vials", section, Atlas.State.Timers.windshrine, v13, "vialsdonate", { Tooltip = "Auto toys also needs to be enabled" })
   combatUI.vialsmin = Atlas.UI.AddSlider("Min Amount To Donate", section, nil, 1, 10, v13, "vialsmin", { Left = true })
 
   -- Section: Coconut Crab

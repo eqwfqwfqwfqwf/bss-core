@@ -2529,7 +2529,10 @@ function M.registerToysAndShrine(Atlas)
           if Atlas.Movement.WalkTo(ctx, p2.Position, name, p2.Waypoints, true) then
             if name == "Sticker Printer" then
               Atlas.Events.StickerPrinterActivate:FireServer(now3)
-              k = debug.getupvalue(require(Atlas.Services.ReplicatedStorage.Stickers.StickerPrinters.StickerPrinterAnimator).RunTest, 1)
+              k = Atlas.Runtime.getUpvalue(require(Atlas.Services.ReplicatedStorage.Stickers.StickerPrinters.StickerPrinterAnimator).RunTest, 1)
+              if type(k) ~= "table" then
+                return
+              end
               now2 = os.clock()
               while true do
                 if k.IsAnimating or not (os.clock() - now2 < 5) then
@@ -2606,7 +2609,10 @@ function M.registerToysAndShrine(Atlas)
                             if k < v3 then
                               now4 = nil
                               if Atlas.Services.RunService.Heartbeat:Wait() then
-                                now4 = debug.getupvalue(Atlas.Modules.CameraCutScenes, 3)[1]
+                                do
+                                  local _cs = Atlas.Runtime.getUpvalue(Atlas.Modules.CameraCutScenes, 3)
+                                  now4 = (type(_cs) == "table") and _cs[1] or nil
+                                end
                                 if now4 then
                                   k = not now4.Completed
                                   if k then
@@ -4290,7 +4296,7 @@ function M.registerToysAndShrine(Atlas)
     return function()
       local v12
       _u1_1[1][_u1_1[2]] = v12
-      Atlas.TaskManager:Cancel("windshrine", Atlas.Config.toys.windshrine, Atlas.TaskManager.task1, "cancelled", true)
+      Atlas.TaskManager:Cancel("windshrine", (Atlas.Config.toys.windshrine or Atlas.Config.combat.vialsdonate or Atlas.Config.combat.donatevials), Atlas.TaskManager.task1, "cancelled", true)
       return
     end
   end)(_openUpv(_uv, _R, 6))
@@ -4320,13 +4326,16 @@ function M.registerToysAndShrine(Atlas)
               else
                 if _pc <= 22 then
                   p3 = v12.CloudVial
-                  if p3 and 3 <= p3 then
-                    _pc = 19
-                  else
-                    _pc = 202
+                  do
+                    local _minVials = tonumber(Atlas.Config.combat.vialsmin) or 3
+                    if p3 and _minVials <= p3 then
+                      _pc = 19
+                    else
+                      _pc = 202
+                    end
                   end
                 else
-                  if Atlas.Config.combat.donatevials then
+                  if Atlas.Config.combat.vialsdonate or Atlas.Config.combat.donatevials then
                     _pc = 22
                   else
                     _pc = 202
@@ -4400,6 +4409,9 @@ function M.registerToysAndShrine(Atlas)
                   end
                 end
               else
+                if Atlas.TaskManager.task1 then
+                  Atlas.TaskManager.task1.priority = Atlas.TaskManager.priority.windshrine
+                end
                 return true
               end
             end
@@ -4430,6 +4442,9 @@ function M.registerToysAndShrine(Atlas)
                     _pc = 109
                   end
                 else
+                  if Atlas.TaskManager.task1 then
+                    Atlas.TaskManager.task1.priority = Atlas.TaskManager.priority.windshrine
+                  end
                   return true
                 end
               end
@@ -4509,7 +4524,7 @@ function M.registerToysAndShrine(Atlas)
             else
               if _pc <= 295 then
                 if _pc <= 250 then
-                  if Atlas.Config.combat.donatevials then
+                  if Atlas.Config.combat.vialsdonate or Atlas.Config.combat.donatevials then
                     _pc = 237
                   else
                     _pc = 246

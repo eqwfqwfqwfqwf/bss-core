@@ -109,6 +109,49 @@ function Runtime.hookFunction(orig, rep)
   return orig
 end
 
+function Runtime.hasHookFunction()
+  return type(hookfunction) == "function"
+end
+
+function Runtime.getConnections(sig)
+  if sig == nil or type(getconnections) ~= "function" then
+    return {}
+  end
+  local ok, conns = pcall(getconnections, sig)
+  if ok and type(conns) == "table" then
+    return conns
+  end
+  return {}
+end
+
+function Runtime.fireSignal(sig, ...)
+  if sig == nil then
+    return false
+  end
+  if type(firesignal) == "function" then
+    local ok = pcall(firesignal, sig, ...)
+    if ok then
+      return true
+    end
+  end
+  local conns = Runtime.getConnections(sig)
+  local fired = false
+  for _, c in ipairs(conns) do
+    if type(c) == "table" or type(c) == "userdata" then
+      local okFire = false
+      if type(c.Fire) == "function" then
+        okFire = pcall(c.Fire, c, ...)
+      elseif type(c.Function) == "function" then
+        okFire = pcall(c.Function, ...)
+      end
+      if okFire then
+        fired = true
+      end
+    end
+  end
+  return fired
+end
+
 local function createAtlasContext()
   return {
     Runtime = Runtime,

@@ -415,8 +415,8 @@ return function(Atlas)
         end
       end
       v6 = os.clock()
-      i = debug.getupvalue(Atlas.Modules.MemoryMatchManager, 2)
-      if i then
+      i = Atlas.Runtime.getUpvalue(Atlas.Modules.MemoryMatchManager, 2)
+      if type(i) == "table" and i.Grid then
         while not (ctx.cancelled or i.Grid.InputActive or not (os.clock() - v6 < 4)) do
           Atlas.Services.RunService.Heartbeat:Wait()
         end
@@ -1212,22 +1212,135 @@ return function(Atlas)
     return
   end
   Atlas.Features.RefreshFieldData()
-  _R[7] = getConnFn(Atlas.Events.ReceiveAlert.OnClientEvent)
-  if _R[7] and not isfunctionhooked(_R[7]) then
-    _R[9] = _R[5]
-    v8 = (function(_u1_1, _c1_2)
-      return function(p1, p2, p3, p4)
-        local i, item, packed
-        if Atlas.Config.misc.anonymous then
-          p1 = string.gsub(string.gsub(string.gsub(string.gsub(p1, Atlas.Player.LocalPlayer.Name .. "'s", "Your"), Atlas.Player.LocalPlayer.DisplayName .. "'s", "Your"), Atlas.Player.LocalPlayer.Name, "You"), Atlas.Player.LocalPlayer.DisplayName, "You")
-          packed = table.pack(Atlas.Services.Players:GetPlayers())
-          for i, item in ipairs(table.unpack(packed, 1, packed.n)) do
-            if item ~= Atlas.Player.LocalPlayer then
-              p1 = string.gsub(string.gsub(p1, item.Name, "Someone"), item.DisplayName, "Someone")
+  do
+    local function hasFieldBound(name)
+      if type(Atlas.Data.FieldBounds) ~= "table" then
+        return false
+      end
+      for _, b in ipairs(Atlas.Data.FieldBounds) do
+        if b.name == name then
+          return true
+        end
+      end
+      return false
+    end
+
+    local function countHiveCells(stats)
+      if type(stats) ~= "table" or type(stats.Honeycomb) ~= "table" then
+        return 0
+      end
+      local n = 0
+      for _, col in pairs(stats.Honeycomb) do
+        if type(col) == "table" then
+          for _, cell in pairs(col) do
+            if type(cell) == "table" and cell.Type then
+              n = n + 1
             end
           end
         end
-        _u1_1[1][_u1_1[2]](p1, p2, p3, p4)
+      end
+      return n
+    end
+
+    Atlas.Features.SyncBeeCountAndFields = function(stats, refreshDropdowns)
+      if type(stats) ~= "table" and Atlas.GameModules and Atlas.GameModules.ClientStatCache and Atlas.GameModules.ClientStatCache.Get then
+        local okS, resS = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get)
+        if okS and type(resS) == "table" then
+          stats = resS
+        end
+      end
+      local count = Atlas.Player.BeeCount or 0
+      if type(stats) == "table" then
+        if Atlas.Modules and Atlas.Modules.StatTools and Atlas.Modules.StatTools.CountBees then
+          local okC, cVal = pcall(Atlas.ClientStatCache, Atlas.Modules.StatTools.CountBees, stats)
+          if okC and type(cVal) == "number" and cVal > count then
+            count = cVal
+          end
+        end
+        local hCount = countHiveCells(stats)
+        if hCount > count then
+          count = hCount
+        end
+      end
+      local boundsEmpty = (type(Atlas.Data.FieldBounds) ~= "table" or #Atlas.Data.FieldBounds == 0)
+      if count > (Atlas.Player.BeeCount or 0) or boundsEmpty then
+        Atlas.Player.BeeCount = count
+        Atlas.Features.RefreshFieldData()
+        if refreshDropdowns ~= false and Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.fields and Atlas.UI.Controls then
+          local sorted = {}
+          for k in pairs(Atlas.State.FieldTokens) do
+            table.insert(sorted, k)
+          end
+          table.sort(sorted)
+          for _, entry in ipairs(Atlas.UI.Elements.fields) do
+            local dd, sec = entry[1], entry[2]
+            if dd and Atlas.UI.Controls.RemoveAllDropdownItems and Atlas.UI.Controls.AddDropdownItem then
+              pcall(Atlas.ClientStatCache, Atlas.UI.Controls.RemoveAllDropdownItems, dd)
+              if dd.Options and dd.Options.Start then
+                pcall(Atlas.ClientStatCache, Atlas.UI.Controls.AddDropdownItem, dd, sec, dd.Options.Start)
+              end
+              for _, fname in ipairs(sorted) do
+                pcall(Atlas.ClientStatCache, Atlas.UI.Controls.AddDropdownItem, dd, sec, fname)
+              end
+            end
+          end
+        end
+      end
+      return Atlas.Player.BeeCount or 0
+    end
+
+    Atlas.Features.EnsureFieldTracked = function(fieldName)
+      if type(fieldName) ~= "string" or fieldName == "" or fieldName == "None" then
+        return false
+      end
+      if hasFieldBound(fieldName) and Atlas.State.Trackers and Atlas.State.Trackers.field and Atlas.State.Trackers.field[fieldName] then
+        return true
+      end
+      pcall(Atlas.Features.SyncBeeCountAndFields)
+      if hasFieldBound(fieldName) and Atlas.State.Trackers and Atlas.State.Trackers.field and Atlas.State.Trackers.field[fieldName] then
+        return true
+      end
+      local fz = workspace:FindFirstChild("FlowerZones")
+      local zone = fz and fz:FindFirstChild(fieldName)
+      if zone and zone.Size and zone.Position then
+        local sz = zone.Size
+        local half = Vector3.new(sz.X * 0.5 + 5, sz.Y * 0.5 + 100, sz.Z * 0.5 + 5)
+        if fieldName == "Clover Field" then
+          half = half - Vector3.new(5, 0, 0)
+        elseif fieldName == "Blue Flower Field" then
+          half = half - Vector3.new(0, 0, 5)
+        elseif fieldName == "Stump Field" then
+          half = half - Vector3.new(10, 0, 10)
+        elseif fieldName == "Pepper Patch" then
+          half = half + Vector3.new(0, 0, 10)
+        end
+        if type(Atlas.Data.FieldBounds) ~= "table" then
+          Atlas.Data.FieldBounds = {}
+        end
+        if not hasFieldBound(fieldName) then
+          table.insert(Atlas.Data.FieldBounds, { name = fieldName, min = zone.Position - half, max = zone.Position + half })
+        end
+        Atlas.State.FieldTokens[fieldName] = true
+        if Atlas.State.Trackers and Atlas.State.Trackers.field and not Atlas.State.Trackers.field[fieldName] then
+          Atlas.State.Trackers.field[fieldName] = {
+            token = {},
+            bufftoken = {},
+            priotoken = {},
+            priotokenloot = {},
+            treattoken = {},
+            tokenlink = {},
+            petal = {},
+          }
+        end
+        return true
+      end
+      return hasFieldBound(fieldName)
+    end
+  end
+  do
+    local onAlertPost = (function(_c1_2)
+      return function(p1)
+        local i, item
         if p1 ~= "The Gummy Bee wants Gumdrops" then
           if string.find(p1, "+1", 1, true) and string.find(p1, "Sticker", 1, true) then
             if not (Atlas.State.Gates.disconnect or not (Atlas.Config.webhook.enabled and (Atlas.Config.webhook.stickers and Atlas.Config.webhook.url ~= ""))) then
@@ -1246,7 +1359,7 @@ return function(Atlas)
             i = item.Children.Eggs.Content
             task.wait(1)
             if i:FindFirstChild("EggRows") then
-              Atlas.ClientStatCache(firesignal, item.ChildTabs["Eggs Tab"].MouseButton1Click)
+              Atlas.ClientStatCache(Atlas.Runtime.fireSignal, item.ChildTabs["Eggs Tab"].MouseButton1Click)
               return
             else
               return
@@ -1272,10 +1385,40 @@ return function(Atlas)
           return
         end
       end
-    end)(_openUpv(_uv, _R, 9), _R[111])
-    _R[9] = hookfunction(_R[7], newcclosure(v8))
-    Atlas.State.Session[_R[7]] = true
-    _closeUpv(_uv, _R, 9)
+    end)(_R[111])
+    local alertHooked = false
+    _R[7] = getConnFn(Atlas.Events.ReceiveAlert.OnClientEvent)
+    if _R[7] and _RT.hasHookFunction() and not isfunctionhooked(_R[7]) then
+      _R[9] = _R[5]
+      v8 = (function(_u1_1, _c1_post)
+        return function(p1, p2, p3, p4)
+          local i, item, packed
+          if Atlas.Config.misc.anonymous then
+            p1 = string.gsub(string.gsub(string.gsub(string.gsub(p1, Atlas.Player.LocalPlayer.Name .. "'s", "Your"), Atlas.Player.LocalPlayer.DisplayName .. "'s", "Your"), Atlas.Player.LocalPlayer.Name, "You"), Atlas.Player.LocalPlayer.DisplayName, "You")
+            packed = table.pack(Atlas.Services.Players:GetPlayers())
+            for i, item in ipairs(table.unpack(packed, 1, packed.n)) do
+              if item ~= Atlas.Player.LocalPlayer then
+                p1 = string.gsub(string.gsub(p1, item.Name, "Someone"), item.DisplayName, "Someone")
+              end
+            end
+          end
+          _u1_1[1][_u1_1[2]](p1, p2, p3, p4)
+          _c1_post(p1)
+        end
+      end)(_openUpv(_uv, _R, 9), onAlertPost)
+      local okH, oldH = pcall(hookfunction, _R[7], newcclosure(v8))
+      if okH and type(oldH) == "function" then
+        _R[9] = oldH
+        Atlas.State.Session[_R[7]] = true
+        alertHooked = true
+      end
+      _closeUpv(_uv, _R, 9)
+    end
+    if not alertHooked and Atlas.Events and Atlas.Events.ReceiveAlert and Atlas.Events.ReceiveAlert.OnClientEvent then
+      Atlas.ConnectionManager:Add("receivealert_fb", Atlas.Events.ReceiveAlert.OnClientEvent:Connect(function(p1)
+        task.spawn(onAlertPost, p1)
+      end))
+    end
   end
   Atlas.ConnectionManager.alerts = function(p1)
     local v11
@@ -1373,6 +1516,21 @@ return function(Atlas)
   v6 = Atlas.Player.LocalPlayer.PlayerGui.ScreenGui.RewardsPopUp
   v11 = getConnFn(v6.NoButton.MouseButton1Click)
   v12 = getConnFn(v6.YesButton.MouseButton1Click)
+  do
+    local rawNo, rawYes, popupRef = v11, v12, v6
+    v11 = function()
+      if type(rawNo) == "function" then
+        return rawNo()
+      end
+      return Atlas.Runtime.fireSignal(popupRef.NoButton.MouseButton1Click)
+    end
+    v12 = function()
+      if type(rawYes) == "function" then
+        return rawYes()
+      end
+      return Atlas.Runtime.fireSignal(popupRef.YesButton.MouseButton1Click)
+    end
+  end
   v13 = (function(_c1_1, _c1_2, _c1_3)
     return function(p1)
       local i, item, v4, v5, v10, v11, v12, v13
@@ -1457,18 +1615,30 @@ return function(Atlas)
       end
     end
   end)(Atlas.Features.AmuletUtils, v11, v12)
-  if _R[7] and not isfunctionhooked(_R[7]) then
-    _R[9] = nil
-    v8 = (function(_u1_1, _c1_2)
-      return function(D, S, B)
-        local E, U, X = D, S, B
-        _u1_1[1][_u1_1[2]](E, U, X)
-        _c1_2(E)
+  do
+    local rewardHooked = false
+    if _R[7] and _RT.hasHookFunction() and not isfunctionhooked(_R[7]) then
+      _R[9] = nil
+      v8 = (function(_u1_1, _c1_2)
+        return function(D, S, B)
+          local E, U, X = D, S, B
+          _u1_1[1][_u1_1[2]](E, U, X)
+          _c1_2(E)
+        end
+      end)(_openUpv(_uv, _R, 9), v13)
+      local okH, oldH = pcall(hookfunction, _R[7], newcclosure(v8))
+      if okH and type(oldH) == "function" then
+        _R[9] = oldH
+        Atlas.State.Session[_R[7]] = true
+        rewardHooked = true
       end
-    end)(_openUpv(_uv, _R, 9), v13)
-    _R[9] = hookfunction(_R[7], newcclosure(v8))
-    Atlas.State.Session[_R[7]] = true
-    _closeUpv(_uv, _R, 9)
+      _closeUpv(_uv, _R, 9)
+    end
+    if not rewardHooked and Atlas.Events and Atlas.Events.ServerOfferReward and Atlas.Events.ServerOfferReward.OnClientEvent then
+      Atlas.ConnectionManager:Add("offerreward_fb", Atlas.Events.ServerOfferReward.OnClientEvent:Connect(function(E)
+        task.spawn(v13, E)
+      end))
+    end
   end
   v6 = function(D)
     local B, Q = D
@@ -1648,7 +1818,7 @@ return function(Atlas)
     end
   end)(v11)
   _R[7] = require(Atlas.Events).ClientCall
-  if not isfunctionhooked(_R[7]) then
+  if _R[7] and _RT.hasHookFunction() and not isfunctionhooked(_R[7]) then
     _R[9] = _R[5]
     v8 = (function(_c1_1, _u1_2)
       return function(...)
@@ -1758,6 +1928,9 @@ return function(Atlas)
               v15 = item2[1]
               i3 = item2[2]
               Atlas.ClientStatCache(Atlas.UI.Controls.RemoveAllDropdownItems, v15)
+              if v15.Options and v15.Options.Start then
+                Atlas.ClientStatCache(Atlas.UI.Controls.AddDropdownItem, v15, i3, v15.Options.Start)
+              end
               v6 = {}
               for k in pairs(Atlas.State.FieldTokens) do
                 table.insert(v6, k)
@@ -1859,8 +2032,13 @@ return function(Atlas)
         return unpack(v26)
       end
     end)(v12, _openUpv(_uv, _R, 9))
-    _R[9] = hookfunction(_R[7], newcclosure(v8))
-    Atlas.State.Session[_R[7]] = true
+    do
+      local okH, oldH = pcall(hookfunction, _R[7], newcclosure(v8))
+      if okH and type(oldH) == "function" then
+        _R[9] = oldH
+        Atlas.State.Session[_R[7]] = true
+      end
+    end
     _closeUpv(_uv, _R, 9)
   end
   v6 = function(D)
@@ -2232,18 +2410,23 @@ return function(Atlas)
   end)(v143)
   Atlas.ThreadManager:Add("monsters", v149)
   _R[7] = getConnFn(Atlas.Events.ServerMonsterEvent.OnClientEvent)
-  if _R[7] and not isfunctionhooked(_R[7]) then
+  if _R[7] and _RT.hasHookFunction() and not isfunctionhooked(_R[7]) then
     _R[9] = _R[5]
     v8 = (function(_u1_3)
       return function(p1)
-        if type(p1) ~= "table" or p1.Action ~= "Damage" or not Atlas.Config.antilag.enabled then
+        if type(p1) ~= "table" or p1.Action ~= "Damage" or not (Atlas.Config.antilag.main or Atlas.Config.antilag.particles) then
           _u1_3[1][_u1_3[2]](p1)
         end
         return
       end
     end)(_openUpv(_uv, _R, 9))
-    _R[9] = hookfunction(_R[7], newcclosure(v8))
-    Atlas.State.Session[_R[7]] = true
+    do
+      local okH, oldH = pcall(hookfunction, _R[7], newcclosure(v8))
+      if okH and type(oldH) == "function" then
+        _R[9] = oldH
+        Atlas.State.Session[_R[7]] = true
+      end
+    end
     _closeUpv(_uv, _R, 9)
   end
   do
@@ -2281,7 +2464,7 @@ return function(Atlas)
     end
   end
   _R[7] = Atlas.Modules.CameraTools.DisablePlayerMovement
-  if not isfunctionhooked(_R[7]) then
+  if _R[7] and _RT.hasHookFunction() and not isfunctionhooked(_R[7]) then
     _R[9] = _R[5]
     v8 = (function(_u1_1)
       return function()
@@ -2290,8 +2473,13 @@ return function(Atlas)
         return
       end
     end)(_openUpv(_uv, _R, 9))
-    _R[9] = hookfunction(_R[7], newcclosure(v8))
-    Atlas.State.Session[_R[7]] = true
+    do
+      local okH, oldH = pcall(hookfunction, _R[7], newcclosure(v8))
+      if okH and type(oldH) == "function" then
+        _R[9] = oldH
+        Atlas.State.Session[_R[7]] = true
+      end
+    end
     _closeUpv(_uv, _R, 9)
   end
   v11 = {
@@ -2579,11 +2767,6 @@ return function(Atlas)
       if p1.A ~= "N" then
         return
       else
-        v1 = Atlas.Data.TokenBlacklist[p1.PID]
-        if not (v1 ~= true and not (v1 == false) or Atlas.Movement.RawHelper(p1.P) ~= Atlas.Movement.RawHelper(Atlas.Player.HRP.Position)) then
-          while true do
-          end
-        end
         if p1.PID ~= Atlas.Player.LocalPlayer.UserId or not (_c1_1.flames or _c1_1.scorching or Atlas.Config.face.fires) then
           return
         else
@@ -2687,34 +2870,49 @@ return function(Atlas)
       end
     end
   end)(v12, Atlas.Features.IsMonsterReady)
-  if _R[7] and not isfunctionhooked(_R[7]) then
-    _R[9] = nil
-    v8 = (function(_c1_1, _c1_2, _c1_3, _u1_4)
-      return function(p1, p2)
-        local v2, v22
-        v2 = _c1_1[p1]
-        if v2 then
-          v2(p2, os.clock())
-        end
-        v22 = _c1_2(p1, p2)
-        if Atlas.Config.antilag.particles then
-          if _c1_3[p1] then
-            if v22 and Atlas.Config.antilag.particlesbl and Atlas.Config.antilag.particlesbl[v22] then
-              return _u1_4[1][_u1_4[2]](p1, p2)
+  do
+    local fxHooked = false
+    if _R[7] and _RT.hasHookFunction() and not isfunctionhooked(_R[7]) then
+      _R[9] = nil
+      v8 = (function(_c1_1, _c1_2, _c1_3, _u1_4)
+        return function(p1, p2)
+          local v2, v22
+          v2 = _c1_1[p1]
+          if v2 then
+            v2(p2, os.clock())
+          end
+          v22 = _c1_2(p1, p2)
+          if Atlas.Config.antilag.particles then
+            if _c1_3[p1] then
+              if v22 and Atlas.Config.antilag.particlesbl and Atlas.Config.antilag.particlesbl[v22] then
+                return _u1_4[1][_u1_4[2]](p1, p2)
+              else
+                return
+              end
             else
-              return
+              return _u1_4[1][_u1_4[2]](p1, p2)
             end
           else
             return _u1_4[1][_u1_4[2]](p1, p2)
           end
-        else
-          return _u1_4[1][_u1_4[2]](p1, p2)
         end
+      end)(v15, v16, v11, _openUpv(_uv, _R, 9))
+      local okH, oldH = pcall(hookfunction, _R[7], newcclosure(v8))
+      if okH and type(oldH) == "function" then
+        _R[9] = oldH
+        Atlas.State.Session[_R[7]] = true
+        fxHooked = true
       end
-    end)(v15, v16, v11, _openUpv(_uv, _R, 9))
-    _R[9] = hookfunction(_R[7], newcclosure(v8))
-    Atlas.State.Session[_R[7]] = true
-    _closeUpv(_uv, _R, 9)
+      _closeUpv(_uv, _R, 9)
+    end
+    if not fxHooked and Atlas.Events and Atlas.Events.LocalFX and Atlas.Events.LocalFX.OnClientEvent then
+      Atlas.ConnectionManager:Add("localfx_fb", Atlas.Events.LocalFX.OnClientEvent:Connect(function(p1, p2)
+        local fn = v15[p1]
+        if fn then
+          fn(p2, os.clock())
+        end
+      end))
+    end
   end
   _R[7] = os.clock() - 10
   v149 = (function(_u1_1)
@@ -2790,7 +2988,7 @@ return function(Atlas)
     v13 = getConnFn(Atlas.Events.FlyingEntityMoveToPart.OnClientEvent)
     v14 = getConnFn(Atlas.Events.FlyingEntityCreate.OnClientEvent)
     v15 = getConnFn(Atlas.Events.FlyingEntityDestroy.OnClientEvent)
-    if not (v12 and v13 and v14 and v15) then
+    if not (v12 and v13 and v14 and v15 and _RT.hasHookFunction()) then
       return
     end
     v16 = require(Atlas.Services.ReplicatedStorage.LocalFlyingEntity).new
@@ -3298,52 +3496,39 @@ return function(Atlas)
   }
   _R[7] = getConnFn(Atlas.Events.CollectibleEvent.OnClientEvent)
   v12 = Atlas.Config.antilag
-  if _R[7] and not isfunctionhooked(_R[7]) then
-    _R[9] = _R[5]
-    v8 = (function(_c1_1, _c1_2, _u1_3)
+  do
+    local handleCollectible = (function(_c1_1)
       return function(p1, p2)
         local v1, now, v3, v4, v5, v6, v7, v8, v10
-        if p1 ~= "Spawn" then
-          if p1 ~= "Collect" then
-            return
-          else
-            v1 = Atlas.State.Trackers.tokensmap[p2.ID]
-            if v1 then
-              now = v1[1]
-              v3 = v1[2]
-              v4 = v1[3]
-              v1 = v1[4]
-              now = Atlas.State.Trackers.field[now]
-              Atlas.State.Trackers.tokensmap[p2.ID] = nil
-              if v3 then
+        if p1 == "Collect" then
+          v1 = Atlas.State.Trackers and Atlas.State.Trackers.tokensmap and Atlas.State.Trackers.tokensmap[p2.ID]
+          if v1 then
+            now = v1[1]
+            v3 = v1[2]
+            v4 = v1[3]
+            v1 = v1[4]
+            now = Atlas.State.Trackers.field and Atlas.State.Trackers.field[now]
+            Atlas.State.Trackers.tokensmap[p2.ID] = nil
+            if now then
+              if v3 and now[v3] then
                 now[v3][p2.ID] = nil
-                if v4 then
-                  now[v4][p2.ID] = nil
-                  if v1 then
-                    Atlas.State.Trackers[v1][p2.ID] = nil
-                  end
-                elseif v1 then
-                  Atlas.State.Trackers[v1][p2.ID] = nil
-                end
-              elseif v4 then
+              end
+              if v4 and now[v4] then
                 now[v4][p2.ID] = nil
-                if v1 then
-                  Atlas.State.Trackers[v1][p2.ID] = nil
-                end
-              elseif v1 then
-                Atlas.State.Trackers[v1][p2.ID] = nil
               end
             end
-            return _u1_3[1][_u1_3[2]](p1, p2)
+            if v1 and Atlas.State.Trackers[v1] then
+              Atlas.State.Trackers[v1][p2.ID] = nil
+            end
           end
-        elseif p2.Dur then
+        elseif p1 == "Spawn" and p2 and p2.Dur then
           v6 = p2.Pos
           v7 = Atlas.Movement.RawHelper(v6)
-          if not v7 then
+          if not v7 or not (Atlas.State.Trackers.field and Atlas.State.Trackers.field[v7]) then
             v7 = "none"
           end
-          v1 = string.match(p2.Icon, "%d+")
-          now = Atlas.State.Trackers.field[v7]
+          v1 = string.match(tostring(p2.Icon or ""), "%d+")
+          now = Atlas.State.Trackers.field[v7] or Atlas.State.Trackers.field.none
           if p2.Icon ~= "rbxassetid://1629547638" then
             if p2.Icon ~= "rbxassetid://1472135114" and p2.Icon ~= "rbxassetid://2028574353" then
               if _c1_1[p2.Icon] then
@@ -3357,16 +3542,8 @@ return function(Atlas)
                 v3 = nil
                 v4 = nil
                 v5 = "rare"
-                if Atlas.TaskManager.task1 then
-                  v3 = nil
-                  v4 = nil
-                  v5 = "rare"
-                  if Atlas.TaskManager.priority.rare < Atlas.TaskManager.task1.priority then
-                    Atlas.TaskManager.context.cancelled = true
-                    v3 = nil
-                    v4 = nil
-                    v5 = "rare"
-                  end
+                if Atlas.TaskManager.task1 and Atlas.TaskManager.priority.rare < Atlas.TaskManager.task1.priority then
+                  Atlas.TaskManager.context.cancelled = true
                 end
               elseif p2.Rainbow then
                 now.priotoken[p2.ID] = v6
@@ -3404,31 +3581,43 @@ return function(Atlas)
           end
           v8 = Atlas.State.Trackers.tokensmap
           v10 = p2.ID
-          v1 = {}
           now = os.clock()
-          v1[1] = v7
-            v1[2] = v3
-            v1[3] = v4
-            v1[4] = v5
-            v1[5] = now + p2.Dur
-          v8[v10] = v1
-          if _c1_2.tokens then
-            if _c1_2.honeytokens and p2.Icon ~= "rbxassetid://1472135114" then
-              return _u1_3[1][_u1_3[2]](p1, p2)
-            else
-              return
-            end
-          else
-            return _u1_3[1][_u1_3[2]](p1, p2)
-          end
-        else
-          return
+          v8[v10] = { v7, v3, v4, v5, now + p2.Dur }
         end
       end
-    end)(v11, v12, _openUpv(_uv, _R, 9))
-    _R[9] = hookfunction(_R[7], newcclosure(v8))
-    Atlas.State.Session[_R[7]] = true
-    _closeUpv(_uv, _R, 9)
+    end)(v11)
+    local collHooked = false
+    if _R[7] and _RT.hasHookFunction() and not isfunctionhooked(_R[7]) then
+      _R[9] = _R[5]
+      v8 = (function(_c1_handle, _c1_2, _u1_3)
+        return function(p1, p2)
+          _c1_handle(p1, p2)
+          if p1 == "Collect" then
+            return _u1_3[1][_u1_3[2]](p1, p2)
+          elseif p1 == "Spawn" and p2 and p2.Dur then
+            if _c1_2.tokens then
+              if _c1_2.honeytokens and p2.Icon ~= "rbxassetid://1472135114" then
+                return _u1_3[1][_u1_3[2]](p1, p2)
+              else
+                return
+              end
+            else
+              return _u1_3[1][_u1_3[2]](p1, p2)
+            end
+          end
+        end
+      end)(handleCollectible, v12, _openUpv(_uv, _R, 9))
+      local okH, oldH = pcall(hookfunction, _R[7], newcclosure(v8))
+      if okH and type(oldH) == "function" then
+        _R[9] = oldH
+        Atlas.State.Session[_R[7]] = true
+        collHooked = true
+      end
+      _closeUpv(_uv, _R, 9)
+    end
+    if not collHooked and Atlas.Events and Atlas.Events.CollectibleEvent and Atlas.Events.CollectibleEvent.OnClientEvent then
+      Atlas.ConnectionManager:Add("collectible_fb", Atlas.Events.CollectibleEvent.OnClientEvent:Connect(handleCollectible))
+    end
   end
   Atlas.ConnectionManager.blooms = function(p1)
     local _cv1 = _newCell(nil)
@@ -3438,13 +3627,38 @@ return function(Atlas)
     v2 = getConnFn(Atlas.Events.PoppablePlant_Spawn.OnClientEvent)
     v6 = getConnFn(Atlas.Events.PoppablePlant_Update.OnClientEvent)
     v8 = getConnFn(Atlas.Events.PoppablePlant_Remove.OnClientEvent)
-    if not (v2 and v6 and v8) then
-      return
-    end
     v10 = Atlas.Config.autofarm
     v11 = Atlas.Config.autoquest
     v12 = Atlas.Config.antilag
     v13 = Atlas.Config.face
+    if not (v2 and v6 and v8 and _RT.hasHookFunction()) then
+      if p1 and (v10.blooms or v11.nearblooms or v13.blooms or v12.blooms) then
+        if not Atlas.ConnectionManager:Get("bloom_spawn_fb") and Atlas.Events.PoppablePlant_Spawn and Atlas.Events.PoppablePlant_Spawn.OnClientEvent then
+          Atlas.ConnectionManager:Add("bloom_spawn_fb", Atlas.Events.PoppablePlant_Spawn.OnClientEvent:Connect(function(ev)
+            if v10.blooms or v11.nearblooms or v13.blooms then
+              Atlas.State.Trackers.bloom[ev.ID] = { Position = ev.Pos }
+            end
+            if v10.blooms then
+              Atlas.TaskManager.tasks.blooms = true
+              if Atlas.TaskManager.task2 and not Atlas.TaskManager.context.avoid and Atlas.TaskManager.priority.blooms < Atlas.TaskManager.task2.priority then
+                Atlas.TaskManager.context.cancelled2 = true
+              end
+            end
+          end))
+        end
+        if not Atlas.ConnectionManager:Get("bloom_remove_fb") and Atlas.Events.PoppablePlant_Remove and Atlas.Events.PoppablePlant_Remove.OnClientEvent then
+          Atlas.ConnectionManager:Add("bloom_remove_fb", Atlas.Events.PoppablePlant_Remove.OnClientEvent:Connect(function(id)
+            Atlas.State.Trackers.bloom[id] = nil
+          end))
+        end
+      elseif not (v10.blooms or v11.nearblooms or v13.blooms or v12.blooms) then
+        Atlas.TaskManager.tasks.blooms = nil
+        Atlas.ConnectionManager:Cancel("bloom_spawn_fb")
+        Atlas.ConnectionManager:Cancel("bloom_remove_fb")
+        Atlas.State.Trackers.bloom = {}
+      end
+      return
+    end
     if v10.blooms then
       if not p1 then
         if v10.blooms or v11.nearblooms or v13.blooms or v12.blooms or not isfunctionhooked(v2) then
@@ -3585,11 +3799,56 @@ return function(Atlas)
     v8 = getConnFn(Atlas.Events.DupedTokenDestroy.OnClientEvent)
     v10 = getConnFn(Atlas.Events.DupedTokenCharge.OnClientEvent)
     v12 = getConnFn(Atlas.Events.DupedTokenUncharge.OnClientEvent)
-    if not (v2 and v8 and v10 and v12) then
-      return
-    end
     v14 = Atlas.Config.autofarm
     v15 = Atlas.Config.autoquest
+    if not (v2 and v8 and v10 and v12 and _RT.hasHookFunction()) then
+      if p1 and (v14.dupedtokens or v15.dupedtokens or Atlas.Config.antilag.dupedtokens) then
+        if not Atlas.ConnectionManager:Get("duped_create_fb") and Atlas.Events.DupedTokenCreate and Atlas.Events.DupedTokenCreate.OnClientEvent then
+          Atlas.ConnectionManager:Add("duped_create_fb", Atlas.Events.DupedTokenCreate.OnClientEvent:Connect(function(ev)
+            if v14.dupedtokens or v15.dupedtokens then
+              local tData = { Position = ev.Pos, Icon = ev.Icon, Start = os.clock() }
+              local bucket = Atlas.State.WorldObjects.dupedmap[ev.Icon] or "dupedtokens"
+              Atlas.State.Trackers[bucket][ev.ID] = tData
+              Atlas.TaskManager.tasks[bucket] = true
+              if Atlas.TaskManager.task2 and not Atlas.TaskManager.context.avoid and Atlas.TaskManager.priority[bucket] < Atlas.TaskManager.task2.priority then
+                Atlas.TaskManager.context.cancelled2 = true
+              end
+            end
+          end))
+        end
+        if not Atlas.ConnectionManager:Get("duped_destroy_fb") and Atlas.Events.DupedTokenDestroy and Atlas.Events.DupedTokenDestroy.OnClientEvent then
+          Atlas.ConnectionManager:Add("duped_destroy_fb", Atlas.Events.DupedTokenDestroy.OnClientEvent:Connect(function(id)
+            Atlas.State.Trackers.dupedbear[id] = nil
+            Atlas.State.Trackers.dupedsmiley[id] = nil
+            Atlas.State.Trackers.dupedtokens[id] = nil
+          end))
+        end
+        if not Atlas.ConnectionManager:Get("duped_charge_fb") and Atlas.Events.DupedTokenCharge and Atlas.Events.DupedTokenCharge.OnClientEvent then
+          Atlas.ConnectionManager:Add("duped_charge_fb", Atlas.Events.DupedTokenCharge.OnClientEvent:Connect(function(id)
+            local obj = Atlas.State.Trackers.dupedtokens[id] or Atlas.State.Trackers.dupedsmiley[id] or Atlas.State.Trackers.dupedbear[id]
+            if obj then obj.ChargeStart = os.clock() end
+          end))
+        end
+        if not Atlas.ConnectionManager:Get("duped_uncharge_fb") and Atlas.Events.DupedTokenUncharge and Atlas.Events.DupedTokenUncharge.OnClientEvent then
+          Atlas.ConnectionManager:Add("duped_uncharge_fb", Atlas.Events.DupedTokenUncharge.OnClientEvent:Connect(function(id)
+            local obj = Atlas.State.Trackers.dupedtokens[id] or Atlas.State.Trackers.dupedsmiley[id] or Atlas.State.Trackers.dupedbear[id]
+            if obj then obj.ChargeStart = nil end
+          end))
+        end
+      elseif not (v14.dupedtokens or v15.dupedtokens or Atlas.Config.antilag.dupedtokens) then
+        Atlas.TaskManager.tasks.dupedsmiley = nil
+        Atlas.TaskManager.tasks.dupedbear = nil
+        Atlas.TaskManager.tasks.dupedtokens = nil
+        Atlas.ConnectionManager:Cancel("duped_create_fb")
+        Atlas.ConnectionManager:Cancel("duped_destroy_fb")
+        Atlas.ConnectionManager:Cancel("duped_charge_fb")
+        Atlas.ConnectionManager:Cancel("duped_uncharge_fb")
+        Atlas.State.Trackers.dupedbear = {}
+        Atlas.State.Trackers.dupedsmiley = {}
+        Atlas.State.Trackers.dupedtokens = {}
+      end
+      return
+    end
     if v14.dupedtokens then
       if not p1 then
         if v14.dupedtokens or v15.dupedtokens or Atlas.Config.antilag.dupedtokens or not isfunctionhooked(v2) then
@@ -3844,7 +4103,18 @@ return function(Atlas)
     local _cv7 = _newCell(nil)
     local v9, v11
     v11 = getConnFn(Atlas.Events.HiddenStickerEvent.OnClientEvent)
-    if not v11 then
+    if not (v11 and _RT.hasHookFunction()) then
+      if p1 then
+        if not Atlas.ConnectionManager:Get("hiddenstickers_fb") and Atlas.Events.HiddenStickerEvent and Atlas.Events.HiddenStickerEvent.OnClientEvent then
+          Atlas.ConnectionManager:Add("hiddenstickers_fb", Atlas.Events.HiddenStickerEvent.OnClientEvent:Connect(function(ev)
+            if ev and ev.CFrame and Atlas.Config.toys.hiddenstickers then
+              Atlas.TaskManager:Cancel("hiddenstickers", true, Atlas.TaskManager.task1, "cancelled", true)
+            end
+          end))
+        end
+      elseif not Atlas.Config.antilag.hiddenstickers then
+        Atlas.ConnectionManager:Cancel("hiddenstickers_fb")
+      end
       return
     end
     if p1 then
@@ -3895,10 +4165,32 @@ return function(Atlas)
     local _cv6 = _newCell(nil)
     local v3, v4, v11
     v3 = getConnFn(Atlas.Events.StationEvent.OnClientEvent)
-    if not v3 then
+    v11 = Atlas.Config.autofarm
+    if not (v3 and _RT.hasHookFunction()) then
+      if p1 and (v11.precisemark or v11.dupedtokens or v11.marks or Atlas.Config.antilag.marks) then
+        if not Atlas.ConnectionManager:Get("marks_fb") and Atlas.Events.StationEvent and Atlas.Events.StationEvent.OnClientEvent then
+          Atlas.ConnectionManager:Add("marks_fb", Atlas.Events.StationEvent.OnClientEvent:Connect(function(ev, act)
+            if act == "Spawn" and (v11.precisemark or v11.dupedtokens or v11.marks) then
+              Atlas.State.Trackers.mark[ev.Id] = { Position = ev.Model.Base.Position, Radius = ev.Radius }
+              task.spawn(function()
+                local sign = ev.Model:WaitForChild("Sign", 1)
+                if Atlas.State.Trackers and sign and sign.FrontDecal.Texture == "http://www.roblox.com/asset/?id=8173559749" then
+                  Atlas.State.Trackers.precisemark[ev.Id] = true
+                end
+              end)
+            elseif act == "AnimDestroy" then
+              Atlas.State.Trackers.precisemark[ev.Id] = nil
+              Atlas.State.Trackers.mark[ev.Id] = nil
+            end
+          end))
+        end
+      elseif not (v11.precisemark or v11.dupedtokens or v11.marks or Atlas.Config.antilag.marks) then
+        Atlas.ConnectionManager:Cancel("marks_fb")
+        Atlas.State.Trackers.precisemark = {}
+        Atlas.State.Trackers.mark = {}
+      end
       return
     end
-    v11 = Atlas.Config.autofarm
     if p1 then
       if isfunctionhooked(v3) then
         if p1 then
@@ -3968,7 +4260,39 @@ return function(Atlas)
     local _cv6 = _newCell(nil)
     local v3, v4
     v3 = getConnFn(Atlas.Events.PlayerAbilityEvent.OnClientEvent)
-    if not v3 then
+    if not (v3 and _RT.hasHookFunction()) then
+      if p1 then
+        if not Atlas.ConnectionManager:Get("passives_fb") and Atlas.Events.PlayerAbilityEvent and Atlas.Events.PlayerAbilityEvent.OnClientEvent then
+          Atlas.ConnectionManager:Add("passives_fb", Atlas.Events.PlayerAbilityEvent.OnClientEvent:Connect(function(ev)
+            if type(ev) ~= "table" then return end
+            for k, v in pairs(ev) do
+              if k == "X-Flame" then
+                if v.Action == "Use" then
+                  Atlas.State.Trackers.xflame = nil
+                  Atlas.TaskManager.tasks.xflame = os.clock() + 12
+                  if Atlas.TaskManager.task2 and Atlas.TaskManager.priority.xflame < Atlas.TaskManager.task2.priority then
+                    Atlas.TaskManager.context.cancelled2 = true
+                  end
+                elseif v.Action == "Update" then
+                  Atlas.State.Trackers.xflame = v.Values and v.Values[1]
+                elseif v.Action == "Remove" then
+                  Atlas.State.Trackers.xflame = nil
+                end
+              elseif k == "Scorching Star" then
+                if v.Action == "Update" then
+                  Atlas.State.Trackers.scorching = v.Values and v.Values[1]
+                elseif v.Action == "Remove" or v.Action == "Use" then
+                  Atlas.State.Trackers.scorching = nil
+                end
+              end
+            end
+          end))
+        end
+      else
+        Atlas.ConnectionManager:Cancel("passives_fb")
+        Atlas.State.Trackers.xflame = nil
+        Atlas.State.Trackers.scorching = nil
+      end
       return
     end
     if p1 then
@@ -4032,7 +4356,7 @@ return function(Atlas)
     end
   end
   _R[7] = require(game.ReplicatedStorage.Gui.QuestionBox).Ask
-  if not isfunctionhooked(_R[7]) then
+  if _R[7] and _RT.hasHookFunction() and not isfunctionhooked(_R[7]) then
     _R[9] = _R[5]
     v8 = (function(_u1_1)
       return function(p1, p2)
@@ -4059,8 +4383,13 @@ return function(Atlas)
         end
       end
     end)(_openUpv(_uv, _R, 9))
-    _R[9] = hookfunction(_R[7], newcclosure(v8))
-    Atlas.State.Session[_R[7]] = true
+    do
+      local okH, oldH = pcall(hookfunction, _R[7], newcclosure(v8))
+      if okH and type(oldH) == "function" then
+        _R[9] = oldH
+        Atlas.State.Session[_R[7]] = true
+      end
+    end
     _closeUpv(_uv, _R, 9)
   end
   v149 = function()

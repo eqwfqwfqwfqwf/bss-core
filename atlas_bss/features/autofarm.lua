@@ -130,7 +130,7 @@ function M.initBuffs(Atlas)
     "Purple Potion",
     "Super Smoothie",
   }
-  v7 = { "Blue Drive", "Red Drive", "White Drive", "Glited Drive" }
+  v7 = { "Blue Drive", "Red Drive", "White Drive", "Glitched Drive" }
   Atlas.Features.UseBuffs = (function(_c1_1, _c1_2, _c1_3)
     return function(p1, p2, p3)
       local i, item, v6, i2, item2, v10, v11, v12, v13, v14, v16, v18
@@ -2899,9 +2899,13 @@ function M.initRunner(Atlas)
               else
                 Atlas.TaskManager.context.cancelled = nil
                 Atlas.TaskManager.context.cancelled2 = nil
-                Atlas.TaskManager.task2 = item
-                v2, v3 = pcall(item.fn, Atlas.TaskManager.context)
-                Atlas.TaskManager.task2 = nil
+                do
+                  local _origPrio2 = item.priority
+                  Atlas.TaskManager.task2 = item
+                  v2, v3 = pcall(item.fn, Atlas.TaskManager.context)
+                  item.priority = _origPrio2
+                  Atlas.TaskManager.task2 = nil
+                end
                 if v2 then
                   _pc = 48
                 else
@@ -3280,9 +3284,11 @@ function M.initRunner(Atlas)
                 if _pc <= 111 then
                   v15.context.cancelled = nil
                   v15.task2 = nil
+                  local _origPrio1 = v.priority
                   v15.task1 = v
                   _taskStartedAt = os.clock()
                   v5, v6 = pcall(v.fn, v15.context)
+                  v.priority = _origPrio1
                   do
                     local _dt = os.clock() - _taskStartedAt
                     if _dt > 1.5 and Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.fileLog then
@@ -3373,11 +3379,28 @@ function M.initRunner(Atlas)
     local _cv1 = _newCell(nil)
     local _cv4 = _newCell(nil)
     local v2, v3, v6, v7
-    local ok1, c1 = pcall(getconnections, Atlas.Events.RoboBearRoundStart.OnClientEvent)
-    local ok2, c2 = pcall(getconnections, Atlas.Events.RoboBearRoundEnd.OnClientEvent)
-    v2 = ok1 and type(c1) == "table" and c1[1] and c1[1].Function or nil
-    v6 = ok2 and type(c2) == "table" and c2[1] and c2[1].Function or nil
-    if not (v2 and v6) then
+    local c1 = _RT.getConnections(Atlas.Events.RoboBearRoundStart.OnClientEvent)
+    local c2 = _RT.getConnections(Atlas.Events.RoboBearRoundEnd.OnClientEvent)
+    v2 = type(c1[1]) == "table" and type(c1[1].Function) == "function" and c1[1].Function or nil
+    v6 = type(c2[1]) == "table" and type(c2[1].Function) == "function" and c2[1].Function or nil
+    if not (v2 and v6 and _RT.hasHookFunction()) then
+      if p1 then
+        if not Atlas.ConnectionManager:Get("rbc_start_fb") and Atlas.Events.RoboBearRoundStart and Atlas.Events.RoboBearRoundStart.OnClientEvent then
+          Atlas.ConnectionManager:Add("rbc_start_fb", Atlas.Events.RoboBearRoundStart.OnClientEvent:Connect(function()
+            Atlas.TaskManager.tasks.rbc = true
+            Atlas.TaskManager.context.cancelled = true
+          end))
+        end
+        if not Atlas.ConnectionManager:Get("rbc_end_fb") and Atlas.Events.RoboBearRoundEnd and Atlas.Events.RoboBearRoundEnd.OnClientEvent then
+          Atlas.ConnectionManager:Add("rbc_end_fb", Atlas.Events.RoboBearRoundEnd.OnClientEvent:Connect(function()
+            Atlas.TaskManager.tasks.rbc = nil
+            Atlas.TaskManager.context.cancelled = true
+          end))
+        end
+      else
+        Atlas.ConnectionManager:Cancel("rbc_start_fb")
+        Atlas.ConnectionManager:Cancel("rbc_end_fb")
+      end
       return
     end
     if p1 and not isfunctionhooked(v2) then
@@ -3391,7 +3414,10 @@ function M.initRunner(Atlas)
           return
         end
       end)(_cv4)
-      _cv4[3] = hookfunction(v2, newcclosure(v3))
+      local ok1, old1 = pcall(hookfunction, v2, newcclosure(v3))
+      if ok1 and type(old1) == "function" then
+        _cv4[3] = old1
+      end
       _cv1[3] = nil
       v7 = (function(_u2_1)
         return function(...)
@@ -3402,7 +3428,10 @@ function M.initRunner(Atlas)
           return
         end
       end)(_cv1)
-      _cv1[3] = hookfunction(v6, newcclosure(v7))
+      local ok2, old2 = pcall(hookfunction, v6, newcclosure(v7))
+      if ok2 and type(old2) == "function" then
+        _cv1[3] = old2
+      end
       Atlas.State.Session[v2] = true
       Atlas.State.Session[v6] = true
       _cv4 = _newCell(_cv4[3])
@@ -4326,6 +4355,9 @@ function M.registerSproutsAndPuffs(Atlas)
                     end
                   else
                     _u1_2[1][_u1_2[2]] = nil
+                    if Atlas.TaskManager.task1 then
+                      Atlas.TaskManager.task1.priority = Atlas.TaskManager.priority.sprouts
+                    end
                     return true
                   end
                 end

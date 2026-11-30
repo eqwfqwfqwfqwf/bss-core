@@ -126,6 +126,9 @@ return function(Atlas)
     Atlas.State.CurrentFieldPart = workspace.FlowerZones[p1]
     Atlas.State.CurrentFieldPos = Atlas.State.CurrentFieldPart.Position
     Atlas.State.CurrentField = p1
+    if Atlas.Features and Atlas.Features.EnsureFieldTracked then
+      pcall(Atlas.Features.EnsureFieldTracked, p1)
+    end
     v2 = Atlas.State.CurrentFieldPart.Size.X
     v4 = Atlas.State.CurrentFieldPart.Size.Z
     if p1 ~= "Ant Field" then
@@ -264,14 +267,15 @@ return function(Atlas)
   Atlas.Movement.JumpHelper = function()
     local k, v, i, v9, v12
     v12 = {}
-    v9 = table.pack(getconnections(Atlas.Services.UserInputService.JumpRequest))
-    for k, v in pairs(table.unpack(v9, 1, v9.n)) do
+    for _, v in ipairs(Atlas.Runtime.getConnections(Atlas.Services.UserInputService.JumpRequest)) do
       table.insert(v12, v)
-      v:Disable()
+      pcall(function() v:Disable() end)
     end
-    Atlas.Player.Humanoid.Jump = true
+    if Atlas.Player and Atlas.Player.Humanoid then
+      Atlas.Player.Humanoid.Jump = true
+    end
     for i, v9 in ipairs(v12) do
-      v9:Enable()
+      pcall(function() v9:Enable() end)
     end
     return
   end
@@ -282,15 +286,17 @@ return function(Atlas)
       controlGui = Atlas.Player.LocalPlayer.PlayerGui:FindFirstChild("ControlGui")
       if not controlGui then
         if not shiftLockButton then
-          UserSettings().GameSettings.ControlMode = Enum.ControlMode.MouseLockSwitch
+          pcall(function()
+            UserSettings().GameSettings.ControlMode = Enum.ControlMode.MouseLockSwitch
+          end)
           p1 = os.clock()
           while true do
             if not controlGui then
               if shiftLockButton or not (os.clock() - p1 < 1) then
                 if controlGui then
-                  Atlas.ClientStatCache(firesignal, controlGui.BottomLeftControl.MouseLockLabel.MouseButton1Click)
+                  Atlas.ClientStatCache(Atlas.Runtime.fireSignal, controlGui.BottomLeftControl.MouseLockLabel.MouseButton1Click)
                 elseif shiftLockButton then
-                  Atlas.ClientStatCache(firesignal, shiftLockButton.MouseLockLabel.MouseButton1Click)
+                  Atlas.ClientStatCache(Atlas.Runtime.fireSignal, shiftLockButton.MouseLockLabel.MouseButton1Click)
                 end
                 return
               elseif Atlas.Player.Humanoid.Health ~= 0 then
@@ -306,18 +312,18 @@ return function(Atlas)
                 return true
               end
             end
-            Atlas.ClientStatCache(firesignal, controlGui.BottomLeftControl.MouseLockLabel.MouseButton1Click)
+            Atlas.ClientStatCache(Atlas.Runtime.fireSignal, controlGui.BottomLeftControl.MouseLockLabel.MouseButton1Click)
             return
           end
         end
         if controlGui then
-          Atlas.ClientStatCache(firesignal, controlGui.BottomLeftControl.MouseLockLabel.MouseButton1Click)
+          Atlas.ClientStatCache(Atlas.Runtime.fireSignal, controlGui.BottomLeftControl.MouseLockLabel.MouseButton1Click)
         elseif shiftLockButton then
-          Atlas.ClientStatCache(firesignal, shiftLockButton.MouseLockLabel.MouseButton1Click)
+          Atlas.ClientStatCache(Atlas.Runtime.fireSignal, shiftLockButton.MouseLockLabel.MouseButton1Click)
         end
         return
       end
-      Atlas.ClientStatCache(firesignal, controlGui.BottomLeftControl.MouseLockLabel.MouseButton1Click)
+      Atlas.ClientStatCache(Atlas.Runtime.fireSignal, controlGui.BottomLeftControl.MouseLockLabel.MouseButton1Click)
       return
     else
       return
@@ -2598,7 +2604,7 @@ return function(Atlas)
                   visible = v7.Option1
                 end
               end
-              Atlas.ClientStatCache(firesignal, visible.MouseButton1Click)
+              Atlas.ClientStatCache(Atlas.Runtime.fireSignal, visible.MouseButton1Click)
               Atlas.Services.RunService.Heartbeat:Wait()
             else
               visible = Atlas.Player.LocalPlayer.PlayerGui.Camera.Controllers.NPC.IncrementDialogue

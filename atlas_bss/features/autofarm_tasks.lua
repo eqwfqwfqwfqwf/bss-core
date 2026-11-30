@@ -305,7 +305,7 @@ return function(Atlas)
                         _pc_7 = 44
                       end
                     else
-                      if v11.reset and _c1_2() then
+                      if (v11.resetconvert or v11.reset) and _c1_2() then
                         _pc_7 = 20
                       else
                         _pc_7 = 25
@@ -408,7 +408,7 @@ return function(Atlas)
                       _pc_7 = 817
                     end
                   else
-                    if v11.reset and _c1_2() then
+                    if (v11.resetconvert or v11.reset) and _c1_2() then
                       _pc_7 = 163
                     else
                       _pc_7 = 106
@@ -712,7 +712,7 @@ return function(Atlas)
                         _pc_7 = 480
                       end
                     else
-                      if v11.reset and _c1_2() then
+                      if (v11.resetconvert or v11.reset) and _c1_2() then
                         _pc_7 = 440
                       else
                         _pc_7 = 453
@@ -842,6 +842,28 @@ return function(Atlas)
                     end
                   else
                     if v11.honey and v11.honeyat <= v9 and not Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Festive Blessing") then
+                      do
+                        if p2 and v11.instant and v11.instants and (v11.instants["Micro Converter"] or v11.instants["Micro-Converter"]) then
+                          local pTimes = (type(v6) == "table") and v6 or nil
+                          if not pTimes then
+                            local okPt, resPt = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get, nil, "PlayerActiveTimes")
+                            if okPt and type(resPt) == "table" then
+                              pTimes = resPt
+                            end
+                          end
+                          local lastMc = pTimes and pTimes["Micro-Converter"]
+                          if not (lastMc and os.time() - lastMc < 5) and Atlas.State.CurrentField and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) == Atlas.State.CurrentField then
+                            local okMc, mcCount = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get, nil, { "Eggs", "Micro-Converter" })
+                            if okMc and type(mcCount) == "number" and mcCount > 0 then
+                              Atlas.Events.PlayerActivesCommand:FireServer({ Name = "Micro-Converter" })
+                              if pTimes then
+                                pTimes["Micro-Converter"] = os.time()
+                              end
+                              return
+                            end
+                          end
+                        end
+                      end
                       _pc_7 = 766
                     else
                       _pc_7 = 10
@@ -925,7 +947,7 @@ return function(Atlas)
                     if _pc_7 <= 788 then
                       return "honey"
                     else
-                      if v11.reset then
+                      if (v11.resetconvert or v11.reset) then
                         _pc_7 = 802
                       else
                         _pc_7 = 788
@@ -1122,6 +1144,9 @@ return function(Atlas)
   -- === Task: movetofield ===
   v145 = function(ctx)
     local i, item, pos, i2, item2, pos2, v33
+    if Atlas.State.CurrentField and Atlas.Features and Atlas.Features.EnsureFieldTracked then
+      pcall(Atlas.Features.EnsureFieldTracked, Atlas.State.CurrentField)
+    end
     pos2 = Atlas.Player.HRP.Position
     for i, item in ipairs(Atlas.Data.FieldBounds) do
       if ctx.cancelled then
@@ -6955,7 +6980,11 @@ return function(Atlas)
   -- === Task: tokenlink ===
   v161 = function(ctx)
     local k, v, v6, v8, v10, v12, v15, v16, v17, v18
-    v10 = Atlas.State.Trackers.field[Atlas.State.CurrentField].tokenlink
+    local _ft = Atlas.State.Trackers and Atlas.State.Trackers.field and Atlas.State.Trackers.field[Atlas.State.CurrentField]
+    if not _ft then
+      return
+    end
+    v10 = _ft.tokenlink
     k, v, v6 = pairs(v10)
     v15 = nil
     v16 = nil
@@ -7443,7 +7472,10 @@ return function(Atlas)
                   _pc = 10
                 end
               else
-                v15 = Atlas.State.Trackers.field[Atlas.State.CurrentField]
+                v15 = Atlas.State.Trackers and Atlas.State.Trackers.field and Atlas.State.Trackers.field[Atlas.State.CurrentField]
+                if not v15 then
+                  return
+                end
                 v12 = k2
                 v17 = nil
                 v18 = nil
@@ -10182,7 +10214,10 @@ return function(Atlas)
                           _pc = 1253
                         end
                       else
-                        v15 = Atlas.State.Trackers.field[Atlas.State.CurrentField]
+                        v15 = Atlas.State.Trackers and Atlas.State.Trackers.field and Atlas.State.Trackers.field[Atlas.State.CurrentField]
+                        if not v15 then
+                          return
+                        end
                         v = ctx.loot2
                         if v then
                           _pc = 802

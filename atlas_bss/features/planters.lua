@@ -1255,8 +1255,8 @@ function M.registerTasks(Atlas)
         if ctx.cancelled or not (os.clock() - now < 10) or not Atlas.Services.RunService.Heartbeat:Wait() then
           return
         else
-          v2 = table.pack(debug.getupvalue(Atlas.GameModules.CheckNearbyPlanters, 1))
-          for i, v2 in ipairs(table.unpack(v2, 1, v2.n)) do
+          local _pl = Atlas.Runtime.getUpvalue(Atlas.GameModules.CheckNearbyPlanters, 1)
+          for i, v2 in ipairs(type(_pl) == "table" and _pl or {}) do
             if v2.IsMine and not (v2.PotModel.Name ~= p2) then
               return true
             end
@@ -1278,7 +1278,10 @@ function M.registerTasks(Atlas)
   end
   v11 = function()
     local k, v, v4, v5, v9
-    v9 = debug.getupvalue(Atlas.GameModules.CheckNearbyPlanters, 1)
+    v9 = Atlas.Runtime.getUpvalue(Atlas.GameModules.CheckNearbyPlanters, 1)
+    if type(v9) ~= "table" then
+      v9 = {}
+    end
     k, v, v4 = ipairs(v9)
     v5 = 0
     for k, v in k, v, v4 do
@@ -4587,7 +4590,7 @@ function M.registerTasks(Atlas)
         return
       else
         _u1_1[1][_u1_1[2]] = nil
-        local _activePlanters = debug.getupvalue(Atlas.GameModules.CheckNearbyPlanters, 1)
+        local _activePlanters = Atlas.Runtime.getUpvalue(Atlas.GameModules.CheckNearbyPlanters, 1)
         if _c1_2(p1, type(_activePlanters) == "table" and _activePlanters or {}) then
           return true
         else

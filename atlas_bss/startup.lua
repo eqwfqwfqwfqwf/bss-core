@@ -174,7 +174,8 @@ return function(Atlas)
                   local k, v, v5, v6, folder, k2, v2, v13, v15, v19, mod, mod2
                   mod = require(game.ReplicatedStorage.LocalAnimation.LocalBees)
                   mod2 = require(game.ReplicatedStorage.LocalAnimation.LocalBees.LocalBeeAnimator)
-                  v6 = debug.getupvalue(mod.GetByFEID, 1)
+                  v6 = _RT.getUpvalue(mod.GetByFEID, 1)
+                  if type(v6) ~= "table" then v6 = {} end
                   v13 = {}
                   if next(v6) then
                     folder = Instance.new("Folder")
@@ -241,7 +242,10 @@ return function(Atlas)
                   return
                 end
                 pcall(v7)
-                v58 = table.pack(debug.getupvalue(Atlas.GameModules.CheckNearbyPlanters, 1))
+                do
+                  local _pl = _RT.getUpvalue(Atlas.GameModules.CheckNearbyPlanters, 1)
+                  v58 = table.pack(type(_pl) == "table" and _pl or {})
+                end
                 do local _i, _s, _c = ipairs(table.unpack(v58, 1, v58.n)); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
                 _pc = 33004
               end
@@ -1132,10 +1136,13 @@ return function(Atlas)
                 end
                 pcall(v7)
                 v7 = function()
-                  local v2, v8
-                  v2 = getconnections(Atlas.Events.PlayerAbilityEvent.OnClientEvent)[1].Function
-                  v8 = function() end
-                  hookfunction(v2, v8)
+                  if not _RT.hasHookFunction() then return end
+                  local conns = _RT.getConnections(Atlas.Events.PlayerAbilityEvent.OnClientEvent)
+                  local c1 = conns and conns[1]
+                  local v2 = c1 and c1.Function
+                  if type(v2) ~= "function" then return end
+                  local v8 = function() end
+                  pcall(hookfunction, v2, v8)
                   Atlas.State.Session[v2] = true
                   return
                 end
@@ -1220,7 +1227,13 @@ return function(Atlas)
                           return
                         end
                       end
-                      hookfunction(getconnections(Atlas.Events.ServerOfferReward.OnClientEvent)[1].Function, newcclosure(v7))
+                      do
+                        local _c = _RT.getConnections(Atlas.Events.ServerOfferReward.OnClientEvent)
+                        local _fn = _c and _c[1] and _c[1].Function
+                        if _RT.hasHookFunction() and type(_fn) == "function" then
+                          pcall(hookfunction, _fn, newcclosure(v7))
+                        end
+                      end
                       if _c1_1.Amulets.Star and 25000000 <= Atlas.Player.LocalPlayer.CoreStats.Honey.Value then
                         Atlas.Events.ToyEvent:FireServer("Bronze Star Amulet Generator")
                       end

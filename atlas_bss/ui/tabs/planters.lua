@@ -87,8 +87,10 @@ return function(Atlas)
                 end
               end
             else
-              v3 = table.pack(debug.getupvalue(Atlas.GameModules.CheckNearbyPlanters, 1))
-              v2, v3, v4 = ipairs(table.unpack(v3, 1, v3.n))
+              do
+                local _pl = Atlas.Runtime.getUpvalue(Atlas.GameModules.CheckNearbyPlanters, 1)
+                v2, v3, v4 = ipairs(type(_pl) == "table" and _pl or {})
+              end
               v11 = 1
               table.insert(_forStack, _prepGenIter(v2, v3, v4))
               _pc = 17

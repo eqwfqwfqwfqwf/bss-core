@@ -409,8 +409,8 @@ return function(Atlas)
   farmingUI.instant = Atlas.UI.AddToggle("Instant Convert", section, nil, convertCfg, "instant")
   section2 = { "Honey Wreath", "Micro Converter", "Ticket Converters", "Whirligig" }
   if _R[74] then
-    if convertCfg.instantType then
-      convertCfg.instantType["Honey Wreath"] = nil
+    if type(convertCfg.instants) == "table" then
+      convertCfg.instants["Honey Wreath"] = nil
     end
     table.remove(section2, 1)
   end

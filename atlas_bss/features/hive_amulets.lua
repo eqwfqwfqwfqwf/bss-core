@@ -76,6 +76,9 @@ return function(Atlas)
                       v17.DiscoveredBees = v22
                       v17.Totals.EggUses = v23
                       Atlas.ClientStatCache(Atlas.Modules.GateManager)
+                      if Atlas.Features and Atlas.Features.SyncBeeCountAndFields then
+                        pcall(Atlas.Features.SyncBeeCountAndFields, v17)
+                      end
                       task.wait(0.3)
                       return true
                     else
@@ -111,7 +114,7 @@ return function(Atlas)
                             return true
                           elseif Atlas.Movement.WalkTo(ctx, Atlas.Data.Shops.BasicEggShop, "Basic Egg Shop") then
                             if Atlas.Player.LocalPlayer.CoreStats.Honey.Value < Atlas.ClientStatCache(Atlas.Modules.ItemPackages.GetCost, v16, v17).Amount then
-                              if v11 <= v11 then
+                              if v11 <= i then
                                 return true
                               else
                                 Atlas.State.Trackers.giftedbasicnextwake = os.clock() + 300

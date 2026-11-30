@@ -563,8 +563,10 @@ function M.registerBosses(Atlas)
           end
         end
         if ctx.cancelled then
+          if part then pcall(function() part:Destroy() end); part = nil end
           return true
         else
+          if part then pcall(function() part:Destroy() end); part = nil end
           table.clear(ctx)
           now = os.clock()
           Atlas.TaskManager.task1.priority = 0
@@ -582,6 +584,9 @@ function M.registerBosses(Atlas)
             if os.clock() - now < 40 and Atlas.Services.RunService.Heartbeat:Wait() then
               if Atlas.Player.Humanoid.Health ~= 0 then
                 if ctx.cancelled then
+                  if Atlas.TaskManager.task1 then
+                    Atlas.TaskManager.task1.priority = Atlas.TaskManager.priority.crab
+                  end
                   return true
                 else
                   _c1_3("crab", now2)
@@ -590,6 +595,9 @@ function M.registerBosses(Atlas)
                 ctx.cancelled = nil
               end
             else
+              if Atlas.TaskManager.task1 then
+                Atlas.TaskManager.task1.priority = Atlas.TaskManager.priority.crab
+              end
               return true
             end
           end
@@ -957,6 +965,7 @@ function M.registerBosses(Atlas)
                 if _pc <= 314 then
                   if _pc <= 310 then
                     if _pc <= 302 then
+                      if part then pcall(function() part:Destroy() end); part = nil end
                       table.clear(ctx)
                       now = os.clock()
                       Atlas.TaskManager.task1.priority = 0
@@ -1009,6 +1018,10 @@ function M.registerBosses(Atlas)
                       _pc = 385
                     end
                   else
+                    if part then pcall(function() part:Destroy() end); part = nil end
+                    if Atlas.TaskManager.task1 then
+                      Atlas.TaskManager.task1.priority = Atlas.TaskManager.priority.tunnelbear
+                    end
                     return true
                   end
                 else
@@ -1019,6 +1032,10 @@ function M.registerBosses(Atlas)
                       _pc = 386
                     end
                   else
+                    if part then pcall(function() part:Destroy() end); part = nil end
+                    if Atlas.TaskManager.task1 then
+                      Atlas.TaskManager.task1.priority = Atlas.TaskManager.priority.tunnelbear
+                    end
                     return true
                   end
                 end
@@ -1344,6 +1361,9 @@ function M.registerBosses(Atlas)
               if os.clock() - now < 5 and Atlas.Services.RunService.Heartbeat:Wait() then
                 if Atlas.Player.Humanoid.Health ~= 0 then
                   if ctx.cancelled then
+                    if Atlas.TaskManager.task1 then
+                      Atlas.TaskManager.task1.priority = Atlas.TaskManager.priority.kingbeetle
+                    end
                     return true
                   else
                     _c1_3("kingbeetle", v5)
@@ -1352,6 +1372,9 @@ function M.registerBosses(Atlas)
                   ctx.cancelled = nil
                 end
               else
+                if Atlas.TaskManager.task1 then
+                  Atlas.TaskManager.task1.priority = Atlas.TaskManager.priority.kingbeetle
+                end
                 return true
               end
             end
@@ -1360,12 +1383,7 @@ function M.registerBosses(Atlas)
           if not ctx.cancelled then
             _u1_2[1][_u1_2[2]] = os.clock() + 30
           end
-          if part then
-            part:Destroy()
-            return true
-          else
-            return true
-          end
+          return true
         end
       else
         return true

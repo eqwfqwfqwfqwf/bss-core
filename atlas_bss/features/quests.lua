@@ -83,7 +83,7 @@ function M.initCore(Atlas)
                   _pc = 120
                 end
               else
-                Atlas.ClientStatCache(firesignal, visible.MouseButton1Click)
+                Atlas.ClientStatCache(Atlas.Runtime.fireSignal, visible.MouseButton1Click)
                 _pc = 29
               end
             end
@@ -2623,7 +2623,10 @@ function M.registerQuestFarming(Atlas)
   -- === Task: planterfield ===
   v147 = function(p1)
     local i, item, v4, i2, item2, v10
-    v10 = debug.getupvalue(Atlas.GameModules.CheckNearbyPlanters, 1)
+    v10 = Atlas.Runtime.getUpvalue(Atlas.GameModules.CheckNearbyPlanters, 1)
+    if type(v10) ~= "table" then
+      return
+    end
     if Atlas.Config.planters.method ~= "Nectar" then
       item = Atlas.Config.planters.manual.planter1.planter
       for i2, item2 in ipairs(v10) do

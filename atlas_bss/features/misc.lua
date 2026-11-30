@@ -558,6 +558,31 @@ function M.registerProgression(Atlas)
     return
   end
 
+  local function refreshGates(stats)
+    if not (Atlas.State and Atlas.State.Gates) then
+      return
+    end
+    Atlas.State.Gates.gates = Atlas.State.Gates.gates or {}
+    local toys = workspace and (workspace:FindFirstChild("Toys") or workspace.Toys)
+    if not (toys and Atlas.Modules and Atlas.Modules.StatReqs) then
+      return
+    end
+    local gateNames = { "Red HQ", "Blue HQ", "Dapper Shop", "Badge Guild", "Ace Room" }
+    for _, gName in ipairs(gateNames) do
+      local toy = toys:FindFirstChild(gName)
+      local reqMod = toy and toy:FindFirstChild("HideRequirements")
+      if reqMod then
+        local okReq, reqTbl = pcall(require, reqMod)
+        if okReq and reqTbl ~= nil then
+          local okCheck, passed = pcall(Atlas.ClientStatCache, Atlas.Modules.StatReqs, stats, reqTbl)
+          if okCheck and type(passed) == "boolean" then
+            Atlas.State.Gates.gates[string.gsub(gName, " ", "")] = passed and true or nil
+          end
+        end
+      end
+    end
+  end
+
   local function canAccessShop(shopName, stats)
     local beeCount = getBeeCount(stats)
     local gates = (Atlas.State.Gates and Atlas.State.Gates.gates) or {}
@@ -772,10 +797,18 @@ function M.registerProgression(Atlas)
         stats.Totals.EggUses = newEggUses
       end
       Atlas.ClientStatCache(Atlas.Modules.GateManager)
-      local updatedCount = Atlas.ClientStatCache(Atlas.Modules.StatTools.CountBees, stats)
-      if type(updatedCount) == "number" then
-        Atlas.Player.BeeCount = updatedCount
+      if Atlas.Features and type(Atlas.Features.SyncBeeCountAndFields) == "function" then
+        pcall(Atlas.Features.SyncBeeCountAndFields, stats)
+      else
+        local updatedCount = Atlas.ClientStatCache(Atlas.Modules.StatTools.CountBees, stats)
+        if type(updatedCount) == "number" then
+          Atlas.Player.BeeCount = updatedCount
+        end
+        if Atlas.Features and type(Atlas.Features.RefreshFieldData) == "function" then
+          pcall(Atlas.Features.RefreshFieldData)
+        end
       end
+      refreshGates(stats)
       task.wait(0.3)
       return true
     end
@@ -1120,10 +1153,10 @@ function M.registerProgression(Atlas)
                 end
                 if presentBtn then
                   Atlas.UI.Console.status(nil, "Auto Progression: Giving Present to", npcName)
-                  Atlas.ClientStatCache(firesignal, presentBtn.MouseButton1Click)
+                  Atlas.ClientStatCache(Atlas.Runtime.fireSignal, presentBtn.MouseButton1Click)
                   gavePresent = true
                 elseif cancelBtn then
-                  Atlas.ClientStatCache(firesignal, cancelBtn.MouseButton1Click)
+                  Atlas.ClientStatCache(Atlas.Runtime.fireSignal, cancelBtn.MouseButton1Click)
                   break
                 else
                   break
@@ -1671,6 +1704,7 @@ function M.registerProgression(Atlas)
     getUnlockedHiveSlots = getUnlockedHiveSlots,
     findEmptyHiveCell = findEmptyHiveCell,
     getEggDisplayName = getEggDisplayName,
+    refreshGates = refreshGates,
     canAccessShop = canAccessShop,
     canAccessNpc = canAccessNpc,
     travelToShop = travelToShop,
