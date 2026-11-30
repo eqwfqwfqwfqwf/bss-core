@@ -1575,7 +1575,25 @@ return function(Atlas)
           for i, item in ipairs(v11) do
             if string.find(v13, item[2], 1, true) then
               v12 = Atlas.Config.amulet[item[1] .. "2"]
-              if v12 and Atlas.Config.amulet[item[1]] then
+              if Atlas.Config.autoprog and Atlas.Config.autoprog.enabled and Atlas.Config.autoprog.auto_amulets and item[1] ~= "cog" and not Atlas.Config.amulet[item[1]] then
+                local okSt, st = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get)
+                local ams = (okSt and type(st) == "table" and type(st.Amulets) == "table") and st.Amulets or {}
+                local want = false
+                if item[1] == "ant" then
+                  local rank = { Bronze = 1, Silver = 2, Gold = 3, Diamond = 4, Supreme = 5 }
+                  local newTier = string.match(tostring(v13), "^(%w+)%s+Ant Amulet")
+                  local oldType = type(ams.Ant) == "table" and (ams.Ant.Type or ams.Ant.Tier) or nil
+                  local oldTier = type(oldType) == "string" and (string.match(oldType, "^(%w+)") or oldType) or nil
+                  want = (ams.Ant == nil) or ((rank[newTier] or 0) > (rank[oldTier] or 0))
+                elseif item[1] == "kb" then
+                  want = (ams.KingBeetle == nil)
+                elseif item[1] == "snail" then
+                  want = (ams.Shell == nil)
+                end
+                task.wait(0.5)
+                Atlas.ClientStatCache(want and (_c1_3 or _c1_2) or _c1_2)
+                return
+              elseif v12 and Atlas.Config.amulet[item[1]] then
                 if Atlas.Config.amulet[item[1] .. "old"] then
                   task.wait(0.5)
                   Atlas.ClientStatCache(_c1_2)
@@ -1635,8 +1653,9 @@ return function(Atlas)
       _closeUpv(_uv, _R, 9)
     end
     if not rewardHooked and Atlas.Events and Atlas.Events.ServerOfferReward and Atlas.Events.ServerOfferReward.OnClientEvent then
+      local rewardHandler = v13
       Atlas.ConnectionManager:Add("offerreward_fb", Atlas.Events.ServerOfferReward.OnClientEvent:Connect(function(E)
-        task.spawn(v13, E)
+        task.spawn(rewardHandler, E)
       end))
     end
   end
@@ -2906,8 +2925,9 @@ return function(Atlas)
       _closeUpv(_uv, _R, 9)
     end
     if not fxHooked and Atlas.Events and Atlas.Events.LocalFX and Atlas.Events.LocalFX.OnClientEvent then
+      local fxHandlers = v15
       Atlas.ConnectionManager:Add("localfx_fb", Atlas.Events.LocalFX.OnClientEvent:Connect(function(p1, p2)
-        local fn = v15[p1]
+        local fn = fxHandlers[p1]
         if fn then
           fn(p2, os.clock())
         end

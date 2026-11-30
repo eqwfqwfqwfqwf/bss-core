@@ -29,6 +29,8 @@ return function(Atlas)
     lastAppliedSig = nil,
     lastStageLog = nil,
     goalStopDone = false,
+    completedClaimBears = {},
+    appliedClaimBears = {},
   }
 
   local cachedStatus = {
@@ -191,6 +193,9 @@ return function(Atlas)
       bestDefaultMask = (color == "Red") and "Fire Mask" or "Bubble Mask",
       inBssGroup = (Atlas.State and Atlas.State.Gates and Atlas.State.Gates.group == true) or false,
       gooBadge = 0,
+      hasHoneyMask = false,
+      hasPorcelainOrBetter = false,
+      hasPorcelainPackOrBetter = false,
       hasSprinkler = false,
       hasGlider = false,
       hasPetalWand = false,
@@ -219,6 +224,8 @@ return function(Atlas)
       currentStarAmuletTier = nil,
       hasTargetSsaPassive = false,
       moonCapacity = 0,
+      moonHasGoodStat = false,
+      moonMaxed = false,
     }
 
     if type(stats) ~= "table" then
@@ -392,6 +399,14 @@ return function(Atlas)
         break
       end
     end
+    tel.hasHoneyMask = tel.ownedByName["Honey Mask"] == true
+    tel.hasPorcelainOrBetter = (tel.ownedByName["Porcelain Dipper"] == true)
+      or (tel.ownedByName["Petal Wand"] == true)
+      or (tel.ownedByName["Tide Popper"] == true)
+      or (tel.ownedByName["Dark Scythe"] == true)
+      or (tel.ownedByName["Gummyballer"] == true)
+    tel.hasPorcelainPackOrBetter = (tel.ownedByName["Porcelain Port-O-Hive"] == true)
+      or (tel.ownedByName["Coconut Canister"] == true)
     tel.hasSprinkler = (tel.bestOwned.sprinklers or 0) > 0
     tel.hasGlider = tel.ownedByName["Glider"] == true
     tel.hasPetalWand = tel.ownedByName["Petal Wand"] == true
@@ -435,9 +450,18 @@ return function(Atlas)
     end
     local moonAm = amulets.Moon
     if type(moonAm) == "table" then
+      local function isGoodMoonDesc(s)
+        if type(s) ~= "string" then return false end
+        return string.find(s, "Bond From Treats", 1, true) ~= nil
+          or string.find(s, "Honey Per Pollen", 1, true) ~= nil
+          or string.find(s, "Instant Conversion", 1, true) ~= nil
+      end
       if Atlas.Modules and type(Atlas.Modules.Amulets) == "function" then
         local okDesc, descStr = pcall(Atlas.ClientStatCache, Atlas.Modules.Amulets, moonAm)
         if okDesc and type(descStr) == "string" then
+          if isGoodMoonDesc(descStr) then
+            tel.moonHasGoodStat = true
+          end
           for line in string.gmatch(descStr, "[^\r\n]+") do
             local clean = string.gsub(line, ",", "")
             local capNum = string.match(clean, "%+(%d+)%s+Capacity")
@@ -452,8 +476,13 @@ return function(Atlas)
           if type(m) == "table" and (m.Type == "Capacity" or (type(m.Desc) == "string" and string.find(m.Desc, "Capacity", 1, true))) then
             tel.moonCapacity = math.max(tel.moonCapacity, tonumber(m.Value) or tonumber(m.Amount) or 0)
           end
+          local md = type(m) == "table" and (m.Desc or m.Type or m[1]) or m
+          if isGoodMoonDesc(tostring(md or "")) then
+            tel.moonHasGoodStat = true
+          end
         end
       end
+      tel.moonMaxed = (tel.moonCapacity >= 250000 and tel.moonHasGoodStat == true)
     end
 
     return tel
@@ -605,10 +634,18 @@ return function(Atlas)
     return chosen
   end
 
-  local function isStage5GearComplete(h, tel, stats, bestIdxCache, maskPref, maskRank)
+  local function isStage5GearComplete(h, tel, stats, cfg, bestIdxCache, maskPref, maskRank)
     if not tel.hasEndgameMask then return false end
-    if not tel.hasCoconutCanister then return false end
-    if not hasGearOrBetter(h, tel, stats, "Coconut Clogs", bestIdxCache, maskPref, maskRank) then return false end
+    local crabAlive = false
+    if Atlas.Features and type(Atlas.Features.IsMonsterReady) == "function" then
+      local okCrab, ready = pcall(Atlas.Features.IsMonsterReady, "CoconutCrab")
+      crabAlive = (okCrab and ready == true)
+    end
+    local requireCoconut = ((not cfg or cfg.farm_crab ~= false) and ((tonumber(cfg and cfg.target_level) or 12) >= 11)) or (not crabAlive)
+    if requireCoconut then
+      if not tel.hasCoconutCanister then return false end
+      if not hasGearOrBetter(h, tel, stats, "Coconut Clogs", bestIdxCache, maskPref, maskRank) then return false end
+    end
     if not hasGearOrBetter(h, tel, stats, "Petal Belt", bestIdxCache, maskPref, maskRank) then return false end
     if not hasGearOrBetter(h, tel, stats, "Petal Wand", bestIdxCache, maskPref, maskRank) then return false end
     return true
@@ -650,7 +687,7 @@ return function(Atlas)
     end
 
     local matsOnlyWait = (nextGear ~= nil and nextGear.matsReady and not nextGear.canAfford and nextGear.honeyCost > 0)
-    local stage5Done = isStage5GearComplete(h, tel, stats, bestIdxCache, maskPref, maskRank)
+    local stage5Done = isStage5GearComplete(h, tel, stats, cfg, bestIdxCache, maskPref, maskRank)
     local ssaDone = (not cfg.auto_amulets) or tel.hasTargetSsaPassive
     local hiveTargetDone = isTargetHiveReady(tel, cfg)
     local beesDone = tel.beeCount >= (cfg.target_bees or 50)
@@ -704,7 +741,7 @@ return function(Atlas)
     end
 
     local gearSprint = (stage <= 5) and (laggingGear or matsOnlyWait)
-    if stage == 5 and (tel.ownedByName["Porcelain Dipper"] and tel.ownedByName["Porcelain Port-O-Hive"]) and laggingGear then
+    if stage == 5 and (tel.hasPorcelainOrBetter and tel.hasPorcelainPackOrBetter) and laggingGear then
       gearSprint = true
     end
 
@@ -772,6 +809,14 @@ return function(Atlas)
     local moveMode = (cfg.movement_mode == "Tween") and "Tween" or "Walk"
     local hasPlanters = tel.ownedPlanterCount > 0
     local allowedPlanters = hasPlanters and buildAllowedPlantersMap(tel) or false
+
+    if Atlas.State.AutoProgLocked and Atlas.Config and Atlas.Config.autoquest and type(Atlas.Config.autoquest.claim) == "table" then
+      for bearName in pairs(session.appliedClaimBears) do
+        if Atlas.Config.autoquest.claim[bearName] == nil then
+          session.completedClaimBears[bearName] = true
+        end
+      end
+    end
 
     local desired = {
       vars = {
@@ -861,14 +906,14 @@ return function(Atlas)
       autoquest = {
         enabled = not (st.gearSprint and (st.stage >= 2) and ((st.stage <= 4) or st.laggingGear)),
         claim = {
-          ["Black Bear"] = true,
-          ["Mother Bear"] = true,
-          ["Panda Bear"] = tel.beeCount >= 5,
-          ["Science Bear"] = tel.beeCount >= 10,
-          ["Dapper Bear"] = tel.beeCount >= 10 and hasPlanters and (gates.DapperShop == true),
+          ["Black Bear"] = not session.completedClaimBears["Black Bear"],
+          ["Mother Bear"] = not session.completedClaimBears["Mother Bear"],
+          ["Panda Bear"] = tel.beeCount >= 5 and not session.completedClaimBears["Panda Bear"],
+          ["Science Bear"] = tel.beeCount >= 10 and not session.completedClaimBears["Science Bear"],
+          ["Dapper Bear"] = tel.beeCount >= 10 and hasPlanters and (gates.DapperShop == true) and not session.completedClaimBears["Dapper Bear"],
           ["Polar Bear"] = tel.beeCount >= 15,
-          ["Onett"] = tel.beeCount >= 30 and tel.ownedByName["Porcelain Dipper"] == true,
-          ["Spirit Bear"] = tel.beeCount >= 35,
+          ["Onett"] = tel.beeCount >= 30 and (tel.hasPorcelainOrBetter == true) and not session.completedClaimBears["Onett"],
+          ["Spirit Bear"] = tel.beeCount >= 35 and not session.completedClaimBears["Spirit Bear"],
           ["Bucko Bee"] = (not isRed) and (gates.BlueHQ == true),
           ["Riley Bee"] = isRed and (gates.RedHQ == true),
           ["Brown Bear"] = false,
@@ -908,13 +953,13 @@ return function(Atlas)
         beebear = (cfg.do_beesmas == true) and (Atlas.State.IsBeesmas == true),
         gummybear = false,
         stickbug = false,
-        blackbear = true,
-        motherbear = true,
-        pandabear = (tel.beeCount >= 5 and tel.avgBeeLevel >= 5),
-        sciencebear = (tel.beeCount >= 10),
-        dapperbear = (tel.beeCount >= 10 and hasPlanters and gates.DapperShop == true),
-        onett = (tel.beeCount >= 30 and tel.ownedByName["Porcelain Dipper"] == true),
-        spiritbear = (tel.beeCount >= 35),
+        blackbear = not session.completedClaimBears["Black Bear"],
+        motherbear = not session.completedClaimBears["Mother Bear"],
+        pandabear = (tel.beeCount >= 5 and tel.avgBeeLevel >= 5) and not session.completedClaimBears["Panda Bear"],
+        sciencebear = (tel.beeCount >= 10) and not session.completedClaimBears["Science Bear"],
+        dapperbear = (tel.beeCount >= 10 and hasPlanters and gates.DapperShop == true) and not session.completedClaimBears["Dapper Bear"],
+        onett = (tel.beeCount >= 30 and (tel.hasPorcelainOrBetter == true)) and not session.completedClaimBears["Onett"],
+        spiritbear = (tel.beeCount >= 35) and not session.completedClaimBears["Spirit Bear"],
         blackbear2 = false,
         brownbear = false,
         buckobee = (not isRed) and (gates.BlueHQ == true) and (st.stage <= 7),
@@ -976,7 +1021,7 @@ return function(Atlas)
           preset = cfg.hive_color,
           allowedplanters = allowedPlanters,
           blacklistedfields = false,
-          harvestatpercentage = false,
+          harvestatpercentage = true,
           harvestat = 100,
           harvestaftertime = true,
           timetoharvest = 2,
@@ -1023,7 +1068,7 @@ return function(Atlas)
         nectars = false,
       },
       dispensers = {
-        blueberry = (gates.BlueHQ == true),
+        blueberry = tel.inBssGroup and (gates.BlueHQ == true),
         strawberry = tel.inBssGroup and (gates.RedHQ == true) and (tel.beeCount >= 15),
         treat = tel.inBssGroup and (tel.beeCount >= 10),
         honey = tel.inBssGroup,
@@ -1315,6 +1360,13 @@ return function(Atlas)
     -- Quests
     syncCtrl("quests", "enabled", "autoquest", "enabled", "toggle")
     syncCtrl("quests", "claim", "autoquest", "claim", "dropdown")
+    if type(desired.autoquest.claim) == "table" then
+      for bearName, isOn in pairs(desired.autoquest.claim) do
+        if isOn then
+          session.appliedClaimBears[bearName] = true
+        end
+      end
+    end
     syncCtrl("quests", "bestbluefield", "autoquest", "bestbluefield", "dropdown")
     syncCtrl("quests", "bestredfield", "autoquest", "bestredfield", "dropdown")
     syncCtrl("quests", "bestwhitefield", "autoquest", "bestwhitefield", "dropdown")
@@ -1431,6 +1483,8 @@ return function(Atlas)
       session.eventNextWake = 0
       session.slotNextWake = 0
       session.gatesNextRefresh = 0
+      session.completedClaimBears = {}
+      session.appliedClaimBears = {}
       AutoProg.CaptureManualBackup()
       Atlas.State.AutoProgLocked = true
       Atlas.Config.autoprog.enabled = true
@@ -1459,6 +1513,13 @@ return function(Atlas)
         Atlas.State.SuppressConfigSave = prevSup
       end
       mergeDesiredIntoConfig(desired)
+      if type(desired.autoquest.claim) == "table" then
+        for bearName, isOn in pairs(desired.autoquest.claim) do
+          if isOn then
+            session.appliedClaimBears[bearName] = true
+          end
+        end
+      end
       Atlas.Config.toys.prog = true
 
       if Atlas.ConfigApply and Atlas.UI and Atlas.UI.Elements then
@@ -1522,6 +1583,8 @@ return function(Atlas)
       session.eventNextWake = 0
       session.slotNextWake = 0
       session.gatesNextRefresh = 0
+      session.completedClaimBears = {}
+      session.appliedClaimBears = {}
       if Atlas.ConfigApply and Atlas.UI and Atlas.UI.Elements then
         Atlas.ConfigApply(Atlas.UI.Elements, restoreRun, true)
       end
@@ -1598,7 +1661,7 @@ return function(Atlas)
     local prof = P()
     local eggs = type(stats.Eggs) == "table" and stats.Eggs or {}
     local allowStar = (cfg.auto_star_egg == true) and tel.allNonMythicGiftedInHive
-    local reserves = prof.GetEggReserves(tel.color, tel.hasEndgameMask, allowStar)
+    local reserves = prof.GetEggReserves(tel.color, tel.hasEndgameMask, allowStar, tel.hasHoneyMask)
 
     -- 1. Free Event bee eggs in inventory
     for evName in pairs((Atlas.Data.ShopItems and Atlas.Data.ShopItems.event) or {}) do
@@ -1684,8 +1747,11 @@ return function(Atlas)
       local slot = tel.eventUngifted[evName]
       if slot and not tel.hiveGifted[evName] then
         local h = H()
-        if h.applyHiveEgg(ctx, stats, slot.x, slot.y, tel.starTreatKey, "Star Treat (" .. evName .. ")") then
+        local okFeed, feedReason = h.applyHiveEgg(ctx, stats, slot.x, slot.y, tel.starTreatKey, "Star Treat (" .. evName .. ")")
+        if okFeed then
           logMsg("AutoProg", "Fed Star Treat to " .. evName .. " Bee at x" .. slot.x .. ",y" .. slot.y)
+          return "restart"
+        elseif feedReason == "cancelled" then
           return "restart"
         end
       end
@@ -1817,8 +1883,8 @@ return function(Atlas)
       end
     end
 
-    -- Ticket Tent Diamond Egg (400t) if Blue Stage 5 missing Diamond Eggs for Diamond Mask
-    if cfg.buy_ticket_shop_items and tel.color == "Blue" and not tel.hasEndgameMask and tel.beeCount >= 35 and tel.diamondEggs < 5 then
+    -- Ticket Tent Diamond Egg (400t) if Blue missing Diamond Eggs for Diamond Mask (before 1000t Star Treat)
+    if cfg.buy_ticket_shop_items and tel.color == "Blue" and not tel.hasEndgameMask and tel.beeCount >= 25 and tel.diamondEggs < 5 then
       local pkg = { Category = "Eggs", Type = "Diamond", Amount = 1 }
       local okCost, rawCost = pcall(Atlas.ClientStatCache, Atlas.Modules.ItemPackages.GetCost, pkg, stats)
       local cEntry = (okCost and type(rawCost) == "table") and (rawCost[1] or rawCost) or nil
@@ -1826,8 +1892,8 @@ return function(Atlas)
       return { kind = "TicketItem", label = "Diamond Egg", pkg = pkg, cost = costTix }
     end
 
-    -- Ticket Tent Star Treat (1000t) if < 40 Gifted or ungifted Event Bee waiting
-    if cfg.buy_ticket_shop_items and (next(tel.eventUngifted) ~= nil) and tel.starTreats == 0 and tel.beeCount >= 25 then
+    -- Ticket Tent Star Treat (1000t) if use_star_treats enabled and ungifted Event Bee waiting
+    if cfg.buy_ticket_shop_items and cfg.use_star_treats == true and (next(tel.eventUngifted) ~= nil) and tel.starTreats == 0 and tel.beeCount >= 25 then
       local pkg = { Category = "Eggs", Type = tel.starTreatKey, Amount = 1 }
       local okCost, rawCost = pcall(Atlas.ClientStatCache, Atlas.Modules.ItemPackages.GetCost, pkg, stats)
       local cEntry = (okCost and type(rawCost) == "table") and (rawCost[1] or rawCost) or nil
@@ -1893,9 +1959,102 @@ return function(Atlas)
     return nil, goal
   end
 
+  local function getNextHiveSlotCost(tel, stats)
+    if not (Atlas.Modules and Atlas.Modules.ItemPackages and Atlas.Modules.ItemPackages.GetCost) then
+      return nil
+    end
+    local pkg = nil
+    if tel.beeCount < tel.unlockedSlots then
+      pkg = { Category = "Eggs", Type = "Basic", Amount = 1 }
+    else
+      local slotCfg = Atlas.Data.ShopItems and Atlas.Data.ShopItems.ProgressionConfig and Atlas.Data.ShopItems.ProgressionConfig.HiveSlotPackage
+      if type(slotCfg) == "table" and slotCfg.Category and slotCfg.Type then
+        pkg = { Category = slotCfg.Category, Type = slotCfg.Type, Amount = slotCfg.Amount or 1 }
+      end
+    end
+    if not pkg then
+      return nil
+    end
+    local okCost, rawCost = pcall(Atlas.ClientStatCache, Atlas.Modules.ItemPackages.GetCost, pkg, stats)
+    local cEntry = (okCost and type(rawCost) == "table") and (rawCost[1] or rawCost) or nil
+    return (type(cEntry) == "table" and tonumber(cEntry.Amount)) or nil
+  end
+
+  local function computeReservedHoney(tel, st, stats, cfg)
+    local reserved = 0
+    local ng = st and st.nextGear
+    if ng and ng.matsReady and (ng.honeyCost or 0) > 0 then
+      reserved = math.max(reserved, ng.honeyCost)
+    end
+    if st and st.stage == 6 and cfg.auto_amulets and tel.discoveredGiftedCount >= 40 and not tel.hasTargetSsaPassive then
+      reserved = math.max(reserved, 10000000000)
+    end
+    if st and st.stage == 7 and tel.beeCount < (st.stageBeeCap or 50) then
+      local slotCost = getNextHiveSlotCost(tel, stats)
+      if slotCost and slotCost > 0 then
+        reserved = math.max(reserved, slotCost)
+      end
+    end
+    return reserved
+  end
+
   local function tryHatchOrBuySlot(ctx, tel, st, stats, cfg)
     local h = H()
+    local prof = P()
     local slotInfo = { text = "Next hive slot: Done (" .. tel.beeCount .. "/" .. tostring(cfg.target_bees) .. ")" }
+
+    -- Even when hive is full / at cap, hatch unplaced Event Bee eggs onto an empty or surplus non-Event slot
+    if type(stats.Eggs) == "table" then
+      for evName in pairs((Atlas.Data.ShopItems and Atlas.Data.ShopItems.event) or {}) do
+        local evKey = evName .. "Bee"
+        if (tonumber(stats.Eggs[evKey]) or 0) > 0 and (tel.hiveCounts[evName] or 0) == 0 then
+          local tx, ty = nil, nil
+          if tel.beeCount < tel.unlockedSlots then
+            local emptyX, emptyY = h.findEmptyHiveCell(stats.Honeycomb, tel.unlockedSlots)
+            if emptyX and emptyY then
+              tx, ty = pickBestEmptyCellForBee(evName, emptyX, emptyY, stats, tel.unlockedSlots)
+            end
+          end
+          if not (tx and ty) and type(stats.Honeycomb) == "table" then
+            local _, neededCounts = prof.BuildTargetHiveCounts(tel.color, cfg.target_bees)
+            local bestScore = math.huge
+            for xKey, col in pairs(stats.Honeycomb) do
+              local x = tonumber(string.match(tostring(xKey), "^x(%d+)$"))
+              if x and type(col) == "table" then
+                for yKey, cell in pairs(col) do
+                  local y = tonumber(string.match(tostring(yKey), "^y(%d+)$"))
+                  if y and type(cell) == "table" and type(cell.Type) == "string" then
+                    local rar = h.getBeeRarity(cell.Type)
+                    if rar ~= "Event" then
+                      local req = neededCounts[cell.Type] or 0
+                      local have = tel.hiveCounts[cell.Type] or 0
+                      local surplus = (req == 0 or have > req)
+                      local gifted = h.isCellGifted(cell)
+                      local dup = have > 1
+                      local score = (surplus and 0 or 500) + (gifted and 100 or 0) + (rar == "Mythic" and 200 or 0) + (dup and 0 or 20)
+                      if score < bestScore then
+                        bestScore = score
+                        tx, ty = x, y
+                      end
+                    end
+                  end
+                end
+              end
+            end
+          end
+          if tx and ty then
+            slotInfo.text = "Next hive slot: Hatching " .. evName .. " Bee"
+            local okEv, evReason = h.applyHiveEgg(ctx, stats, tx, ty, evKey, evName)
+            if okEv or evReason == "cancelled" then
+              return "restart", slotInfo
+            end
+            session.slotNextWake = os.clock() + 15
+            return nil, slotInfo
+          end
+        end
+      end
+    end
+
     if tel.beeCount >= st.stageBeeCap then
       if st.stageBeeCap < (cfg.target_bees or 50) then
         slotInfo.text = "Next hive slot: Held until Stage 7 (" .. tel.beeCount .. "/" .. tostring(cfg.target_bees) .. ")"
@@ -1910,9 +2069,12 @@ return function(Atlas)
         if chosenKey then
           local tx, ty = pickBestEmptyCellForBee(label, emptyX, emptyY, stats, tel.unlockedSlots)
           slotInfo.text = "Next hive slot: Hatching " .. label
-          if h.applyHiveEgg(ctx, stats, tx, ty, chosenKey, label) then
+          local okHatch, hatchReason = h.applyHiveEgg(ctx, stats, tx, ty, chosenKey, label)
+          if okHatch or hatchReason == "cancelled" then
             return "restart", slotInfo
           end
+          session.slotNextWake = os.clock() + 15
+          return nil, slotInfo
         end
 
         local basicPkg = { Category = "Eggs", Type = "Basic", Amount = 1 }
@@ -1978,7 +2140,7 @@ return function(Atlas)
     return nil, slotInfo
   end
 
-  local function tryLevelUpHive(ctx, tel, st)
+  local function tryLevelUpHive(ctx, tel, st, stats, cfg)
     if os.clock() < (session.levelUpNextWake or 0) then
       return nil
     end
@@ -1994,12 +2156,9 @@ return function(Atlas)
     if not okCost or type(honeyCost) ~= "number" or honeyCost < 0 then
       return nil
     end
-    -- Honey Budget Guard: if already >=50% saved toward next mat-ready gear, don't dip below its cost for treats
-    local ng = st.nextGear
-    if ng and ng.matsReady and honeyCost > 0 and tel.honey >= ng.honeyCost * 0.5 and (tel.honey - honeyCost) < ng.honeyCost then
-      return nil
-    end
-    if honeyCost == 0 or tel.honey >= honeyCost then
+    local reserved = computeReservedHoney(tel, st, stats or {}, cfg or getCfg())
+    local freeHoney = math.max(0, tel.honey - reserved)
+    if honeyCost == 0 or freeHoney >= honeyCost then
       local okRun, res = pcall(Atlas.Features.LevelUpHive, ctx)
       if okRun and honeyCost > 0 and res == true then
         session.levelUpNextWake = os.clock() + 1
@@ -2014,9 +2173,83 @@ return function(Atlas)
         return "restart"
       end
       session.levelUpNextWake = os.clock() + 30
-    else
-      session.levelUpNextWake = os.clock() + 30
+      return nil
     end
+
+    -- Incremental single lowest-level bee upgrade (+1 level within freeHoney)
+    local lvlMap = Atlas.Modules and Atlas.Modules.LvlToBond
+    if type(lvlMap) == "table" and lvlMap[st.stageLevelFloor] and type(stats) == "table" and type(stats.Honeycomb) == "table" then
+      local lowX, lowY, lowLvl = nil, nil, st.stageLevelFloor
+      for xKey, col in pairs(stats.Honeycomb) do
+        local x = tonumber(string.match(tostring(xKey), "^x(%d+)$"))
+        if x and type(col) == "table" then
+          for yKey, cell in pairs(col) do
+            local y = tonumber(string.match(tostring(yKey), "^y(%d+)$"))
+            if y and type(cell) == "table" and type(cell.Type) == "string" then
+              local cLvl = tonumber(cell.Lvl) or 1
+              if cLvl < lowLvl then
+                lowX, lowY, lowLvl = x, y, cLvl
+              end
+            end
+          end
+        end
+      end
+      if lowX and lowY then
+        local curBond = tonumber(lvlMap[lowLvl]) or 0
+        local nextBond = tonumber(lvlMap[lowLvl + 1])
+        if nextBond and nextBond > curBond then
+          local multTbl = stats.ModifierCaches and stats.ModifierCaches.Value and stats.ModifierCaches.Value.TreatBondMultiplier
+          local mult = (type(multTbl) == "table" and tonumber(multTbl._)) or 1
+          if mult <= 0 then mult = 1 end
+          local needTreats = math.max(1, math.ceil((nextBond - curBond) / (10 * mult)))
+          local haveTreats = (stats.Eggs and tonumber(stats.Eggs.Treat)) or 0
+          local buyTreats = math.max(0, needTreats - haveTreats)
+          local buyCost = buyTreats * 10000
+          if freeHoney >= buyCost then
+            if buyTreats > 0 then
+              if Atlas.Movement.WalkTo(ctx, Atlas.Data.Shops.TreatShop, "Treat Shop") then
+                Atlas.UI.Console.status(nil, "AutoProg: Buying", buyTreats .. "x Treats (Lv" .. lowLvl .. "->" .. (lowLvl + 1) .. ")")
+                if Atlas.Events.ItemPackageEvent:InvokeServer("Purchase", { Category = "Eggs", Type = "Treat", Amount = buyTreats }) then
+                  task.wait(0.25)
+                  local fresh = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Update)
+                  if type(fresh) == "table" and fresh.Eggs then
+                    stats.Eggs = fresh.Eggs
+                    haveTreats = tonumber(stats.Eggs.Treat) or haveTreats
+                  end
+                else
+                  session.levelUpNextWake = os.clock() + 30
+                  return nil
+                end
+              else
+                session.levelUpNextWake = os.clock() + ((ctx and ctx.cancelled) and 1 or 15)
+                return (ctx and ctx.cancelled) and "restart" or nil
+              end
+            end
+            if (tonumber(haveTreats) or 0) >= needTreats then
+              local hivePos = Atlas.Player.LocalPlayer and Atlas.Player.LocalPlayer.SpawnPos and Atlas.Player.LocalPlayer.SpawnPos.Value and Atlas.Player.LocalPlayer.SpawnPos.Value.Position
+              if hivePos and Atlas.Movement.WalkTo(ctx, hivePos, "Hive") then
+                local remT, okFeed, newHc, newDisc, newUses = Atlas.Events.ConstructHiveCellFromEgg:InvokeServer(lowX, lowY, "Treat", needTreats, false)
+                if okFeed then
+                  if stats.Eggs then stats.Eggs.Treat = remT end
+                  if newHc then stats.Honeycomb = newHc end
+                  if newDisc then stats.DiscoveredBees = newDisc end
+                  if stats.Totals and newUses then stats.Totals.EggUses = newUses end
+                  Atlas.ClientStatCache(Atlas.Modules.GateManager)
+                  task.wait(0.3)
+                  session.levelUpNextWake = os.clock() + 1
+                  logMsg("AutoProg", "Leveled cell x" .. lowX .. ",y" .. lowY .. " Lv" .. lowLvl .. "->" .. (lowLvl + 1))
+                  return "restart"
+                end
+              elseif ctx and ctx.cancelled then
+                session.levelUpNextWake = os.clock() + 1
+                return "restart"
+              end
+            end
+          end
+        end
+      end
+    end
+    session.levelUpNextWake = os.clock() + 30
     return nil
   end
 
@@ -2058,12 +2291,14 @@ return function(Atlas)
       if btn then
         local clickSig = btn.MouseButton1Click
         if clickSig then
-          if type(firesignal) == "function" then
+          if Atlas.Runtime and Atlas.Runtime.fireSignal then
+            Atlas.Runtime.fireSignal(clickSig)
+          elseif type(firesignal) == "function" then
             pcall(firesignal, clickSig)
           end
-          if rewardsPopUp.Visible and type(getconnections) == "function" then
-            local okC, conns = pcall(getconnections, clickSig)
-            if okC and type(conns) == "table" then
+          if rewardsPopUp.Visible then
+            local conns = (Atlas.Runtime and Atlas.Runtime.getConnections) and Atlas.Runtime.getConnections(clickSig) or nil
+            if type(conns) == "table" then
               for _, conn in ipairs(conns) do
                 if type(conn) == "table" and conn.Connected ~= false and type(conn.Function) == "function" then
                   pcall(conn.Function)
@@ -2111,7 +2346,10 @@ return function(Atlas)
         end
       end
 
-      if targetTier and (targetTier.tier == "Supreme" or (st.gearSprint == false and tel.honey >= targetTier.cost * 2) or tel.beeCount >= 35) then
+      local reserved = computeReservedHoney(tel, st, stats, cfg)
+      local canSpendStar = targetTier and ((targetTier.tier == "Supreme")
+        or (st.gearSprint == false and tel.honey >= targetTier.cost * 2 and (tel.honey - targetTier.cost) >= reserved))
+      if canSpendStar then
         local amuletTypeName = targetTier.tier .. " Star Amulet"
         local genName = amuletTypeName .. " Generator"
         local toy = toysFolder and toysFolder:FindFirstChild(genName)
@@ -2122,28 +2360,32 @@ return function(Atlas)
             if filter then
               local isStrictTierUpgrade = (targetTier.tier ~= "Supreme") and ((tierRank[targetTier.tier] or 0) > (tierRank[tel.currentStarAmuletTier] or 0))
               local fallbackPassive = (targetTier.tier == "Supreme") and ((tel.color == "Red") and "Scorching Star" or "Pop Star") or nil
-              Atlas.UI.Console.status(nil, "AutoProg: Rolling", amuletTypeName)
               local needTween = (Atlas.Config.vars.movement ~= "Tween" and not Atlas.Config.vars.cannon)
-              local rolledOk = false
-              AutoProg.WithTempTween(ctx, needTween, function(c)
-                if Atlas.Movement.WalkTo(c, toy.Platform.Position, genName) then
-                  Atlas.ClientStatCache(Atlas.Modules.Toys, Atlas.Player.LocalPlayer, toy)
-                  local t0 = os.clock()
-                  while not c.cancelled and (os.clock() - t0) < 3 do
-                    Atlas.Services.RunService.Heartbeat:Wait()
-                    if rewardsPopUp and rewardsPopUp.Visible then break end
+              if needTween and cfg.movement_mode == "Walk" then
+                session.starNextWake = os.clock() + 120
+              else
+                Atlas.UI.Console.status(nil, "AutoProg: Rolling", amuletTypeName)
+                local rolledOk = false
+                AutoProg.WithTempTween(ctx, needTween, function(c)
+                  if Atlas.Movement.WalkTo(c, toy.Platform.Position, genName) then
+                    Atlas.ClientStatCache(Atlas.Modules.Toys, Atlas.Player.LocalPlayer, toy)
+                    local t0 = os.clock()
+                    while not c.cancelled and (os.clock() - t0) < 3 do
+                      Atlas.Services.RunService.Heartbeat:Wait()
+                      if rewardsPopUp and rewardsPopUp.Visible then break end
+                    end
+                    resolvePopup(filter, "Star Amulet", amuletTypeName, isStrictTierUpgrade, fallbackPassive)
+                    pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
+                    rolledOk = true
                   end
-                  resolvePopup(filter, "Star Amulet", amuletTypeName, isStrictTierUpgrade, fallbackPassive)
-                  pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
-                  rolledOk = true
+                end)
+                session.starNextWake = os.clock() + 30
+                if rolledOk then
+                  logMsg("AutoProg", "Rolled " .. amuletTypeName)
+                  return "restart"
+                elseif ctx and ctx.cancelled then
+                  return "restart"
                 end
-              end)
-              session.starNextWake = os.clock() + 30
-              if rolledOk then
-                logMsg("AutoProg", "Rolled " .. amuletTypeName)
-                return "restart"
-              elseif ctx and ctx.cancelled then
-                return "restart"
               end
             end
           else
@@ -2153,10 +2395,11 @@ return function(Atlas)
       end
     end
 
-    -- 2. Moon Amulet (ramping to 250k Capacity via Hybrid Temp Tween)
-    if os.clock() >= (session.moonNextWake or 0) and tel.beeCount >= 15 then
+    -- 2. Moon Amulet (ramping to 250k Capacity + good stat via Hybrid Temp Tween; stop once maxed)
+    if os.clock() >= (session.moonNextWake or 0) and tel.beeCount >= 15 and not tel.moonMaxed then
       local moonCharms = (stats.Eggs and tonumber(stats.Eggs.MoonCharm)) or 0
-      if moonCharms >= 100 and (cfg.movement_mode ~= "Walk") then
+      local reqCharms = (tel.moonCapacity >= 250000) and 200 or 100
+      if moonCharms >= reqCharms and (cfg.movement_mode ~= "Walk") then
         local toysFolder = workspace:FindFirstChild("Toys") or workspace.Toys
         local toy = toysFolder and toysFolder:FindFirstChild("Moon Amulet Generator")
         if toy and toy:FindFirstChild("Platform") then
@@ -2204,12 +2447,13 @@ return function(Atlas)
     if os.clock() < (session.giftedBasicNextWake or 0) or tel.honey < 500000000 then
       return nil
     end
-    local ng = st.nextGear
-    if ng and ng.matsReady and ng.honeyCost > 0 and (tel.honey - 20000000) < ng.honeyCost then
+    local reserved = computeReservedHoney(tel, st, stats, cfg)
+    if (tel.honey - 20000000) < reserved then
       return nil
     end
 
     local h = H()
+    local prof = P()
     local targetX, targetY, targetBt = nil, nil, nil
     if #tel.basicUngiftedSlots > 0 then
       targetX = tel.basicUngiftedSlots[1].x
@@ -2239,6 +2483,31 @@ return function(Atlas)
           end
         end
       end
+      -- Stage 7 fallback: allow a surplus non-Event bee (preferring non-Mythic) if all normal bees are unique Gifted
+      if not (targetX and targetY) and st.stage >= 7 then
+        local _, neededCounts = prof.BuildTargetHiveCounts(tel.color, cfg.target_bees)
+        local bestFb = math.huge
+        for xKey, col in pairs(stats.Honeycomb) do
+          local x = tonumber(string.match(tostring(xKey), "^x(%d+)$"))
+          if x and type(col) == "table" then
+            for yKey, cell in pairs(col) do
+              local y = tonumber(string.match(tostring(yKey), "^y(%d+)$"))
+              if y and type(cell) == "table" and type(cell.Type) == "string" and cell.Type ~= "Basic" then
+                local rar = h.getBeeRarity(cell.Type)
+                local req = neededCounts[cell.Type] or 0
+                local have = tel.hiveCounts[cell.Type] or 0
+                if rar and rar ~= "Event" and (req == 0 or have > req) then
+                  local score = (rar == "Mythic" and 200 or 0) + (h.isCellGifted(cell) and 80 or 0)
+                  if score < bestFb then
+                    bestFb = score
+                    targetX, targetY, targetBt = x, y, cell.Type
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
     end
     if not (targetX and targetY) then
       return nil
@@ -2253,8 +2522,8 @@ return function(Atlas)
       local pkg = { Category = "Eggs", Type = eggName, Amount = buyAmt }
       local okCost, rawCost = pcall(Atlas.ClientStatCache, Atlas.Modules.ItemPackages.GetCost, pkg, stats)
       local cEntry = (okCost and type(rawCost) == "table") and (rawCost[1] or rawCost) or nil
-      local price = (type(cEntry) == "table" and tonumber(cEntry.Amount)) or (eggName == "RoyalJelly" and 10000000 or 10000000)
-      if tel.honey < price then
+      local price = (type(cEntry) == "table" and tonumber(cEntry.Amount)) or 10000000
+      if (tel.honey - reserved) < price then
         session.giftedBasicNextWake = os.clock() + 30
         return nil
       end
@@ -2275,24 +2544,29 @@ return function(Atlas)
     end
 
     h.disableAutoJellySettings(stats)
-    if h.applyHiveEgg(ctx, stats, targetX, targetY, eggName, "Gifted Basic Roll (" .. eggName .. ")") then
+    local okRoll, rollReason = h.applyHiveEgg(ctx, stats, targetX, targetY, eggName, "Gifted Basic Roll (" .. eggName .. ")")
+    if okRoll then
       session.giftedBasicNextWake = os.clock() + 1
       logMsg("AutoProg", "Rolled " .. eggName .. " for Gifted Basic at x" .. targetX .. ",y" .. targetY)
+      return "restart"
+    elseif rollReason == "cancelled" then
       return "restart"
     end
     session.giftedBasicNextWake = os.clock() + 30
     return nil
   end
 
-  local function ensureRoyalJellyLocal(ctx, stats, allowPurchase, tel)
+  local function ensureRoyalJellyLocal(ctx, stats, allowPurchase, tel, st, freeHoney)
     local ownedRJ = (stats.Eggs and tonumber(stats.Eggs.RoyalJelly)) or 0
     if ownedRJ > 0 then
       return true
     end
-    if not allowPurchase or tel.honey < 2000000 then
+    local avail = (type(freeHoney) == "number") and freeHoney or tel.honey
+    if not allowPurchase or avail < 2000000 then
       return false
     end
-    local buyAmount = math.clamp(math.floor(tel.honey / 1000000), 1, 10)
+    local maxBatch = (st and st.stage >= 7) and 1000 or ((st and st.stage == 6) and 100 or 10)
+    local buyAmount = math.clamp(math.floor(avail / 1000000), 1, maxBatch)
     local pkg = { Category = "Eggs", Type = "RoyalJelly", Amount = buyAmount }
     Atlas.UI.Console.status(nil, "AutoProg: Buying", buyAmount .. "x Royal Jelly")
     if not Atlas.Movement.WalkTo(ctx, Atlas.Data.Shops.RoyalJellyShop, "Royal Jelly Shop") then
@@ -2312,18 +2586,26 @@ return function(Atlas)
     if os.clock() < (session.rjNextWake or 0) or tel.beeCount < 5 then
       return nil
     end
+    if st.stage == 6 and tel.discoveredGiftedCount >= 40 then
+      return nil
+    end
     local h = H()
     local prof = P()
     local ownedRJ = (stats.Eggs and tonumber(stats.Eggs.RoyalJelly)) or 0
     local ng = st.nextGear
-    local ngBlocked = ng and ng.matsReady and ng.honeyCost > 0 and tel.honey >= ng.honeyCost * 0.5 and (tel.honey - 10000000) < ng.honeyCost
-    local allowBuyRJ = (not ngBlocked) and ((st.stage >= 6) or (not st.gearSprint and tel.honey >= 50000000 and (not ng or ng.honeyCost > 100000000 or not ng.matsReady)))
+    local reserved = computeReservedHoney(tel, st, stats, cfg)
+    local freeHoney = math.max(0, tel.honey - reserved)
+    local allowBuyRJ = (freeHoney >= 2000000) and ((st.stage >= 6) or (not st.gearSprint and freeHoney >= 50000000 and (not ng or ng.honeyCost > 100000000 or not ng.matsReady)))
+    if st.stage == 7 and tel.beeCount < st.stageBeeCap then
+      allowBuyRJ = false
+    end
     if ownedRJ <= 0 and not allowBuyRJ then
       return nil
     end
 
     -- Pick safe slot based on stage
     local slotX, slotY, reason = nil, nil, nil
+    local jellySettings = {}
     if st.stage <= 5 then
       -- Early/Mid Mixed Hive Hygiene: replace non-gifted Basic bees toward Music/Baby/Carpenter
       local targets = prof.MixedHiveTargets[tel.color] or {}
@@ -2366,20 +2648,29 @@ return function(Atlas)
           end
         end
       end
+      if ownedRJ >= 5 or allowBuyRJ then
+        jellySettings = { RollToGifted = true }
+      end
       reason = "Gifted Discovery"
     elseif st.stage == 7 then
       -- Target Colored Hive (ONLY AFTER SSA & Stage 5 gear; never burn RJ when only Basic or Event bees remain)
       local _, neededCounts = prof.BuildTargetHiveCounts(tel.color, cfg.target_bees)
       local hasRollableNeed = false
+      local allNeedMythic = true
       for beeName, req in pairs(neededCounts) do
         local rar = h.getBeeRarity(beeName)
         if beeName ~= "Basic" and rar ~= "Event" and (tel.hiveCounts[beeName] or 0) < req then
           hasRollableNeed = true
-          break
+          if rar ~= "Mythic" then
+            allNeedMythic = false
+          end
         end
       end
       if not hasRollableNeed then
         return nil
+      end
+      if allNeedMythic and (ownedRJ >= 10 or allowBuyRJ) then
+        jellySettings = { RollToMythic = true }
       end
       local bestScore = math.huge
       if type(stats.Honeycomb) == "table" then
@@ -2411,7 +2702,7 @@ return function(Atlas)
       return nil
     end
 
-    local ready = ensureRoyalJellyLocal(ctx, stats, allowBuyRJ, tel)
+    local ready = ensureRoyalJellyLocal(ctx, stats, allowBuyRJ, tel, st, freeHoney)
     if ready == "cancelled" then
       return "restart"
     elseif not ready then
@@ -2419,12 +2710,19 @@ return function(Atlas)
       return nil
     end
 
-    h.disableAutoJellySettings(stats)
-    if h.applyHiveEgg(ctx, stats, slotX, slotY, "RoyalJelly", "Royal Jelly (" .. tostring(reason) .. ")") then
+    if h.setAutoJellySettings then
+      h.setAutoJellySettings(stats, jellySettings)
+    else
+      h.disableAutoJellySettings(stats)
+    end
+    local okRJ, rjReason = h.applyHiveEgg(ctx, stats, slotX, slotY, "RoyalJelly", "Royal Jelly (" .. tostring(reason) .. ")")
+    if okRJ then
       session.rjNextWake = os.clock() + 1
       return "restart"
+    elseif rjReason == "cancelled" then
+      return "restart"
     end
-    session.rjNextWake = os.clock() + 10
+    session.rjNextWake = os.clock() + 15
     return nil
   end
 
@@ -2520,6 +2818,10 @@ return function(Atlas)
       local okS, fetchedStats = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get)
       if okS and type(fetchedStats) == "table" then
         stats = fetchedStats
+        local h = H()
+        if h and type(h.refreshGates) == "function" and Atlas.State and Atlas.State.Gates and (not Atlas.State.Gates.gates or next(Atlas.State.Gates.gates) == nil) then
+          pcall(h.refreshGates, stats)
+        end
         tel = AutoProg.CollectTelemetry(stats)
         st = AutoProg.EvaluateState(tel, stats, cfg)
       end
@@ -2569,7 +2871,7 @@ return function(Atlas)
         cachedStatus.itemText = "Next item: Target Hive & Levels"
         cachedStatus.reqText = "Requirements:\nLv " .. string.format("%.1f", tel.minBeeLevel) .. "/" .. tostring(cfg.target_level) .. " | Target " .. tel.color .. " Hive"
       end
-      local d = customDesired or AutoProg.BuildDesiredConfig(tel, st, {}, cfg)
+      local d = customDesired or AutoProg.BuildDesiredConfig(tel, st, stats or {}, cfg)
       cachedStatus.subsystemsText = string.format(
         "Active: Field=%s | Mask=%s | Quests=%s | Planters=%s",
         tostring(d.autofarm.field1),
@@ -2660,21 +2962,26 @@ return function(Atlas)
         local prevSuppress = Atlas.State.SuppressConfigSave
         Atlas.State.AutoProgApplying = true
         Atlas.State.SuppressConfigSave = true
+        AutoProg.RestoreManualBackup()
         Atlas.Config.autoprog.enabled = false
         if Atlas.Utils and Atlas.Utils.SaveAutoProgConfig then
           Atlas.Utils.SaveAutoProgConfig()
         end
+        Atlas.State.AutoProgLocked = nil
+        session.prevIsRunning = nil
+        if Atlas.ConfigApply and Atlas.UI and Atlas.UI.Elements then
+          Atlas.ConfigApply(Atlas.UI.Elements, false, true)
+        end
+        Atlas.Config.autoprog.enabled = false
+        Atlas.State.AutoProgLocked = nil
         if Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.progression and Atlas.UI.Elements.progression.enabled then
           pcall(Atlas.UI.Controls.ToggleSwitch, Atlas.UI.Elements.progression.enabled, false, true)
         end
-        Atlas.State.AutoProgLocked = nil
-        session.prevIsRunning = nil
         if Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.home and Atlas.UI.Elements.home.stop_everything then
           pcall(Atlas.UI.Controls.ToggleSwitch, Atlas.UI.Elements.home.stop_everything, true)
-        else
-          Atlas.State.IsRunning = nil
-          if ctx then ctx.cancelled = true end
         end
+        Atlas.State.IsRunning = nil
+        if ctx then ctx.cancelled = true end
         Atlas.State.SuppressConfigSave = prevSuppress
         Atlas.State.AutoProgApplying = prevApplying
         refreshUI(tel, st, nil, desired, stats)
@@ -2724,7 +3031,7 @@ return function(Atlas)
     end
 
     -- 7. Hive leveling up to stage floor
-    if tryLevelUpHive(ctx, tel, st) == "restart" then
+    if tryLevelUpHive(ctx, tel, st, stats, cfg) == "restart" then
       return true
     end
 

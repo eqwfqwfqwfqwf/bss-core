@@ -243,10 +243,10 @@ return function(Atlas)
       end
     end,
 
-    GetEggReserves = function(color, ownsEndgameMask, allowStarEgg)
+    GetEggReserves = function(color, ownsEndgameMask, allowStarEgg, ownsHoneyMask)
       return {
         Diamond = (color == "Blue" and not ownsEndgameMask) and 5 or 0,
-        Gold = (not ownsEndgameMask) and 5 or 0,
+        Gold = (not ownsEndgameMask and not ownsHoneyMask) and 5 or 0,
         Star = allowStarEgg and 0 or 999999,
       }
     end,
@@ -329,10 +329,11 @@ return function(Atlas)
         end
         if (tonumber(moonCap) or 0) >= 250000 and type(def) == "table" and type(def.Mods) == "table" and type(def.Mods[2]) == "table" then
           for _, modItem in ipairs(def.Mods[2].Pool or {}) do
-            if type(modItem.Desc) == "string" and (string.find(modItem.Desc, "Bond From Treats", 1, true) or string.find(modItem.Desc, "Honey Per Pollen", 1, true)) then
+            if type(modItem.Desc) == "string" and string.find(modItem.Desc, "Bond From Treats", 1, true) then
               local key = makeKey(modItem)
               if key then
                 cfg.P2[key] = { true, false, 0 }
+                break
               end
             end
           end

@@ -690,20 +690,24 @@ return function(Atlas)
             else
               if _pc <= 110 then
                 if _pc <= 108 then
-                  if v ~= 3982592 then
-                    _pc = 97
-                  else
+                  if v == 3982592 or ((k == 3982592 or k == "3982592") and v) then
                     _pc = 100
+                  else
+                    _pc = 97
                   end
                 else
-                  do local _i, _s, _c = ipairs(Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, "Groups")); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
+                  do local _grps = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, "Groups"); local _i, _s, _c = pairs(type(_grps) == "table" and _grps or {}); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
                   _pc = 97
                 end
               else
                 if _pc <= 132 then
                   v9 = nil
                   if k.Group then
-                    _pc = 110
+                    if Atlas.State and Atlas.State.Gates and Atlas.State.Gates.group == true then
+                      _pc = 81
+                    else
+                      _pc = 110
+                    end
                   else
                     _pc = 81
                   end

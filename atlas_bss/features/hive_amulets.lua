@@ -1062,21 +1062,27 @@ return function(Atlas)
       v19 = Atlas.Modules.LvlToBond[v18]
       if v19 then
         for k, v in pairs(v16.Honeycomb) do
-          for k2, v2 in pairs(v) do
-            v21 = tonumber(string.sub(k, 2))
-            v3 = tonumber(string.sub(k2, 2))
-            v12 = Atlas.Modules.BeeTypes[v2.Type].Rarity
-            v13 = v2.Lvl < v18
-            if v13 then
-              v13 = v19 - Atlas.Modules.LvlToBond[v2.Lvl]
-              if not v13 then
-                v13 = 0
-              end
-            else
-              v13 = 0
-            end
-            v14 = table.insert
-            v22 = { x = v21, y = v3, lvl = v2.Lvl }
+          if type(v) == "table" then
+            for k2, v2 in pairs(v) do
+              if type(v2) == "table" and type(v2.Type) == "string" then
+                v21 = tonumber(string.sub(k, 2))
+                v3 = tonumber(string.sub(k2, 2))
+                local btDef = Atlas.Modules.BeeTypes and Atlas.Modules.BeeTypes[v2.Type]
+                v12 = (type(btDef) == "table" and btDef.Rarity)
+                  or (Atlas.Data and Atlas.Data.ShopItems and Atlas.Data.ShopItems.event and Atlas.Data.ShopItems.event[v2.Type] and "Event")
+                  or "Common"
+                local curLvl = tonumber(v2.Lvl) or 1
+                v13 = curLvl < v18
+                if v13 then
+                  v13 = v19 - (Atlas.Modules.LvlToBond[curLvl] or 0)
+                  if not v13 then
+                    v13 = 0
+                  end
+                else
+                  v13 = 0
+                end
+                v14 = table.insert
+                v22 = { x = v21, y = v3, lvl = curLvl }
             v21 = v13 > 0
             if v21 then
               if not v13 then
@@ -1098,6 +1104,8 @@ return function(Atlas)
             end
             v22.priority = v13
             v14(v11, v22)
+              end
+            end
           end
         end
         k = function(p1, p2)
@@ -1136,22 +1144,6 @@ return function(Atlas)
             end
           elseif 0 < v12 then
             if Atlas.Config.hive.buytreats and Atlas.Player.LocalPlayer.CoreStats.Honey.Value >= v then
-              if Atlas.Config.hive.buyall2 and v12 then
-                v13 = v12
-              else
-                v13 = 1
-              end
-              if not Atlas.Config.hive.buyall2 then
-                for i, item in ipairs(_c1_3) do
-                  if item <= v12 then
-                    v13 = item
-                  else
-                    continue
-                  end
-                  break
-                end
-              end
-              v38 = { Category = "Eggs", Type = "Treat", Amount = v13 }
               Atlas.UI.Console.status(nil, "Purchasing", v12 .. "x treats (" .. Atlas.Utils.FormatNumber(v) .. " honey)")
               k = 0
               if k < v12 then
@@ -1159,6 +1151,19 @@ return function(Atlas)
                   if ctx.cancelled then
                     return true
                   elseif Atlas.Movement.WalkTo(ctx, Atlas.Data.Shops.TreatShop, "Treat Shop") then
+                    if Atlas.Config.hive.buyall2 and v12 then
+                      v13 = v12
+                    else
+                      v13 = 1
+                      local remTreats = v12 - k
+                      for i, item in ipairs(_c1_3) do
+                        if item <= remTreats then
+                          v13 = item
+                          break
+                        end
+                      end
+                    end
+                    v38 = { Category = "Eggs", Type = "Treat", Amount = v13 }
                     if Atlas.Events.ItemPackageEvent:InvokeServer("Purchase", v38) then
                       k = k + v13
                       task.wait(0.25)

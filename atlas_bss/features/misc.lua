@@ -468,21 +468,34 @@ function M.registerProgression(Atlas)
         end
       end
     end
+    local purchasedSlots = stats and stats.Totals and stats.Totals.Purchases and tonumber(stats.Totals.Purchases.HiveSlot)
+    if purchasedSlots and purchasedSlots > 0 then
+      unlocked = math.max(unlocked, math.min(25 + math.floor(purchasedSlots), 50))
+    end
     if stats and type(stats.Honeycomb) == "table" then
-      for _, col in pairs(stats.Honeycomb) do
+      local occupiedCount = 0
+      for xKey, col in pairs(stats.Honeycomb) do
+        local xNum = tonumber(string.match(tostring(xKey), "^x(%d+)$"))
         if type(col) == "table" then
           for yKey, cell in pairs(col) do
             if type(cell) == "table" and cell.Type then
+              occupiedCount = occupiedCount + 1
               local yNum = tonumber(string.match(tostring(yKey), "^y(%d+)$"))
-              if yNum and yNum * 5 > unlocked then
-                unlocked = math.min(yNum * 5, 50)
+              if xNum and yNum then
+                local slotIdx = (yNum - 1) * 5 + xNum
+                if slotIdx > unlocked then
+                  unlocked = math.min(slotIdx, 50)
+                end
               end
             end
           end
         end
       end
+      if occupiedCount > unlocked then
+        unlocked = math.min(occupiedCount, 50)
+      end
     end
-    return unlocked
+    return math.clamp(unlocked, 25, 50)
   end
 
   local function findEmptyHiveCell(honeycomb, unlockedSlots)
@@ -754,20 +767,36 @@ function M.registerProgression(Atlas)
     return bestOwned[category]
   end
 
-  local function disableAutoJellySettings(stats)
-    if sessionState.autoJellyDisabled then
-      return
-    end
+  local function setAutoJellySettings(stats, desired)
+    desired = type(desired) == "table" and desired or {}
     if not stats.Settings then
       stats.Settings = {}
     end
-    for _, settingName in ipairs(AUTO_JELLY_SETTINGS) do
-      if stats.Settings[settingName] ~= false then
-        Atlas.Events.PlayerSettingsEvent:FireServer(settingName, false)
-        stats.Settings[settingName] = false
+    local allFalse = (next(desired) == nil)
+    if allFalse and sessionState.autoJellyDisabled then
+      local synced = true
+      for _, settingName in ipairs(AUTO_JELLY_SETTINGS) do
+        if stats.Settings[settingName] ~= false then
+          synced = false
+          break
+        end
+      end
+      if synced then
+        return
       end
     end
-    sessionState.autoJellyDisabled = true
+    for _, settingName in ipairs(AUTO_JELLY_SETTINGS) do
+      local targetBool = desired[settingName] == true
+      if stats.Settings[settingName] ~= targetBool then
+        Atlas.Events.PlayerSettingsEvent:FireServer(settingName, targetBool)
+        stats.Settings[settingName] = targetBool
+      end
+    end
+    sessionState.autoJellyDisabled = allFalse
+  end
+
+  local function disableAutoJellySettings(stats)
+    setAutoJellySettings(stats, {})
   end
 
   local function applyHiveEgg(ctx, stats, x, y, eggType, label)
@@ -775,11 +804,11 @@ function M.registerProgression(Atlas)
     local hivePos = spawnPosVal and spawnPosVal.Value and spawnPosVal.Value.Position
     if not hivePos then
       Atlas.UI.Console.error("Auto Progression: Hive SpawnPos unavailable")
-      return false
+      return false, "no_hive"
     end
     Atlas.UI.Console.status(nil, "Auto Progression: Using", label or eggType, "on cell x" .. x .. " y" .. y)
     if not Atlas.Movement.WalkTo(ctx, hivePos, "Hive") then
-      return true
+      return false, (ctx and ctx.cancelled) and "cancelled" or "walk_failed"
     end
     local remCount, ok, newHoneycomb, newDiscovered, newEggUses =
       Atlas.Events.ConstructHiveCellFromEgg:InvokeServer(x, y, eggType, 1, false)
@@ -1219,7 +1248,8 @@ function M.registerProgression(Atlas)
 
         if chosenEgg then
           uiState.hiveSlotText = "Next hive slot: Hatching " .. getEggDisplayName(chosenEgg)
-          if applyHiveEgg(ctx, stats, emptyX, emptyY, chosenEgg, getEggDisplayName(chosenEgg)) then
+          local okEgg, eggReason = applyHiveEgg(ctx, stats, emptyX, emptyY, chosenEgg, getEggDisplayName(chosenEgg))
+          if okEgg or eggReason == "cancelled" then
             return "restart"
           end
           return step.blocking and true or nil
@@ -1315,8 +1345,8 @@ function M.registerProgression(Atlas)
     end
 
     disableAutoJellySettings(stats)
-    local rolled = applyHiveEgg(ctx, stats, slotX, slotY, "RoyalJelly", "Royal Jelly (Discover)")
-    if rolled then
+    local rolled, rollReason = applyHiveEgg(ctx, stats, slotX, slotY, "RoyalJelly", "Royal Jelly (Discover)")
+    if rolled or rollReason == "cancelled" then
       return "restart"
     end
     return step.blocking and true or nil
@@ -1376,8 +1406,8 @@ function M.registerProgression(Atlas)
     end
 
     disableAutoJellySettings(stats)
-    local rolled = applyHiveEgg(ctx, stats, slotX, slotY, "RoyalJelly", "Royal Jelly (Target Hive)")
-    if rolled then
+    local rolled, rollReason = applyHiveEgg(ctx, stats, slotX, slotY, "RoyalJelly", "Royal Jelly (Target Hive)")
+    if rolled or rollReason == "cancelled" then
       return "restart"
     end
     return step.blocking and true or nil
@@ -1713,6 +1743,7 @@ function M.registerProgression(Atlas)
     isPlanterOwned = isPlanterOwned,
     getBestOwnedIndex = getBestOwnedIndex,
     disableAutoJellySettings = disableAutoJellySettings,
+    setAutoJellySettings = setAutoJellySettings,
     applyHiveEgg = applyHiveEgg,
     collectRedeemedCodes = collectRedeemedCodes,
     computeBlenderReadyCount = computeBlenderReadyCount,

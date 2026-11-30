@@ -20,6 +20,65 @@ return function(Atlas)
     local v = getUpv(fn, idx)
     return v ~= nil and v or {}
   end
+  local function safeModTable(upvFn, upvIdx, fallbackFn)
+    local v = getUpv(upvFn, upvIdx)
+    if type(v) == "table" and (next(v) ~= nil or getmetatable(v) ~= nil) then
+      return v
+    end
+    if type(fallbackFn) == "function" then
+      local ok, res = pcall(fallbackFn)
+      if ok and type(res) == "table" then
+        return res
+      end
+    end
+    return {}
+  end
+  local function safeModProxy(upvFn, upvIdx, getterFn)
+    local v = getUpv(upvFn, upvIdx)
+    if type(v) == "table" and (next(v) ~= nil or getmetatable(v) ~= nil) then
+      return v
+    end
+    if type(getterFn) ~= "function" then
+      return {}
+    end
+    return setmetatable({}, {
+      __index = function(self, k)
+        if k == nil then
+          return nil
+        end
+        local ok, res = pcall(getterFn, k)
+        if ok and res ~= nil then
+          rawset(self, k, res)
+          return res
+        end
+        return nil
+      end,
+    })
+  end
+  local function safeMod(mod, methodName, idx, isProxy)
+    local fn = type(mod) == "table" and mod[methodName] or nil
+    if isProxy then
+      return safeModProxy(fn, idx, fn)
+    end
+    return safeModTable(fn, idx, fn)
+  end
+  local function safeLvlToBond(beeStatsMod)
+    local fn = type(beeStatsMod) == "table" and beeStatsMod.LvlToTotalBond or nil
+    local v = getUpv(fn, 1)
+    if type(v) == "table" and next(v) ~= nil then
+      return v
+    end
+    local tbl = {}
+    if type(fn) == "function" then
+      for lvl = 1, 25 do
+        local ok, res = pcall(fn, lvl)
+        if ok and type(res) == "number" then
+          tbl[lvl] = res
+        end
+      end
+    end
+    return tbl
+  end
 
   local v7, v8
   Atlas.Player.HRP = Atlas.Player.Character
@@ -280,27 +339,27 @@ return function(Atlas)
     Amulets = require(Atlas.Services.ReplicatedStorage.Amulets).ModsDescription,
     BeeMutations = require(Atlas.Services.ReplicatedStorage.BeeStats.BeeMutations).Description,
     Buffs = require(Atlas.Services.ReplicatedStorage.Buffs),
-    RBCUpgradeTypes = safeGetUpv(require(Atlas.Services.ReplicatedStorage.RBCUpgrades).GetUpgrades, 2),
+    RBCUpgradeTypes = safeMod(require(Atlas.Services.ReplicatedStorage.RBCUpgrades), "GetUpgrades", 2),
     MemoryMatchGameTypes = require(Atlas.Services.ReplicatedStorage.MemoryMatchGameTypes),
-    WaxTypes = safeGetUpv(require(Atlas.Services.ReplicatedStorage.WaxTypes).ByID, 1),
-    BlenderRecipes = safeGetUpv(require(Atlas.Services.ReplicatedStorage.BlenderRecipes).Get, 1),
-    StickerTypes = safeGetUpv(require(Atlas.Services.ReplicatedStorage.Stickers.StickerTypes).GetTypes, 1),
-    CosmeticTypes = safeGetUpv(require(Atlas.Services.ReplicatedStorage.CosmeticTypes).GetTypes, 1),
-    AmuletTypes = safeGetUpv(require(Atlas.Services.ReplicatedStorage.Amulets).GetTypeDef, 1),
-    NPCTypes = safeGetUpv(require(Atlas.Services.ReplicatedStorage.NPCs).Get, 1),
-    QuestTypes = safeGetUpv(require(Atlas.Services.ReplicatedStorage.Quests).Get, 1),
-    TaskTypes = safeGetUpv(require(Atlas.Services.ReplicatedStorage.Quests).GetTaskTypes, 1),
+    WaxTypes = safeMod(require(Atlas.Services.ReplicatedStorage.WaxTypes), "ByID", 1, true),
+    BlenderRecipes = safeMod(require(Atlas.Services.ReplicatedStorage.BlenderRecipes), "Get", 1, true),
+    StickerTypes = safeMod(require(Atlas.Services.ReplicatedStorage.Stickers.StickerTypes), "GetTypes", 1),
+    CosmeticTypes = safeMod(require(Atlas.Services.ReplicatedStorage.CosmeticTypes), "GetTypes", 1),
+    AmuletTypes = safeMod(require(Atlas.Services.ReplicatedStorage.Amulets), "GetTypeDef", 1, true),
+    NPCTypes = safeMod(require(Atlas.Services.ReplicatedStorage.NPCs), "Get", 1, true),
+    QuestTypes = safeMod(require(Atlas.Services.ReplicatedStorage.Quests), "Get", 1, true),
+    TaskTypes = safeMod(require(Atlas.Services.ReplicatedStorage.Quests), "GetTaskTypes", 1),
     FlyingEntities = safeGetUpv(require(Atlas.Services.ReplicatedStorage.LocalFlyingEntity).Destroy, 3),
     FlyingEntitiesRaw = safeGetUpv(require(Atlas.Services.ReplicatedStorage.LocalFlyingEntity).new, 1),
-    PlanterTypes = safeGetUpv(require(Atlas.Services.ReplicatedStorage.PlanterTypes).GetTypes, 1),
-    MonsterTypes = safeGetUpv(require(Atlas.Services.ReplicatedStorage.MonsterTypes).GetTypes, 1),
-    LvlToBond = safeGetUpv(require(Atlas.Services.ReplicatedStorage.BeeStats).LvlToTotalBond, 1),
+    PlanterTypes = safeMod(require(Atlas.Services.ReplicatedStorage.PlanterTypes), "GetTypes", 1),
+    MonsterTypes = safeMod(require(Atlas.Services.ReplicatedStorage.MonsterTypes), "GetTypes", 1),
+    LvlToBond = safeLvlToBond(require(Atlas.Services.ReplicatedStorage.BeeStats)),
     HiddenStickers = safeGetUpv(require(Atlas.Services.ReplicatedStorage.Stickers.HiddenStickers).ClientInit, 1),
-    BeeMutationTypes = safeGetUpv(require(Atlas.Services.ReplicatedStorage.BeeStats.BeeMutations).GetMutationTypes, 1),
-    BeeStatModsTypes = safeGetUpv(require(Atlas.Services.ReplicatedStorage.BeeStats.BeeStatMods).GetTypes, 1),
-    BeequipTypes = safeGetUpv(require(Atlas.Services.ReplicatedStorage.Beequips.BeequipTypes).GetTypes, 1),
-    EggTypes = safeGetUpv(require(Atlas.Services.ReplicatedStorage.EggTypes).GetTypes, 1),
-    BeeTypes = safeGetUpv(require(Atlas.Services.ReplicatedStorage.BeeTypes).GetTypes, 1),
+    BeeMutationTypes = safeMod(require(Atlas.Services.ReplicatedStorage.BeeStats.BeeMutations), "GetMutationTypes", 1),
+    BeeStatModsTypes = safeMod(require(Atlas.Services.ReplicatedStorage.BeeStats.BeeStatMods), "GetTypes", 1),
+    BeequipTypes = safeMod(require(Atlas.Services.ReplicatedStorage.Beequips.BeequipTypes), "GetTypes", 1),
+    EggTypes = safeMod(require(Atlas.Services.ReplicatedStorage.EggTypes), "GetTypes", 1),
+    BeeTypes = safeMod(require(Atlas.Services.ReplicatedStorage.BeeTypes), "GetTypes", 1),
   }
   Atlas.GameModules.ClientStatCache = require(Atlas.Services.ReplicatedStorage.ClientStatCache)
   Atlas.GameModules.BuffTile = require(Atlas.Services.ReplicatedStorage.Gui.TileDisplay.BuffTile)
