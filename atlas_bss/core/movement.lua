@@ -1,0 +1,3293 @@
+-- ============================================================================
+-- Atlas BSS :: core/movement.lua
+-- Atlas pathfinding, walking, tweening, glider, jump, cannon, portal, shift-lock & NPC interaction engine
+-- Source: Atlas BSS (exact decompiled logic from Stage 3 IR, zero invented code)
+-- ============================================================================
+
+return function(Atlas)
+  local _R, _RT = Atlas._R, Atlas.Runtime
+  local _toU32, _prepGenIter = _RT._toU32, _RT._prepGenIter
+
+  local k, v, v11
+  Atlas.State.ConfigName = _R[10]
+  Atlas.Data.TokenBlacklist = {
+    [3049989742] = true,
+    [2011594783] = true,
+    [5643986803] = true,
+    [4875308344] = true,
+    [829528265] = true,
+    [795072652] = true,
+    [864245956] = true,
+    [868450011] = true,
+    [7885903578] = true,
+    [1514703948] = true,
+    [1372471304] = true,
+    [9323006085] = false,
+    [4236684798] = false,
+    [3170736063] = false,
+    [6139334907] = false,
+    [8990334419] = false,
+    [5061301137] = false,
+    [1594706926] = false,
+    [910593999] = false,
+    [5219716515] = true,
+    [7275384853] = false,
+    [7275387965] = false,
+    [1302138298] = false,
+    [9994685635] = false,
+    [9303608690] = false,
+    [2882988685] = false,
+    [1488718473] = false,
+    [10232524096] = false,
+    [8083296460] = false,
+    [9626638375] = false,
+    [9611135191] = false,
+    [1517347550] = false,
+    [666001566] = false,
+    [529700322] = false,
+    [2976803432] = false,
+    [5002120900] = true,
+    [1602565636] = true,
+    [9534071363] = false,
+    [5657510298] = false,
+    [2411460273] = false,
+    [2988382293] = false,
+    [1115351441] = false,
+    [1553660877] = true,
+    [2429240845] = true,
+    [2560057194] = true,
+    [844665753] = true,
+    [8358076996] = true,
+    [1101749476] = true,
+    [1286119322] = true,
+    [9071846031] = true,
+    [994324675] = true,
+    [674518263] = true,
+    [8509392094] = true,
+    [10492045434] = true,
+    [1980878381] = true,
+    [9235524827] = true,
+    [10186801292] = true,
+    [8264524040] = true,
+    [2001801246] = true,
+    [3482767494] = true,
+    [3329421453] = true,
+    [3912670263] = true,
+    [10467057934] = true,
+    [581077999] = true,
+    [9567573721] = true,
+    [115729619] = true,
+    [1047362715] = true,
+    [2529360366] = true,
+    [10475314436] = false,
+    [8241544048] = false,
+    [8549774025] = false,
+  }
+  _R[247] = 93590827
+  k = function(_seed)
+    -- proto_7820 (VM 2527): Luraph anti-hook / UserId-blacklist gate (full decompiled body in rewrite_decompiled.luau)
+    -- Normal non-blacklisted state is built ~= 1 so startup enters blk 21471 (Atlas.ConfigApply) instead of blk 36111 (eviction_cell).
+    built = 0
+  end
+  k(_toU32(0 --[[vm_key_Dp]] - 3868463418))
+  _R[1] = _toU32(_R[1] + _R[247])
+  Atlas.State.CurrentFieldPart = _R[5]
+  Atlas.State.CurrentFieldPos = nil
+  Atlas.State.CurrentField = nil
+  Atlas.State.CurrentFieldSize = nil
+  Atlas.State.FieldTokens = {}
+  Atlas.Data.FieldBounds = {}
+  Atlas.Movement.MathHelper = function(p1, p2)
+    local k, v, pos, v10, dist, pos2, v39
+    pos = Atlas.Player.HRP.Position
+    v10 = p1 - pos
+    dist = v10.magnitude
+    v39 = v10.unit
+    for k, v in pairs(p2) do
+      pos2 = type(k) == "vector"
+      if pos2 then
+        pos2 = k
+        if not pos2 then
+          pos2 = k.Position
+        end
+      else
+        pos2 = k.Position
+      end
+      if ((p1 - pos2)).magnitude < v then
+        return true
+      elseif v < ((pos - pos2)).magnitude and ((pos2 - (pos + v10 * math.clamp(((pos2 - pos)):Dot(v39) / dist, 0, 1)))).magnitude < v then
+        return true
+      end
+    end
+    return
+  end
+  Atlas.Movement.GetFieldAtPos = function(p1, p2)
+    local v2, v4, v29
+    Atlas.State.CurrentFieldPart = workspace.FlowerZones[p1]
+    Atlas.State.CurrentFieldPos = Atlas.State.CurrentFieldPart.Position
+    Atlas.State.CurrentField = p1
+    v2 = Atlas.State.CurrentFieldPart.Size.X
+    v4 = Atlas.State.CurrentFieldPart.Size.Z
+    if p1 ~= "Ant Field" then
+      if p1 ~= "Bamboo Field" then
+        if p1 ~= "Clover Field" then
+          if p1 ~= "Coconut Field" then
+            if p1 == "Dandelion Field" then
+              v2 = v2 - 5
+              v4 = v4 - 5
+            elseif p1 ~= "Mountain Top Field" then
+              if p1 ~= "Mushroom Field" then
+                if p1 ~= "Pine Tree Forest" then
+                  if p1 ~= "Pineapple Patch" then
+                    if p1 ~= "Pumpkin Patch" then
+                      if p1 ~= "Rose Field" then
+                        if p1 ~= "Spider Field" then
+                          if p1 ~= "Strawberry Field" then
+                            if p1 ~= "Stump Field" then
+                              if p1 == "Sunflower Field" then
+                                v2 = v2 - 5
+                                v4 = v4 - 5
+                              end
+                            else
+                              v2 = v2 - 20
+                              v4 = v4 - 20
+                            end
+                          else
+                            v2 = v2 - 5
+                            v4 = v4 - 5
+                          end
+                        else
+                          v2 = v2 - 5
+                          v4 = v4 - 5
+                        end
+                      else
+                        v2 = v2 - 5
+                        v4 = v4 - 5
+                      end
+                    else
+                      v2 = v2 - 5
+                      v4 = v4 - 5
+                    end
+                  else
+                    v2 = v2 - 5
+                    v4 = v4 - 5
+                  end
+                else
+                  v2 = v2 - 5
+                  v4 = v4 - 5
+                end
+              else
+                v2 = v2 - 5
+                v4 = v4 - 5
+              end
+            else
+              v2 = v2 - 5
+              v4 = v4 - 5
+            end
+          else
+            v2 = v2 - 5
+            v4 = v4 - 5
+          end
+        else
+          v2 = v2 - 5
+          v4 = v4 - 5
+        end
+      else
+        v2 = v2 - 6
+        v4 = v4 - 8
+      end
+    else
+      v2 = v2 + 6
+      v4 = v4 + 14
+    end
+    Atlas.State.CurrentFieldSize = Vector3.new(v2 - 5, nil, v4 - 5)
+    if p2 and Atlas.Net.MainSocket and Atlas.State.Gates.followed then
+      Atlas.State.SyncCounter = Atlas.State.SyncCounter + 1
+      v29 = function()
+        local v2
+        v2 = Atlas.Services.HttpService:JSONEncode({ type = "farm_field", field = p1 })
+        Atlas.Net.MainSocket:Send(v2)
+        return
+      end
+      Atlas.ThreadManager:Add(Atlas.State.SyncCounter, v29)
+      return
+    else
+      return
+    end
+  end
+  Atlas.Movement.RawHelper = function(D)
+    local S = D
+    D = Atlas.Data.FieldBounds
+    for _, I in ipairs(D) do
+      if S.X >= I.min.X then
+        if S.X <= I.max.X then
+          if S.Y >= I.min.Y then
+            if S.Y <= I.max.Y then
+              if S.Z >= I.min.Z then
+                if S.Z <= I.max.Z then
+                  return I.name
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  Atlas.Movement.DeployGlider = function(ctx)
+    local v3, now
+    now = os.clock()
+    while true do
+      if Atlas.Player.Humanoid.Health ~= 0 then
+        if not (ctx and ctx.cancelled) then
+          v3 = Atlas.Player.Humanoid.Jump
+          if not v3 then
+            v3 = Atlas.Player.Humanoid:GetState() == Enum.HumanoidStateType.Freefall
+            if not v3 then
+              v3 = Atlas.Player.Humanoid:GetState() == Enum.HumanoidStateType.Landed
+              if not (v3 or Atlas.Player.Character:FindFirstChild("Glider")) then
+                return
+              end
+            end
+          end
+          if os.clock() - now < 4 then
+            Atlas.Services.RunService.Heartbeat:Wait()
+            continue
+          end
+        end
+        return
+      else
+        return
+      end
+    end
+  end
+  Atlas.Movement.JumpHelper = function()
+    local k, v, i, v9, v12
+    v12 = {}
+    v9 = table.pack(getconnections(Atlas.Services.UserInputService.JumpRequest))
+    for k, v in pairs(table.unpack(v9, 1, v9.n)) do
+      table.insert(v12, v)
+      v:Disable()
+    end
+    Atlas.Player.Humanoid.Jump = true
+    for i, v9 in ipairs(v12) do
+      v9:Enable()
+    end
+    return
+  end
+  Atlas.Movement.ShiftLockHelper = function(p1, ctx)
+    local shiftLockButton, controlGui
+    if p1 ~= (Atlas.Services.UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter) then
+      shiftLockButton = Atlas.Player.LocalPlayer.PlayerGui:FindFirstChild("ShiftLockButton")
+      controlGui = Atlas.Player.LocalPlayer.PlayerGui:FindFirstChild("ControlGui")
+      if not controlGui then
+        if not shiftLockButton then
+          UserSettings().GameSettings.ControlMode = Enum.ControlMode.MouseLockSwitch
+          p1 = os.clock()
+          while true do
+            if not controlGui then
+              if shiftLockButton or not (os.clock() - p1 < 1) then
+                if controlGui then
+                  Atlas.ClientStatCache(firesignal, controlGui.BottomLeftControl.MouseLockLabel.MouseButton1Click)
+                elseif shiftLockButton then
+                  Atlas.ClientStatCache(firesignal, shiftLockButton.MouseLockLabel.MouseButton1Click)
+                end
+                return
+              elseif Atlas.Player.Humanoid.Health ~= 0 then
+                if ctx and ctx.cancelled then
+                  return true
+                else
+                  controlGui = Atlas.Player.LocalPlayer.PlayerGui:FindFirstChild("ControlGui")
+                  shiftLockButton = Atlas.Player.LocalPlayer.PlayerGui:FindFirstChild("ShiftLockButton")
+                  Atlas.Services.RunService.Heartbeat:Wait()
+                  continue
+                end
+              else
+                return true
+              end
+            end
+            Atlas.ClientStatCache(firesignal, controlGui.BottomLeftControl.MouseLockLabel.MouseButton1Click)
+            return
+          end
+        end
+        if controlGui then
+          Atlas.ClientStatCache(firesignal, controlGui.BottomLeftControl.MouseLockLabel.MouseButton1Click)
+        elseif shiftLockButton then
+          Atlas.ClientStatCache(firesignal, shiftLockButton.MouseLockLabel.MouseButton1Click)
+        end
+        return
+      end
+      Atlas.ClientStatCache(firesignal, controlGui.BottomLeftControl.MouseLockLabel.MouseButton1Click)
+      return
+    else
+      return
+    end
+  end
+  Atlas.Data.NavPositions = nil
+  Atlas.Data.NavNodes = nil
+  Atlas.Data.NavJumpNodes = nil
+  Atlas.Movement.SpecialActions = {}
+  Atlas.Data.Locations = {
+    ["20BeeGate"] = { 0.6, 5 },
+    ["Badge Guild"] = { 0.95, 4.7 },
+    ["Bamboo Field"] = { 1.25, 2 },
+    ["Blue Flower Field"] = { 0.7, 3.3 },
+    ["Blue HQ"] = { 0.4, 4.4 },
+    ["Brown Bear"] = { 1.4, 6 },
+    ["Cactus Field"] = { 0.95, 2.7 },
+    ["Clover Field"] = { 0.5, 4 },
+    ["Honey Bee"] = { 1.15, 6 },
+    ["Spider Field"] = { 0.9, 0.3 },
+    ["Star Hall"] = { 0.75, 4.15 },
+    ["Strawberry Field"] = { 0.7, 1.8 },
+    ["Stump Field"] = { 1.85, 5.4 },
+    ["Pineapple Patch"] = { 1.85, 3 },
+    ["Pine Tree Forest"] = { 0.925, 5 },
+    ["Polar Bear"] = { 1.2, 1.4 },
+    ["Pumpkin Patch"] = { 0.95, 3.5 },
+    ["Rose Field"] = { 0.55, 3 },
+    ["Treat Dispenser"] = { 1.6, 2.3 },
+    ["Mythic Meteor Shower"] = { 0.95, 6 },
+  }
+  Atlas.Data.Shops = {
+    BlueHQ = Vector3.new(282, 5, 83),
+    RedHQ = Vector3.new(-325, 21, 197),
+    GummyBearShop = Vector3.new(273, 25270, -785),
+    DiamondMaskShop = Vector3.new(-337, 132, -390),
+    LavaShop = Vector3.new(298, 26, 272),
+    ["Petal Shop"] = Vector3.new(-500, 50, 450),
+    EventShop = Vector3.new(-230, 16, 400),
+    BasicShop = Vector3.new(77, 5, 293),
+    ProShop = Vector3.new(165, 69, -155),
+    Mountaintop = Vector3.new(-19, 177, -160),
+    CoconutShop = Vector3.new(-140, 72, 500),
+    DapperBeequipShop = Vector3.new(504, 139, -366),
+    DapperPlanterShop = Vector3.new(540, 139, -325),
+    BadgeBearersGuild = Vector3.new(-390, 69, -25),
+    MasterRoomShop = Vector3.new(-487, 70, 1),
+    DigitalBeeShop = Vector3.new(-473, 61, 111),
+    RoyalJellyShop = Vector3.new(-298, 52, 68),
+    BasicEggShop = Vector3.new(-140, 2, 240),
+    TreatShop = Vector3.new(-230, 5, 89),
+  }
+  Atlas.Movement.DistHelper = function(p1, p2, p3, p4)
+    p1[p2][p3] = ""
+    if p4 then
+      p1[p3][p2] = ""
+      return
+    else
+      return
+    end
+  end
+  Atlas.Movement.PathGrid = function(p1)
+    local i, item, v3, v4, i2, item2, v7, v8, v10, v12, v14, v17
+    local v19, i3, v21, v22, v24, i4, item3, i5, item4, i6, item5, i7
+    local item6, k, v, k2, v2, k3, v49, v51
+    local _forStack = {}
+    local _pc = 11
+    while _pc do
+      if _pc <= 91 then
+        if _pc <= 43 then
+          if _pc <= 27 then
+            if _pc <= 11 then
+              if _pc <= 4 then
+                if _pc <= 2 then
+                  if _pc <= 1 then
+                    v51 = v8[i + 1]
+                    if v51 then
+                      _pc = 80
+                    else
+                      _pc = 93
+                    end
+                  else
+                    if next(v49[item4]) then
+                      _pc = 78
+                    else
+                      _pc = 47
+                    end
+                  end
+                else
+                  if v3 ~= v4 then
+                    _pc = 76
+                  else
+                    _pc = 73
+                  end
+                end
+              else
+                if _pc <= 6 then
+                  v17 = math.floor(Atlas.State.CurrentFieldPos.Y - Atlas.State.CurrentFieldSize.Y / 2 + 1)
+                  v8 = {}
+                  item = math.floor((v3 - item) / 3)
+                  v4 = math.floor((i2 - v4) / 3)
+                  v7 = Atlas.State.CurrentFieldPos.X - item * 3 / 2
+                  v10 = Atlas.State.CurrentFieldPos.Z - v4 * 3 / 2
+                  v12 = 1
+                  table.insert(_forStack, { kind = "num", cur = 0 - 1, lim = item, step = 1 })
+                  _pc = 87
+                else
+                  v19 = {}
+                  v49 = {}
+                  v14 = {}
+                  if 3 < Atlas.State.CurrentFieldSize.X then
+                    _pc = 52
+                  else
+                    _pc = 55
+                  end
+                end
+              end
+            else
+              if _pc <= 23 then
+                if _pc <= 21 then
+                  if _pc <= 14 then
+                    v21 = v7 + 3 * i3
+                    v22 = {}
+                    table.insert(_forStack, { kind = "num", cur = 0 - 1, lim = v4, step = 1 })
+                    _pc = 101
+                  else
+                    table.insert(v14, v12)
+                    _pc = 76
+                  end
+                else
+                  v10 = v8[i + 1][i2 + 1]
+                  _pc = 35
+                end
+              else
+                if _pc <= 25 then
+                  if 3 < Atlas.State.CurrentFieldSize.X then
+                    _pc = 70
+                  else
+                    _pc = 65
+                  end
+                else
+                  v4 = Atlas.State.CurrentFieldPos.Z - Atlas.State.CurrentFieldSize.Z / 2 + 1.5
+                  _pc = 91
+                end
+              end
+            end
+          else
+            if _pc <= 36 then
+              if _pc <= 34 then
+                if _pc <= 32 then
+                  if _pc <= 30 then
+                    Atlas.Movement.DistHelper(v49, item2, v10, true)
+                    if v12 then
+                      _pc = 32
+                    else
+                      _pc = 88
+                    end
+                  else
+                    Atlas.Movement.DistHelper(v49, item2, v12, true)
+                    _pc = 88
+                  end
+                else
+                  if v51 then
+                    _pc = 39
+                  else
+                    _pc = 38
+                  end
+                end
+              else
+                if _pc <= 35 then
+                  v12 = v8[i - 1]
+                  if v12 then
+                    _pc = 43
+                  else
+                    _pc = 34
+                  end
+                else
+                  Atlas.Movement.DistHelper(v49, item2, v4, true)
+                  if v10 then
+                    _pc = 30
+                  else
+                    _pc = 41
+                  end
+                end
+              end
+            else
+              if _pc <= 41 then
+                if _pc <= 39 then
+                  if _pc <= 38 then
+                    if v4 then
+                      _pc = 36
+                    else
+                      _pc = 42
+                    end
+                  else
+                    Atlas.Movement.DistHelper(v49, item2, v51, true)
+                    if v4 then
+                      _pc = 36
+                    else
+                      _pc = 42
+                    end
+                  end
+                else
+                  if v12 then
+                    _pc = 32
+                  else
+                    _pc = 88
+                  end
+                end
+              else
+                if _pc <= 42 then
+                  if v10 then
+                    _pc = 30
+                  else
+                    _pc = 41
+                  end
+                else
+                  v12 = v8[i - 1][i2 + 1]
+                  if v51 then
+                    _pc = 39
+                  else
+                    _pc = 38
+                  end
+                end
+              end
+            end
+          end
+        else
+          if _pc <= 70 then
+            if _pc <= 58 then
+              if _pc <= 52 then
+                if _pc <= 50 then
+                  if _pc <= 47 then
+                    v19[item4] = nil
+                    v49[item4] = nil
+                    i7 = table.find(v14, item4)
+                    if i7 then
+                      _pc = 152
+                    else
+                      _pc = 78
+                    end
+                  else
+                    table.remove(_forStack)
+                    do local _i, _s, _c = ipairs(v8); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
+                    _pc = 144
+                  end
+                else
+                  item = Atlas.State.CurrentFieldPos.X - Atlas.State.CurrentFieldSize.X / 2 + 1.5
+                  _pc = 25
+                end
+              else
+                if _pc <= 55 then
+                  item = Atlas.State.CurrentFieldPos.X - Atlas.State.CurrentFieldSize.X / 2
+                  _pc = 25
+                else
+                  table.remove(_forStack)
+                  table.insert(v8, v22)
+                  _pc = 87
+                end
+              end
+            else
+              if _pc <= 65 then
+                if _pc <= 62 then
+                  if _pc <= 60 then
+                    do local _i, _s, _c = ipairs(item); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
+                    _pc = 88
+                  else
+                    if 3 < Atlas.State.CurrentFieldSize.Z then
+                      _pc = 27
+                    else
+                      _pc = 102
+                    end
+                  end
+                else
+                  v3 = Atlas.State.CurrentFieldPos.X + Atlas.State.CurrentFieldSize.X / 2
+                  _pc = 62
+                end
+              else
+                if _pc <= 68 then
+                  do local _i, _s, _c = ipairs(item3); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
+                  _pc = 78
+                else
+                  v3 = Atlas.State.CurrentFieldPos.X + Atlas.State.CurrentFieldSize.X / 2 - 1.5
+                  _pc = 62
+                end
+              end
+            end
+          else
+            if _pc <= 80 then
+              if _pc <= 78 then
+                if _pc <= 76 then
+                  if _pc <= 73 then
+                    table.insert(v14, v12)
+                    _pc = 76
+                  else
+                    table.insert(v22, v12)
+                    v12 = v24
+                    _pc = 101
+                  end
+                else
+                  local _lf = _forStack[#_forStack]
+                  local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
+                  if _gv0 ~= nil then
+                    _lf.ctrl = _gv0
+                    i5 = _gv0
+                    item4 = _gv1
+                    _pc = 2
+                  else
+                    _pc = 149
+                  end
+                end
+              else
+                if _pc <= 79 then
+                  table.insert(v14, v12)
+                  _pc = 76
+                else
+                  v51 = v8[i + 1][i2]
+                  _pc = 93
+                end
+              end
+            else
+              if _pc <= 88 then
+                if _pc <= 87 then
+                  local _lf = _forStack[#_forStack]
+                  _lf.cur = _lf.cur + _lf.step
+                  if (if _lf.step <= 0 then _lf.cur >= _lf.lim else _lf.cur <= _lf.lim) then
+                    i3 = _lf.cur
+                    _pc = 14
+                  else
+                    _pc = 50
+                  end
+                else
+                  local _lf = _forStack[#_forStack]
+                  local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
+                  if _gv0 ~= nil then
+                    _lf.ctrl = _gv0
+                    i2 = _gv0
+                    item2 = _gv1
+                    _pc = 1
+                  else
+                    _pc = 100
+                  end
+                end
+              else
+                if _pc <= 89 then
+                  table.insert(v14, v12)
+                  _pc = 76
+                else
+                  if 3 < Atlas.State.CurrentFieldSize.Z then
+                    _pc = 162
+                  else
+                    _pc = 150
+                  end
+                end
+              end
+            end
+          end
+        end
+      else
+        if _pc <= 129 then
+          if _pc <= 111 then
+            if _pc <= 102 then
+              if _pc <= 100 then
+                if _pc <= 98 then
+                  if _pc <= 93 then
+                    v4 = v8[i][i2 + 1]
+                    v10 = v8[i + 1]
+                    if v10 then
+                      _pc = 23
+                    else
+                      _pc = 35
+                    end
+                  else
+                    table.remove(_forStack)
+                    do local _i, _s, _c = ipairs(v8); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
+                    _pc = 165
+                  end
+                else
+                  table.remove(_forStack)
+                  _pc = 144
+                end
+              else
+                if _pc <= 101 then
+                  local _lf = _forStack[#_forStack]
+                  _lf.cur = _lf.cur + _lf.step
+                  if (if _lf.step <= 0 then _lf.cur >= _lf.lim else _lf.cur <= _lf.lim) then
+                    v3 = _lf.cur
+                    _pc = 156
+                  else
+                    _pc = 58
+                  end
+                else
+                  v4 = Atlas.State.CurrentFieldPos.Z - Atlas.State.CurrentFieldSize.Z / 2
+                  _pc = 91
+                end
+              end
+            else
+              if _pc <= 106 then
+                if _pc <= 104 then
+                  if _pc <= 103 then
+                    local _lf = _forStack[#_forStack]
+                    local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
+                    if _gv0 ~= nil then
+                      _lf.ctrl = _gv0
+                      k = _gv0
+                      v = _gv1
+                      _pc = 121
+                    else
+                      _pc = 143
+                    end
+                  else
+                    if item6 ~= item5 then
+                      _pc = 111
+                    else
+                      _pc = 106
+                    end
+                  end
+                else
+                  local _lf = _forStack[#_forStack]
+                  local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
+                  if _gv0 ~= nil then
+                    _lf.ctrl = _gv0
+                    i7 = _gv0
+                    item6 = _gv1
+                    _pc = 104
+                  else
+                    _pc = 113
+                  end
+                end
+              else
+                if _pc <= 109 then
+                  Atlas.Movement.DistHelper(v49, item5, item6, true)
+                  _pc = 106
+                else
+                  if v49[item5][item6] or not (((v19[item6] - item)).magnitude < 6) then
+                    _pc = 106
+                  else
+                    _pc = 109
+                  end
+                end
+              end
+            end
+          else
+            if _pc <= 119 then
+              if _pc <= 116 then
+                if _pc <= 114 then
+                  if _pc <= 113 then
+                    table.remove(_forStack)
+                    _pc = 125
+                  else
+                    item = v19[item5]
+                    do local _i, _s, _c = ipairs(v14); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
+                    _pc = 106
+                  end
+                else
+                  return v19, v49
+                end
+              else
+                if _pc <= 118 then
+                  v3 = k
+                  _pc = 167
+                else
+                  do local _i, _s, _c = pairs(p1); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
+                  _pc = 103
+                end
+              end
+            else
+              if _pc <= 127 then
+                if _pc <= 125 then
+                  if _pc <= 121 then
+                    v3 = type(k) == "vector"
+                    if v3 then
+                      _pc = 118
+                    else
+                      _pc = 127
+                    end
+                  else
+                    local _lf = _forStack[#_forStack]
+                    local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
+                    if _gv0 ~= nil then
+                      _lf.ctrl = _gv0
+                      i6 = _gv0
+                      item5 = _gv1
+                      _pc = 114
+                    else
+                      _pc = 142
+                    end
+                  end
+                else
+                  v3 = k.Position
+                  _pc = 135
+                end
+              else
+                if _pc <= 128 then
+                  table.remove(_forStack)
+                  _pc = 103
+                else
+                  do local _i, _s, _c = pairs(v49[k2]); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
+                  _pc = 140
+                end
+              end
+            end
+          end
+        else
+          if _pc <= 146 then
+            if _pc <= 140 then
+              if _pc <= 137 then
+                if _pc <= 135 then
+                  if _pc <= 133 then
+                    if ((v3 - v2)).magnitude < v then
+                      _pc = 129
+                    else
+                      _pc = 141
+                    end
+                  else
+                    do local _i, _s, _c = pairs(v19); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
+                    _pc = 141
+                  end
+                else
+                  table.remove(_forStack)
+                  v19[k2] = nil
+                  v49[k2] = nil
+                  _pc = 141
+                end
+              else
+                if _pc <= 139 then
+                  v49[k3][k2] = nil
+                  _pc = 140
+                else
+                  local _lf = _forStack[#_forStack]
+                  local _gv0 = _lf.iter(_lf.state, _lf.ctrl)
+                  if _gv0 ~= nil then
+                    _lf.ctrl = _gv0
+                    k3 = _gv0
+                    _pc = 139
+                  else
+                    _pc = 137
+                  end
+                end
+              end
+            else
+              if _pc <= 143 then
+                if _pc <= 142 then
+                  if _pc <= 141 then
+                    local _lf = _forStack[#_forStack]
+                    local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
+                    if _gv0 ~= nil then
+                      _lf.ctrl = _gv0
+                      k2 = _gv0
+                      v2 = _gv1
+                      _pc = 133
+                    else
+                      _pc = 128
+                    end
+                  else
+                    table.remove(_forStack)
+                    if p1 then
+                      _pc = 119
+                    else
+                      _pc = 116
+                    end
+                  end
+                else
+                  return v19, v49
+                end
+              else
+                if _pc <= 144 then
+                  local _lf = _forStack[#_forStack]
+                  local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
+                  if _gv0 ~= nil then
+                    _lf.ctrl = _gv0
+                    i = _gv0
+                    item = _gv1
+                    _pc = 60
+                  else
+                    _pc = 98
+                  end
+                else
+                  table.remove(_forStack)
+                  do local _i, _s, _c = ipairs(v14); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
+                  _pc = 125
+                end
+              end
+            end
+          else
+            if _pc <= 160 then
+              if _pc <= 152 then
+                if _pc <= 150 then
+                  if _pc <= 149 then
+                    table.remove(_forStack)
+                    _pc = 165
+                  else
+                    i2 = Atlas.State.CurrentFieldPos.Z + Atlas.State.CurrentFieldSize.Z / 2
+                    _pc = 6
+                  end
+                else
+                  table.remove(v14, i7)
+                  _pc = 78
+                end
+              else
+                if _pc <= 156 then
+                  v24 = v12 + 1
+                  v19[v12] = Vector3.new(math.floor(v21), v17, math.floor(v10 + 3 * v3))
+                  v49[v12] = {}
+                  if i3 ~= 0 then
+                    _pc = 160
+                  else
+                    _pc = 89
+                  end
+                else
+                  if i3 ~= item then
+                    _pc = 166
+                  else
+                    _pc = 21
+                  end
+                end
+              end
+            else
+              if _pc <= 165 then
+                if _pc <= 162 then
+                  i2 = Atlas.State.CurrentFieldPos.Z + Atlas.State.CurrentFieldSize.Z / 2 - 1.5
+                  _pc = 6
+                else
+                  local _lf = _forStack[#_forStack]
+                  local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
+                  if _gv0 ~= nil then
+                    _lf.ctrl = _gv0
+                    i4 = _gv0
+                    item3 = _gv1
+                    _pc = 68
+                  else
+                    _pc = 146
+                  end
+                end
+              else
+                if _pc <= 166 then
+                  if v3 ~= 0 then
+                    _pc = 4
+                  else
+                    _pc = 79
+                  end
+                else
+                  if v3 then
+                    _pc = 135
+                  else
+                    _pc = 127
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  Atlas.Movement.MoveStep = function(ctx, p2)
+    local dist, v3, pos, now, pos2, v13, v32, v33, v35
+    v35 = workspace.Toys[p2]
+    pos = v35.Platform.Position
+    dist = ((Atlas.Player.HRP.Position - pos)).magnitude
+    v3 = dist > 12
+    if not dist or v3 then
+      now = os.clock()
+      pos2 = Atlas.Player.HRP.Position
+      v13 = 0
+      while true do
+        if Atlas.Player.Humanoid.Health ~= 0 then
+          if ctx and ctx.cancelled then
+            return
+          elseif ((Atlas.Player.HRP.Position - pos)).magnitude < 8 then
+            v32, v33 = Atlas.ClientStatCache(Atlas.GameModules.ToyButtonText, Atlas.Player.LocalPlayer, v35)
+            if v32 and v33 ~= "Red" then
+              Atlas.ClientStatCache(Atlas.Modules.Toys, Atlas.Player.LocalPlayer, v35)
+              dist = task.wait
+              if p2 ~= "Red Cannon" then
+                v3 = 1
+              else
+                v3 = 0.1
+              end
+              dist(v3)
+              return true
+            else
+              Atlas.UI.Controls.ToggleSwitch(Atlas.UI.Elements.config.cannon, false)
+              return
+            end
+          else
+            Atlas.Player.Humanoid:Move(Vector3.new(pos.X - Atlas.Player.HRP.Position.X, 0, pos.Z - Atlas.Player.HRP.Position.Z).Unit, false)
+            dist = Atlas.Services.RunService.PreRender:Wait()
+            if 0.2 < os.clock() - now then
+              if ((Atlas.Player.HRP.Position - pos2)).magnitude < 0.1 then
+                v13 = v13 + dist
+                if 0.1 < v13 then
+                  return
+                end
+              else
+                pos2 = Atlas.Player.HRP.Position
+                v13 = 0
+              end
+            else
+              pos2 = Atlas.Player.HRP.Position
+              v13 = 0
+            end
+          end
+        else
+          return
+        end
+      end
+    end
+    v32, v33 = Atlas.ClientStatCache(Atlas.GameModules.ToyButtonText, Atlas.Player.LocalPlayer, v35)
+    if v32 and v33 ~= "Red" then
+      Atlas.ClientStatCache(Atlas.Modules.Toys, Atlas.Player.LocalPlayer, v35)
+      dist = task.wait
+      if p2 ~= "Red Cannon" then
+        v3 = 1
+      else
+        v3 = 0.1
+      end
+      dist(v3)
+      return true
+    else
+      Atlas.UI.Controls.ToggleSwitch(Atlas.UI.Elements.config.cannon, false)
+      return
+    end
+  end
+  v11 = {}
+  _R[114] = workspace:FindFirstChild("Leaderboards")
+  if _R[114] then
+    table.insert(v11, _R[114])
+  end
+  _R[10] = table.pack(workspace.Decorations:GetDescendants())
+  for _f_6, _f_7 in pairs(table.unpack(_R[10], 1, _R[10].n)) do
+    k = _f_6
+    v = _f_7
+    if v:IsA("Model") then
+      table.insert(v11, v)
+    end
+  end
+  _R[10] = RaycastParams.new()
+  _R[10].FilterDescendantsInstances = { workspace.Map, v11, workspace.Gates }
+  _R[10].FilterType = Enum.RaycastFilterType.Include
+  _R[114] = (function(_c1_1)
+    return function(ctx, p2, p3, p4, p5, p6, p7)
+      local k2, v, dist, v4, v5, v6, k3, v2, v10, k4, v3, v13
+      local k5, v7, v18, v19, v22, v23
+      local _forStack_1 = {}
+      local _pc_1 = 5
+      while _pc_1 do
+        if _pc_1 <= 211 then
+          if _pc_1 <= 129 then
+            if _pc_1 <= 33 then
+              if _pc_1 <= 15 then
+                if _pc_1 <= 5 then
+                  if _pc_1 <= 3 then
+                    if _pc_1 <= 1 then
+                      v18 = Atlas.Data.NavNodes
+                      if p6 then
+                        _pc_1 = 348
+                      else
+                        _pc_1 = 338
+                      end
+                    else
+                      v5 = v2
+                      if v5 then
+                        _pc_1 = 381
+                      else
+                        _pc_1 = 325
+                      end
+                    end
+                  else
+                    if p5 then
+                      _pc_1 = 344
+                    else
+                      _pc_1 = 391
+                    end
+                  end
+                else
+                  if _pc_1 <= 13 then
+                    if _pc_1 <= 10 then
+                      return
+                    else
+                      dist = v5
+                      v19 = k3
+                      _pc_1 = 57
+                    end
+                  else
+                    if v4 < v then
+                      _pc_1 = 26
+                    else
+                      _pc_1 = 23
+                    end
+                  end
+                end
+              else
+                if _pc_1 <= 23 then
+                  if _pc_1 <= 20 then
+                    if _pc_1 <= 17 then
+                      dist = v5
+                      v19 = k3
+                      _pc_1 = 57
+                    else
+                      return
+                    end
+                  else
+                    if dist then
+                      _pc_1 = 321
+                    else
+                      _pc_1 = 17
+                    end
+                  end
+                else
+                  if _pc_1 <= 30 then
+                    if _pc_1 <= 26 then
+                      if p7 then
+                        _pc_1 = 30
+                      else
+                        _pc_1 = 48
+                      end
+                    else
+                      v = v4
+                      v6 = k3
+                      if dist then
+                        _pc_1 = 321
+                      else
+                        _pc_1 = 17
+                      end
+                    end
+                  else
+                    if ctx and ctx.cancelled then
+                      _pc_1 = 20
+                    else
+                      _pc_1 = 314
+                    end
+                  end
+                end
+              end
+            else
+              if _pc_1 <= 66 then
+                if _pc_1 <= 53 then
+                  if _pc_1 <= 50 then
+                    if _pc_1 <= 48 then
+                      if v4 < 100 and not workspace:Raycast(p2, v2 - p2, _c1_1) then
+                        _pc_1 = 50
+                      else
+                        _pc_1 = 23
+                      end
+                    else
+                      v = v4
+                      v6 = k3
+                      if dist then
+                        _pc_1 = 321
+                      else
+                        _pc_1 = 17
+                      end
+                    end
+                  else
+                    table.remove(_forStack_1)
+                    if v6 then
+                      _pc_1 = 304
+                    else
+                      _pc_1 = 10
+                    end
+                  end
+                else
+                  if _pc_1 <= 64 then
+                    if _pc_1 <= 57 then
+                      local _lf = _forStack_1[#_forStack_1]
+                      local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
+                      if _gv0 ~= nil then
+                        _lf.ctrl = _gv0
+                        k3 = _gv0
+                        v2 = _gv1
+                        _pc_1 = 33
+                      else
+                        _pc_1 = 53
+                      end
+                    else
+                      if ctx.cancelled then
+                        _pc_1 = 296
+                      else
+                        _pc_1 = 78
+                      end
+                    end
+                  else
+                    return
+                  end
+                end
+              else
+                if _pc_1 <= 105 then
+                  if _pc_1 <= 99 then
+                    if _pc_1 <= 78 then
+                      k4, v3, v13 = pairs(v5)
+                      k2 = nil
+                      v22 = nil
+                      v23 = nil
+                      v = nil
+                      table.insert(_forStack_1, _prepGenIter(k4, v3, v13))
+                      _pc_1 = 274
+                    else
+                      v = v23 + ((p2 - k4)).magnitude * 0.7
+                      _pc_1 = 111
+                    end
+                  else
+                    if ctx.cancelled then
+                      _pc_1 = 135
+                    else
+                      _pc_1 = 180
+                    end
+                  end
+                else
+                  if _pc_1 <= 111 then
+                    if _pc_1 <= 110 then
+                      local _lf = _forStack_1[#_forStack_1]
+                      local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
+                      if _gv0 ~= nil then
+                        _lf.ctrl = _gv0
+                        k5 = _gv0
+                        v7 = _gv1
+                        _pc_1 = 240
+                      else
+                        _pc_1 = 163
+                      end
+                    else
+                      if v5[k5] then
+                        _pc_1 = 129
+                      else
+                        _pc_1 = 199
+                      end
+                    end
+                  else
+                    if v < v5[k5][1] then
+                      _pc_1 = 133
+                    else
+                      _pc_1 = 110
+                    end
+                  end
+                end
+              end
+            end
+          else
+            if _pc_1 <= 178 then
+              if _pc_1 <= 156 then
+                if _pc_1 <= 143 then
+                  if _pc_1 <= 135 then
+                    if _pc_1 <= 133 then
+                      v5[k5][1] = v
+                      v5[k5][3] = v + v5[k5][2]
+                      v2[k5] = { parent = v22, connection = v7 }
+                      _pc_1 = 110
+                    else
+                      return
+                    end
+                  else
+                    v5[v22] = nil
+                    v6[v22] = true
+                    if v22 ~= v19 then
+                      _pc_1 = 190
+                    else
+                      _pc_1 = 150
+                    end
+                  end
+                else
+                  if _pc_1 <= 152 then
+                    if _pc_1 <= 150 then
+                      v = {}
+                      if ctx then
+                        _pc_1 = 105
+                      else
+                        _pc_1 = 180
+                      end
+                    else
+                      k2 = p5[k5]
+                      if v6[k5] then
+                        _pc_1 = 110
+                      else
+                        _pc_1 = 197
+                      end
+                    end
+                  else
+                    v = v7 == ""
+                    if v then
+                      _pc_1 = 174
+                    else
+                      _pc_1 = 158
+                    end
+                  end
+                end
+              else
+                if _pc_1 <= 161 then
+                  if _pc_1 <= 160 then
+                    if _pc_1 <= 158 then
+                      v = v7 == "Jump"
+                      if v then
+                        _pc_1 = 174
+                      else
+                        _pc_1 = 186
+                      end
+                    else
+                      if v then
+                        _pc_1 = 174
+                      else
+                        _pc_1 = 158
+                      end
+                    end
+                  else
+                    v = v7 == "Drop"
+                    _pc_1 = 410
+                  end
+                else
+                  if _pc_1 <= 174 then
+                    if _pc_1 <= 163 then
+                      table.remove(_forStack_1)
+                      if ctx then
+                        _pc_1 = 64
+                      else
+                        _pc_1 = 78
+                      end
+                    else
+                      v = v23 + ((k2 - k4)).magnitude
+                      if v then
+                        _pc_1 = 111
+                      else
+                        _pc_1 = 99
+                      end
+                    end
+                  else
+                    v = v7 == "Wait"
+                    _pc_1 = 407
+                  end
+                end
+              end
+            else
+              if _pc_1 <= 197 then
+                if _pc_1 <= 186 then
+                  if _pc_1 <= 184 then
+                    if _pc_1 <= 180 then
+                      k4 = v2[v19]
+                      if k4 then
+                        _pc_1 = 228
+                      else
+                        _pc_1 = 223
+                      end
+                    else
+                      v = v7 == "CoconutJump"
+                      _pc_1 = 409
+                    end
+                  else
+                    v = v7 == "Jump1"
+                    _pc_1 = 406
+                  end
+                else
+                  if _pc_1 <= 190 then
+                    if _pc_1 <= 188 then
+                      v = v7 == "MultiJump"
+                      _pc_1 = 408
+                    else
+                      k4 = p5[v22]
+                      do local _i, _s, _c = pairs(v18[v22]); table.insert(_forStack_1, _prepGenIter(_i, _s, _c)) end
+                      _pc_1 = 110
+                    end
+                  else
+                    v = not p4
+                    if p4 then
+                      _pc_1 = 156
+                    else
+                      _pc_1 = 160
+                    end
+                  end
+                end
+              else
+                if _pc_1 <= 202 then
+                  if _pc_1 <= 200 then
+                    if _pc_1 <= 199 then
+                      if p4 then
+                        _pc_1 = 200
+                      else
+                        _pc_1 = 202
+                      end
+                    else
+                      dist = 0
+                      if dist then
+                        _pc_1 = 211
+                      else
+                        _pc_1 = 207
+                      end
+                    end
+                  else
+                    dist = p4
+                    if dist then
+                      _pc_1 = 211
+                    else
+                      _pc_1 = 207
+                    end
+                  end
+                else
+                  if _pc_1 <= 207 then
+                    dist = ((k2 - k3)).magnitude
+                    _pc_1 = 211
+                  else
+                    v5[k5] = { v, dist, v + dist }
+                    v2[k5] = { parent = v22, connection = v7 }
+                    _pc_1 = 110
+                  end
+                end
+              end
+            end
+          end
+        else
+          if _pc_1 <= 321 then
+            if _pc_1 <= 275 then
+              if _pc_1 <= 252 then
+                if _pc_1 <= 240 then
+                  if _pc_1 <= 228 then
+                    if _pc_1 <= 223 then
+                      table.insert(v, { Position = p3, Label = "" })
+                      return v
+                    else
+                      table.insert(v, 1, { Position = p5[v19], Label = k4.connection })
+                      v19 = k4.parent
+                      if ctx then
+                        _pc_1 = 105
+                      else
+                        _pc_1 = 180
+                      end
+                    end
+                  else
+                    if ctx and ctx.cancelled then
+                      _pc_1 = 66
+                    else
+                      _pc_1 = 152
+                    end
+                  end
+                else
+                  if _pc_1 <= 250 then
+                    if _pc_1 <= 241 then
+                      v = ((p2 - p3)).magnitude < 300
+                      _pc_1 = 405
+                    else
+                      return
+                    end
+                  else
+                    table.remove(_forStack_1)
+                    if v22 then
+                      _pc_1 = 269
+                    else
+                      _pc_1 = 283
+                    end
+                  end
+                end
+              else
+                if _pc_1 <= 269 then
+                  if _pc_1 <= 264 then
+                    if _pc_1 <= 258 then
+                      if v < v10 then
+                        _pc_1 = 264
+                      else
+                        _pc_1 = 143
+                      end
+                    else
+                      v10 = v
+                      _pc_1 = 143
+                    end
+                  else
+                    if v10 then
+                      _pc_1 = 258
+                    else
+                      _pc_1 = 270
+                    end
+                  end
+                else
+                  if _pc_1 <= 274 then
+                    if _pc_1 <= 270 then
+                      v10 = v
+                      _pc_1 = 143
+                    else
+                      local _lf = _forStack_1[#_forStack_1]
+                      local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
+                      if _gv0 ~= nil then
+                        _lf.ctrl = _gv0
+                        k4 = _gv0
+                        v3 = _gv1
+                        _pc_1 = 286
+                      else
+                        _pc_1 = 252
+                      end
+                    end
+                  else
+                    dist = v3[1]
+                    v4 = v3[2]
+                    k5 = v3[3]
+                    if k2 then
+                      _pc_1 = 287
+                    else
+                      _pc_1 = 279
+                    end
+                  end
+                end
+              end
+            else
+              if _pc_1 <= 296 then
+                if _pc_1 <= 286 then
+                  if _pc_1 <= 283 then
+                    if _pc_1 <= 279 then
+                      k2 = k5
+                      v22 = k4
+                      v23 = dist
+                      v = v4
+                      _pc_1 = 274
+                    else
+                      return
+                    end
+                  else
+                    if ctx and ctx.cancelled then
+                      _pc_1 = 250
+                    else
+                      _pc_1 = 275
+                    end
+                  end
+                else
+                  if _pc_1 <= 288 then
+                    if _pc_1 <= 287 then
+                      if k5 < k2 then
+                        _pc_1 = 288
+                      else
+                        _pc_1 = 274
+                      end
+                    else
+                      k2 = k5
+                      v22 = k4
+                      v23 = dist
+                      v = v4
+                      _pc_1 = 274
+                    end
+                  else
+                    return
+                  end
+                end
+              else
+                if _pc_1 <= 313 then
+                  if _pc_1 <= 305 then
+                    if _pc_1 <= 304 then
+                      if v19 then
+                        _pc_1 = 305
+                      else
+                        _pc_1 = 313
+                      end
+                    else
+                      dist = ((p3 - p2)).magnitude
+                      k3 = p5[v19]
+                      v5 = {
+                        [v6] = { 0, dist, dist },
+                      }
+                      v6 = {}
+                      v2 = {}
+                      v10 = nil
+                      if ctx then
+                        _pc_1 = 64
+                      else
+                        _pc_1 = 78
+                      end
+                    end
+                  else
+                    return
+                  end
+                else
+                  if _pc_1 <= 314 then
+                    v4 = ((p2 - v2)).magnitude
+                    v5 = ((p3 - v2)).magnitude
+                    k2 = not v
+                    if v then
+                      _pc_1 = 15
+                    else
+                      _pc_1 = 323
+                    end
+                  else
+                    if v5 < dist then
+                      _pc_1 = 13
+                    else
+                      _pc_1 = 57
+                    end
+                  end
+                end
+              end
+            end
+          else
+            if _pc_1 <= 385 then
+              if _pc_1 <= 343 then
+                if _pc_1 <= 325 then
+                  if _pc_1 <= 324 then
+                    if _pc_1 <= 323 then
+                      if k2 then
+                        _pc_1 = 26
+                      else
+                        _pc_1 = 23
+                      end
+                    else
+                      local _lf = _forStack_1[#_forStack_1]
+                      local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
+                      if _gv0 ~= nil then
+                        _lf.ctrl = _gv0
+                        k2 = _gv0
+                        v = _gv1
+                        _pc_1 = 364
+                      else
+                        _pc_1 = 328
+                      end
+                    end
+                  else
+                    v5 = nil
+                    _pc_1 = 381
+                  end
+                else
+                  if _pc_1 <= 338 then
+                    if _pc_1 <= 328 then
+                      table.remove(_forStack_1)
+                      _pc_1 = 348
+                    else
+                      do local _i, _s, _c = pairs(Atlas.Data.NavJumpNodes); table.insert(_forStack_1, _prepGenIter(_i, _s, _c)) end
+                      _pc_1 = 324
+                    end
+                  else
+                    if v5 then
+                      _pc_1 = 381
+                    else
+                      _pc_1 = 325
+                    end
+                  end
+                end
+              else
+                if _pc_1 <= 364 then
+                  if _pc_1 <= 348 then
+                    if _pc_1 <= 344 then
+                      if p6 then
+                        _pc_1 = 385
+                      else
+                        _pc_1 = 1
+                      end
+                    else
+                      k3, v2, v10 = pairs(p5)
+                      v = nil
+                      v6 = nil
+                      dist = nil
+                      v19 = nil
+                      table.insert(_forStack_1, _prepGenIter(k3, v2, v10))
+                      _pc_1 = 57
+                    end
+                  else
+                    do local _i, _s, _c = pairs(v); table.insert(_forStack_1, _prepGenIter(_i, _s, _c)) end
+                    _pc_1 = 399
+                  end
+                else
+                  if _pc_1 <= 381 then
+                    if _pc_1 <= 374 then
+                      v2 = v10 >= 35
+                      if v2 then
+                        _pc_1 = 343
+                      else
+                        _pc_1 = 3
+                      end
+                    else
+                      k3[v4] = v5
+                      _pc_1 = 399
+                    end
+                  else
+                    v18 = p6
+                    if p6 then
+                      _pc_1 = 348
+                    else
+                      _pc_1 = 338
+                    end
+                  end
+                end
+              end
+            else
+              if _pc_1 <= 405 then
+                if _pc_1 <= 399 then
+                  if _pc_1 <= 391 then
+                    if _pc_1 <= 389 then
+                      table.remove(_forStack_1)
+                      _pc_1 = 324
+                    else
+                      p5 = Atlas.Data.NavPositions
+                      if p6 then
+                        _pc_1 = 385
+                      else
+                        _pc_1 = 1
+                      end
+                    end
+                  else
+                    local _lf = _forStack_1[#_forStack_1]
+                    local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
+                    if _gv0 ~= nil then
+                      _lf.ctrl = _gv0
+                      v4 = _gv0
+                      v5 = _gv1
+                      _pc_1 = 400
+                    else
+                      _pc_1 = 389
+                    end
+                  end
+                else
+                  if _pc_1 <= 404 then
+                    if _pc_1 <= 400 then
+                      k3 = v18[k2]
+                      v10 = Atlas.Player.BeeCount
+                      if Atlas.Player.BeeCount then
+                        _pc_1 = 374
+                      else
+                        _pc_1 = 404
+                      end
+                    else
+                      v10 = 0
+                      _pc_1 = 374
+                    end
+                  else
+                    if v then
+                      _pc_1 = 174
+                    else
+                      _pc_1 = 99
+                    end
+                  end
+                end
+              else
+                if _pc_1 <= 408 then
+                  if _pc_1 <= 407 then
+                    if _pc_1 <= 406 then
+                      if v then
+                        _pc_1 = 174
+                      else
+                        _pc_1 = 184
+                      end
+                    else
+                      if v then
+                        _pc_1 = 174
+                      else
+                        _pc_1 = 241
+                      end
+                    end
+                  else
+                    if v then
+                      _pc_1 = 174
+                    else
+                      _pc_1 = 161
+                    end
+                  end
+                else
+                  if _pc_1 <= 409 then
+                    if v then
+                      _pc_1 = 174
+                    else
+                      _pc_1 = 188
+                    end
+                  else
+                    if v then
+                      _pc_1 = 174
+                    else
+                      _pc_1 = 178
+                    end
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+  end)(_R[10])
+  Atlas.Movement.TweenTo = function(ctx, p2, p3, p4)
+    local v5, v6, v7, v8, alignPosition, pos, v19
+    if not (p4 or not Atlas.Player.BeeCount) then
+      v19 = RaycastParams.new()
+      v19.FilterDescendantsInstances = { workspace.Cave }
+      v19.FilterType = Enum.RaycastFilterType.Include
+      v6 = p2 - Atlas.Player.HRP.Position
+      if workspace:Raycast(Atlas.Player.HRP.Position, v6.unit * v6.magnitude, v19) then
+        p4 = Atlas.Movement.TweenTo
+        v5 = workspace.FlowerZones
+        if 25 <= Atlas.Player.BeeCount then
+          v6 = "Mountain Top Field"
+        else
+          v6 = "Spider Field"
+        end
+        pos = v5[v6].Position
+        alignPosition = Vector3.new
+        if 25 <= Atlas.Player.BeeCount then
+          v7 = -30
+        else
+          v7 = 60
+        end
+        if not p4(ctx, pos + alignPosition(0, v7, 0), nil, true) then
+          return
+        end
+      end
+    end
+    if Atlas.Player.HRP.Position.Y < p2.Y then
+      p2 = p2 + Vector3.new(0, 6, 0)
+    end
+    v7 = p2 + Vector3.new(0, 4, 0)
+    v5 = Atlas.Config.vars.tweenspeed * 10
+    v8 = ((Atlas.Player.HRP.Position - v7)).magnitude / v5
+    alignPosition = Instance.new("AlignPosition")
+    alignPosition.Mode = Enum.PositionAlignmentMode.OneAttachment
+    alignPosition.Attachment0 = Atlas.Player.HRP.RootAttachment
+    if p3 then
+      p2 = 10
+    else
+      p2 = 20
+    end
+    alignPosition.Responsiveness = p2
+    alignPosition.MaxForce = math.huge
+    alignPosition.MaxVelocity = v5
+    alignPosition.Position = v7
+    alignPosition.Parent = Atlas.Player.HRP
+    p2 = Instance.new("AlignOrientation")
+    p2.Attachment0 = Atlas.Player.HRP.RootAttachment
+    p2.Mode = Enum.OrientationAlignmentMode.OneAttachment
+    p2.RigidityEnabled = true
+    p2.CFrame = Atlas.Player.HRP.CFrame
+    p2.Parent = Atlas.Player.HRP
+    p3 = os.clock()
+    Atlas.Player.Humanoid:ChangeState(Enum.HumanoidStateType.Physics)
+    v19 = function()
+      local b = Atlas.Player.Character
+      for _, I in ipairs(b:GetDescendants()) do
+        if I:IsA("BasePart") then
+          if I.CanCollide then
+            I.CanCollide = false
+          end
+        end
+      end
+    end
+    Atlas.ConnectionManager:Add("tween", Atlas.Services.RunService.PreSimulation:Connect(v19))
+    while Atlas.Player.Humanoid.Health ~= 0 and not (ctx and ctx.cancelled) and os.clock() - p3 < v8 + 2 and os.clock() - p3 < 30 and 4 < ((Atlas.Player.HRP.Position - v7)).magnitude do
+      Atlas.Services.RunService.Heartbeat:Wait()
+    end
+    if Atlas.Player.Humanoid.Health ~= 0 then
+      alignPosition:Destroy()
+      p2:Destroy()
+      Atlas.ConnectionManager:Cancel("tween")
+      Atlas.Player.Humanoid:ChangeState(Enum.HumanoidStateType.Freefall)
+      if ctx then
+        ctx = ctx.cancelled
+      end
+      return not ctx
+    else
+      alignPosition:Destroy()
+      p2:Destroy()
+      Atlas.ConnectionManager:Cancel("tween")
+      return
+    end
+  end
+  Atlas.Movement.FindPath = function(ctx, p2, p3, p4)
+    local v1, item, v4, v5, v6, v7, now, v9, now2, pos, v15, v44
+    local _forStack = {}
+    local _pc = 502
+    while _pc do
+      if _pc <= 355 then
+        if _pc <= 244 then
+          if _pc <= 165 then
+            if _pc <= 42 then
+              if _pc <= 24 then
+                if _pc <= 16 then
+                  if _pc <= 8 then
+                    item = "(" .. p3 .. ")"
+                    if item then
+                      _pc = 53
+                    else
+                      _pc = 24
+                    end
+                  else
+                    v1 = Atlas.UI.Console.error
+                    if p3 then
+                      _pc = 8
+                    else
+                      _pc = 24
+                    end
+                  end
+                else
+                  item = nil
+                  _pc = 53
+                end
+              else
+                if _pc <= 31 then
+                  if p4 then
+                    _pc = 165
+                  else
+                    _pc = 16
+                  end
+                else
+                  if ctx and ctx.cancelled then
+                    _pc = 612
+                  else
+                    _pc = 31
+                  end
+                end
+              end
+            else
+              if _pc <= 95 then
+                if _pc <= 87 then
+                  if _pc <= 53 then
+                    v1("No path found", item)
+                    v1 = Atlas.Player.LocalPlayer.SpawnPos.Value.Position
+                    item = v1.X - Atlas.Player.HRP.Position.X
+                    v1 = v1.Z - Atlas.Player.HRP.Position.Z
+                    if 81 < item * item + v1 * v1 then
+                      _pc = 87
+                    else
+                      _pc = 95
+                    end
+                  else
+                    Atlas.Player.Humanoid.Health = 0
+                    Atlas.Player.LocalPlayer.CharacterAdded:Wait()
+                    _pc = 95
+                  end
+                else
+                  task.wait(1)
+                  return
+                end
+              else
+                if _pc <= 158 then
+                  return
+                else
+                  do local _i, _s, _c = ipairs(p4); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
+                  _pc = 262
+                end
+              end
+            end
+          else
+            if _pc <= 219 then
+              if _pc <= 201 then
+                if _pc <= 196 then
+                  if _pc <= 180 then
+                    if p4 then
+                      _pc = 165
+                    else
+                      _pc = 532
+                    end
+                  else
+                    v9 = Atlas.Player.HRP.Position.Y
+                    if item.Label ~= "Jump1" or not (55 < Atlas.Player.Humanoid.WalkSpeed) then
+                      _pc = 201
+                    else
+                      _pc = 223
+                    end
+                  end
+                else
+                  v4 = item.Label == "Jump"
+                  if v4 or item.Label == "Jump1" then
+                    _pc = 419
+                  else
+                    _pc = 459
+                  end
+                end
+              else
+                if _pc <= 209 then
+                  v4 = item.Label ~= ""
+                  if v4 then
+                    _pc = 274
+                  else
+                    _pc = 196
+                  end
+                else
+                  pos = Atlas.Player.HRP.Position
+                  v15 = 0
+                  _pc = 438
+                end
+              end
+            else
+              if _pc <= 232 then
+                if _pc <= 223 then
+                  task.wait(0.1)
+                  _pc = 201
+                else
+                  return
+                end
+              else
+                if _pc <= 238 then
+                  if not Atlas.Movement.SpecialActions.Cannon(ctx, item.Position, v44) then
+                    _pc = 232
+                  else
+                    _pc = 278
+                  end
+                else
+                  if ((Atlas.Player.HRP.Position - pos)).magnitude < 0.1 then
+                    _pc = 431
+                  else
+                    _pc = 427
+                  end
+                end
+              end
+            end
+          end
+        else
+          if _pc <= 278 then
+            if _pc <= 262 then
+              if _pc <= 257 then
+                if _pc <= 255 then
+                  if _pc <= 247 then
+                    if Atlas.Movement.SpecialActions[item.Label](ctx, item.Position) then
+                      _pc = 262
+                    else
+                      _pc = 261
+                    end
+                  else
+                    return
+                  end
+                else
+                  v44 = Atlas.Data.Locations[item.Label]
+                  if v44 then
+                    _pc = 238
+                  else
+                    _pc = 247
+                  end
+                end
+              else
+                if _pc <= 261 then
+                  return
+                else
+                  local _lf = _forStack[#_forStack]
+                  local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
+                  if _gv0 ~= nil then
+                    _lf.ctrl = _gv0
+                    v1 = _gv0
+                    item = _gv1
+                    _pc = 414
+                  else
+                    _pc = 263
+                  end
+                end
+              end
+            else
+              if _pc <= 274 then
+                if _pc <= 270 then
+                  if _pc <= 263 then
+                    return true
+                  else
+                    if ctx and ctx.cancelled then
+                      _pc = 296
+                    else
+                      _pc = 446
+                    end
+                  end
+                else
+                  v4 = item.Label ~= "Jump"
+                  _pc = 635
+                end
+              else
+                if _pc <= 277 then
+                  if ctx and ctx.cancelled then
+                    _pc = 409
+                  else
+                    _pc = 209
+                  end
+                else
+                  if v44 then
+                    _pc = 262
+                  else
+                    _pc = 247
+                  end
+                end
+              end
+            end
+          else
+            if _pc <= 310 then
+              if _pc <= 297 then
+                if _pc <= 296 then
+                  if _pc <= 284 then
+                    Atlas.Player.Humanoid:Move(Vector3.new(v5, 0, v7).Unit, false)
+                    v4 = Atlas.Services.RunService.PreRender:Wait()
+                    if 0.2 < os.clock() - now2 then
+                      _pc = 244
+                    else
+                      _pc = 219
+                    end
+                  else
+                    return
+                  end
+                else
+                  v5 = Atlas.Player.Humanoid:GetState() == Enum.HumanoidStateType.Landed
+                  _pc = 639
+                end
+              else
+                if _pc <= 307 then
+                  if 16 < now2 then
+                    _pc = 337
+                  else
+                    _pc = 343
+                  end
+                else
+                  v5 = Atlas.Player.Humanoid.Jump
+                  if v5 then
+                    _pc = 390
+                  else
+                    _pc = 355
+                  end
+                end
+              end
+            else
+              if _pc <= 343 then
+                if _pc <= 337 then
+                  Atlas.Movement.JumpHelper()
+                  _pc = 459
+                else
+                  if 2 < math.abs(v9 - item.Position.Y) then
+                    _pc = 351
+                  else
+                    _pc = 459
+                  end
+                end
+              else
+                if _pc <= 351 then
+                  Atlas.Movement.JumpHelper()
+                  _pc = 459
+                else
+                  v5 = Atlas.Player.Humanoid:GetState() == Enum.HumanoidStateType.Freefall
+                  _pc = 637
+                end
+              end
+            end
+          end
+        end
+      else
+        if _pc <= 508 then
+          if _pc <= 433 then
+            if _pc <= 409 then
+              if _pc <= 390 then
+                if _pc <= 387 then
+                  if _pc <= 363 then
+                    v5 = Atlas.Player.Character:FindFirstChild("Glider")
+                    _pc = 636
+                  else
+                    v5 = now2 > 16
+                    if v5 then
+                      _pc = 310
+                    else
+                      _pc = 307
+                    end
+                  end
+                else
+                  if os.clock() - now < 4 then
+                    _pc = 401
+                  else
+                    _pc = 307
+                  end
+                end
+              else
+                if _pc <= 401 then
+                  Atlas.Services.RunService.Heartbeat:Wait()
+                  v4 = item.Position.X - Atlas.Player.HRP.Position.X
+                  v5 = item.Position.Z - Atlas.Player.HRP.Position.Z
+                  now2 = v4 * v4 + v5 * v5
+                  _pc = 387
+                else
+                  return
+                end
+              end
+            else
+              if _pc <= 427 then
+                if _pc <= 419 then
+                  if _pc <= 414 then
+                    if Atlas.Player.Humanoid.Health ~= 0 then
+                      _pc = 277
+                    else
+                      _pc = 483
+                    end
+                  else
+                    now = os.clock()
+                    v4 = item.Position.X - Atlas.Player.HRP.Position.X
+                    v5 = item.Position.Z - Atlas.Player.HRP.Position.Z
+                    now2 = v4 * v4 + v5 * v5
+                    _pc = 387
+                  end
+                else
+                  pos = Atlas.Player.HRP.Position
+                  v15 = 0
+                  _pc = 438
+                end
+              else
+                if _pc <= 431 then
+                  v15 = v15 + v4
+                  if 0.1 < v15 then
+                    _pc = 476
+                  else
+                    _pc = 438
+                  end
+                else
+                  v6 = p4[v1 + 1]
+                  if v6 then
+                    _pc = 467
+                  else
+                    _pc = 284
+                  end
+                end
+              end
+            end
+          else
+            if _pc <= 467 then
+              if _pc <= 446 then
+                if _pc <= 441 then
+                  if _pc <= 438 then
+                    if Atlas.Player.Humanoid.Health ~= 0 then
+                      _pc = 270
+                    else
+                      _pc = 255
+                    end
+                  else
+                    if Atlas.Player.HRP.Position.Y + 2 < v9 then
+                      _pc = 433
+                    else
+                      _pc = 284
+                    end
+                  end
+                else
+                  v5 = item.Position.X - Atlas.Player.HRP.Position.X
+                  v7 = item.Position.Z - Atlas.Player.HRP.Position.Z
+                  v4 = v5 * v5 + v7 * v7
+                  if v4 < 16 then
+                    _pc = 262
+                  else
+                    _pc = 441
+                  end
+                end
+              else
+                if _pc <= 459 then
+                  now2 = os.clock()
+                  pos = Atlas.Player.HRP.Position
+                  v15 = 0
+                  _pc = 438
+                else
+                  now = v6.Position.X - Atlas.Player.HRP.Position.X
+                  v6 = v6.Position.Z - Atlas.Player.HRP.Position.Z
+                  if now * now + v6 * v6 < v4 then
+                    _pc = 262
+                  else
+                    _pc = 284
+                  end
+                end
+              end
+            else
+              if _pc <= 483 then
+                if _pc <= 476 then
+                  return
+                else
+                  return
+                end
+              else
+                if _pc <= 502 then
+                  v5 = os.clock()
+                  _pc = 508
+                else
+                  if Atlas.Player.Humanoid.Health ~= 0 and not (ctx and ctx.cancelled) then
+                    _pc = 581
+                  else
+                    _pc = 590
+                  end
+                end
+              end
+            end
+          end
+        else
+          if _pc <= 588 then
+            if _pc <= 544 then
+              if _pc <= 523 then
+                if _pc <= 515 then
+                  if _pc <= 514 then
+                    return
+                  else
+                    item = Atlas.Player.Humanoid:GetState() == Enum.HumanoidStateType.Freefall
+                    _pc = 638
+                  end
+                else
+                  if ctx.cancelled then
+                    _pc = 514
+                  else
+                    _pc = 180
+                  end
+                end
+              else
+                if _pc <= 532 then
+                  p4 = _R[114](ctx, Atlas.Player.HRP.Position, p2, Atlas.Config.vars.cannon)
+                  if Atlas.Player.Humanoid.Health ~= 0 then
+                    _pc = 42
+                  else
+                    _pc = 158
+                  end
+                else
+                  item = Atlas.Player.Humanoid:GetState() == Enum.HumanoidStateType.Landed
+                  if item or Atlas.Player.Character:FindFirstChild("Glider") then
+                    _pc = 625
+                  else
+                    _pc = 590
+                  end
+                end
+              end
+            else
+              if _pc <= 571 then
+                if _pc <= 564 then
+                  return
+                else
+                  if p4 then
+                    _pc = 165
+                  else
+                    _pc = 532
+                  end
+                end
+              else
+                if _pc <= 581 then
+                  item = Atlas.Player.Humanoid.Jump
+                  if item then
+                    _pc = 625
+                  else
+                    _pc = 515
+                  end
+                else
+                  Atlas.Services.RunService.Heartbeat:Wait()
+                  _pc = 508
+                end
+              end
+            end
+          else
+            if _pc <= 635 then
+              if _pc <= 625 then
+                if _pc <= 612 then
+                  if _pc <= 590 then
+                    if Atlas.Player.Humanoid.Health ~= 0 then
+                      _pc = 634
+                    else
+                      _pc = 564
+                    end
+                  else
+                    return
+                  end
+                else
+                  if os.clock() - v5 < 4 then
+                    _pc = 588
+                  else
+                    _pc = 590
+                  end
+                end
+              else
+                if _pc <= 634 then
+                  if ctx then
+                    _pc = 523
+                  else
+                    _pc = 571
+                  end
+                else
+                  if v4 and item.Label ~= "Jump1" then
+                    _pc = 257
+                  else
+                    _pc = 196
+                  end
+                end
+              end
+            else
+              if _pc <= 637 then
+                if _pc <= 636 then
+                  if v5 then
+                    _pc = 390
+                  else
+                    _pc = 307
+                  end
+                else
+                  if v5 then
+                    _pc = 390
+                  else
+                    _pc = 297
+                  end
+                end
+              else
+                if _pc <= 638 then
+                  if item then
+                    _pc = 625
+                  else
+                    _pc = 544
+                  end
+                else
+                  if v5 then
+                    _pc = 390
+                  else
+                    _pc = 363
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  Atlas.Movement.WalkTo = function(p1, p2, p3, p4, p5, p6)
+    local val, now, v38
+    local _pc = 14
+    while _pc do
+      if _pc <= 97 then
+        if _pc <= 48 then
+          if _pc <= 29 then
+            if _pc <= 26 then
+              if _pc <= 14 then
+                if 9 < ((Atlas.Player.HRP.Position - p2)).magnitude then
+                  _pc = 193
+                else
+                  _pc = 26
+                end
+              else
+                return true
+              end
+            else
+              if p6 then
+                _pc = 170
+              else
+                _pc = 115
+              end
+            end
+          else
+            if _pc <= 35 then
+              if _pc <= 33 then
+                Atlas.Services.RunService.Heartbeat:Wait()
+                _pc = 77
+              else
+                return true
+              end
+            else
+              if 9 < ((Atlas.Player.HRP.Position - p2)).magnitude then
+                _pc = 75
+              else
+                _pc = 35
+              end
+            end
+          end
+        else
+          if _pc <= 83 then
+            if _pc <= 77 then
+              if _pc <= 75 then
+                return
+              else
+                if 0.1 < Atlas.Player.HRP.AssemblyLinearVelocity.magnitude and os.clock() - now < 2 then
+                  _pc = 33
+                else
+                  _pc = 48
+                end
+              end
+            else
+              now = os.clock()
+              _pc = 77
+            end
+          else
+            if _pc <= 96 then
+              if _pc <= 88 then
+                if ((Atlas.Player.HRP.Position - Atlas.Data.Shops.GummyBearShop)).magnitude < 500 and not Atlas.Movement.TalkToNPC(p1) then
+                  _pc = 191
+                else
+                  _pc = 96
+                end
+              else
+                if p6 then
+                  _pc = 170
+                else
+                  _pc = 97
+                end
+              end
+            else
+              v38 = p2
+              _pc = 108
+            end
+          end
+        end
+      else
+        if _pc <= 158 then
+          if _pc <= 115 then
+            if _pc <= 108 then
+              if _pc <= 107 then
+                return
+              else
+                if Atlas.Config.vars.movement ~= "Tween" or Atlas.Movement.TweenTo(p1, v38) then
+                  _pc = 162
+                else
+                  _pc = 107
+                end
+              end
+            else
+              v38 = p2
+              _pc = 108
+            end
+          else
+            if _pc <= 122 then
+              if _pc <= 117 then
+                val = Atlas.Player.LocalPlayer.SpawnPos.Value
+                if 0 < val.LookVector:Dot(((Atlas.Player.HRP.Position - val.Position)).Unit) then
+                  _pc = 160
+                else
+                  _pc = 158
+                end
+              else
+                v38 = p2
+                _pc = 108
+              end
+            else
+              v38 = p2 + Vector3.new(0, 0, 6)
+              _pc = 108
+            end
+          end
+        else
+          if _pc <= 170 then
+            if _pc <= 162 then
+              if _pc <= 160 then
+                v38 = p2 + Vector3.new(0, 0, 8)
+                _pc = 108
+              else
+                if Atlas.Config.vars.movement ~= "Walk" or Atlas.Movement.FindPath(p1, p2, p3, p4) then
+                  _pc = 83
+                else
+                  _pc = 180
+                end
+              end
+            else
+              if Atlas.Config.vars.movement ~= "Tween" then
+                _pc = 122
+              else
+                _pc = 117
+              end
+            end
+          else
+            if _pc <= 191 then
+              if _pc <= 180 then
+                return
+              else
+                return
+              end
+            else
+              if p5 then
+                _pc = 29
+              else
+                _pc = 88
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  Atlas.Movement.TalkToNPC = function(ctx)
+    local visible, now, v5, v7, now2
+    if Atlas.Utils.WaitUntil(Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, "Accessories"), "Gummy Mask") then
+      v5 = workspace.NPCs["Gummy Bear"]
+      if Atlas.Movement.WalkTo(ctx, v5.Platform.Position, "Gummy Bear", nil, true) then
+        Atlas.ClientStatCache(Atlas.Modules.NPCsButton, Atlas.Player.LocalPlayer, v5)
+        now = Atlas.State.GuiRefs.Dialog
+        v7 = now.OptionFrame
+        now2 = os.clock()
+        while not (now.Visible or not (os.clock() - now2 < 2)) do
+          Atlas.Services.RunService.Heartbeat:Wait()
+        end
+        if now.Visible then
+          while now.Visible do
+            if v7.Visible then
+              visible = v7.Option3.Visible
+              if visible then
+                visible = v7.Option3
+                if not visible then
+                  visible = v7.Option2.Visible
+                  if visible then
+                    visible = v7.Option2
+                    if not visible then
+                      visible = v7.Option1
+                    end
+                  else
+                    visible = v7.Option1
+                  end
+                end
+              else
+                visible = v7.Option2.Visible
+                if visible then
+                  visible = v7.Option2
+                  if not visible then
+                    visible = v7.Option1
+                  end
+                else
+                  visible = v7.Option1
+                end
+              end
+              Atlas.ClientStatCache(firesignal, visible.MouseButton1Click)
+              Atlas.Services.RunService.Heartbeat:Wait()
+            else
+              visible = Atlas.Player.LocalPlayer.PlayerGui.Camera.Controllers.NPC.IncrementDialogue
+              Atlas.ClientStatCache(visible.Invoke, visible)
+              Atlas.Services.RunService.Heartbeat:Wait()
+            end
+          end
+          now = os.clock()
+          while ((Atlas.Player.HRP.Position - v5.Platform.Position)).magnitude < 500 and os.clock() - now < 2 do
+            Atlas.Services.RunService.Heartbeat:Wait()
+          end
+          return not ctx.cancelled
+        else
+          return
+        end
+      else
+        return
+      end
+    else
+      Atlas.Player.Humanoid.Health = 0
+      Atlas.Player.LocalPlayer.CharacterAdded:Wait()
+      task.wait(1)
+      return not ctx.cancelled
+    end
+  end
+  Atlas.Movement.MoveInField = function(p1, ctx, p3, p4, p5, p6, p7, p8, p9, p10)
+    local v1, i, item, v5, v8, v9, now, pos, v14, v15, v17, v18
+    local _forStack = {}
+    local _pc = 83
+    while _pc do
+      if _pc <= 65 then
+        if _pc <= 30 then
+          if _pc <= 13 then
+            if _pc <= 11 then
+              if _pc <= 7 then
+                if _pc <= 1 then
+                  if p7 and p5 then
+                    _pc = 101
+                  else
+                    _pc = 33
+                  end
+                else
+                  v17 = v17 + v1
+                  v15 = true
+                  if 0.1 < v17 then
+                    _pc = 11
+                  else
+                    _pc = 12
+                  end
+                end
+              else
+                return true
+              end
+            else
+              if _pc <= 12 then
+                if ctx then
+                  _pc = 136
+                else
+                  _pc = 34
+                end
+              else
+                Atlas.Services.RunService.Heartbeat:Wait()
+                v15 = nil
+                if ctx then
+                  _pc = 136
+                else
+                  _pc = 34
+                end
+              end
+            end
+          else
+            if _pc <= 25 then
+              if _pc <= 19 then
+                if _pc <= 18 then
+                  local _lf = _forStack[#_forStack]
+                  local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
+                  if _gv0 ~= nil then
+                    _lf.ctrl = _gv0
+                    i = _gv0
+                    item = _gv1
+                    _pc = 19
+                  else
+                    _pc = 99
+                  end
+                else
+                  v5 = Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, item)
+                  if v5 and os.time() - v5 < 1 then
+                    _pc = 66
+                  else
+                    _pc = 18
+                  end
+                end
+              else
+                pos = Atlas.Player.HRP.Position
+                v15 = true
+                v17 = 0
+                if ctx then
+                  _pc = 136
+                else
+                  _pc = 34
+                end
+              end
+            else
+              if _pc <= 29 then
+                return true
+              else
+                if p9 then
+                  _pc = 132
+                else
+                  _pc = 31
+                end
+              end
+            end
+          end
+        else
+          if _pc <= 42 then
+            if _pc <= 34 then
+              if _pc <= 33 then
+                if _pc <= 31 then
+                  v1 = p9
+                  if v1 then
+                    _pc = 118
+                  else
+                    _pc = 122
+                  end
+                else
+                  return p1
+                end
+              else
+                if p5 and not p5[p6] then
+                  _pc = 29
+                else
+                  _pc = 30
+                end
+              end
+            else
+              if _pc <= 35 then
+                return true
+              else
+                if ((Atlas.Player.HRP.Position - pos)).magnitude < 0.1 then
+                  _pc = 7
+                else
+                  _pc = 138
+                end
+              end
+            end
+          else
+            if _pc <= 52 then
+              if _pc <= 48 then
+                v1 = p3.Z
+                _pc = 124
+              else
+                if p8 then
+                  _pc = 144
+                else
+                  _pc = 1
+                end
+              end
+            else
+              if _pc <= 63 then
+                v1 = p9
+                if v1 then
+                  _pc = 124
+                else
+                  _pc = 48
+                end
+              else
+                if p10 then
+                  _pc = 91
+                else
+                  _pc = 52
+                end
+              end
+            end
+          end
+        end
+      else
+        if _pc <= 112 then
+          if _pc <= 83 then
+            if _pc <= 69 then
+              if _pc <= 68 then
+                if _pc <= 66 then
+                  p10 = nil
+                  _pc = 99
+                else
+                  return true
+                end
+              else
+                Atlas.Player.Humanoid:Move(Vector3.new(v8, 0, v9).Unit, false)
+                v1 = Atlas.Services.RunService.PreRender:Wait()
+                if 0.2 < os.clock() - now then
+                  _pc = 42
+                else
+                  _pc = 25
+                end
+              end
+            else
+              if _pc <= 81 then
+                if ctx.cancelled2 then
+                  _pc = 35
+                else
+                  _pc = 135
+                end
+              else
+                now = os.clock()
+                pos = Atlas.Player.HRP.Position
+                v14 = p4 * p4
+                v15 = nil
+                v17 = 0
+                if ctx then
+                  _pc = 136
+                else
+                  _pc = 34
+                end
+              end
+            end
+          else
+            if _pc <= 99 then
+              if _pc <= 91 then
+                v1 = {}
+                item = v1
+                item[1] = "Cloud Boost"
+                item[2] = "Cloud Boost+"
+                do local _i, _s, _c = ipairs(v1); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
+                _pc = 18
+              else
+                table.remove(_forStack)
+                if v15 and v18 > 9 then
+                  _pc = 69
+                else
+                  _pc = 13
+                end
+              end
+            else
+              if _pc <= 101 then
+                p5[p6] = nil
+                return p1
+              else
+                return true
+              end
+            end
+          end
+        else
+          if _pc <= 132 then
+            if _pc <= 122 then
+              if _pc <= 118 then
+                if _pc <= 113 then
+                  v1 = p3.Position.Z
+                  if v1 then
+                    _pc = 124
+                  else
+                    _pc = 48
+                  end
+                else
+                  v8 = v1 - Atlas.Player.HRP.Position.X
+                  if p9 then
+                    _pc = 113
+                  else
+                    _pc = 63
+                  end
+                end
+              else
+                v1 = p3.X
+                _pc = 118
+              end
+            else
+              if _pc <= 124 then
+                v9 = v1 - Atlas.Player.HRP.Position.Z
+                v18 = v8 * v8 + v9 * v9
+                if v18 < v14 then
+                  _pc = 65
+                else
+                  _pc = 69
+                end
+              else
+                v1 = p3.Position.X
+                if v1 then
+                  _pc = 118
+                else
+                  _pc = 122
+                end
+              end
+            end
+          else
+            if _pc <= 136 then
+              if _pc <= 135 then
+                if p5 and not p5[p6] then
+                  _pc = 112
+                else
+                  _pc = 30
+                end
+              else
+                if ctx.cancelled then
+                  _pc = 68
+                else
+                  _pc = 81
+                end
+              end
+            else
+              if _pc <= 138 then
+                pos = Atlas.Player.HRP.Position
+                v15 = true
+                v17 = 0
+                if ctx then
+                  _pc = 136
+                else
+                  _pc = 34
+                end
+              else
+                p8[p6] = true
+                return p1
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  Atlas.Movement.SpecialActions["Mountain Top Field"] = function(ctx, p2)
+    local now, v7, v8
+    if Atlas.Movement.MoveStep(ctx, "Red Cannon") then
+      now = os.clock()
+      while true do
+        if os.clock() - now < 2.25 and Atlas.Services.RunService.Heartbeat:Wait() then
+          if Atlas.Player.Humanoid.Health ~= 0 then
+            if ctx and ctx.cancelled then
+              return
+            else
+              v7 = p2.X - Atlas.Player.HRP.Position.X
+              v8 = p2.Z - Atlas.Player.HRP.Position.Z
+              if not (v7 * v7 + v8 * v8 < 16) then
+                continue
+              end
+            end
+          else
+            return
+          end
+        end
+        Atlas.Movement.DeployGlider(ctx)
+        return true
+      end
+    else
+      return
+    end
+  end
+  Atlas.Movement.SpecialActions.Night = function(ctx, p2)
+    local v2, v4, now
+    task.wait(0.25)
+    Atlas.Movement.JumpHelper()
+    now = os.clock()
+    while true do
+      if os.clock() - now < 1 then
+        if Atlas.Player.Humanoid.Health ~= 0 then
+          if ctx and ctx.cancelled then
+            return
+          else
+            v2 = p2.X - Atlas.Player.HRP.Position.X
+            v4 = p2.Z - Atlas.Player.HRP.Position.Z
+            if not (v2 * v2 + v4 * v4 < 16) then
+              Atlas.Player.Humanoid:Move(Vector3.new(v2, 0, v4).Unit, false)
+              Atlas.Services.RunService.PreRender:Wait()
+              continue
+            end
+          end
+        else
+          return
+        end
+      end
+      Atlas.Movement.DeployGlider(ctx)
+      return true
+    end
+  end
+  Atlas.Movement.SpecialActions.BluePortal = function(p1)
+    return Atlas.Movement.MoveStep(p1, "Blue Portal")
+  end
+  Atlas.Movement.SpecialActions.RedPortal = function(p1)
+    return Atlas.Movement.MoveStep(p1, "Red Portal")
+  end
+  Atlas.Movement.SpecialActions.BlueCannon = function(p1)
+    return Atlas.Movement.MoveStep(p1, "Blue Cannon")
+  end
+  Atlas.Movement.SpecialActions.YellowCannon = function(p1)
+    return Atlas.Movement.MoveStep(p1, "Yellow Cannon")
+  end
+  Atlas.Movement.SpecialActions.Slingshot = function(p1)
+    return Atlas.Movement.MoveStep(p1, "Slingshot")
+  end
+  Atlas.Movement.SpecialActions.KingBeetle = function(p1, p2)
+    local v18
+    if workspace.Decorations.Misc:FindFirstChild("Blue Flower 5") then
+      if Atlas.Movement.MoveInField(nil, p1, Vector3.new(227, 4, 120), 2) then
+        return
+      else
+        task.wait(0.35)
+        Atlas.Movement.JumpHelper()
+        if Atlas.Movement.MoveInField(nil, p1, Vector3.new(219, 18, 132), 2) then
+          return
+        elseif Atlas.Movement.MoveInField(nil, p1, Vector3.new(219, 4, 150), 2) then
+          return
+        else
+          return
+        end
+      end
+    elseif Atlas.Movement.MoveInField(v18, p1, Vector3.new(219, 4, 125), 2) then
+      return
+    else
+      task.wait(0.35)
+      Atlas.Movement.JumpHelper()
+      if Atlas.Movement.MoveInField(nil, p1, Vector3.new(219, 4, 150), 2) then
+        return
+      else
+        return
+      end
+    end
+  end
+  Atlas.Movement.SpecialActions.Drop = function(p1)
+    task.wait(0.5)
+    Atlas.Movement.DeployGlider(p1)
+    return true
+  end
+  Atlas.Movement.SpecialActions.Wait = function(ctx, p2)
+    local v3, v5, now, v9
+    task.wait(0.2)
+    now = os.clock()
+    while os.clock() - now < 0.2 do
+      if Atlas.Player.Humanoid.Health ~= 0 then
+        if ctx and ctx.cancelled then
+          return
+        else
+          v3 = p2.X - Atlas.Player.HRP.Position.X
+          v5 = p2.Z - Atlas.Player.HRP.Position.Z
+          if v3 * v3 + v5 * v5 < 16 then
+            break
+          else
+            Atlas.Player.Humanoid:Move(Vector3.new(v3, 0, v5).Unit, false)
+            Atlas.Services.RunService.PreRender:Wait()
+          end
+        end
+      else
+        return
+      end
+    end
+    now = os.clock()
+    v9 = p2 + Vector3.new(0, 0, 2)
+    while true do
+      if os.clock() - now < 0.2 then
+        if Atlas.Player.Humanoid.Health ~= 0 then
+          if ctx and ctx.cancelled then
+            return
+          else
+            v3 = v9.X - Atlas.Player.HRP.Position.X
+            v5 = v9.Z - Atlas.Player.HRP.Position.Z
+            if v3 * v3 + v5 * v5 < 16 then
+              return true
+            else
+              Atlas.Player.Humanoid:Move(Vector3.new(v3, 0, v5).Unit, false)
+              Atlas.Services.RunService.PreRender:Wait()
+            end
+          end
+        else
+          return
+        end
+      else
+        return true
+      end
+    end
+  end
+  Atlas.Movement.SpecialActions.Cannon = function(ctx, p2, p3)
+    local v2, v4, now
+    if Atlas.Movement.MoveStep(ctx, "Red Cannon") then
+      task.wait(p3[1])
+      Atlas.Player.Humanoid.Jump = true
+      Atlas.Player.Humanoid.Jump = false
+      Atlas.Player.Humanoid.Jump = true
+      Atlas.Player.Humanoid.Jump = false
+      now = os.clock()
+      while true do
+        if os.clock() - now < p3[2] then
+          if Atlas.Player.Humanoid.Health ~= 0 then
+            if ctx and ctx.cancelled then
+              return
+            else
+              v2 = p2.X - Atlas.Player.HRP.Position.X
+              v4 = p2.Z - Atlas.Player.HRP.Position.Z
+              if not (v2 * v2 + v4 * v4 < 16) then
+                Atlas.Player.Humanoid:Move(Vector3.new(v2, 0, v4).Unit, false)
+                Atlas.Services.RunService.PreRender:Wait()
+                continue
+              end
+            end
+          else
+            return
+          end
+        end
+        Atlas.Player.Humanoid.Jump = true
+        Atlas.Movement.DeployGlider(ctx)
+        return true
+      end
+    else
+      return
+    end
+  end
+  Atlas.Movement.SpecialActions.Glider = function(ctx)
+    local now
+    now = os.clock()
+    while true do
+      if os.clock() - now < 1 then
+        if Atlas.Player.Humanoid.Health ~= 0 then
+          if ctx and ctx.cancelled then
+            return
+          elseif Atlas.Player.Character:FindFirstChild("Glider") then
+            return true
+          else
+            Atlas.Player.Humanoid.Jump = true
+            Atlas.Services.RunService.Heartbeat:Wait()
+            Atlas.Player.Humanoid.Jump = false
+            Atlas.Services.RunService.Heartbeat:Wait()
+          end
+        else
+          return
+        end
+      else
+        return
+      end
+    end
+  end
+  Atlas.Movement.SpecialActions.DiamondGlider = function(ctx, p2)
+    local v3, v5, now
+    task.wait(0.3)
+    if Atlas.Movement.SpecialActions.Glider(ctx) then
+      now = os.clock()
+      while true do
+        if os.clock() - now < 2.6 then
+          if Atlas.Player.Humanoid.Health ~= 0 then
+            if ctx and ctx.cancelled then
+              return
+            else
+              v3 = p2.X - Atlas.Player.HRP.Position.X
+              v5 = p2.Z - Atlas.Player.HRP.Position.Z
+              if not (v3 * v3 + v5 * v5 < 16) then
+                Atlas.Player.Humanoid:Move(Vector3.new(v3, 0, v5).Unit, false)
+                Atlas.Services.RunService.PreRender:Wait()
+                continue
+              end
+            end
+          else
+            return
+          end
+        end
+        Atlas.Player.Humanoid.Jump = true
+        Atlas.Player.Humanoid.Jump = false
+        Atlas.Movement.DeployGlider(ctx)
+        return true
+      end
+    else
+      return
+    end
+  end
+  Atlas.Movement.SpecialActions.Diamond = function(ctx, p2)
+    local v2, v4, now
+    task.wait(0.3)
+    if Atlas.Movement.SpecialActions.Glider(ctx) then
+      now = os.clock()
+      while true do
+        if os.clock() - now < 0.8 then
+          if Atlas.Player.Humanoid.Health ~= 0 then
+            if ctx and ctx.cancelled then
+              return
+            else
+              v2 = p2.X - Atlas.Player.HRP.Position.X
+              v4 = p2.Z - Atlas.Player.HRP.Position.Z
+              if not (v2 * v2 + v4 * v4 < 16) then
+                Atlas.Player.Humanoid:Move(Vector3.new(v2, 0, v4).Unit, false)
+                Atlas.Services.RunService.PreRender:Wait()
+                continue
+              end
+            end
+          else
+            return
+          end
+        end
+        Atlas.Player.Humanoid.Jump = true
+        Atlas.Player.Humanoid.Jump = false
+        Atlas.Movement.DeployGlider(ctx)
+        return true
+      end
+    else
+      return
+    end
+  end
+  Atlas.Movement.SpecialActions.Diamond1 = function(p1, p2)
+    local v9
+    if Atlas.Movement.ShiftLockHelper(true, p1) then
+      return
+    else
+      v9 = workspace.CurrentCamera
+      v9.CFrame = CFrame.fromMatrix(v9.CFrame.Position, Vector3.new(1, 0, 0), Vector3.new(0, 1, -0.5))
+      task.wait(0.2)
+      if Atlas.Movement.ShiftLockHelper(false, p1) then
+        return
+      else
+        return Atlas.Movement.SpecialActions.Diamond(p1, p2)
+      end
+    end
+  end
+  Atlas.Movement.SpecialActions.Diamond2 = function(p1, p2)
+    local v6
+    if Atlas.Movement.MoveInField(nil, p1, Vector3.new(-340, 132, -378), 5) then
+      return
+    elseif Atlas.Movement.ShiftLockHelper(true, p1) then
+      return
+    else
+      v6 = workspace.CurrentCamera
+      v6.CFrame = CFrame.fromMatrix(v6.CFrame.Position, Vector3.new(1, 0, 0), Vector3.new(0, -1, -0.5))
+      task.wait(0.2)
+      if Atlas.Movement.ShiftLockHelper(false, p1) then
+        return
+      else
+        return Atlas.Movement.SpecialActions.Diamond(p1, p2)
+      end
+    end
+  end
+  Atlas.Movement.SpecialActions.Diamond3 = function(p1, p2)
+    local v8
+    if Atlas.Movement.ShiftLockHelper(true, p1) then
+      return
+    else
+      v8 = workspace.CurrentCamera
+      v8.CFrame = CFrame.fromMatrix(v8.CFrame.Position, Vector3.new(1, 0, 0), Vector3.new(0, -1, -0.5))
+      task.wait(0.2)
+      if Atlas.Movement.ShiftLockHelper(false, p1) then
+        return
+      else
+        return Atlas.Movement.SpecialActions.Diamond(p1, p2)
+      end
+    end
+  end
+  Atlas.Movement.SpecialActions.MultiJump = function(ctx, p2)
+    local v2, v4, now
+    now = os.clock()
+    while true do
+      if Atlas.Player.Humanoid.Health ~= 0 then
+        if ctx and ctx.cancelled then
+          return
+        elseif 2 < os.clock() - now then
+          return
+        else
+          v2 = p2.X - Atlas.Player.HRP.Position.X
+          v4 = p2.Z - Atlas.Player.HRP.Position.Z
+          if v2 * v2 + v4 * v4 < 16 then
+            return true
+          else
+            if 2 < math.abs(Atlas.Player.HRP.Position.Y - p2.Y) then
+              Atlas.Movement.JumpHelper()
+            end
+            Atlas.Player.Humanoid:Move(Vector3.new(v2, 0, v4).Unit, false)
+            Atlas.Services.RunService.PreRender:Wait()
+          end
+        end
+      else
+        return
+      end
+    end
+  end
+  Atlas.Movement.SpecialActions.CoconutJump = function(ctx, p2)
+    local v4, v6, now, v8
+    now = os.clock()
+    v8 = p2 + Vector3.new(0, 0, 10)
+    while true do
+      if Atlas.Player.Humanoid.Health ~= 0 then
+        if ctx and ctx.cancelled then
+          return
+        elseif 2 < os.clock() - now then
+          return
+        else
+          v6 = v8.X - Atlas.Player.HRP.Position.X
+          v4 = v8.Z - Atlas.Player.HRP.Position.Z
+          if Atlas.Player.Humanoid:GetState() ~= Enum.HumanoidStateType.Landed or not (math.abs(Atlas.Player.HRP.Position.Y - v8.Y) < 2) then
+            Atlas.Movement.JumpHelper()
+            Atlas.Player.Humanoid:Move(Vector3.new(v6, 0, v4).Unit, false)
+            Atlas.Services.RunService.PreRender:Wait()
+          else
+            return true
+          end
+        end
+      else
+        return
+      end
+    end
+  end
+  return
+end

@@ -1,0 +1,4114 @@
+-- ============================================================================
+-- Atlas BSS :: features/world_trackers.lua
+-- Live workspace & RemoteEvent trackers (tokens, bubbles, flames, precise marks, balloons, clouds, blooms, stars, stickers)
+-- Source: Atlas BSS (exact decompiled logic from Stage 3 IR, zero invented code)
+-- ============================================================================
+
+return function(Atlas)
+  local _R, _uv, _RT = Atlas._R, Atlas._uv, Atlas.Runtime
+  local _openUpv, _closeUpv, _newCell, _prepGenIter = _RT._openUpv, _RT._closeUpv, _RT._newCell, _RT._prepGenIter
+  local hookfunction = _RT.hookFunction
+  local newcclosure = _RT.newCClosure
+  local function isfunctionhooked(fn) return _RT.isFunctionHooked(Atlas, fn) end
+  local getupvalue = _RT.getUpvalue
+
+  local v6, v8, v11, v12, v13, v14, v15, v16, v143, v144, v145, v149
+  local function getConnFn(signal)
+    local ok, conns = pcall(getconnections, signal)
+    if ok and type(conns) == "table" and conns[1] and type(conns[1].Function) == "function" then
+      return conns[1].Function
+    end
+    return nil
+  end
+  Atlas.Features.AmuletUtils = {
+    Modifier = function(p1, p2)
+      if string.find(p1, "+Passive:") then
+        return "+Passive:"
+      elseif string.find(p1, "-%d*%%") then
+        return "-%"
+      elseif string.find(p1, "%%") then
+        return "+%"
+      elseif p2 ~= "Add" then
+        if string.find(p1, "+") then
+          return "+"
+        else
+          return "x"
+        end
+      else
+        return "+"
+      end
+    end,
+  }
+  Atlas.Features.AmuletUtils.ShouldReplace = (function(_c1_1)
+    return function(p1, p2, p3)
+      local v1, v, v3, k, v2, v6, v8, i, item, v11, v13, v14
+      local k2, v4, k3, v5, v30, k4, v7, i2, item2
+      v1, v, v3 = pairs(p1)
+      i = nil
+      for v1, v in v1, v, v3 do
+        if v1 ~= "Type" then
+          for k, v2 in pairs(v) do
+            v8 = k ~= "Amount"
+            if v8 and v2[1] then
+              i = true
+            else
+              continue
+            end
+            break
+          end
+        end
+      end
+      if i then
+        v2 = {}
+        v13 = Atlas.Modules.AmuletTypes[p2]
+        if p3 then
+          for i, item in ipairs(p3[1].Mods) do
+            v1 = Atlas.ClientStatCache(Atlas.Modules.StatModifiers.Description, item)
+            table.insert(v2, v1)
+          end
+        else
+          for p3 in string.gmatch(Atlas.Player.LocalPlayer.PlayerGui.ScreenGui.RewardsPopUp.AmuletFrame.InfoNew.Text, "[^\r\n]+") do
+            table.insert(v2, p3)
+          end
+        end
+        for k2, v4 in pairs(p1) do
+          if k2 ~= "Type" then
+            v6 = v13.Mods
+            v1 = table.pack(string.sub(k2, 2))
+            i = v6[tonumber(table.unpack(v1, 1, v1.n))]
+            if i then
+              i = i.Select
+              if not i then
+                i = 1
+              end
+            else
+              i = 1
+            end
+            if type(i) == "function" then
+              i = 2
+            end
+            k3, v5, v30 = pairs(v4)
+            v1 = 0
+            item = 0
+            for k3, v5 in k3, v5, v30 do
+              if k3 ~= "Amount" then
+                if v5[1] then
+                  v1 = v1 + 1
+                  if v5[2] then
+                    item = item + 1
+                  end
+                end
+              end
+            end
+            if i < item then
+              Atlas.UI.Notify("Auto " .. p2, "Required mods exceed pool amount")
+              return "disable"
+            elseif 0 < v1 then
+              if not (i < v1) then
+                i = v1
+              end
+              k3, v5, v30 = pairs(v4)
+              v11 = 0
+              v14 = 0
+              for k4, v7 in k3, v5, v30 do
+                if k4 ~= "Amount" then
+                  if v7[1] then
+                    for i2, item2 in ipairs(v2) do
+                      if string.match(item2, "%s(.+)") ~= string.match(k4, "%s(.+)") or _c1_1.Modifier(item2) ~= _c1_1.Modifier(k4) then
+                        continue
+                      else
+                        v = string.match(string.gsub(item2, ",", ""), "([x+%-]?%d+%.?%d*)(%%?) (.+)")
+                        if v then
+                          v1 = table.pack(string.sub(v, 2))
+                          v1 = tonumber(table.unpack(v1, 1, v1.n))
+                          if not v1 then
+                            v1 = tonumber(v)
+                          end
+                          if v7[2] then
+                            v11 = v11 + 1
+                          end
+                          if v7[3] <= v1 then
+                            v14 = v14 + 1
+                          else
+                            continue
+                          end
+                        elseif string.match(item2, "%+Passive: (.+)") then
+                          v14 = v14 + 1
+                        else
+                          continue
+                        end
+                      end
+                      break
+                    end
+                    if v14 ~= i or v11 ~= item then
+                      continue
+                    end
+                  else
+                    continue
+                  end
+                else
+                  continue
+                end
+                break
+              end
+              if v14 ~= i then
+                return
+              elseif v11 ~= item then
+                return
+              end
+            end
+          end
+        end
+        return true
+      else
+        Atlas.UI.Console.status(true)
+        Atlas.UI.Notify("Auto " .. p2, "No mods configured")
+        return "disable"
+      end
+    end
+  end)(Atlas.Features.AmuletUtils)
+  _R[111] = function(p1)
+    local v1
+    Atlas.ThreadManager:Cancel("discard")
+    if p1 then
+      if Atlas.Config.toys.stickers2 then
+        v1 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, "Stickers")
+        p1 = function()
+          local i, item, i2, item2, v13
+          i2 = {}
+          item = i2
+          item[1] = "Book"
+          item[2] = "Inbox"
+          for i, item in ipairs(i2) do
+            for i2, item2 in ipairs(v1[item]) do
+              if Atlas.Config then
+                v13 = Atlas.ClientStatCache(item2.GetTypeName, item2)
+                if v13 and not string.find(v13, "Star Sign", 1, true) and not string.find(v13, "Cub Skin", 1, true) and not string.find(v13, "Hive Skin", 1, true) and Atlas.Config.toys.stickers2[v13] then
+                  Atlas.UI.Console.log("Discarding", v13)
+                  Atlas.Events.StickerDiscard:FireServer(item2)
+                  task.wait(0.25)
+                end
+              else
+                return
+              end
+            end
+          end
+          return
+        end
+        Atlas.ThreadManager:Add("discard", p1)
+        return
+      else
+        return
+      end
+    else
+      return
+    end
+  end
+  Atlas.Features.IsMonsterReady = function(p1)
+    local v2, v20
+    v2 = Atlas.ClientStatCache(Atlas.GameModules.ClientMonsterTools.GetSpawnerCooldown, p1)
+    if v2 then
+      v20 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, { "MonsterTimes", p1 })
+      if v20 then
+        if v2 < os.time() - v20 then
+          return true
+        else
+          return
+        end
+      else
+        return true
+      end
+    else
+      return
+    end
+  end
+  Atlas.Features.MemoryMatch = {
+    blacklist = {},
+    map = {
+      Basic = "Memory Match",
+      BadgeGuild = "Mega Memory Match",
+      Night = "Night Memory Match",
+      ["35Zone"] = "Extreme Memory Match",
+      Winter = "Winter Memory Match",
+    },
+    Get = function(p1, p2, p3, p4, p5)
+      local v1, v2, k, v, v5, v7, v8, v12, v13, textCount, v35
+      local _forStack = {}
+      local _pc = 18
+      while _pc do
+        if _pc <= 83 then
+          if _pc <= 65 then
+            if _pc <= 53 then
+              if _pc <= 51 then
+                if _pc <= 18 then
+                  k, v, v5 = ipairs(p1)
+                  v12 = 0
+                  v7 = nil
+                  table.insert(_forStack, _prepGenIter(k, v, v5))
+                  _pc = 124
+                else
+                  v1 = p4 == textCount
+                  _pc = 128
+                end
+              else
+                v2 = {}
+                v35 = v2
+                v35[1] = v
+                v35[2] = k
+                return v12, v7, v2
+              end
+            else
+              if _pc <= 59 then
+                v7 = {}
+                v35 = v7
+                v35[1] = v
+                v35[2] = k
+                _pc = 124
+              else
+                v1 = p3 == v8
+                _pc = 129
+              end
+            end
+          else
+            if _pc <= 77 then
+              if _pc <= 71 then
+                if _pc <= 67 then
+                  if v13.ObjBorder.Visible then
+                    _pc = 77
+                  else
+                    _pc = 124
+                  end
+                else
+                  v1 = not p5
+                  if p5 then
+                    _pc = 67
+                  else
+                    _pc = 79
+                  end
+                end
+              else
+                v12 = v12 + 1
+                if v7 then
+                  _pc = 53
+                else
+                  _pc = 59
+                end
+              end
+            else
+              if _pc <= 79 then
+                if v1 then
+                  _pc = 77
+                else
+                  _pc = 124
+                end
+              else
+                v13 = v.StageGrow.StagePop.StageFlip.ObjCard.ObjContent.GuiTile.StageGrow.StagePop.StageFlip.ObjCard
+                textCount = v13.ObjContent.ObjImage:FindFirstChild("TextCount")
+                if textCount then
+                  _pc = 112
+                else
+                  _pc = 119
+                end
+              end
+            end
+          end
+        else
+          if _pc <= 124 then
+            if _pc <= 119 then
+              if _pc <= 112 then
+                if _pc <= 95 then
+                  v8 = string.match(v13.ObjContent.ObjImage.Image, "%d+")
+                  v1 = p3 ~= "3690982763"
+                  if v1 then
+                    _pc = 65
+                  else
+                    _pc = 124
+                  end
+                else
+                  v8 = string.gsub(v13.ObjContent.ObjImage.TextCount.Text, "x", "")
+                  textCount = tonumber(v8)
+                  _pc = 127
+                end
+              else
+                textCount = 1
+                _pc = 95
+              end
+            else
+              if _pc <= 122 then
+                return v12, v7, v2
+              else
+                v2 = nil
+                _pc = 125
+              end
+            end
+          else
+            if _pc <= 127 then
+              if _pc <= 126 then
+                if _pc <= 125 then
+                  local _lf = _forStack[#_forStack]
+                  local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
+                  if _gv0 ~= nil then
+                    _lf.ctrl = _gv0
+                    k = _gv0
+                    v = _gv1
+                    _pc = 126
+                  else
+                    _pc = 122
+                  end
+                else
+                  if p2[k] then
+                    _pc = 124
+                  else
+                    _pc = 83
+                  end
+                end
+              else
+                if textCount then
+                  _pc = 95
+                else
+                  _pc = 119
+                end
+              end
+            else
+              if _pc <= 128 then
+                if v1 then
+                  _pc = 71
+                else
+                  _pc = 124
+                end
+              else
+                if v1 then
+                  _pc = 51
+                else
+                  _pc = 124
+                end
+              end
+            end
+          end
+        end
+      end
+    end,
+    Do = function(p1, ctx, p3, p4, p5)
+      local i, item, v4, k, v6, v7, textCount, v15, now, now2, v19, v20
+      local v22, v24, v25, v26, v30, v31, v33
+      v30 = p3.ChancesFrame.CountLabel
+      v22 = {}
+      for i, item in ipairs(p4) do
+        v7 = item.StageGrow.StagePop.StageFlip.ObjCard.ObjContent.GuiTile.StageGrow.StagePop.StageFlip.ObjCard
+        textCount = v7.ObjContent.ObjImage:FindFirstChild("TextCount")
+        if textCount then
+          v15 = string.gsub(v7.ObjContent.ObjImage.TextCount.Text, "x", "")
+          textCount = tonumber(v15)
+          if not textCount then
+            textCount = 1
+          end
+        else
+          textCount = 1
+        end
+        k = string.match(v7.ObjContent.ObjImage.Image, "%d+")
+        if k ~= "3690982763" then
+          v15, now, now2 = p1.Get(p4, v22, k, textCount, true)
+          if v15 == 2 then
+            v22[now[2]] = true
+            v22[now2[2]] = true
+          end
+        end
+      end
+      v6 = os.clock()
+      i = debug.getupvalue(Atlas.Modules.MemoryMatchManager, 2)
+      if i then
+        while not (ctx.cancelled or i.Grid.InputActive or not (os.clock() - v6 < 4)) do
+          Atlas.Services.RunService.Heartbeat:Wait()
+        end
+        v20 = 0
+        if ctx.cancelled then
+          return true
+        else
+          while true do
+            if not (ctx.cancelled or not (v20 < 20)) then
+              if v30.Text ~= "0" then
+                if 0 < #p4 then
+                  v20 = v20 + 1
+                  v31 = {}
+                  k, v6, v7 = ipairs(p4)
+                  v19 = nil
+                  v33 = nil
+                  for k, v6 in k, v6, v7 do
+                    if not v22[k] then
+                      v24 = v6.StageGrow.StagePop.StageFlip.ObjCard.ObjContent.GuiTile.StageGrow.StagePop.StageFlip.ObjCard
+                      textCount = v24.ObjContent.ObjImage:FindFirstChild("TextCount")
+                      if textCount then
+                        v15 = string.gsub(v24.ObjContent.ObjImage.TextCount.Text, "x", "")
+                        textCount = tonumber(v15)
+                        if not textCount then
+                          textCount = 1
+                        end
+                      else
+                        textCount = 1
+                      end
+                      v15 = string.match(v24.ObjContent.ObjImage.Image, "%d+")
+                      if v15 ~= "3690982763" then
+                        v24, v25, v26 = p1.Get(p4, v22, v15, textCount, false)
+                        item = v30.Text ~= "1"
+                        if item and v24 == 1 then
+                          v31[v6] = true
+                        elseif p1.blacklist[v15] then
+                          v31[v6] = true
+                        elseif v24 == 2 then
+                          v19 = v25
+                          v33 = v26
+                        end
+                      end
+                    end
+                  end
+                  if v19 and v33 then
+                    item = v19[1].StageGrow.StagePop.StageFlip.ObjCard.ObjContent.GuiTile.StageGrow.StagePop.StageFlip.ObjCard
+                    now = v33[1].StageGrow.StagePop.StageFlip.ObjCard.ObjContent.GuiTile.StageGrow.StagePop.StageFlip.ObjCard
+                    now2 = os.clock()
+                    if not item.ObjBorder.Visible then
+                      Atlas.ClientStatCache(Atlas.Modules.MemoryMatch, i, Atlas.ClientStatCache(i.Grid.GetTileAtIndex, i.Grid, v19[2]))
+                      while true do
+                        item = ctx.cancelled
+                        v4 = not item
+                        if item then
+                          if v4 then
+                            v4 = not i.Finished
+                            if v4 and os.clock() - now2 < 2 then
+                              Atlas.Services.RunService.Heartbeat:Wait()
+                              continue
+                            end
+                          end
+                        else
+                          v4 = not i.Grid.InputActive
+                          if v4 then
+                            v4 = not i.Finished
+                            if v4 and os.clock() - now2 < 2 then
+                              Atlas.Services.RunService.Heartbeat:Wait()
+                              continue
+                            end
+                          end
+                        end
+                        break
+                      end
+                      if ctx.cancelled then
+                        return true
+                      else
+                        task.wait(0.15)
+                      end
+                    end
+                    if not now.ObjBorder.Visible then
+                      Atlas.ClientStatCache(Atlas.Modules.MemoryMatch, i, Atlas.ClientStatCache(i.Grid.GetTileAtIndex, i.Grid, v33[2]))
+                      while true do
+                        item = ctx.cancelled
+                        v4 = not item
+                        if item then
+                          if v4 then
+                            v4 = not i.Finished
+                            if v4 and os.clock() - now2 < 2 then
+                              Atlas.Services.RunService.Heartbeat:Wait()
+                              continue
+                            end
+                          end
+                        else
+                          v4 = not i.Grid.InputActive
+                          if v4 then
+                            v4 = not i.Finished
+                            if v4 and os.clock() - now2 < 2 then
+                              Atlas.Services.RunService.Heartbeat:Wait()
+                              continue
+                            end
+                          end
+                        end
+                        break
+                      end
+                      if ctx.cancelled then
+                        return true
+                      else
+                        task.wait(0.15)
+                      end
+                    end
+                    v22[v19[2]] = true
+                    v22[v33[2]] = true
+                    continue
+                  else
+                    v6 = math.random(#p4)
+                    k = p4[v6]
+                    while true do
+                      item = v31[k]
+                      if item or v22[v6] then
+                        v6 = math.random(#p4)
+                        k = p4[v6]
+                        continue
+                      end
+                      break
+                    end
+                    now = os.clock()
+                    Atlas.ClientStatCache(Atlas.Modules.MemoryMatch, i, Atlas.ClientStatCache(i.Grid.GetTileAtIndex, i.Grid, v6))
+                    while true do
+                      item = ctx.cancelled
+                      v4 = not item
+                      if item then
+                        if v4 then
+                          v4 = not i.Finished
+                          if v4 and os.clock() - now < 2 then
+                            Atlas.Services.RunService.Heartbeat:Wait()
+                            continue
+                          end
+                        end
+                      else
+                        v4 = not i.Grid.InputActive
+                        if v4 then
+                          v4 = not i.Finished
+                          if v4 and os.clock() - now < 2 then
+                            Atlas.Services.RunService.Heartbeat:Wait()
+                            continue
+                          end
+                        end
+                      end
+                      break
+                    end
+                    if ctx.cancelled then
+                      return true
+                    else
+                      task.wait(0.15)
+                      continue
+                    end
+                  end
+                end
+              else
+                return
+              end
+            end
+            return
+          end
+        end
+      else
+        Atlas.UI.Console.error("Active memory match game is nil")
+        return
+      end
+    end,
+  }
+  Atlas.State.Trackers = {
+    tokensmap = {},
+    field = {},
+    rare = {},
+    precise = {},
+    precisegroup = {},
+    collected = {},
+    mark = {},
+    precisemark = {},
+    balloon = {},
+    bloom = {},
+    bubble = {},
+    cloud = {},
+    shower = {},
+    sprout = {},
+    flame = {},
+    fuzzbomb = {},
+    guiding = {},
+    crabcoconut = {},
+    combococonut = {},
+    coconut = {},
+    dupedtokens = {},
+    dupedsmiley = {},
+    dupedbear = {},
+    puffshroom = {},
+    puffshroomspore = {},
+    leaves = {},
+    antfire = {},
+    avoid = {},
+    cogsaw = {},
+    rbcmap = {},
+    goldcog = {},
+    cog = {},
+    cogturret = {},
+    mech = {},
+    megamech = {},
+    partycog = {},
+    partycogturret = {},
+    partymech = {},
+    partymegamech = {},
+    mob = {},
+    killtimes = {},
+    cococrab = {},
+    kingbeetle = {},
+    stumpsnail = {},
+    tunnelbear = {},
+    aphid = {},
+    stickbug = {},
+    snowbear = {},
+    windymob = {},
+    commando = {},
+    vicious = {},
+    viciousgifted = {},
+  }
+  Atlas.State.WorldObjects = {
+    autofarm = {
+      ["11804999942"] = true,
+      ["2319083910"] = true,
+      ["1674871631"] = true,
+      ["5877939956"] = true,
+      ["2000457501"] = true,
+      ["1104415222"] = true,
+      ["1472425802"] = true,
+      ["1472580249"] = true,
+      ["1472532912"] = true,
+      ["2032949183"] = true,
+      ["1472491940"] = true,
+      ["1489734171"] = true,
+      ["1837410537"] = true,
+      ["2652364563"] = true,
+      ["2652424740"] = true,
+      ["6077288982"] = true,
+    },
+    duped = { ["2000457501"] = true, ["1104415222"] = true, ["6077288982"] = true },
+  }
+  _R[7] = {
+    ["1471848094"] = true,
+    ["1471849394"] = true,
+    ["1471850677"] = true,
+    ["4520739302"] = true,
+    ["1987253833"] = true,
+    ["1987257040"] = true,
+    ["1987255318"] = true,
+    ["6134473023"] = true,
+    ["8277780065"] = true,
+    ["8277781666"] = true,
+    ["8277783113"] = true,
+    ["8310376128"] = true,
+    ["2319943273"] = true,
+    ["2495935291"] = true,
+    ["2495936060"] = true,
+    ["4483267595"] = true,
+    ["4483236276"] = true,
+    ["3030569073"] = true,
+    ["2028603146"] = true,
+    ["2545746569"] = true,
+    ["2529092020"] = true,
+    ["2504978518"] = true,
+    ["2584584968"] = true,
+    ["2542899798"] = true,
+    ["8054996680"] = true,
+    ["3027672238"] = true,
+    ["6299503651"] = true,
+    ["2306224708"] = true,
+    ["1674871631"] = true,
+  }
+  Atlas.State.WorldObjects.sprout = _R[7]
+  Atlas.State.WorldObjects.rares = { ["8310376128"] = true }
+  Atlas.State.WorldObjects.dupedmap = {
+    ["rbxassetid://1472425802"] = "dupedbear",
+    ["rbxassetid://1472580249"] = "dupedbear",
+    ["rbxassetid://1472532912"] = "dupedbear",
+    ["rbxassetid://2032949183"] = "dupedbear",
+    ["rbxassetid://1472491940"] = "dupedbear",
+    ["rbxassetid://1489734171"] = "dupedbear",
+    ["rbxassetid://1837410537"] = "dupedbear",
+    ["rbxassetid://5877939956"] = "dupedsmiley",
+  }
+  Atlas.State.WorldObjects.morphs = {
+    "Brown Bear Morph",
+    "Black Bear Morph",
+    "Polar Bear Morph",
+    "Panda Bear Morph",
+    "Gummy Bear Morph",
+    "Mother Bear Morph",
+    "Science Bear Morph",
+  }
+  v143 = function()
+    local k, v, v4, k2, v2, v7, k3, v3, k4, v5, k5, v6
+    local k6, v8, k7, v9, k8, k9, v10, k10, v11, k11, v12, v39
+    local now
+    while Atlas.State.Trackers do
+      now = os.clock()
+      k, v, v4 = pairs(Atlas.State.Trackers.flame)
+      v39 = nil
+      for k, v in k, v, v4 do
+        if v.End <= now then
+          Atlas.State.Trackers.flame[k] = nil
+        elseif v.End - 1 <= now then
+          v.Active = false
+          v7 = v.End - now
+          if v39 then
+            v39 = math.min(v39, v7)
+            if not v39 then
+              v39 = v7
+            end
+          else
+            v39 = v7
+          end
+        else
+          v7 = v.End - now - 1
+          if v39 then
+            v39 = math.min(v39, v7)
+            if not v39 then
+              v39 = v7
+            end
+          else
+            v39 = v7
+          end
+        end
+      end
+      for k2, v2 in pairs(Atlas.State.Trackers.tokensmap) do
+        k = v2[5]
+        if k <= now then
+          v4 = v2[2]
+          k3 = v2[3]
+          v3 = v2[4]
+          v = Atlas.State.Trackers.field[v2[1]]
+          Atlas.State.Trackers.tokensmap[k2] = nil
+          if v4 then
+            v[v4][k2] = nil
+            if k3 then
+              v[k3][k2] = nil
+              if v3 then
+                Atlas.State.Trackers[v3][k2] = nil
+              end
+            elseif v3 then
+              Atlas.State.Trackers[v3][k2] = nil
+            end
+          elseif k3 then
+            v[k3][k2] = nil
+            if v3 then
+              Atlas.State.Trackers[v3][k2] = nil
+            end
+          elseif v3 then
+            Atlas.State.Trackers[v3][k2] = nil
+          end
+        else
+          v4 = k - now
+          if v39 then
+            v39 = math.min(v39, v4)
+            if not v39 then
+              v39 = v4
+            end
+          else
+            v39 = v4
+          end
+        end
+      end
+      for k3, v3 in pairs(Atlas.State.Trackers.precise) do
+        if v3.End <= now then
+          Atlas.State.Trackers.precise[k3] = nil
+          Atlas.State.Trackers.precisegroup[k3] = nil
+          Atlas.State.Trackers.collected[k3] = nil
+        else
+          v4 = v3.End - now
+          if v39 then
+            v39 = math.min(v39, v4)
+            if not v39 then
+              v39 = v4
+            end
+          else
+            v39 = v4
+          end
+        end
+      end
+      for k4, v5 in pairs(Atlas.State.Trackers.shower) do
+        if v5.End <= now then
+          Atlas.State.Trackers.shower[k4] = nil
+        else
+          v4 = v5.End - now
+          if v39 then
+            v39 = math.min(v39, v4)
+            if not v39 then
+              v39 = v4
+            end
+          else
+            v39 = v4
+          end
+        end
+      end
+      for k5, v6 in pairs(Atlas.State.Trackers.crabcoconut) do
+        if v6.End <= now then
+          Atlas.State.Trackers.crabcoconut[k5] = nil
+        else
+          v4 = v6.End - now
+          if v39 then
+            v39 = math.min(v39, v4)
+            if not v39 then
+              v39 = v4
+            end
+          else
+            v39 = v4
+          end
+        end
+      end
+      for k6, v8 in pairs(Atlas.State.Trackers.combococonut) do
+        if v8.End <= now then
+          Atlas.State.Trackers.combococonut[k6] = nil
+        else
+          v4 = v8.End - now
+          if v39 then
+            v39 = math.min(v39, v4)
+            if not v39 then
+              v39 = v4
+            end
+          else
+            v39 = v4
+          end
+        end
+      end
+      for k7, v9 in pairs(Atlas.State.Trackers.coconut) do
+        if v9.End <= now then
+          Atlas.State.Trackers.coconut[k7] = nil
+        else
+          v4 = v9.End - now
+          if v39 then
+            v39 = math.min(v39, v4)
+            if not v39 then
+              v39 = v4
+            end
+          else
+            v39 = v4
+          end
+        end
+      end
+      for k8 in pairs(Atlas.State.Trackers.cogsaw) do
+        if k8.End <= now then
+          Atlas.State.Trackers.cogsaw[k8] = nil
+        else
+          v4 = k8.End - now
+          if v39 then
+            v39 = math.min(v39, v4)
+            if not v39 then
+              v39 = v4
+            end
+          else
+            v39 = v4
+          end
+        end
+      end
+      for k9, v10 in pairs(Atlas.State.Trackers.puffshroomspore) do
+        if v10.End <= now then
+          Atlas.State.Trackers.puffshroomspore[k9] = nil
+        else
+          v4 = v10.End - now
+          if v39 then
+            v39 = math.min(v39, v4)
+            if not v39 then
+              v39 = v4
+            end
+          else
+            v39 = v4
+          end
+        end
+      end
+      for k10, v11 in pairs(Atlas.State.Trackers.field) do
+        for k11, v12 in pairs(v11.petal) do
+          if v12 <= now then
+            v11.petal[k11] = nil
+          else
+            v4 = v12 - now
+            if v39 then
+              v39 = math.min(v39, v4)
+              if not v39 then
+                v39 = v4
+              end
+            else
+              v39 = v4
+            end
+          end
+        end
+      end
+      k = Atlas.TaskManager.tasks.xflame
+      if k then
+        if k <= now then
+          Atlas.TaskManager.tasks.xflame = nil
+          if v39 then
+            task.wait(math.clamp(v39, 0.05, 1))
+          else
+            task.wait(1)
+          end
+        else
+          v4 = k - now
+          if v39 then
+            v39 = math.min(v39, v4)
+            if v39 then
+              task.wait(math.clamp(v39, 0.05, 1))
+            else
+              v39 = v4
+              if v39 then
+                task.wait(math.clamp(v39, 0.05, 1))
+              else
+                task.wait(1)
+              end
+            end
+          else
+            v39 = v4
+            if v39 then
+              task.wait(math.clamp(v39, 0.05, 1))
+            else
+              task.wait(1)
+            end
+          end
+        end
+      elseif v39 then
+        task.wait(math.clamp(v39, 0.05, 1))
+      else
+        task.wait(1)
+      end
+    end
+    return
+  end
+  Atlas.ThreadManager:Add("items", v143)
+  Atlas.Features.RefreshFieldData = function()
+    local v4, item, i, item2, v9, i2, item3, i3, item4, i4, item5, i5
+    local item6, k, i6, item7, v29, v, v33, v34, v35, v37, v38
+    i6 = workspace.FlowerZones
+    v33 = Atlas.Config.autoquest
+    v34 = Atlas.Config.rbc
+    v35 = {}
+    v37 = {}
+    v38 = {}
+    item3 = {}
+    item = item3
+    item[1] = "Blue Flower Field"
+    item[2] = "Clover Field"
+    item[3] = "Dandelion Field"
+    item[4] = "Sunflower Field"
+    item[5] = "Mushroom Field"
+    for v4, item in ipairs(item3) do
+      Atlas.State.FieldTokens[item] = true
+      if item ~= "Clover Field" then
+        v29 = i6[item]:FindFirstChild("ColorGroup")
+        if v29 then
+          if v29.Value == "Blue" then
+            v35[item] = 0
+          elseif v29 then
+            if v29.Value ~= "Red" then
+              v38[item] = 0
+            else
+              v37[item] = 0
+            end
+          else
+            v38[item] = 0
+          end
+        else
+          v38[item] = 0
+        end
+      end
+    end
+    if 5 <= Atlas.Player.BeeCount then
+      v4 = {}
+      item2 = v4
+      item2[1] = "Bamboo Field"
+      item2[2] = "Spider Field"
+      item2[3] = "Strawberry Field"
+      for i, item2 in ipairs(v4) do
+        Atlas.State.FieldTokens[item2] = true
+        v29 = i6[item2]:FindFirstChild("ColorGroup")
+        if v29 then
+          if v29.Value == "Blue" then
+            v35[item2] = 5
+          elseif v29 then
+            if v29.Value ~= "Red" then
+              v38[item2] = 5
+            else
+              v37[item2] = 5
+            end
+          else
+            v38[item2] = 5
+          end
+        else
+          v38[item2] = 5
+        end
+      end
+    end
+    if 10 <= Atlas.Player.BeeCount then
+      v4 = {}
+      item3 = v4
+      item3[1] = "Pineapple Patch"
+      item3[2] = "Stump Field"
+      for i2, item3 in ipairs(v4) do
+        Atlas.State.FieldTokens[item3] = true
+        v29 = i6[item3]:FindFirstChild("ColorGroup")
+        if v29 then
+          if v29.Value == "Blue" then
+            v35[item3] = 10
+          elseif v29 then
+            if v29.Value ~= "Red" then
+              v38[item3] = 10
+            else
+              v37[item3] = 10
+            end
+          else
+            v38[item3] = 10
+          end
+        else
+          v38[item3] = 10
+        end
+      end
+    end
+    if 15 <= Atlas.Player.BeeCount then
+      v4 = {}
+      item4 = v4
+      item4[1] = "Pine Tree Forest"
+      item4[2] = "Rose Field"
+      item4[3] = "Cactus Field"
+      item4[4] = "Pumpkin Patch"
+      for i3, item4 in ipairs(v4) do
+        Atlas.State.FieldTokens[item4] = true
+        if item4 ~= "Cactus Field" then
+          v29 = i6[item4]:FindFirstChild("ColorGroup")
+          if v29 then
+            if v29.Value == "Blue" then
+              v35[item4] = 15
+            elseif v29 then
+              if v29.Value ~= "Red" then
+                v38[item4] = 15
+              else
+                v37[item4] = 15
+              end
+            else
+              v38[item4] = 15
+            end
+          else
+            v38[item4] = 15
+          end
+        end
+      end
+    end
+    if 25 <= Atlas.Player.BeeCount then
+      v4 = {}
+      item5 = v4
+      item5[1] = "Mountain Top Field"
+      for i4, item5 in ipairs(v4) do
+        Atlas.State.FieldTokens[item5] = true
+      end
+    end
+    if 35 <= Atlas.Player.BeeCount then
+      v4 = {}
+      item6 = v4
+      item6[1] = "Coconut Field"
+      item6[2] = "Pepper Patch"
+      for i5, item6 in ipairs(v4) do
+        Atlas.State.FieldTokens[item6] = true
+        v29 = i6[item6]:FindFirstChild("ColorGroup")
+        if v29 then
+          if v29.Value == "Blue" then
+            v35[item6] = 35
+          elseif v29 then
+            if v29.Value ~= "Red" then
+              v38[item6] = 35
+            else
+              v37[item6] = 35
+            end
+          else
+            v38[item6] = 35
+          end
+        else
+          v38[item6] = 35
+        end
+      end
+    end
+    v4 = Atlas.State.Trackers
+    Atlas.Data.FieldBounds = {}
+    v4.field = {
+      none = {
+        token = {},
+        bufftoken = {},
+        priotoken = {},
+        priotokenloot = {},
+        treattoken = {},
+        tokenlink = {},
+        petal = {},
+      },
+    }
+    for k in pairs(Atlas.State.FieldTokens) do
+      v9 = i6[k]
+      v4 = v9.Size
+      v4 = Vector3.new(v4.X * 0.5 + 5, v4.Y * 0.5 + 100, v4.Z * 0.5 + 5)
+      if k ~= "Clover Field" then
+        if k ~= "Blue Flower Field" then
+          if k ~= "Stump Field" then
+            if k == "Pepper Patch" then
+              v4 = v4 + Vector3.new(0, 0, 10)
+            end
+          else
+            v4 = v4 - Vector3.new(10, 0, 10)
+          end
+        else
+          v4 = v4 - Vector3.new(0, 0, 5)
+        end
+      else
+        v4 = v4 - Vector3.new(5, 0, 0)
+      end
+      table.insert(Atlas.Data.FieldBounds, { name = k, min = v9.Position - v4, max = v9.Position + v4 })
+      Atlas.State.Trackers.field[k] = {
+        token = {},
+        bufftoken = {},
+        priotoken = {},
+        priotokenloot = {},
+        treattoken = {},
+        tokenlink = {},
+        petal = {},
+      }
+    end
+    v4 = {}
+    item7 = v4
+    item7[1] = "blue"
+    item7[2] = "red"
+    item7[3] = "white"
+    for i6, item7 in ipairs(v4) do
+      item = item7 == "blue"
+      if item then
+        item = v35
+        if not item then
+          item = item7 == "red"
+          if item then
+            item = v37
+            if not item then
+              item = v38
+            end
+          else
+            item = v38
+          end
+        end
+      else
+        item = item7 == "red"
+        if item then
+          item = v37
+          if not item then
+            item = v38
+          end
+        else
+          item = v38
+        end
+      end
+      Atlas.State.Trackers[item7 .. "fieldsmap"] = item
+      i = {}
+      for v29, v in pairs(item) do
+        table.insert(i, { name = v29, bees = v })
+      end
+      item = function(p1, p2)
+        return p1.bees > p2.bees
+      end
+      table.sort(i, item)
+      v9 = {}
+      for v4 = #i, 1, -1 do
+        table.insert(v9, i[v4].name)
+      end
+      Atlas.State.Trackers[item7 .. "fields"] = v9
+      v4 = v33["best" .. item7 .. "field"]
+      item = not v4
+      if v4 then
+        if not Atlas.State.FieldTokens[v33["best" .. item7 .. "field"]] then
+          v33["best" .. item7 .. "field"] = i[1].name
+        end
+      elseif item then
+        v33["best" .. item7 .. "field"] = i[1].name
+      end
+      v4 = v34["best" .. item7 .. "field"]
+      item = not v4
+      if v4 then
+        if not Atlas.State.FieldTokens[v34["best" .. item7 .. "field"]] then
+          v34["best" .. item7 .. "field"] = i[1].name
+        end
+      elseif item then
+        v34["best" .. item7 .. "field"] = i[1].name
+      end
+    end
+    return
+  end
+  Atlas.Features.RefreshFieldData()
+  _R[7] = getConnFn(Atlas.Events.ReceiveAlert.OnClientEvent)
+  if _R[7] and not isfunctionhooked(_R[7]) then
+    _R[9] = _R[5]
+    v8 = (function(_u1_1, _c1_2)
+      return function(p1, p2, p3, p4)
+        local i, item, packed
+        if Atlas.Config.misc.anonymous then
+          p1 = string.gsub(string.gsub(string.gsub(string.gsub(p1, Atlas.Player.LocalPlayer.Name .. "'s", "Your"), Atlas.Player.LocalPlayer.DisplayName .. "'s", "Your"), Atlas.Player.LocalPlayer.Name, "You"), Atlas.Player.LocalPlayer.DisplayName, "You")
+          packed = table.pack(Atlas.Services.Players:GetPlayers())
+          for i, item in ipairs(table.unpack(packed, 1, packed.n)) do
+            if item ~= Atlas.Player.LocalPlayer then
+              p1 = string.gsub(string.gsub(p1, item.Name, "Someone"), item.DisplayName, "Someone")
+            end
+          end
+        end
+        _u1_1[1][_u1_1[2]](p1, p2, p3, p4)
+        if p1 ~= "The Gummy Bee wants Gumdrops" then
+          if string.find(p1, "+1", 1, true) and string.find(p1, "Sticker", 1, true) then
+            if not (Atlas.State.Gates.disconnect or not (Atlas.Config.webhook.enabled and (Atlas.Config.webhook.stickers and Atlas.Config.webhook.url ~= ""))) then
+              Atlas.Webhooks.Send("Collected Sticker", string.gsub(p1, "%(Sent To Sticker Inbox%)", "") .. "\nTimestamp: <t:" .. os.time() .. ":R>")
+            end
+            if Atlas.Config.toys.discard then
+              if Atlas.Config.toys.stickers2 then
+                _c1_2()
+              end
+              return
+            else
+              return
+            end
+          elseif Atlas.Config.toys.printer and string.find(p1, "...and got a", 1, true) then
+            item = Atlas.Player.LocalPlayer.PlayerGui.ScreenGui.Menus
+            i = item.Children.Eggs.Content
+            task.wait(1)
+            if i:FindFirstChild("EggRows") then
+              Atlas.ClientStatCache(firesignal, item.ChildTabs["Eggs Tab"].MouseButton1Click)
+              return
+            else
+              return
+            end
+          else
+            if Atlas.Config.beesmas.gummybeacon and string.find(p1, "Sights set on", 1, true) then
+              i = string.gsub(string.sub(p1, 32), "!\"", "")
+              if Atlas.State.FieldTokens[i] then
+                Atlas.State.Trackers.gummybeacon = i
+                Atlas.TaskManager:Cancel("gummybeacon", true, Atlas.TaskManager.task1, "cancelled", true)
+                task.wait(62)
+                if Atlas.State.Trackers and not (Atlas.State.Trackers.gummybeacon ~= i) then
+                  Atlas.State.Trackers.gummybeacon = nil
+                  Atlas.TaskManager.tasks.gummybeacon = nil
+                  return
+                end
+              end
+            end
+            return
+          end
+        else
+          Atlas.State.Trackers.gummybee = os.clock()
+          return
+        end
+      end
+    end)(_openUpv(_uv, _R, 9), _R[111])
+    _R[9] = hookfunction(_R[7], newcclosure(v8))
+    Atlas.State.Session[_R[7]] = true
+    _closeUpv(_uv, _R, 9)
+  end
+  Atlas.ConnectionManager.alerts = function(p1)
+    local v11
+    if p1 then
+      if Atlas.ConnectionManager:Get("alert") then
+        if p1 then
+          return
+        end
+      else
+        v11 = function(p1)
+          local v3, k, text
+          local _forStack = {}
+          local _pc = 1
+          while _pc do
+            if _pc <= 40 then
+              if _pc <= 17 then
+                if _pc <= 13 then
+                  if _pc <= 1 then
+                    Atlas.Services.RunService.Heartbeat:Wait()
+                    text = p1.Text
+                    if string.find(text, "Science Bear", 1, true) and (string.find(text, "I've managed to corrupt", 1, true) or (string.find(text, "It seems I was able to corrupt", 1, true) or string.find(text, "Ah ha! My device is glitching out", 1, true))) then
+                      _pc = 40
+                    else
+                      _pc = 13
+                    end
+                  else
+                    return
+                  end
+                else
+                  Atlas.State.Trackers.corruptedfield = v3
+                  task.wait(240)
+                  if Atlas.State.Trackers then
+                    _pc = 61
+                  else
+                    _pc = 13
+                  end
+                end
+              else
+                if _pc <= 38 then
+                  table.remove(_forStack)
+                  if v3 then
+                    _pc = 17
+                  else
+                    _pc = 13
+                  end
+                else
+                  do local _i, _s, _c = pairs(Atlas.State.FieldTokens); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
+                  _pc = 52
+                end
+              end
+            else
+              if _pc <= 54 then
+                if _pc <= 53 then
+                  if _pc <= 52 then
+                    v3 = nil
+                    _pc = 53
+                  else
+                    local _lf = _forStack[#_forStack]
+                    local _gv0 = _lf.iter(_lf.state, _lf.ctrl)
+                    if _gv0 ~= nil then
+                      _lf.ctrl = _gv0
+                      k = _gv0
+                      _pc = 54
+                    else
+                      _pc = 38
+                    end
+                  end
+                else
+                  if string.find(text, k, 1, true) then
+                    _pc = 63
+                  else
+                    _pc = 52
+                  end
+                end
+              else
+                if _pc <= 61 then
+                  Atlas.State.Trackers.corruptedfield = nil
+                  return
+                else
+                  v3 = k
+                  _pc = 38
+                end
+              end
+            end
+          end
+        end
+        Atlas.ConnectionManager:Add("alert", Atlas.Player.LocalPlayer.PlayerGui.ScreenGui.Alerts.ChildAdded:Connect(v11))
+        return
+      end
+    end
+    Atlas.ConnectionManager:Cancel("alert")
+    return
+  end
+  _R[7] = getConnFn(Atlas.Events.ServerOfferReward.OnClientEvent)
+  v6 = Atlas.Player.LocalPlayer.PlayerGui.ScreenGui.RewardsPopUp
+  v11 = getConnFn(v6.NoButton.MouseButton1Click)
+  v12 = getConnFn(v6.YesButton.MouseButton1Click)
+  v13 = (function(_c1_1, _c1_2, _c1_3)
+    return function(p1)
+      local i, item, v4, v5, v10, v11, v12, v13
+      if Atlas.State.IsRunning and Atlas.Config.autofarm.enabled then
+        v13 = p1[1].Type
+        if Atlas.TaskManager.task1 and not (Atlas.TaskManager.task1.name ~= "amulet") and not (v13 ~= "Moon Amulet" and not string.find(v13, "Star Amulet", 1, true)) then
+          i = Atlas.ClientStatCache
+          v11 = _c1_1.ShouldReplace
+          if v13 ~= "Moon Amulet" then
+            v12 = Atlas.Config.amulet.star
+          else
+            v12 = Atlas.Config.amulet.moon
+            if not v12 then
+              v12 = Atlas.Config.amulet.star
+            end
+          end
+          v10 = i(v11, v12, v13, p1)
+          if v10 ~= "disable" then
+            if not v10 then
+              Atlas.State.Trackers[v13] = os.clock()
+            end
+          else
+            i = Atlas.UI.Controls.ToggleSwitch
+            if v13 ~= "Moon Amulet" then
+              v4 = Atlas.UI.Elements.toys.staramulet
+            else
+              v4 = Atlas.UI.Elements.toys.moonamulet
+              if not v4 then
+                v4 = Atlas.UI.Elements.toys.staramulet
+              end
+            end
+            i(v4, false)
+          end
+          return
+        else
+          v11 = {}
+          item = v11
+          item[1] = { "ant", "Ant Amulet", Atlas.UI.Elements.combat.antamulet }
+          item[2] = { "cog", "Cog Amulet", Atlas.UI.Elements.rbc.amulet }
+          item[3] = { "kb", "King Beetle Amulet", Atlas.UI.Elements.combat.kbamulet }
+          item[4] = { "snail", "Shell Amulet", Atlas.UI.Elements.combat.snailamulet }
+          for i, item in ipairs(v11) do
+            if string.find(v13, item[2], 1, true) then
+              v12 = Atlas.Config.amulet[item[1] .. "2"]
+              if v12 and Atlas.Config.amulet[item[1]] then
+                if Atlas.Config.amulet[item[1] .. "old"] then
+                  task.wait(0.5)
+                  Atlas.ClientStatCache(_c1_2)
+                  return
+                elseif v12.P1 and v12.Type then
+                  v10 = Atlas.ClientStatCache(_c1_1.ShouldReplace, v12, v13, p1)
+                  if v10 ~= "disable" then
+                    task.wait(0.5)
+                    i = Atlas.ClientStatCache
+                    if v10 then
+                      v5 = _c1_3
+                      if not _c1_3 then
+                        v5 = _c1_2
+                      end
+                    else
+                      v5 = _c1_2
+                    end
+                    i(v5)
+                  else
+                    Atlas.UI.Controls.ToggleSwitch(item[3], false)
+                  end
+                  Atlas.UI.Controls.ToggleSwitch(item[3], false)
+                  return
+                else
+                  Atlas.UI.Controls.ToggleSwitch(item[3], false)
+                  return
+                end
+              else
+                return
+              end
+            end
+          end
+          return
+        end
+      else
+        return
+      end
+    end
+  end)(Atlas.Features.AmuletUtils, v11, v12)
+  if _R[7] and not isfunctionhooked(_R[7]) then
+    _R[9] = nil
+    v8 = (function(_u1_1, _c1_2)
+      return function(D, S, B)
+        local E, U, X = D, S, B
+        _u1_1[1][_u1_1[2]](E, U, X)
+        _c1_2(E)
+      end
+    end)(_openUpv(_uv, _R, 9), v13)
+    _R[9] = hookfunction(_R[7], newcclosure(v8))
+    Atlas.State.Session[_R[7]] = true
+    _closeUpv(_uv, _R, 9)
+  end
+  v6 = function(D)
+    local B, Q = D
+    local D = B:WaitForChild("PlayerName", 2)
+    if D then
+      Q = D
+      if Q.Value ~= Atlas.Player.LocalPlayer.Name then
+        return
+      else
+        D = B:WaitForChild("BalloonBody", 2)
+        if D then
+          Q = D
+          Atlas.State.Trackers.balloon[B] = { Body = Q }
+          return
+        else
+          return
+        end
+      end
+    else
+      return
+    end
+  end
+  Atlas.ConnectionManager.balloons = (function(_c1_1)
+    return function(p1)
+      local fieldBalloons, v25
+      if p1 then
+        if Atlas.ConnectionManager:Get("balloons") then
+          if p1 then
+            return
+          end
+        else
+          fieldBalloons = workspace.Balloons:FindFirstChild("FieldBalloons")
+          if not fieldBalloons then
+            return
+          else
+            Atlas.ConnectionManager:Add("balloons", fieldBalloons.ChildAdded:Connect(_c1_1))
+            v25 = function(D)
+              local S = D
+              Atlas.State.Trackers.balloon[S] = nil
+            end
+            Atlas.ConnectionManager:Add("balloons2", fieldBalloons.ChildRemoved:Connect(v25))
+            v25 = function()
+              local B = ipairs
+              for _, b in B(fieldBalloons:GetChildren()) do
+                _c1_1(b)
+              end
+            end
+            Atlas.ThreadManager:Add("balloons", v25)
+            return
+          end
+        end
+      end
+      if not (Atlas.Config.autofarm.balloons or (Atlas.Config.face.balloons or Atlas.Config.antilag.gballoons)) then
+        Atlas.ConnectionManager:Cancel("balloons")
+        Atlas.ConnectionManager:Cancel("balloons2")
+        Atlas.State.Trackers.balloon = {}
+      end
+      return
+    end
+  end)(v6)
+  v11 = {
+    ["Black Bear"] = true,
+    ["Mother Bear"] = true,
+    ["Panda Bear"] = true,
+    ["Science Bear"] = true,
+    ["Dapper Bear"] = true,
+    ["Spirit Bear"] = true,
+  }
+  v12 = (function(_c1_1)
+    return function(p1, p2)
+      local i, item, v4, v6, v8, v10, name
+      task.wait(0.5)
+      i = Atlas.Webhooks.stats
+      i["Quests Done"] = i["Quests Done"] + 1
+      i = p1 == "CompleteQuest"
+      if i then
+        i = Atlas.Modules.QuestTypes[p2]
+        if p1 ~= "CompleteQuest" then
+          name = p2
+        elseif i then
+          name = i.DisplayName
+          if not name then
+            name = p2
+          end
+        else
+          name = p2
+        end
+      elseif p1 ~= "CompleteQuest" then
+        name = p2
+      elseif i then
+        name = i.DisplayName
+        if not name then
+          name = p2
+        end
+      else
+        name = p2
+      end
+      if p1 == "CompleteQuest" and i then
+        i = i.NPC
+        if i then
+          p2 = i
+        end
+      end
+      v6 = p1 == "CompleteQuestFromPool"
+      if v6 then
+        v6 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, { "Totals", "QuestPoolCounts", p2 })
+        if p1 ~= "CompleteQuestFromPool" then
+          if _c1_1[p2] then
+            for i, item in ipairs(Atlas.Modules.NPCTypes[p2].Events) do
+              if item.Quest ~= name then
+                continue
+              else
+                v6 = i
+              end
+              break
+            end
+          end
+        else
+          i = Atlas.Modules.QuestTypes[Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, { "Quests", "PoolLastQuests", p2 })]
+          name = i.DisplayName
+          if not name then
+            name = i.Name
+          end
+        end
+      elseif p1 ~= "CompleteQuestFromPool" then
+        if _c1_1[p2] then
+          for i, item in ipairs(Atlas.Modules.NPCTypes[p2].Events) do
+            if item.Quest ~= name then
+              continue
+            else
+              v6 = i
+            end
+            break
+          end
+        end
+      else
+        i = Atlas.Modules.QuestTypes[Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, { "Quests", "PoolLastQuests", p2 })]
+        name = i.DisplayName
+        if not name then
+          name = i.Name
+        end
+      end
+      v4 = nil
+      if p2 == "Polar Bear" then
+        i, item = Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Polar Power")
+        v4 = item
+      end
+      v8 = Atlas.Webhooks.Send
+      if p1 ~= "CompleteQuestFromPool" or not name then
+        name = p2 .. ": " .. name
+      end
+      if p2 == "Polar Bear" then
+        if not v4 then
+          v4 = 0
+        end
+        v10 = "Polar Power: " .. v4 .. " <:PolarPower:1290695100439072798>\n"
+        if not v10 then
+          if v6 then
+            v10 = "Total " .. string.gsub(p2, "Bear 2", "Bear") .. " Quests: " .. v6 .. "\n"
+            if not v10 then
+              v10 = ""
+            end
+          else
+            v10 = ""
+          end
+        end
+      elseif v6 then
+        v10 = "Total " .. string.gsub(p2, "Bear 2", "Bear") .. " Quests: " .. v6 .. "\n"
+        if not v10 then
+          v10 = ""
+        end
+      else
+        v10 = ""
+      end
+      v8(name, v10 .. "Timestamp: <t:" .. os.time() .. ":R>")
+      return
+    end
+  end)(v11)
+  _R[7] = require(Atlas.Events).ClientCall
+  if not isfunctionhooked(_R[7]) then
+    _R[9] = _R[5]
+    v8 = (function(_c1_1, _u1_2)
+      return function(...)
+        local varargs = table.pack(...)
+        local i, item, v6, i2, item2, k, v11, i3, item3, v15, i4, item4
+        local i5, item5, v24, v25, v26, v32, v34, v35
+        i = {}
+        table.move(table.pack(table.unpack(varargs, 1, varargs.n)), 1, (table.pack(table.unpack(varargs, 1, varargs.n))).n, 1, i)
+        v24 = i[1]
+        v25 = i[2]
+        if v24 ~= "CompleteQuest" and v24 ~= "CompleteQuestFromPool" or not Atlas.State.Gates or (Atlas.State.Gates.disconnect or not (Atlas.Config.webhook.enabled and Atlas.Config.webhook.questdone)) then
+          if v24 ~= "ConstructHiveCellFromEgg" then
+            if v24 == "PlanterModelCollect" then
+              i = Atlas.Webhooks.stats
+              i["Total Planters"] = i["Total Planters"] + 1
+            end
+            return _u1_2[1][_u1_2[2]](table.unpack(table.pack(table.unpack(varargs, 1, varargs.n)), 1, (table.pack(table.unpack(varargs, 1, varargs.n))).n))
+          end
+        elseif Atlas.Config.webhook.url ~= "" then
+          Atlas.State.SyncCounter = Atlas.State.SyncCounter + 1
+          v35 = function()
+              _c1_1(v24, v25)
+              return
+            end
+          Atlas.ThreadManager:Add(Atlas.State.SyncCounter, v35)
+          return _u1_2[1][_u1_2[2]](table.unpack(table.pack(table.unpack(varargs, 1, varargs.n)), 1, (table.pack(table.unpack(varargs, 1, varargs.n))).n))
+        elseif v24 ~= "ConstructHiveCellFromEgg" then
+          if v24 == "PlanterModelCollect" then
+            i = Atlas.Webhooks.stats
+            i["Total Planters"] = i["Total Planters"] + 1
+          end
+          return _u1_2[1][_u1_2[2]](table.unpack(table.pack(table.unpack(varargs, 1, varargs.n)), 1, (table.pack(table.unpack(varargs, 1, varargs.n))).n))
+        end
+        v26 = table.pack(_u1_2[1][_u1_2[2]](table.unpack(table.pack(table.unpack(varargs, 1, varargs.n)), 1, (table.pack(table.unpack(varargs, 1, varargs.n))).n)))
+        item = v26[1]
+        i3 = v26[3]
+        i2 = v26[4]
+        item2 = v26[5]
+        if v26[2] then
+          i5 = Atlas.Player.BeeCount
+          v34 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get)
+          v34.Eggs[i[4]] = item
+          v34.Honeycomb = i3
+          v34.DiscoveredBees = i2
+          v34.Totals.EggUses = item2
+          Atlas.ClientStatCache(Atlas.Modules.GateManager)
+          v32 = Atlas.ClientStatCache(Atlas.Modules.StatTools.CountBees, v34)
+          if not v32 then
+            v32 = 0
+          end
+          Atlas.Player.BeeCount = v32
+          Atlas.Features.RefreshFieldData()
+          Atlas.State.Gates.gates = {}
+          Atlas.State.Trackers.giftedbasicnextwake = nil
+          Atlas.State.Trackers.mutationsnextwake = nil
+          Atlas.State.Trackers.rjnextwake = nil
+          v11 = {}
+          item = v11
+          item[1] = "Red HQ"
+          item[2] = "Blue HQ"
+          item[3] = "Dapper Shop"
+          item[4] = "Badge Guild"
+          item[5] = "Ace Room"
+          for i, item in ipairs(v11) do
+            if Atlas.ClientStatCache(Atlas.Modules.StatReqs, v34, require(workspace.Toys[item].HideRequirements)) then
+              Atlas.State.Gates.gates[string.gsub(item, " ", "")] = true
+            end
+          end
+          if Atlas.UI.ActiveBeeSelect and Atlas.UI.ActiveBeeSelect[2] then
+            Atlas.ClientStatCache(Atlas.UI.ActiveBeeSelect[2], Atlas.UI.ActiveBeeSelect[1], Atlas.Config.hive, "bee", i3)
+          end
+          if Atlas.Player.BeeCount % 5 ~= 0 then
+            if i5 < 15 then
+              if 15 <= Atlas.Player.BeeCount then
+                i = {}
+                item3 = i
+                item3[1] = "quests"
+                item3[2] = "rbc"
+                for i3, item3 in ipairs(i) do
+                  Atlas.ClientStatCache(Atlas.UI.Controls.SetDropdown, Atlas.UI.Elements[item3].bestbluefield, "Pine Tree Forest")
+                  Atlas.ClientStatCache(Atlas.UI.Controls.SetDropdown, Atlas.UI.Elements[item3].bestredfield, "Rose Field")
+                end
+              elseif i5 < 5 and 5 <= Atlas.Player.BeeCount then
+                i = {}
+                item5 = i
+                item5[1] = "quests"
+                  item5[2] = "rbc"
+                for i5, item5 in ipairs(i) do
+                  Atlas.ClientStatCache(Atlas.UI.Controls.SetDropdown, Atlas.UI.Elements[item5].bestbluefield, "Bamboo Field")
+                  Atlas.ClientStatCache(Atlas.UI.Controls.SetDropdown, Atlas.UI.Elements[item5].bestredfield, "Strawberry Field")
+                  Atlas.ClientStatCache(Atlas.UI.Controls.SetDropdown, Atlas.UI.Elements[item5].bestwhitefield, "Spider Field")
+                end
+              end
+            elseif i5 < 5 and 5 <= Atlas.Player.BeeCount then
+              i = {}
+              item5 = i
+              item5[1] = "quests"
+                item5[2] = "rbc"
+              for i5, item5 in ipairs(i) do
+                Atlas.ClientStatCache(Atlas.UI.Controls.SetDropdown, Atlas.UI.Elements[item5].bestbluefield, "Bamboo Field")
+                Atlas.ClientStatCache(Atlas.UI.Controls.SetDropdown, Atlas.UI.Elements[item5].bestredfield, "Strawberry Field")
+                Atlas.ClientStatCache(Atlas.UI.Controls.SetDropdown, Atlas.UI.Elements[item5].bestwhitefield, "Spider Field")
+              end
+            end
+          else
+            for i2, item2 in ipairs(Atlas.UI.Elements.fields) do
+              v15 = item2[1]
+              i3 = item2[2]
+              Atlas.ClientStatCache(Atlas.UI.Controls.RemoveAllDropdownItems, v15)
+              v6 = {}
+              for k in pairs(Atlas.State.FieldTokens) do
+                table.insert(v6, k)
+              end
+              table.sort(v6)
+              for i4, item4 in ipairs(v6) do
+                Atlas.ClientStatCache(Atlas.UI.Controls.AddDropdownItem, v15, i3, item4)
+              end
+            end
+            do
+              local _subInit_1 = if i5 < 15 then 128 else 296
+              local _forStack_1 = {}
+              local _pc_1 = _subInit_1
+              while _pc_1 and _pc_1 ~= 168 do
+                if _pc_1 <= 170 then
+                  if _pc_1 <= 128 then
+                    if _pc_1 <= 37 then
+                      if _pc_1 <= 16 then
+                        Atlas.ClientStatCache(Atlas.UI.Controls.SetDropdown, Atlas.UI.Elements[item3].bestbluefield, "Pine Tree Forest")
+                        Atlas.ClientStatCache(Atlas.UI.Controls.SetDropdown, Atlas.UI.Elements[item3].bestredfield, "Rose Field")
+                        _pc_1 = 37
+                      else
+                        local _lf = _forStack_1[#_forStack_1]
+                        local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
+                        if _gv0 ~= nil then
+                          _lf.ctrl = _gv0
+                          i3 = _gv0
+                          item3 = _gv1
+                          _pc_1 = 16
+                        else
+                          _pc_1 = 157
+                        end
+                      end
+                    else
+                      if 15 <= Atlas.Player.BeeCount then
+                        _pc_1 = 170
+                      else
+                        _pc_1 = 296
+                      end
+                    end
+                  else
+                    if _pc_1 <= 157 then
+                      table.remove(_forStack_1)
+                      _pc_1 = 168
+                    else
+                      i = {}
+                      item3 = i
+                      item3[1] = "quests"
+                      item3[2] = "rbc"
+                      do local _i, _s, _c = ipairs(i); table.insert(_forStack_1, _prepGenIter(_i, _s, _c)) end
+                      _pc_1 = 37
+                    end
+                  end
+                else
+                  if _pc_1 <= 286 then
+                    if _pc_1 <= 282 then
+                      if _pc_1 <= 263 then
+                        Atlas.ClientStatCache(Atlas.UI.Controls.SetDropdown, Atlas.UI.Elements[item5].bestbluefield, "Bamboo Field")
+                        Atlas.ClientStatCache(Atlas.UI.Controls.SetDropdown, Atlas.UI.Elements[item5].bestredfield, "Strawberry Field")
+                        Atlas.ClientStatCache(Atlas.UI.Controls.SetDropdown, Atlas.UI.Elements[item5].bestwhitefield, "Spider Field")
+                        _pc_1 = 286
+                      else
+                        table.remove(_forStack_1)
+                        _pc_1 = 168
+                      end
+                    else
+                      local _lf = _forStack_1[#_forStack_1]
+                      local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
+                      if _gv0 ~= nil then
+                        _lf.ctrl = _gv0
+                        i5 = _gv0
+                        item5 = _gv1
+                        _pc_1 = 263
+                      else
+                        _pc_1 = 282
+                      end
+                    end
+                  else
+                    if _pc_1 <= 287 then
+                      i = {}
+                      item5 = i
+                      item5[1] = "quests"
+                      item5[2] = "rbc"
+                      do local _i, _s, _c = ipairs(i); table.insert(_forStack_1, _prepGenIter(_i, _s, _c)) end
+                      _pc_1 = 286
+                    else
+                      if i5 < 5 and 5 <= Atlas.Player.BeeCount then
+                        _pc_1 = 287
+                      else
+                        _pc_1 = 168
+                      end
+                    end
+                  end
+                end
+              end
+            end
+          end
+        end
+        return unpack(v26)
+      end
+    end)(v12, _openUpv(_uv, _R, 9))
+    _R[9] = hookfunction(_R[7], newcclosure(v8))
+    Atlas.State.Session[_R[7]] = true
+    _closeUpv(_uv, _R, 9)
+  end
+  v6 = function(D)
+    local Q, E, U = D
+    local D = Q:WaitForChild("Plane", 2)
+    if D then
+      E = D
+      if Atlas.State.Trackers then
+        D = Atlas.Movement.RawHelper(E.Position)
+        if D then
+          U = D
+          Atlas.TaskManager.tasks.clouds = true
+          if Atlas.TaskManager.task2 then
+            if Atlas.TaskManager.context.avoid then
+              Atlas.State.Trackers.cloud[Q] = { Plane = E, Field = U }
+            else
+              if Atlas.TaskManager.priority.clouds < Atlas.TaskManager.task2.priority then
+                Atlas.TaskManager.context.cancelled2 = true
+              end
+              Atlas.State.Trackers.cloud[Q] = { Plane = E, Field = U }
+            end
+            return
+          end
+          Atlas.State.Trackers.cloud[Q] = { Plane = E, Field = U }
+        end
+      end
+    end
+  end
+  Atlas.ConnectionManager.clouds = (function(_c1_1)
+    return function(p1)
+      local clouds, v25
+      if p1 then
+        if Atlas.ConnectionManager:Get("clouds") then
+          if p1 then
+            return
+          end
+        else
+          clouds = workspace:FindFirstChild("Clouds")
+          if not clouds then
+            return
+          else
+            Atlas.ConnectionManager:Add("clouds", clouds.ChildAdded:Connect(_c1_1))
+            v25 = function(D)
+              local S = D
+              Atlas.State.Trackers.cloud[S] = nil
+            end
+            Atlas.ConnectionManager:Add("clouds2", clouds.ChildRemoved:Connect(v25))
+            v25 = function()
+              local B = ipairs
+              for _, b in B(clouds:GetChildren()) do
+                _c1_1(b)
+              end
+            end
+            Atlas.ThreadManager:Add("clouds", v25)
+            return
+          end
+        end
+      end
+      Atlas.ConnectionManager:Cancel("clouds")
+      Atlas.ConnectionManager:Cancel("clouds2")
+      Atlas.State.Trackers.cloud = {}
+      return
+    end
+  end)(v6)
+  v6 = clear_teleport_queue
+  if v6 then
+    _R[7] = v6
+  else
+    v6 = clearteleportqueue
+    if v6 then
+      _R[7] = v6
+    else
+      _R[7] = clearqueueonteleport
+    end
+  end
+  v6 = queue_on_teleport
+  if v6 then
+    v8 = v6
+  else
+    v6 = queueonteleport
+    if v6 then
+      v8 = v6
+    else
+      v8 = queueteleport
+    end
+  end
+  local function buildRejoinPayload()
+    if type(Atlas.RemoteBase) == "string" and #Atlas.RemoteBase > 0 then
+      return string.format("loadstring(game:HttpGet(%q))(%q)", Atlas.RemoteBase .. "/init.lua", Atlas.RemoteBase)
+    end
+    local baseDir = (type(Atlas.BaseDir) == "string" and #Atlas.BaseDir > 0) and Atlas.BaseDir or "bss/atlas_bss"
+    return string.format(
+      "local p=%q; local f=(type(loadfile)=='function' and loadfile(p)) or (type(readfile)=='function' and loadstring(readfile(p))); if f then f(%q) end",
+      baseDir .. "/init.lua",
+      baseDir
+    )
+  end
+  Atlas.Features.SetTaskContext = Atlas.ConnectionManager
+  Atlas.Features.CheckDemonMask = Atlas.ConnectionManager.Add
+  v6 = Atlas.Services.GetService("GuiService").ErrorMessageChanged
+  v143 = (function(_c1_1, _c1_2)
+    return function(p1)
+      local v1, v36
+      if p1 ~= "DisconnectClientRequest" and not Atlas.State.Gates.disconnect and (Atlas.Config.webhook.enabled and Atlas.Config.webhook.disconnect and Atlas.Config.webhook.url ~= "" or Atlas.Config.webhook.dashboard and (Atlas.Config.webhook.key ~= "" and Atlas.State.Gates.dashboard)) then
+        Atlas.State.SyncCounter = Atlas.State.SyncCounter + 1
+        v36 = function()
+          local v1_2, v2, v3, v4, v5, v8
+          if Atlas.Config.webhook.enabled and Atlas.Config.webhook.disconnect and Atlas.Config.webhook.url ~= "" then
+            v5 = {
+              Method = "POST",
+              Url = Atlas.Config.webhook.url,
+              Headers = { ["Content-Type"] = "application/json" },
+            }
+            v4 = Atlas.Services.HttpService
+            v2 = v4
+            v4 = v4.JSONEncode
+            v3 = { username = "Atlas BSS", avatar_url = Atlas.Runtime.GetUrl("icon.png") }
+            if Atlas.Config.webhook.disconnectid then
+              v8 = "<@" .. Atlas.Config.webhook.disconnectid .. "> " .. p1
+              if not v8 then
+                v8 = p1
+              end
+            else
+              v8 = p1
+            end
+            v3.content = v8
+            v5.Body = v4(v2, v3)
+            Atlas.Utils.HttpRequest(v5)
+          end
+          if Atlas.Config.webhook.dashboard then
+            if Atlas.Config.webhook.key ~= "" and Atlas.State.Gates.dashboard then
+              v8 = {
+                Headers = { ["Content-Type"] = "application/json", ["X-API-Key"] = Atlas.Config.webhook.key },
+                Method = "POST",
+                Url = "https://api.gumtune.net/logs/batch_new",
+              }
+              v4 = Atlas.Services.HttpService
+              v3 = v4
+              v1_2 = v4.JSONEncode
+              v4 = {
+                roblox_account_id = tostring(Atlas.Player.LocalPlayer.UserId),
+                logs = {
+                  { log_level = "error", content = "Kick message: " .. p1 },
+                },
+              }
+              v8.Body = v1_2(v3, v4)
+              Atlas.Utils.HttpRequest(v8)
+            end
+            return
+          else
+            return
+          end
+        end
+        Atlas.ThreadManager:Add(Atlas.State.SyncCounter, v36)
+      end
+      Atlas.State.IsRunning = nil
+      Atlas.State.Gates.disconnect = true
+      Atlas.TaskManager.context.cancelled = true
+      v1 = Atlas.Webhooks.stats
+      v1.Disconnects = v1.Disconnects + 1
+      if Atlas.Config.misc.autorejoin then
+        pcall(function() Atlas.Services.TeleportService:TeleportCancel() end)
+        if _c1_1 then
+          pcall(_c1_1)
+        end
+        if _c1_2 then
+          pcall(_c1_2, buildRejoinPayload())
+        end
+        pcall(function() Atlas.Services.TeleportService:Teleport(game.PlaceId, Atlas.Player.LocalPlayer) end)
+        return
+      else
+        return
+      end
+    end
+  end)(_R[7], v8)
+  Atlas.Features.CheckDemonMask(Atlas.Features.SetTaskContext, "disconnect", v6:Connect(v143))
+  Atlas.Features.SetTaskContext = Atlas.ConnectionManager
+  Atlas.Features.CheckDemonMask = Atlas.ConnectionManager.Add
+  v143 = (function(_c1_1, _c1_2)
+    return function()
+      task.wait(3)
+      pcall(function() Atlas.Services.TeleportService:TeleportCancel() end)
+      if _c1_1 then
+        pcall(_c1_1)
+      end
+      if _c1_2 then
+        pcall(_c1_2, buildRejoinPayload())
+      end
+      pcall(function() Atlas.Services.TeleportService:Teleport(game.PlaceId, Atlas.Player.LocalPlayer) end)
+      return
+    end
+  end)(_R[7], v8)
+  Atlas.Features.CheckDemonMask(Atlas.Features.SetTaskContext, "reconnect", Atlas.Services.TeleportService.TeleportInitFailed:Connect(v143))
+  v11 = { ["Coconut Crab (Lvl 12)"] = Atlas.State.Trackers.cococrab, ["King Beetle (Lvl 7)"] = Atlas.State.Trackers.kingbeetle, ["Stump Snail (Lvl 6)"] = Atlas.State.Trackers.stumpsnail, ["Tunnel Bear (Lvl 9)"] = Atlas.State.Trackers.tunnelbear }
+  v12 = {
+    Aphid = Atlas.State.Trackers.aphid,
+    Stick = Atlas.State.Trackers.stickbug,
+    Snowbear = Atlas.State.Trackers.snowbear,
+    ["Windy Bee"] = Atlas.State.Trackers.windymob,
+    ["Commando Chick"] = Atlas.State.Trackers.commando,
+    ["Gifted Vicious"] = Atlas.State.Trackers.viciousgifted,
+    Vicious = Atlas.State.Trackers.vicious,
+  }
+  v13 = {
+    Ladybug = true,
+    ["Rhino Beetle"] = true,
+    Spider = true,
+    Mantis = true,
+    Scorpion = true,
+    Werewolf = true,
+  }
+  v14 = {
+    ["Stump Snail"] = true,
+    ["Mondo Chick"] = true,
+    ["King Beetle"] = true,
+    ["Coconut Crab"] = true,
+    ["Commando Chick"] = true,
+    Snowbear = true,
+    ["Tunnel Bear"] = true,
+  }
+  v143 = (function(_c1_1, _c1_2)
+    return function(p1)
+      local target, k, v4, v7, name, hrp
+      name = p1.Name
+      target = _c1_1[name]
+      if target then
+        if name == "Stump Snail (Lvl 6)" then
+          Atlas.TaskManager.tasks.avoidsnail = true
+        end
+        target[p1] = true
+        return
+      elseif name ~= "Mondo Chick (Lvl 8)" then
+        for k, v4 in pairs(_c1_2) do
+          if string.find(name, k, 1, true) then
+            if k ~= "Vicious" and k ~= "Gifted Vicious" then
+              if k ~= "Aphid" then
+                v4[p1] = true
+                return
+              elseif Atlas.Config.combat.aphid then
+                hrp = p1:WaitForChild("HumanoidRootPart", 2)
+                if hrp then
+                  target = Atlas.Movement.RawHelper(hrp.Position)
+                  if target then
+                    Atlas.TaskManager.tasks.avoidaphid = true
+                    Atlas.State.Trackers.aphidold = nil
+                    v4[p1] = { field = target, root = hrp }
+                    return
+                  else
+                    return
+                  end
+                else
+                  return
+                end
+              else
+                return
+              end
+            else
+              hrp = p1:WaitForChild("HumanoidRootPart", 2)
+              if hrp then
+                v7 = Atlas.Movement.RawHelper(hrp.Position)
+                if v7 then
+                  if Atlas.Config.combat.vicious then
+                    Atlas.TaskManager.tasks.vicious = true
+                  end
+                  Atlas.TaskManager.tasks.avoidvicious = true
+                  Atlas.State.Trackers.viciousold = nil
+                  v4[p1] = { gifted = k == "Gifted Vicious", lvl = tonumber(string.match(p1.Name, "%d+")), field = v7, root = hrp }
+                  return
+                else
+                  return
+                end
+              else
+                return
+              end
+            end
+          end
+        end
+        Atlas.State.Trackers.mob[p1] = true
+        if Atlas.TaskManager.task1 and not (Atlas.TaskManager.task1.name ~= "antchallenge") then
+          Atlas.TaskManager.context.cancelled = true
+        end
+        if Atlas.Config.combat.avoidmobs and (string.find(name, "Ladybug", 1, true) or (string.find(name, "Rhino", 1, true) or not (name ~= "Spider (Lvl 4)" and not string.find(name, "Mantis", 1, true) and not (string.find(name, "Scorpion", 1, true) or not (name ~= "Werewolf (Lvl 7)"))))) then
+          v4 = os.clock()
+          target = p1:FindFirstChild("Target")
+          while true do
+            if os.clock() - v4 < 1 then
+              if target then
+                if target.Value and not (target.Value.Name ~= Atlas.Player.LocalPlayer.Name) then
+                  Atlas.TaskManager:Cancel("avoidmobs", true, Atlas.TaskManager.task2, "cancelled2", true)
+                end
+              else
+                Atlas.Services.RunService.Heartbeat:Wait()
+                target = p1:FindFirstChild("Target")
+                continue
+              end
+            elseif target then
+              if target.Value and not (target.Value.Name ~= Atlas.Player.LocalPlayer.Name) then
+                Atlas.TaskManager:Cancel("avoidmobs", true, Atlas.TaskManager.task2, "cancelled2", true)
+              end
+            end
+            return
+          end
+        else
+          return
+        end
+      else
+        Atlas.State.Trackers.mondo = p1
+        Atlas.TaskManager.tasks.avoidmondo = true
+        if Atlas.TaskManager.task1 and Atlas.TaskManager.tasks.mondo then
+          Atlas.TaskManager.context.cancelled = true
+        elseif Atlas.TaskManager.task2 and Atlas.TaskManager.tasks.avoidmondo then
+          Atlas.TaskManager.context.cancelled2 = true
+        end
+        return
+      end
+    end
+  end)(v11, v12)
+  Atlas.Features.SetTaskContext = Atlas.ConnectionManager
+  Atlas.Features.CheckDemonMask = Atlas.ConnectionManager.Add
+  Atlas.Features.CheckDemonMask(Atlas.Features.SetTaskContext, "monsters", workspace.Monsters.ChildAdded:Connect(v143))
+  v149 = (function(_c1_1, _c1_2)
+    return function(p1)
+      local v4, k, v, name
+      name = p1.Name
+      v4 = _c1_1[name]
+      if v4 then
+        v4[p1] = v
+        return
+      elseif name ~= "Mondo Chick (Lvl 8)" then
+        for k, v in pairs(_c1_2) do
+          if string.find(name, k, 1, true) then
+            if k ~= "Vicious" then
+              if k ~= "Gifted Vicious" then
+                if k == "Aphid" then
+                  Atlas.TaskManager.tasks.avoidaphid = nil
+                end
+              else
+                Atlas.TaskManager.tasks.avoidvicious = nil
+              end
+            else
+              Atlas.TaskManager.tasks.avoidvicious = nil
+            end
+            v[p1] = nil
+            return
+          end
+        end
+        Atlas.State.Trackers.mob[p1] = nil
+        return
+      else
+        Atlas.State.Trackers.mondo = nil
+        Atlas.TaskManager.tasks.avoidmondo = nil
+        return
+      end
+    end
+  end)(v11, v12)
+  Atlas.ConnectionManager:Add("monsters2", workspace.Monsters.ChildRemoved:Connect(v149))
+  v149 = (function(_c1_1)
+    return function()
+      local i, item, packed
+      packed = table.pack(workspace.Monsters:GetChildren())
+      for i, item in ipairs(table.unpack(packed, 1, packed.n)) do
+        _c1_1(item)
+      end
+      return
+    end
+  end)(v143)
+  Atlas.ThreadManager:Add("monsters", v149)
+  _R[7] = getConnFn(Atlas.Events.ServerMonsterEvent.OnClientEvent)
+  if _R[7] and not isfunctionhooked(_R[7]) then
+    _R[9] = _R[5]
+    v8 = (function(_c1_1, _c1_2, _u1_3)
+      return function(p1)
+        local v1, v2, v3, v4, v5
+        if p1.Action ~= "Kill" then
+          if p1.Action ~= "Damage" or not Atlas.Config.antilag.enabled then
+            _u1_3[1][_u1_3[2]](p1)
+            return
+          else
+            return
+          end
+        else
+          if Atlas.Webhooks then
+            v2 = p1.MonsterType
+            if _c1_1[v2] then
+              v1 = Atlas.Webhooks.stats
+              v4 = v1["Total Bug Kills"]
+              v5 = p1.Amount
+              if not v5 then
+                v5 = 1
+              end
+              v1["Total Bug Kills"] = v4 + v5
+            elseif _c1_2[v2] then
+              v1 = Atlas.Webhooks.stats
+              v4 = v1["Total Boss Kills"]
+              v5 = p1.Amount
+              if not v5 then
+                v5 = 1
+              end
+              v1["Total Boss Kills"] = v4 + v5
+            elseif v2 ~= "Windy Bee" then
+              if string.find(v2, "Vicious Bee", 1, true) then
+                v1 = Atlas.Webhooks.stats
+                v3 = v1["Total Vicious Kills"]
+                v4 = p1.Amount
+                if not v4 then
+                  v4 = 1
+                end
+                v1["Total Vicious Kills"] = v3 + v4
+              end
+            else
+              v1 = Atlas.Webhooks.stats
+              v4 = v1["Total Windy Kills"]
+              v5 = p1.Amount
+              if not v5 then
+                v5 = 1
+              end
+              v1["Total Windy Kills"] = v4 + v5
+            end
+          end
+          if Atlas.State.Trackers and p1.Spawner then
+            Atlas.State.Trackers.killtimes[p1.Spawner] = p1.KillTime
+          end
+          _u1_3[1][_u1_3[2]](p1)
+          return
+        end
+      end
+    end)(v13, v14, _openUpv(_uv, _R, 9))
+    _R[9] = hookfunction(_R[7], newcclosure(v8))
+    Atlas.State.Session[_R[7]] = true
+    _closeUpv(_uv, _R, 9)
+  end
+  _R[7] = Atlas.Modules.CameraTools.DisablePlayerMovement
+  if not isfunctionhooked(_R[7]) then
+    _R[9] = _R[5]
+    v8 = (function(_u1_1)
+      return function()
+        Atlas.TaskManager.context.cancelled = true
+        _u1_1[1][_u1_1[2]]()
+        return
+      end
+    end)(_openUpv(_uv, _R, 9))
+    _R[9] = hookfunction(_R[7], newcclosure(v8))
+    Atlas.State.Session[_R[7]] = true
+    _closeUpv(_uv, _R, 9)
+  end
+  v11 = {
+    AquaWave = true,
+    BeamShot = true,
+    BeesmasLightsFallingStar = true,
+    Bubble = true,
+    BubbleBloatCollect = true,
+    CCRocket = true,
+    CCRocketCrosshairs = true,
+    CCRocketCrosshairsOld = true,
+    DiamondDrain = true,
+    EggShield = true,
+    FallingCoal = true,
+    FallingCoconut = true,
+    FallingSnowflake = true,
+    FallingStar = true,
+    FieldRectPulses = true,
+    GoldenRake = true,
+    GummyStar = true,
+    Gummyball = true,
+    HoneyHammer = true,
+    InspireStar = true,
+    JellyBeanToss = true,
+    KickableCoconut = true,
+    KickedComboCoconut = true,
+    LocalFlames = true,
+    MechsquitoShot = true,
+    MythicMeteor = true,
+    OrbExplode = true,
+    PartyPopper = true,
+    PetalShuriken = true,
+    PluckedPetal = true,
+    PopStar = true,
+    PorcelainDipperAbility = true,
+    PuffshroomSporeThrow = true,
+    RectPulse = true,
+    RingPulse = true,
+    ScorchingStar = true,
+    SnowballThrow = true,
+    SnowflakeBreeze = true,
+    SpotlightBeam = true,
+    StarSaw = true,
+    StarShowerGuide = true,
+    StickerTokenBeam = true,
+    SweepArch = true,
+    Triangulate = true,
+    WaterRipple = true,
+  }
+  v12 = {
+    Common = 1,
+    Rare = 2,
+    Epic = 3,
+    Legendary = 4,
+    Mythic = 5,
+  }
+  _R[7] = getConnFn(Atlas.Events.LocalFX.OnClientEvent)
+  v13 = Atlas.Config.autoquest
+  v14 = Atlas.Config.autofarm
+  v6 = (function(_c1_1)
+    return function(p1, p2)
+      if not (p1.Target ~= Atlas.Player.LocalPlayer or not _c1_1.showers) then
+        Atlas.State.Trackers.shower[p1.Pos] = { Start = p2, End = p2 + 2 }
+        Atlas.TaskManager.tasks.showers = true
+        if Atlas.TaskManager.task2 and Atlas.TaskManager.priority.showers < Atlas.TaskManager.task2.priority then
+          Atlas.TaskManager.context.cancelled2 = true
+          return
+        end
+      end
+      return
+    end
+  end)(v14)
+  v15 = { FallingStar = v6, BeesmasLightsFallingStar = v6 }
+  v16 = function(p1, p2)
+    local v1, v3
+    if p1 ~= "PrecisionPopUp" then
+      if p1 ~= "LocalTargetPracticeBeam" then
+        if p1 ~= "Bubble" then
+          if p1 ~= "FallingStar" then
+            if p1 ~= "BeesmasLightsFallingStar" then
+              if p1 ~= "FallingCoconut" or not (p2.Friendly and not (p2.Radius ~= 13)) then
+                return
+              else
+                v3 = p2.Combo
+                if v3 then
+                  v3 = "Combo Coconuts"
+                end
+                return v3
+              end
+            else
+              v1 = p2.Target == Atlas.Player.LocalPlayer
+              if v1 then
+                return "Showers"
+              else
+                return v1
+              end
+            end
+          else
+            v1 = p2.Target == Atlas.Player.LocalPlayer
+            if v1 then
+              return "Showers"
+            else
+              return v1
+            end
+          end
+        else
+          return "Bubbles"
+        end
+      else
+        v1 = p2.Action
+        if (v1 ~= "Make" or p2.Player ~= Atlas.Player.LocalPlayer) and v1 ~= "Touch" then
+          v1 = v1 == "TurnPurple"
+          if not v1 then
+            return v1
+          end
+        end
+        return "Precise Targets"
+      end
+    else
+      v1 = p2.Player == Atlas.Player.LocalPlayer
+      if v1 then
+        return "Precise Targets"
+      else
+        return v1
+      end
+    end
+  end
+  v15.LocalTargetPracticeBeam = (function(_c1_1)
+    return function(p1, p2)
+      local v2, v5, v6
+      if _c1_1.precise or (_c1_1.precisemark or Atlas.Config.convert.precisestand) then
+        if p1.Action ~= "Make" or not (p1.Player == Atlas.Player.LocalPlayer) then
+          if p1.Action == "Touch" then
+            v2 = Atlas.State.Trackers.precise[p1.ID]
+            if v2 then
+              v2.Touched = true
+              if Atlas.TaskManager.task2 and Atlas.TaskManager.priority.precise < Atlas.TaskManager.task2.priority then
+                Atlas.TaskManager.context.cancelled2 = true
+                return
+              end
+            end
+          end
+          return
+        else
+          v2 = p1.Pos
+          v5 = Atlas.Movement.RawHelper(v2)
+          if v5 then
+            v6 = { Field = v5, Position = v2, End = p2 + 2.5, Mark = p1.Mark }
+            v2 = p1.ID
+            Atlas.State.Trackers.precise[v2] = v6
+            Atlas.State.Trackers.precisegroup[v2] = p1.FEID
+            Atlas.TaskManager.tasks.precise = true
+            if Atlas.TaskManager.task2 and Atlas.TaskManager.priority.preciseavoid < Atlas.TaskManager.task2.priority then
+              Atlas.TaskManager.context.cancelled2 = true
+            end
+            return
+          else
+            return
+          end
+        end
+      else
+        return
+      end
+    end
+  end)(v14)
+  v15.CogSawProjectile = function(p1, p2)
+    Atlas.State.Trackers.cogsaw[{ Start = p1.Pos1, EndPos = p1.Pos2, End = p2 + (p1.EndTime - workspace.ServerTime.Value) }] = true
+    if Atlas.TaskManager.status ~= "farm" or Atlas.TaskManager.task1.name ~= "rbc" then
+      return
+    else
+      Atlas.TaskManager.context.cancelled2 = true
+      return
+    end
+  end
+  v15.PluckedPetal = (function(_c1_1, _c1_2)
+    return function(p1, p2)
+      if (_c1_1.petals or _c1_1.blooms or _c1_2.petals) and Atlas.State.FieldTokens[p1.ZoneName] then
+        Atlas.State.Trackers.field[p1.ZoneName].petal[p1.GoalPos] = p2 + p1.Duration
+        Atlas.TaskManager.tasks.petals = true
+        if Atlas.TaskManager.task2 and Atlas.TaskManager.priority.petals < Atlas.TaskManager.task2.priority then
+          Atlas.TaskManager.context.cancelled2 = true
+          return
+        end
+      end
+      return
+    end
+  end)(v14, v13)
+  v15.FallingCoconut = (function(_c1_1)
+    return function(p1, p2)
+      local v6, v4
+      if p1.Target ~= Atlas.Player.LocalPlayer and not p1.Combo then
+        return
+      elseif p1.Radius ~= 20 then
+        if not (p1.Radius ~= 13 or not p1.Friendly) then
+          if p1.Combo and _c1_1.combococonuts then
+            if Atlas.Config.detected.fastcombococonut and p1.Points < 30 then
+              v6 = function()
+                  if Atlas.TaskManager and _c1_1.combococonuts then
+                    Atlas.TaskManager.tasks.combococonut = true
+                    if Atlas.TaskManager.task2 and Atlas.TaskManager.priority.combococonut < Atlas.TaskManager.task2.priority then
+                      Atlas.TaskManager.context.cancelled2 = true
+                      return
+                    end
+                  end
+                  return
+                end
+              task.delay(p1.Dur - 1.5, v6)
+            end
+            Atlas.State.Trackers.combococonut[p1.Pos] = { End = p2 + p1.Dur, Points = p1.Points }
+            Atlas.TaskManager.tasks.combococonut = true
+            if _c1_1.combofield then
+              Atlas.TaskManager.tasks.combococonutfield = true
+              if Atlas.TaskManager.task2 and Atlas.TaskManager.priority.combococonutfield < Atlas.TaskManager.task2.priority then
+                Atlas.TaskManager.context.cancelled2 = true
+              end
+            elseif Atlas.TaskManager.task2 and Atlas.TaskManager.priority.combococonut < Atlas.TaskManager.task2.priority then
+              Atlas.TaskManager.context.cancelled2 = true
+            end
+            return
+          elseif _c1_1.coconuts then
+            Atlas.State.Trackers.coconut[p1.Pos] = { Start = p2, End = p2 + p1.Dur }
+            Atlas.TaskManager.tasks.coconuts = true
+            if Atlas.TaskManager.task2 and Atlas.TaskManager.priority.coconuts < Atlas.TaskManager.task2.priority then
+              Atlas.TaskManager.context.cancelled2 = true
+            end
+            return
+          end
+        end
+        return
+      else
+        Atlas.State.Trackers.crabcoconut[p1.Pos] = { Start = p2, End = p2 + p1.FallDuration }
+        if Atlas.TaskManager.status ~= "farm" then
+          return
+        else
+          Atlas.TaskManager.context.cancelled2 = true
+          return
+        end
+      end
+    end
+  end)(v14)
+  v15.Bubble = (function(_c1_1)
+    return function(p1)
+      local v1
+      if p1.Action == "Spawn" then
+        v1 = _c1_1.bubbles
+        if not v1 then
+          v1 = _c1_1.pop
+          if not v1 then
+            v1 = Atlas.Config.face.bubbles
+            if not v1 then
+              v1 = Atlas.Config.face.gbubbles
+              if not v1 then
+                if p1.Action ~= "Pop" then
+                  return
+                else
+                  Atlas.State.Trackers.bubble[p1.ID] = nil
+                  return
+                end
+              end
+            end
+          end
+        end
+        Atlas.State.Trackers.bubble[p1.ID] = { Position = p1.Pos, Gold = p1.Gold }
+        Atlas.TaskManager.tasks.bubbles = true
+        if Atlas.TaskManager.task2 and not Atlas.TaskManager.context.avoid then
+          if Atlas.TaskManager.priority.bubbles < Atlas.TaskManager.task2.priority then
+            Atlas.TaskManager.context.cancelled2 = true
+          end
+          return
+        else
+          return
+        end
+      end
+      if p1.Action ~= "Pop" then
+        return
+      else
+        Atlas.State.Trackers.bubble[p1.ID] = nil
+        return
+      end
+    end
+  end)(v14)
+  v15.LocalFlames = (function(_c1_1)
+    return function(p1, p2)
+      local v1, v7, v9
+      if p1.A ~= "N" then
+        return
+      else
+        v1 = Atlas.Data.TokenBlacklist[p1.PID]
+        if not (v1 ~= true and not (v1 == false) or Atlas.Movement.RawHelper(p1.P) ~= Atlas.Movement.RawHelper(Atlas.Player.HRP.Position)) then
+          while true do
+          end
+        end
+        if p1.PID ~= Atlas.Player.LocalPlayer.UserId or not (_c1_1.flames or _c1_1.scorching or Atlas.Config.face.fires) then
+          return
+        else
+          v7 = p1.P
+          v9 = Atlas.State.Trackers.flame[v7]
+          v1 = p2 + math.min(p1.T, 12)
+          if v9 then
+            v9.Active = true
+            v9.Dark = p1.D
+            v9.End = v1
+            return
+          else
+            Atlas.State.Trackers.flame[v7] = { Position = v7, End = v1, Dark = p1.D, Active = true }
+            Atlas.TaskManager.tasks.flames = true
+            if Atlas.TaskManager.task2 and not Atlas.TaskManager.context.avoid and Atlas.TaskManager.priority.flames < Atlas.TaskManager.task2.priority then
+              Atlas.TaskManager.context.cancelled2 = true
+            end
+            return
+          end
+        end
+      end
+    end
+  end)(v14)
+  v15.PuffshroomSporeThrow = (function(_c1_1, _c1_2)
+    return function(p1, p2)
+      local k, v, v4, text, v7, v9, v12, v21, v22
+      v9 = Atlas.Config.puffshrooms
+      if v9.enabled then
+        for k, v in pairs(Atlas.State.Trackers.puffshroom) do
+          if not (v.Position.X ~= p1.Start.X or v.Position.Z ~= p1.Start.Z) then
+            text = v.timeleft.Text
+            v21, v22 = string.gsub(text, ":", "")
+            v4 = v22
+            if 0 < v4 then
+              if v4 ~= 1 then
+                v7 = string.match(text, "%d+")
+                v4 = nil
+              else
+                v21, v22 = string.match(text, "(%d+):(%d+)")
+                v4 = v21
+                v7 = v22
+              end
+              v12 = 0
+              if v4 then
+                v12 = 0 + tonumber(v4) * 60
+                if v7 then
+                  v12 = v12 + tonumber(v7)
+                end
+              elseif v7 then
+                v12 = v12 + tonumber(v7)
+              end
+            else
+              v12 = 0
+              if string.find(text, "s", 1, true) then
+                v7 = string.match(text, "%d+")
+                v4 = nil
+                v12 = 0
+                if v4 then
+                  v12 = 0 + tonumber(v4) * 60
+                  if v7 then
+                    v12 = v12 + tonumber(v7)
+                  end
+                elseif v7 then
+                  v12 = v12 + tonumber(v7)
+                end
+              end
+            end
+            if v12 < v9.mintime then
+              return
+            elseif v9.max < v.level then
+              return
+            elseif v.level < v9.min then
+              return
+            else
+              if not v.Field then
+                v.Field = Atlas.Movement.RawHelper(v.Position)
+                if not v.Field then
+                  Atlas.State.Trackers.puffshroom[k] = nil
+                  return
+                end
+              end
+              if not (v9.fieldsbl and v9.fieldsbl[v.Field]) then
+                if v.rarity < _c1_1[v9.rarity] then
+                  return
+                elseif (v.Field ~= "Stump Field" or not _c1_2("StumpSnail")) and (v.Field ~= "Coconut Field" or not _c1_2("CoconutCrab")) and (v.Field ~= "Mountain Top Field" or not Atlas.State.Trackers.mondo) then
+                  Atlas.State.Trackers.puffshroomspore[p1.End] = { End = p2 + (math.pow(((p1.End - p1.Start)).magnitude, 0.7) / 6 + 0.2) }
+                  Atlas.TaskManager.tasks.puffshrooms = true
+                  if Atlas.TaskManager.task1 and Atlas.TaskManager.priority.puffshrooms < Atlas.TaskManager.task1.priority then
+                    Atlas.TaskManager.context.cancelled = true
+                    return
+                  end
+                end
+              end
+              break
+            end
+          end
+        end
+        return
+      else
+        return
+      end
+    end
+  end)(v12, Atlas.Features.IsMonsterReady)
+  if _R[7] and not isfunctionhooked(_R[7]) then
+    _R[9] = nil
+    v8 = (function(_c1_1, _c1_2, _c1_3, _u1_4)
+      return function(p1, p2)
+        local v2, v22
+        v2 = _c1_1[p1]
+        if v2 then
+          v2(p2, os.clock())
+        end
+        v22 = _c1_2(p1, p2)
+        if Atlas.Config.antilag.particles then
+          if _c1_3[p1] then
+            if v22 and Atlas.Config.antilag.particlesbl and Atlas.Config.antilag.particlesbl[v22] then
+              return _u1_4[1][_u1_4[2]](p1, p2)
+            else
+              return
+            end
+          else
+            return _u1_4[1][_u1_4[2]](p1, p2)
+          end
+        else
+          return _u1_4[1][_u1_4[2]](p1, p2)
+        end
+      end
+    end)(v15, v16, v11, _openUpv(_uv, _R, 9))
+    _R[9] = hookfunction(_R[7], newcclosure(v8))
+    Atlas.State.Session[_R[7]] = true
+    _closeUpv(_uv, _R, 9)
+  end
+  _R[7] = os.clock() - 10
+  v149 = (function(_u1_1)
+    return function(part)
+      local name, plane
+      name = part.Name
+      if name ~= "WarningDisk" or part.Size.X ~= 10 then
+        if name ~= "Guiding Star" then
+          if not (name ~= "DustBunnyInstance" or not Atlas.Config.autofarm.fuzzbombs) then
+            plane = part:WaitForChild("Plane", 2)
+            if plane and Atlas.State.Trackers then
+              name = Atlas.Movement.RawHelper(plane.Position)
+              if name then
+                Atlas.TaskManager.tasks.fuzzbombs = true
+                if Atlas.TaskManager.task2 and not (Atlas.TaskManager.context.avoid or not (Atlas.TaskManager.priority.fuzzbombs < Atlas.TaskManager.task2.priority)) then
+                  Atlas.TaskManager.context.cancelled2 = true
+                end
+                Atlas.State.Trackers.fuzzbomb[part] = { Plane = plane, Field = name }
+                return
+              end
+            end
+          end
+          return
+        else
+          Atlas.State.Trackers.guiding[part] = {}
+          Atlas.TaskManager:Cancel("guiding", Atlas.Config.autofarm.guiding, Atlas.TaskManager.task1, "cancelled", true)
+          return
+        end
+      else
+        Atlas.State.Trackers.avoid[part.Position] = 8
+        if 1 < os.clock() - _u1_1[1][_u1_1[2]] and not (Atlas.TaskManager.status ~= "farm") then
+          _u1_1[1][_u1_1[2]] = os.clock()
+          Atlas.TaskManager.context.cancelled2 = true
+          return
+        else
+          return
+        end
+      end
+    end
+  end)(_openUpv(_uv, _R, 7))
+  Atlas.ConnectionManager:Add("particles", workspace.Particles.ChildAdded:Connect(v149))
+  v149 = function(D)
+    local S, B, Q = D
+    D = S.Name
+    local E = D == "WarningDisk"
+    if E then
+      B = D
+      Q = S.Size.X == 10
+    else
+      B, Q = D, E
+    end
+    if Q then
+      task.wait(2)
+      if Atlas.State.Trackers then
+        Atlas.State.Trackers.avoid[S.Position] = nil
+      end
+    else
+      if B == "Guiding Star" then
+        Atlas.State.Trackers.guiding[S] = nil
+      else
+        if B == "DustBunnyInstance" then
+          Atlas.State.Trackers.fuzzbomb[S] = nil
+        end
+      end
+    end
+  end
+  Atlas.ConnectionManager:Add("particles2", workspace.Particles.ChildRemoved:Connect(v149))
+  _closeUpv(_uv, _R, 7)
+  Atlas.ConnectionManager.rbcmobs = function(p1)
+    local i, item, v3, i2, item2, v7, v8, v12, v13, v14, v15, v16
+    local v17, v35, name, v18, v20, v21, v22
+    v12 = getConnFn(Atlas.Events.FlyingEntityMove.OnClientEvent)
+    v13 = getConnFn(Atlas.Events.FlyingEntityMoveToPart.OnClientEvent)
+    v14 = getConnFn(Atlas.Events.FlyingEntityCreate.OnClientEvent)
+    v15 = getConnFn(Atlas.Events.FlyingEntityDestroy.OnClientEvent)
+    if not (v12 and v13 and v14 and v15) then
+      return
+    end
+    v16 = require(Atlas.Services.ReplicatedStorage.LocalFlyingEntity).new
+    if p1 then
+      do
+        local _subInit = if isfunctionhooked(v12) then 186 else 219
+        local _forStack = {}
+        local _pc = _subInit
+        while _pc and _pc ~= 356 do
+          if _pc <= 84 then
+            if _pc <= 62 then
+              if _pc <= 55 then
+                if _pc <= 46 then
+                  if _pc <= 44 then
+                    if _pc <= 42 then
+                      v35 = "partymech"
+                      if v35 then
+                        _pc = 119
+                      else
+                        _pc = 46
+                      end
+                    else
+                      v35 = v7
+                      if v35 then
+                        _pc = 119
+                      else
+                        _pc = 46
+                      end
+                    end
+                  else
+                    v35 = "mech"
+                    if v35 then
+                      _pc = 119
+                    else
+                      _pc = 112
+                    end
+                  end
+                else
+                  if _pc <= 49 then
+                    if v7 then
+                      _pc = 80
+                    else
+                      _pc = 82
+                    end
+                  else
+                    v35 = v7
+                    if v35 then
+                      _pc = 119
+                    else
+                      _pc = 59
+                    end
+                  end
+                end
+              else
+                if _pc <= 59 then
+                  if _pc <= 57 then
+                    v35 = "partycogturret"
+                    if v35 then
+                      _pc = 119
+                    else
+                      _pc = 59
+                    end
+                  else
+                    v35 = "cogturret"
+                    if v35 then
+                      _pc = 119
+                    else
+                      _pc = 84
+                    end
+                  end
+                else
+                  if _pc <= 61 then
+                    if v7 then
+                      _pc = 57
+                    else
+                      _pc = 55
+                    end
+                  else
+                    v35 = string.find(name, "Cogturret")
+                    if v35 then
+                      _pc = 61
+                    else
+                      _pc = 84
+                    end
+                  end
+                end
+              end
+            else
+              if _pc <= 77 then
+                if _pc <= 73 then
+                  if _pc <= 69 then
+                    v35 = "cog"
+                    if v35 then
+                      _pc = 119
+                    else
+                      _pc = 62
+                    end
+                  else
+                    v35 = "partymegamech"
+                    if v35 then
+                      _pc = 119
+                    else
+                      _pc = 78
+                    end
+                  end
+                else
+                  if _pc <= 75 then
+                    v35 = v7
+                    if v35 then
+                      _pc = 119
+                    else
+                      _pc = 78
+                    end
+                  else
+                    if v7 then
+                      _pc = 73
+                    else
+                      _pc = 75
+                    end
+                  end
+                end
+              else
+                if _pc <= 80 then
+                  if _pc <= 78 then
+                    v35 = "megamech"
+                    if v35 then
+                      _pc = 119
+                    else
+                      _pc = 145
+                    end
+                  else
+                    v35 = "partycog"
+                    if v35 then
+                      _pc = 119
+                    else
+                      _pc = 69
+                    end
+                  end
+                else
+                  if _pc <= 82 then
+                    v35 = v7
+                    if v35 then
+                      _pc = 119
+                    else
+                      _pc = 69
+                    end
+                  else
+                    v35 = string.find(name, "Mechsquito")
+                    if v35 then
+                      _pc = 95
+                    else
+                      _pc = 112
+                    end
+                  end
+                end
+              end
+            end
+          else
+            if _pc <= 145 then
+              if _pc <= 112 then
+                if _pc <= 95 then
+                  if _pc <= 92 then
+                    if _pc <= 90 then
+                      v8 = "goldcog"
+                      _pc = 405
+                    else
+                      if v8 then
+                        _pc = 90
+                      else
+                        _pc = 49
+                      end
+                    end
+                  else
+                    if v7 then
+                      _pc = 42
+                    else
+                      _pc = 44
+                    end
+                  end
+                else
+                  if _pc <= 98 then
+                    v35 = v8
+                    if v35 then
+                      _pc = 119
+                    else
+                      _pc = 69
+                    end
+                  else
+                    v35 = string.find(name, "Mega Mechsquito")
+                    if v35 then
+                      _pc = 77
+                    else
+                      _pc = 145
+                    end
+                  end
+                end
+              else
+                if _pc <= 128 then
+                  if _pc <= 119 then
+                    v7 = item2.Entity
+                    Atlas.State.Trackers[v35][v7.ID] = v7
+                    Atlas.State.Trackers.rbcmap[v7.ID] = v35
+                    _pc = 145
+                  else
+                    table.remove(_forStack)
+                    return
+                  end
+                else
+                  if _pc <= 135 then
+                    v8 = getupvalue(require(Atlas.Services.ReplicatedStorage.LocalAnimation[item]).Init, 1)
+                    if v8 then
+                      _pc = 158
+                    else
+                      _pc = 165
+                    end
+                  else
+                    local _lf = _forStack[#_forStack]
+                    local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
+                    if _gv0 ~= nil then
+                      _lf.ctrl = _gv0
+                      i2 = _gv0
+                      item2 = _gv1
+                      _pc = 149
+                    else
+                      _pc = 162
+                    end
+                  end
+                end
+              end
+            else
+              if _pc <= 165 then
+                if _pc <= 158 then
+                  if _pc <= 149 then
+                    name = item2.Model.Name
+                    v7 = string.find(name, "Party")
+                    v8 = string.find(name, "Gold")
+                    v35 = string.find(name, "Cogmower")
+                    if v35 then
+                      _pc = 92
+                    else
+                      _pc = 62
+                    end
+                  else
+                    do local _i, _s, _c = ipairs(v8); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
+                    _pc = 145
+                  end
+                else
+                  if _pc <= 162 then
+                    table.remove(_forStack)
+                    _pc = 165
+                  else
+                    local _lf = _forStack[#_forStack]
+                    local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
+                    if _gv0 ~= nil then
+                      _lf.ctrl = _gv0
+                      i = _gv0
+                      item = _gv1
+                      _pc = 135
+                    else
+                      _pc = 128
+                    end
+                  end
+                end
+              else
+                if _pc <= 219 then
+                  if _pc <= 186 then
+                    if p1 then
+                      _pc = 270
+                    else
+                      _pc = 356
+                    end
+                  else
+                    v17 = os.clock() - 10
+                    v3 = function(p1, p2, p3)
+                      local v9
+                      v9 = Atlas.Modules.FlyingEntitiesRaw[p1]
+                      if v9 and (v9.TypeName ~= "Bee" or not Atlas.Config.antilag.bees) then
+                        v9:MoveTo(p2, p3)
+                        if 1 < os.clock() - v17 and not (v9.TypeName ~= "Cogmower" and v9.TypeName ~= "Cogturret") and not (Atlas.TaskManager.status ~= "farm" or Atlas.TaskManager.task1.name ~= "rbc") then
+                          Atlas.TaskManager.context.cancelled2 = true
+                          return
+                        end
+                      end
+                      return
+                    end
+                    hookfunction(v12, newcclosure(v3))
+                    v3 = function(p1, p2, p3, p4, p5, p6, p7, p8)
+                      local v2
+                      v2 = Atlas.Modules.FlyingEntitiesRaw[p1]
+                      if v2 and (v2.TypeName ~= "Bee" or not Atlas.Config.antilag.bees) then
+                        if 1 < os.clock() - v17 and not (v2.TypeName ~= "Cogmower" and v2.TypeName ~= "Cogturret" or (Atlas.TaskManager.status ~= "farm" or Atlas.TaskManager.task1.name ~= "rbc")) then
+                          Atlas.TaskManager.context.cancelled2 = true
+                          Atlas.ClientStatCache(Atlas.UI.Console.log, 2, v2.TypeName, p2, p3, p4, p5, p6, p7, p8)
+                        end
+                        v2:MoveToPart(p2, p3, p4, p5, p6, p7, p8)
+                        return
+                      else
+                        return
+                      end
+                    end
+                    hookfunction(v13, newcclosure(v3))
+                    v3 = function(p1, p2, p3, p4)
+                      local v2, v3, v4, v27
+                      v27 = v16(p1, p2, p3, p4)
+                      v2 = p4.TypeName
+                      if v2 ~= "Bee" then
+                        v3 = p4.ClientParams
+                        if v2 ~= "Cogmower" then
+                          if v2 ~= "Cogturret" then
+                            if v2 ~= "Mechsquito" then
+                              v4 = v2 == "Mega Mechsquito"
+                              if v4 then
+                                if v3 then
+                                  if v3.Party then
+                                    v4 = "partymegamech"
+                                    if v4 then
+                                      Atlas.State.Trackers[v4][p1] = v27
+                                      Atlas.State.Trackers.rbcmap[p1] = v4
+                                      return
+                                    end
+                                  else
+                                    v4 = "megamech"
+                                    if v4 then
+                                      Atlas.State.Trackers[v4][p1] = v27
+                                      Atlas.State.Trackers.rbcmap[p1] = v4
+                                      return
+                                    end
+                                  end
+                                else
+                                  v4 = "megamech"
+                                  if v4 then
+                                    Atlas.State.Trackers[v4][p1] = v27
+                                    Atlas.State.Trackers.rbcmap[p1] = v4
+                                    return
+                                  end
+                                end
+                              end
+                              return
+                            elseif v3 then
+                              if v3.Party then
+                                v4 = "partymech"
+                                if v4 then
+                                  Atlas.State.Trackers[v4][p1] = v27
+                                  Atlas.State.Trackers.rbcmap[p1] = v4
+                                  return
+                                else
+                                  return
+                                end
+                              else
+                                v4 = "mech"
+                                if v4 then
+                                  Atlas.State.Trackers[v4][p1] = v27
+                                  Atlas.State.Trackers.rbcmap[p1] = v4
+                                  return
+                                else
+                                  return
+                                end
+                              end
+                            else
+                              v4 = "mech"
+                              if v4 then
+                                Atlas.State.Trackers[v4][p1] = v27
+                                Atlas.State.Trackers.rbcmap[p1] = v4
+                                return
+                              else
+                                return
+                              end
+                            end
+                          elseif v3 and v3.Party then
+                            v4 = "partycogturret"
+                            if v4 then
+                              Atlas.State.Trackers[v4][p1] = v27
+                              Atlas.State.Trackers.rbcmap[p1] = v4
+                              return
+                            else
+                              return
+                            end
+                          else
+                            v4 = "cogturret"
+                            if v4 then
+                              Atlas.State.Trackers[v4][p1] = v27
+                              Atlas.State.Trackers.rbcmap[p1] = v4
+                              return
+                            else
+                              return
+                            end
+                          end
+                        else
+                          if v3 then
+                            if v3.Gold then
+                              v4 = "goldcog"
+                              if v4 then
+                                Atlas.State.Trackers[v4][p1] = v27
+                                Atlas.State.Trackers.rbcmap[p1] = v4
+                                return
+                              else
+                                return
+                              end
+                            elseif v3.Party then
+                              v4 = "partycog"
+                              if v4 then
+                                Atlas.State.Trackers[v4][p1] = v27
+                                Atlas.State.Trackers.rbcmap[p1] = v4
+                                return
+                              else
+                                return
+                              end
+                            end
+                          end
+                          v4 = "cog"
+                          if v4 then
+                            Atlas.State.Trackers[v4][p1] = v27
+                            Atlas.State.Trackers.rbcmap[p1] = v4
+                            return
+                          else
+                            return
+                          end
+                        end
+                      else
+                        return
+                      end
+                    end
+                    hookfunction(v14, newcclosure(v3))
+                    v3 = function(p1)
+                      local v1, v3
+                      v3 = Atlas.Modules.FlyingEntitiesRaw[p1]
+                      if v3 then
+                        if v3.TypeName ~= "Bee" then
+                          v1 = Atlas.State.Trackers.rbcmap[p1]
+                          if v1 then
+                            Atlas.State.Trackers[v1][p1] = nil
+                            Atlas.State.Trackers.rbcmap[p1] = nil
+                          end
+                        end
+                        v3:Destroy()
+                        return
+                      else
+                        return
+                      end
+                    end
+                    hookfunction(v15, newcclosure(v3))
+                    Atlas.State.Session[v12] = true
+                    Atlas.State.Session[v13] = true
+                    Atlas.State.Session[v14] = true
+                    Atlas.State.Session[v15] = true
+                    v7 = {}
+                    item = v7
+                    item[1] = "LocalCogmowers"
+                    item[2] = "LocalCogturrets"
+                    item[3] = "LocalMechsquitos"
+                    item[4] = "LocalMegaMechsquitos"
+                    do local _i, _s, _c = ipairs(v7); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
+                    _pc = 165
+                  end
+                else
+                  if _pc <= 270 then
+                    return
+                  else
+                    if v8 then
+                      _pc = 98
+                    else
+                      _pc = 49
+                    end
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+    if Atlas.Config.rbc.enabled or Atlas.Config.antilag.bees or not isfunctionhooked(v12) then
+      return
+    else
+      pcall(restorefunction, v12)
+      pcall(restorefunction, v13)
+      pcall(restorefunction, v14)
+      pcall(restorefunction, v15)
+      Atlas.State.Session[v12] = nil
+      Atlas.State.Session[v13] = nil
+      Atlas.State.Session[v14] = nil
+      Atlas.State.Session[v15] = nil
+      Atlas.State.Trackers.rbcmap = {}
+      Atlas.State.Trackers.goldcog = {}
+      Atlas.State.Trackers.cog = {}
+      Atlas.State.Trackers.cogturret = {}
+      Atlas.State.Trackers.mech = {}
+      Atlas.State.Trackers.megamech = {}
+      Atlas.State.Trackers.partycog = {}
+      Atlas.State.Trackers.partycogturret = {}
+      Atlas.State.Trackers.partymech = {}
+      Atlas.State.Trackers.partymegamech = {}
+      return
+    end
+  end
+  v11 = {
+    ["rbxassetid://1629649299"] = "Focus",
+    ["rbxassetid://1472256444"] = "Baby Love",
+    ["rbxassetid://4097473201"] = "Dark Heat",
+    ["http://www.roblox.com/asset/?id=253828517"] = "Melody",
+    ["http://www.roblox.com/asset/?id=4528208186"] = "Flame Fuel",
+    ["rbxassetid://8173559749"] = "Precision",
+    ["rbxassetid://1442859163"] = "Red Boost",
+    ["rbxassetid://1442863423"] = "Blue Boost",
+  }
+  _R[7] = getConnFn(Atlas.Events.CollectibleEvent.OnClientEvent)
+  v12 = Atlas.Config.antilag
+  if _R[7] and not isfunctionhooked(_R[7]) then
+    _R[9] = _R[5]
+    v8 = (function(_c1_1, _c1_2, _u1_3)
+      return function(p1, p2)
+        local v1, now, v3, v4, v5, v6, v7, v8, v10
+        if p1 ~= "Spawn" then
+          if p1 ~= "Collect" then
+            return
+          else
+            v1 = Atlas.State.Trackers.tokensmap[p2.ID]
+            if v1 then
+              now = v1[1]
+              v3 = v1[2]
+              v4 = v1[3]
+              v1 = v1[4]
+              now = Atlas.State.Trackers.field[now]
+              Atlas.State.Trackers.tokensmap[p2.ID] = nil
+              if v3 then
+                now[v3][p2.ID] = nil
+                if v4 then
+                  now[v4][p2.ID] = nil
+                  if v1 then
+                    Atlas.State.Trackers[v1][p2.ID] = nil
+                  end
+                elseif v1 then
+                  Atlas.State.Trackers[v1][p2.ID] = nil
+                end
+              elseif v4 then
+                now[v4][p2.ID] = nil
+                if v1 then
+                  Atlas.State.Trackers[v1][p2.ID] = nil
+                end
+              elseif v1 then
+                Atlas.State.Trackers[v1][p2.ID] = nil
+              end
+            end
+            return _u1_3[1][_u1_3[2]](p1, p2)
+          end
+        elseif p2.Dur then
+          v6 = p2.Pos
+          v7 = Atlas.Movement.RawHelper(v6)
+          if not v7 then
+            v7 = "none"
+          end
+          v1 = string.match(p2.Icon, "%d+")
+          now = Atlas.State.Trackers.field[v7]
+          if p2.Icon ~= "rbxassetid://1629547638" then
+            if p2.Icon ~= "rbxassetid://1472135114" and p2.Icon ~= "rbxassetid://2028574353" then
+              if _c1_1[p2.Icon] then
+                now.bufftoken[p2.ID] = { Position = v6, Buff = _c1_1[p2.Icon] }
+                v3 = "bufftoken"
+                v4 = nil
+                v5 = nil
+              elseif Atlas.Config.detected.tprare and (Atlas.State.WorldObjects.rares[v1] or p2.Rainbow and Atlas.State.WorldObjects.rares.Sticker) then
+                Atlas.State.Trackers.rare[p2.ID] = v6
+                Atlas.TaskManager.tasks.rare = true
+                v3 = nil
+                v4 = nil
+                v5 = "rare"
+                if Atlas.TaskManager.task1 then
+                  v3 = nil
+                  v4 = nil
+                  v5 = "rare"
+                  if Atlas.TaskManager.priority.rare < Atlas.TaskManager.task1.priority then
+                    Atlas.TaskManager.context.cancelled = true
+                    v3 = nil
+                    v4 = nil
+                    v5 = "rare"
+                  end
+                end
+              elseif p2.Rainbow then
+                now.priotoken[p2.ID] = v6
+                now.priotokenloot[p2.ID] = v6
+                v3 = "priotoken"
+                v4 = "priotokenloot"
+                v5 = nil
+              elseif Atlas.State.WorldObjects.autofarm[v1] then
+                now.priotoken[p2.ID] = v6
+                v3 = "priotoken"
+                v4 = nil
+                v5 = nil
+              elseif Atlas.State.WorldObjects.sprout[v1] then
+                now.priotokenloot[p2.ID] = v6
+                v3 = "priotokenloot"
+                v4 = nil
+                v5 = nil
+              else
+                now.token[p2.ID] = v6
+                v3 = "token"
+                v4 = nil
+                v5 = nil
+              end
+            else
+              now.treattoken[p2.ID] = v6
+              v3 = "treattoken"
+              v4 = nil
+              v5 = nil
+            end
+          else
+            now.tokenlink[p2.ID] = v6
+            v3 = "tokenlink"
+            v4 = nil
+            v5 = nil
+          end
+          v8 = Atlas.State.Trackers.tokensmap
+          v10 = p2.ID
+          v1 = {}
+          now = os.clock()
+          v1[1] = v7
+            v1[2] = v3
+            v1[3] = v4
+            v1[4] = v5
+            v1[5] = now + p2.Dur
+          v8[v10] = v1
+          if _c1_2.tokens then
+            if _c1_2.honeytokens and p2.Icon ~= "rbxassetid://1472135114" then
+              return _u1_3[1][_u1_3[2]](p1, p2)
+            else
+              return
+            end
+          else
+            return _u1_3[1][_u1_3[2]](p1, p2)
+          end
+        else
+          return
+        end
+      end
+    end)(v11, v12, _openUpv(_uv, _R, 9))
+    _R[9] = hookfunction(_R[7], newcclosure(v8))
+    Atlas.State.Session[_R[7]] = true
+    _closeUpv(_uv, _R, 9)
+  end
+  Atlas.ConnectionManager.blooms = function(p1)
+    local _cv1 = _newCell(nil)
+    local _cv3 = _newCell(nil)
+    local _cv4 = _newCell(nil)
+    local v2, v6, v7, v8, v9, v10, v11, v12, v13, v15, v16, v18
+    v2 = getConnFn(Atlas.Events.PoppablePlant_Spawn.OnClientEvent)
+    v6 = getConnFn(Atlas.Events.PoppablePlant_Update.OnClientEvent)
+    v8 = getConnFn(Atlas.Events.PoppablePlant_Remove.OnClientEvent)
+    if not (v2 and v6 and v8) then
+      return
+    end
+    v10 = Atlas.Config.autofarm
+    v11 = Atlas.Config.autoquest
+    v12 = Atlas.Config.antilag
+    v13 = Atlas.Config.face
+    if v10.blooms then
+      if not p1 then
+        if v10.blooms or v11.nearblooms or v13.blooms or v12.blooms or not isfunctionhooked(v2) then
+          return
+        else
+          pcall(restorefunction, v2)
+          pcall(restorefunction, v6)
+          pcall(restorefunction, v8)
+          Atlas.State.Session[v2] = nil
+          Atlas.State.Session[v6] = nil
+          Atlas.State.Session[v8] = nil
+          Atlas.State.Trackers.bloom = {}
+          return
+        end
+      end
+    elseif v11.nearblooms then
+      if not p1 then
+        if v10.blooms or v11.nearblooms or v13.blooms or v12.blooms or not isfunctionhooked(v2) then
+          return
+        else
+          pcall(restorefunction, v2)
+          pcall(restorefunction, v6)
+          pcall(restorefunction, v8)
+          Atlas.State.Session[v2] = nil
+          Atlas.State.Session[v6] = nil
+          Atlas.State.Session[v8] = nil
+          Atlas.State.Trackers.bloom = {}
+          return
+        end
+      end
+    else
+      Atlas.TaskManager.tasks.blooms = nil
+      if Atlas.Config.face.blooms then
+        if not p1 then
+          if v10.blooms or v11.nearblooms or v13.blooms or v12.blooms or not isfunctionhooked(v2) then
+            return
+          else
+            pcall(restorefunction, v2)
+            pcall(restorefunction, v6)
+            pcall(restorefunction, v8)
+            Atlas.State.Session[v2] = nil
+            Atlas.State.Session[v6] = nil
+            Atlas.State.Session[v8] = nil
+            Atlas.State.Trackers.bloom = {}
+            return
+          end
+        end
+      else
+        _cv4[3] = {}
+        Atlas.State.Trackers.bloom = _cv4[3]
+        if not p1 then
+          if v10.blooms or v11.nearblooms or v13.blooms or v12.blooms or not isfunctionhooked(v2) then
+            return
+          else
+            pcall(restorefunction, v2)
+            pcall(restorefunction, v6)
+            pcall(restorefunction, v8)
+            Atlas.State.Session[v2] = nil
+            Atlas.State.Session[v6] = nil
+            Atlas.State.Session[v8] = nil
+            Atlas.State.Trackers.bloom = {}
+            return
+          end
+        end
+      end
+    end
+    if isfunctionhooked(v2) then
+      if not p1 then
+        if not (v10.blooms or v11.nearblooms or v13.blooms or v12.blooms or not isfunctionhooked(v2)) then
+          pcall(restorefunction, v2)
+          pcall(restorefunction, v6)
+          pcall(restorefunction, v8)
+          Atlas.State.Session[v2] = nil
+          Atlas.State.Session[v6] = nil
+          Atlas.State.Session[v8] = nil
+          Atlas.State.Trackers.bloom = {}
+          return
+        end
+      end
+      return
+    else
+      _cv4[3] = nil
+      _cv3[3] = (function(_u2_1)
+        return function(p1)
+          if v10.blooms or (v11.nearblooms or v13.blooms) then
+            Atlas.State.Trackers.bloom[p1.ID] = { Position = p1.Pos }
+          end
+          if v10.blooms then
+            Atlas.TaskManager.tasks.blooms = true
+            if Atlas.TaskManager.task2 and not Atlas.TaskManager.context.avoid and Atlas.TaskManager.priority.blooms < Atlas.TaskManager.task2.priority then
+              Atlas.TaskManager.context.cancelled2 = true
+            end
+          end
+          if v12.blooms then
+            return
+          else
+            return _u2_1[3](p1)
+          end
+        end
+      end)(_cv4)
+      _cv4[3] = hookfunction(v2, newcclosure(_cv3[3]))
+      _cv1[3] = nil
+      v7 = (function(_u2_1)
+        return function(p1, p2)
+          if v12.blooms then
+            return
+          else
+            return _u2_1[3](p1, p2)
+          end
+        end
+      end)(_cv1)
+      _cv1[3] = hookfunction(v6, newcclosure(v7))
+      _cv3[3] = nil
+      v9 = (function(_u2_1)
+        return function(p1)
+          Atlas.State.Trackers.bloom[p1] = nil
+          return _u2_1[3](p1)
+        end
+      end)(_cv3)
+      _cv3[3] = hookfunction(v8, newcclosure(v9))
+      Atlas.State.Session[v2] = true
+      Atlas.State.Session[v6] = true
+      Atlas.State.Session[v8] = true
+      _cv4 = _newCell(_cv4[3])
+      _cv1 = _newCell(_cv1[3])
+      _cv3 = _newCell(_cv3[3])
+      return
+    end
+  end
+  Atlas.ConnectionManager.duped = function(p1)
+    local _cv1 = _newCell(nil)
+    local _cv3 = _newCell(nil)
+    local _cv5 = _newCell(nil)
+    local _cv7 = _newCell(nil)
+    local v2, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v19
+    local v21
+    v2 = getConnFn(Atlas.Events.DupedTokenCreate.OnClientEvent)
+    v8 = getConnFn(Atlas.Events.DupedTokenDestroy.OnClientEvent)
+    v10 = getConnFn(Atlas.Events.DupedTokenCharge.OnClientEvent)
+    v12 = getConnFn(Atlas.Events.DupedTokenUncharge.OnClientEvent)
+    if not (v2 and v8 and v10 and v12) then
+      return
+    end
+    v14 = Atlas.Config.autofarm
+    v15 = Atlas.Config.autoquest
+    if v14.dupedtokens then
+      if not p1 then
+        if v14.dupedtokens or v15.dupedtokens or Atlas.Config.antilag.dupedtokens or not isfunctionhooked(v2) then
+          return
+        else
+          pcall(restorefunction, v2)
+          pcall(restorefunction, v8)
+          pcall(restorefunction, v10)
+          pcall(restorefunction, v12)
+          Atlas.State.Session[v2] = v13
+          Atlas.State.Session[v8] = nil
+          Atlas.State.Session[v10] = nil
+          Atlas.State.Session[v12] = nil
+          Atlas.State.Trackers.dupedbear = {}
+          Atlas.State.Trackers.dupedsmiley = {}
+          Atlas.State.Trackers.dupedtokens = {}
+          return
+        end
+      end
+    elseif v15.dupedtokens then
+      if not p1 then
+        if v14.dupedtokens or v15.dupedtokens or Atlas.Config.antilag.dupedtokens or not isfunctionhooked(v2) then
+          return
+        else
+          pcall(restorefunction, v2)
+          pcall(restorefunction, v8)
+          pcall(restorefunction, v10)
+          pcall(restorefunction, v12)
+          Atlas.State.Session[v2] = v13
+          Atlas.State.Session[v8] = nil
+          Atlas.State.Session[v10] = nil
+          Atlas.State.Session[v12] = nil
+          Atlas.State.Trackers.dupedbear = {}
+          Atlas.State.Trackers.dupedsmiley = {}
+          Atlas.State.Trackers.dupedtokens = {}
+          return
+        end
+      end
+    else
+      Atlas.TaskManager.tasks.dupedsmiley = nil
+      Atlas.TaskManager.tasks.dupedbear = v13
+      Atlas.TaskManager.tasks.dupedtokens = nil
+      if not p1 then
+        if v14.dupedtokens or v15.dupedtokens or Atlas.Config.antilag.dupedtokens or not isfunctionhooked(v2) then
+          return
+        else
+          pcall(restorefunction, v2)
+          pcall(restorefunction, v8)
+          pcall(restorefunction, v10)
+          pcall(restorefunction, v12)
+          Atlas.State.Session[v2] = v13
+          Atlas.State.Session[v8] = nil
+          Atlas.State.Session[v10] = nil
+          Atlas.State.Session[v12] = nil
+          Atlas.State.Trackers.dupedbear = {}
+          Atlas.State.Trackers.dupedsmiley = {}
+          Atlas.State.Trackers.dupedtokens = {}
+          return
+        end
+      end
+    end
+    if isfunctionhooked(v2) then
+      if not p1 then
+        if not (v14.dupedtokens or v15.dupedtokens or Atlas.Config.antilag.dupedtokens or not isfunctionhooked(v2)) then
+          pcall(restorefunction, v2)
+          pcall(restorefunction, v8)
+          pcall(restorefunction, v10)
+          pcall(restorefunction, v12)
+          Atlas.State.Session[v2] = v13
+          Atlas.State.Session[v8] = nil
+          Atlas.State.Session[v10] = nil
+          Atlas.State.Session[v12] = nil
+          Atlas.State.Trackers.dupedbear = {}
+          Atlas.State.Trackers.dupedsmiley = {}
+          Atlas.State.Trackers.dupedtokens = {}
+          return
+        end
+      end
+      return
+    else
+      _cv5[3] = nil
+      _cv3[3] = (function(_u2_1)
+        return function(p1)
+          local v1, v2
+          if v14.dupedtokens or v15.dupedtokens then
+            v1 = { Position = p1.Pos, Icon = p1.Icon, Start = os.clock() }
+            v2 = Atlas.State.WorldObjects.dupedmap[p1.Icon]
+            if not v2 then
+              v2 = "dupedtokens"
+            end
+            Atlas.State.Trackers[v2][p1.ID] = v1
+            Atlas.TaskManager.tasks[v2] = true
+            if Atlas.TaskManager.task2 and not Atlas.TaskManager.context.avoid and Atlas.TaskManager.priority[v2] < Atlas.TaskManager.task2.priority then
+              Atlas.TaskManager.context.cancelled2 = true
+            end
+          end
+          if Atlas.Config.antilag.dupedtokens then
+            return
+          else
+            return _u2_1[3](p1)
+          end
+        end
+      end)(_cv5)
+      _cv5[3] = hookfunction(v2, newcclosure(_cv3[3]))
+      _cv1[3] = nil
+      v9 = (function(_u2_1)
+        return function(p1, p2)
+          Atlas.State.Trackers.dupedbear[p1] = nil
+          Atlas.State.Trackers.dupedsmiley[p1] = nil
+          Atlas.State.Trackers.dupedtokens[p1] = nil
+          return _u2_1[3](p1, p2)
+        end
+      end)(_cv1)
+      _cv1[3] = hookfunction(v8, newcclosure(v9))
+      _cv3[3] = nil
+      v11 = (function(_u2_1)
+        return function(p1)
+          local v2
+          v2 = Atlas.State.Trackers.dupedtokens[p1]
+          if v2 then
+            v2.ChargeStart = os.clock()
+          else
+            v2 = Atlas.State.Trackers.dupedsmiley[p1]
+            if v2 then
+              v2.ChargeStart = os.clock()
+            else
+              v2 = Atlas.State.Trackers.dupedbear[p1]
+              if v2 then
+                v2.ChargeStart = os.clock()
+              end
+            end
+          end
+          if Atlas.Config.antilag.dupedtokens then
+            return
+          else
+            return _u2_1[3](p1)
+          end
+        end
+      end)(_cv3)
+      _cv3[3] = hookfunction(v10, newcclosure(v11))
+      _cv7[3] = nil
+      v13 = (function(_u2_1)
+        return function(p1)
+          local v1
+          v1 = Atlas.State.Trackers.dupedtokens[p1]
+          if v1 then
+            v1.ChargeStart = nil
+          else
+            v1 = Atlas.State.Trackers.dupedsmiley[p1]
+            if v1 then
+              v1.ChargeStart = nil
+            else
+              v1 = Atlas.State.Trackers.dupedbear[p1]
+              if v1 then
+                v1.ChargeStart = nil
+              end
+            end
+          end
+          if Atlas.Config.antilag.dupedtokens then
+            return
+          else
+            return _u2_1[3](p1)
+          end
+        end
+      end)(_cv7)
+      _cv7[3] = hookfunction(v12, newcclosure(v13))
+      Atlas.State.Session[v2] = true
+      Atlas.State.Session[v8] = true
+      Atlas.State.Session[v10] = true
+      Atlas.State.Session[v12] = true
+      _cv5 = _newCell(_cv5[3])
+      _cv1 = _newCell(_cv1[3])
+      _cv3 = _newCell(_cv3[3])
+      _cv7 = _newCell(_cv7[3])
+      return
+    end
+  end
+  Atlas.ConnectionManager.flowers = function(p1)
+    local flowers, v13, v17
+    v17 = Atlas.Config.autofarm
+    if p1 then
+      if Atlas.ConnectionManager:Get("flowers") then
+        if p1 then
+          return
+        end
+      else
+        flowers = workspace:FindFirstChild("Flowers")
+        if flowers then
+          v13 = function(D)
+            local Q, E, U = D
+            D = Q.Name
+            local I = D == "LeafBurst"
+            if I then
+              E, U = D, I
+            else
+              E = D
+              U = E == "Sparkles"
+            end
+            if U then
+              U = v17.leaves
+            end
+            if U then
+              Atlas.State.Trackers.leaves[Q.Parent] = {}
+              if Atlas.TaskManager.task2 then
+                if not (Atlas.TaskManager.context.avoid) then
+                  if Atlas.TaskManager.priority.leaves < Atlas.TaskManager.task2.priority then
+                    Atlas.TaskManager.context.cancelled2 = true
+                  end
+                end
+              end
+            else
+              if E == "FireParticles" then
+                Atlas.State.Trackers.antfire[Q.Parent] = true
+              end
+            end
+          end
+          Atlas.ConnectionManager:Add("flowers", flowers.DescendantAdded:Connect(v13))
+          v13 = function(D)
+            local S, B = D
+            D = S.Name
+            if D == "LeafBurst" then
+              Atlas.State.Trackers.leaves[S.Parent] = nil
+            else
+              B = D
+              if B == "Sparkles" then
+                Atlas.State.Trackers.leaves[S.Parent] = nil
+              else
+                if B == "FireParticles" then
+                  Atlas.State.Trackers.antfire[S.Parent] = nil
+                end
+              end
+            end
+          end
+          Atlas.ConnectionManager:Add("flowers2", flowers.DescendantRemoving:Connect(v13))
+          return
+        else
+          return
+        end
+      end
+    end
+    if Atlas.Config.autofarm.leaves or Atlas.Config.autoquest.ants then
+      return
+    else
+      Atlas.ConnectionManager:Cancel("flowers")
+      Atlas.ConnectionManager:Cancel("flowers2")
+      Atlas.State.Trackers.leaves = {}
+      Atlas.State.Trackers.antfire = {}
+      return
+    end
+  end
+  Atlas.ConnectionManager.hiddenstickers = function(p1)
+    local _cv7 = _newCell(nil)
+    local v9, v11
+    v11 = getConnFn(Atlas.Events.HiddenStickerEvent.OnClientEvent)
+    if not v11 then
+      return
+    end
+    if p1 then
+      if isfunctionhooked(v11) then
+        if p1 then
+          return
+        end
+      else
+        _cv7[3] = nil
+        p1 = (function(_u2_1)
+          return function(p1)
+            _u2_1[3](p1)
+            if p1.CFrame and Atlas.Config.toys.hiddenstickers then
+              Atlas.TaskManager:Cancel("hiddenstickers", true, Atlas.TaskManager.task1, "cancelled", true)
+              return
+            else
+              return
+            end
+          end
+        end)(_cv7)
+        _cv7[3] = hookfunction(v11, newcclosure(p1))
+        Atlas.State.Session[v11] = true
+        _cv7 = _newCell(_cv7[3])
+        return
+      end
+    end
+    if Atlas.Config.antilag.hiddenstickers or not isfunctionhooked(v11) then
+      return
+    else
+      pcall(restorefunction, v11)
+      Atlas.State.Session[v11] = v9
+      return
+    end
+  end
+  v145 = Atlas.ConnectionManager
+  v144 = Atlas.ConnectionManager.Add
+  v6 = Atlas.Services.GetService("LogService").MessageOut
+  v149 = function(p1, p2)
+    if p2 ~= Enum.MessageType.MessageError or not Atlas.Net.MainSocket or not string.find(p1, "Luraph Script:", 1, true) then
+      return
+    else
+      Atlas.Net.MainSocket:Send(Atlas.Services.HttpService:JSONEncode({ type = "error", message = p1, v = built }))
+      return
+    end
+  end
+  v144(v145, "logs", v6:Connect(v149))
+  Atlas.ConnectionManager.marks = function(p1)
+    local _cv6 = _newCell(nil)
+    local v3, v4, v11
+    v3 = getConnFn(Atlas.Events.StationEvent.OnClientEvent)
+    if not v3 then
+      return
+    end
+    v11 = Atlas.Config.autofarm
+    if p1 then
+      if isfunctionhooked(v3) then
+        if p1 then
+          return
+        end
+      else
+        _cv6[3] = v4
+        v4 = (function(_u2_1)
+          return function(p1, p2)
+            local sign
+            if p2 ~= "Spawn" or not (v11.precisemark or (v11.dupedtokens or v11.marks)) then
+              if p2 ~= "AnimDestroy" then
+                if p2 ~= "AnimDestroy" then
+                  if Atlas.Config.antilag.marks then
+                    return
+                  else
+                    return _u2_1[3](p1, p2)
+                  end
+                else
+                  return _u2_1[3](p1, p2)
+                end
+              else
+                Atlas.State.Trackers.precisemark[p1.Id] = nil
+                Atlas.State.Trackers.mark[p1.Id] = sign
+                if p2 ~= "AnimDestroy" then
+                  if Atlas.Config.antilag.marks then
+                    return
+                  else
+                    return _u2_1[3](p1, p2)
+                  end
+                else
+                  return _u2_1[3](p1, p2)
+                end
+              end
+            else
+              Atlas.State.Trackers.mark[p1.Id] = { Position = p1.Model.Base.Position, Radius = p1.Radius }
+              if not Atlas.Config.antilag.marks then
+                _u2_1[3](p1, p2)
+              end
+              sign = p1.Model:WaitForChild("Sign", 1)
+              if Atlas.State.Trackers and (sign and not (sign.FrontDecal.Texture ~= "http://www.roblox.com/asset/?id=8173559749")) then
+                Atlas.State.Trackers.precisemark[p1.Id] = true
+                return
+              else
+                return
+              end
+            end
+          end
+        end)(_cv6)
+        _cv6[3] = hookfunction(v3, newcclosure(v4))
+        Atlas.State.Session[v3] = true
+        _cv6 = _newCell(_cv6[3])
+        return
+      end
+    end
+    if v11.precisemark or (v11.dupedtokens or v11.marks or Atlas.Config.antilag.marks or not isfunctionhooked(v3)) then
+      return
+    else
+      pcall(restorefunction, v3)
+      Atlas.State.Session[v3] = nil
+      Atlas.State.Trackers.precisemark = {}
+      Atlas.State.Trackers.mark = {}
+      return
+    end
+  end
+  Atlas.ConnectionManager.passives = function(p1)
+    local _cv6 = _newCell(nil)
+    local v3, v4
+    v3 = getConnFn(Atlas.Events.PlayerAbilityEvent.OnClientEvent)
+    if not v3 then
+      return
+    end
+    if p1 then
+      if isfunctionhooked(v3) then
+        if p1 then
+          return
+        end
+      else
+        _cv6[3] = v4
+        v4 = (function(_u2_1)
+          return function(p1)
+            local k, v
+            for k, v in pairs(p1) do
+              if k ~= "X-Flame" then
+                if k == "Scorching Star" then
+                  if v.Action ~= "Update" then
+                    if v.Action ~= "Remove" then
+                      if v.Action == "Use" then
+                        Atlas.State.Trackers.scorching = nil
+                      end
+                    else
+                      Atlas.State.Trackers.scorching = nil
+                    end
+                  else
+                    Atlas.State.Trackers.scorching = v.Values[1]
+                  end
+                end
+              elseif v.Action ~= "Use" then
+                if v.Action ~= "Update" then
+                  if v.Action == "Remove" then
+                    Atlas.State.Trackers.xflame = nil
+                  end
+                else
+                  Atlas.State.Trackers.xflame = v.Values[1]
+                end
+              else
+                Atlas.State.Trackers.xflame = nil
+                Atlas.TaskManager.tasks.xflame = os.clock() + 12
+                if Atlas.TaskManager.task2 and Atlas.TaskManager.priority.xflame < Atlas.TaskManager.task2.priority then
+                  Atlas.TaskManager.context.cancelled2 = true
+                end
+              end
+            end
+            return _u2_1[3](p1)
+          end
+        end)(_cv6)
+        _cv6[3] = hookfunction(v3, newcclosure(v4))
+        Atlas.State.Session[v3] = true
+        _cv6 = _newCell(_cv6[3])
+        return
+      end
+    end
+    if isfunctionhooked(v3) then
+      pcall(restorefunction, v3)
+      Atlas.State.Session[v3] = nil
+      Atlas.State.Trackers.xflame = nil
+      Atlas.State.Trackers.scorching = nil
+      return
+    else
+      return
+    end
+  end
+  _R[7] = require(game.ReplicatedStorage.Gui.QuestionBox).Ask
+  if not isfunctionhooked(_R[7]) then
+    _R[9] = _R[5]
+    v8 = (function(_u1_1)
+      return function(p1, p2)
+        if p1 ~= "Spend 500 billion honey to guarantee 2 passive abilities?" then
+          return _u1_1[1][_u1_1[2]](p1, p2)
+        elseif Atlas.State.IsRunning then
+          if Atlas.Config.autofarm.enabled then
+            if Atlas.TaskManager.task1 then
+              if Atlas.TaskManager.task1.name ~= "amulet" then
+                return _u1_1[1][_u1_1[2]](p1, p2)
+              elseif Atlas.Config.amulet.rolldouble then
+                return true
+              else
+                return false
+              end
+            else
+              return _u1_1[1][_u1_1[2]](p1, p2)
+            end
+          else
+            return _u1_1[1][_u1_1[2]](p1, p2)
+          end
+        else
+          return _u1_1[1][_u1_1[2]](p1, p2)
+        end
+      end
+    end)(_openUpv(_uv, _R, 9))
+    _R[9] = hookfunction(_R[7], newcclosure(v8))
+    Atlas.State.Session[_R[7]] = true
+    _closeUpv(_uv, _R, 9)
+  end
+  v149 = function()
+    Atlas.UI.ScreenGui.Enabled = false
+  end
+  Atlas.ConnectionManager:Add("robloxmenu", Atlas.Services.GetService("GuiService").MenuOpened:Connect(v149))
+  v149 = function()
+    Atlas.UI.ScreenGui.Enabled = true
+  end
+  Atlas.ConnectionManager:Add("robloxmenu2", Atlas.Services.GetService("GuiService").MenuClosed:Connect(v149))
+  v149 = function(p1)
+    if p1.Name ~= "Macroware" then
+      return
+    else
+      Atlas.Movement.MoveInField = nil
+      Atlas.UI.ScreenGui:Destroy()
+      return
+    end
+  end
+  v14 = Atlas.Services.GetService("CoreGui")
+  Atlas.ConnectionManager:Add("scripts", v14.DescendantAdded:Connect(v149))
+  _R[7] = {}
+  v13 = _R[7]
+  v13[1] = v14
+  if gethui then
+    v6 = gethui()
+    table.insert(_R[7], v6)
+    Atlas.ConnectionManager:Add("scripts_hui", v6.ChildAdded:Connect(v149))
+  end
+  for _f_12, _f_13 in ipairs(_R[7]) do
+    v12 = _f_12
+    v13 = _f_13
+    if v13:FindFirstChild("Macroware") then
+      Atlas.Movement.MoveInField = _R[5]
+      Atlas.UI.ScreenGui:Destroy()
+    end
+  end
+  return
+end
