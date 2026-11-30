@@ -1905,7 +1905,6 @@ function M.registerMondoAndVicious(Atlas)
   _R[6] = (function(_c1_1)
     return function(ctx, p2)
       local v2, v3, v4, v8, v10, waitingThorn
-      waitingThorn = workspace.Particles.WTs:FindFirstChild("WaitingThorn")
       v8 = p2[1]
       v10 = p2[2]
       v2 = Atlas.UI.Console.status
@@ -1918,6 +1917,7 @@ function M.registerMondoAndVicious(Atlas)
       v2(nil, "Killing Lvl", v3 .. v4, "Vicious Bee in", v10.field)
       Atlas.Movement.GetFieldAtPos(v10.field)
       v4 = {
+        avoid = Atlas.State.Trackers.avoid,
         ignoremask = true,
         ignoremats = true,
         ignoreconvert = true,
@@ -1926,6 +1926,9 @@ function M.registerMondoAndVicious(Atlas)
         ignorestatus = true,
       }
       while not (ctx.cancelled or not (v8.Parent and Atlas.Services.RunService.Heartbeat:Wait())) do
+        local wtFolder = workspace.Particles and workspace.Particles:FindFirstChild("WTs")
+        waitingThorn = wtFolder and wtFolder:FindFirstChild("WaitingThorn")
+        v4.avoid = Atlas.State.Trackers.avoid
         if waitingThorn and waitingThorn.Parent then
           v4.loot = true
           v4.origin = waitingThorn.Position + Vector3.new(0, 0, 5)
@@ -1936,6 +1939,27 @@ function M.registerMondoAndVicious(Atlas)
           v4.range = 30
         end
         _c1_1("vicious", v4)
+      end
+      if not ctx.cancelled and not v8.Parent then
+        local lootOrigin = (v10.root and v10.root.Position) or (Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position)
+        local lootStart = os.clock()
+        local lootCtx = {
+          loot = true,
+          loot2 = true,
+          ignoreflower = true,
+          ignoremask = true,
+          ignoremats = true,
+          ignoreconvert = true,
+          ignoresprinklers = true,
+          ignoreavoidmobs = true,
+          ignorestatus = true,
+          avoid = Atlas.State.Trackers.avoid,
+          origin = lootOrigin,
+          range = 35,
+        }
+        while not ctx.cancelled and (os.clock() - lootStart < 4) and Atlas.Services.RunService.Heartbeat:Wait() do
+          _c1_1("vicious", lootCtx)
+        end
       end
       return true
     end

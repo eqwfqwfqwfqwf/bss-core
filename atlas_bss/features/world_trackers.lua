@@ -978,22 +978,15 @@ return function(Atlas)
           v3 = v2[4]
           v = Atlas.State.Trackers.field[v2[1]]
           Atlas.State.Trackers.tokensmap[k2] = nil
-          if v4 then
-            v[v4][k2] = nil
-            if k3 then
+          if v then
+            if v4 and v[v4] then
+              v[v4][k2] = nil
+            end
+            if k3 and v[k3] then
               v[k3][k2] = nil
-              if v3 then
-                Atlas.State.Trackers[v3][k2] = nil
-              end
-            elseif v3 then
-              Atlas.State.Trackers[v3][k2] = nil
             end
-          elseif k3 then
-            v[k3][k2] = nil
-            if v3 then
-              Atlas.State.Trackers[v3][k2] = nil
-            end
-          elseif v3 then
+          end
+          if v3 and Atlas.State.Trackers[v3] then
             Atlas.State.Trackers[v3][k2] = nil
           end
         else
@@ -3735,14 +3728,15 @@ return function(Atlas)
     end
   end
   v11 = {
-    ["rbxassetid://1629649299"] = "Focus",
-    ["rbxassetid://1472256444"] = "Baby Love",
-    ["rbxassetid://4097473201"] = "Dark Heat",
-    ["http://www.roblox.com/asset/?id=253828517"] = "Melody",
-    ["http://www.roblox.com/asset/?id=4528208186"] = "Flame Fuel",
-    ["rbxassetid://8173559749"] = "Precision",
-    ["rbxassetid://1442859163"] = "Red Boost",
-    ["rbxassetid://1442863423"] = "Blue Boost",
+    ["1629649299"] = "Focus",
+    ["1472256444"] = "Baby Love",
+    ["4097473201"] = "Dark Heat",
+    ["253828517"] = "Melody",
+    ["4528208186"] = "Flame Fuel",
+    ["8173559749"] = "Precision",
+    ["1442859163"] = "Red Boost",
+    ["1442863423"] = "Blue Boost",
+    ["65867881"] = "Haste",
   }
   _R[7] = getConnFn(Atlas.Events.CollectibleEvent.OnClientEvent)
   v12 = Atlas.Config.antilag
@@ -3779,14 +3773,9 @@ return function(Atlas)
           end
           v1 = string.match(tostring(p2.Icon or ""), "%d+")
           now = Atlas.State.Trackers.field[v7] or Atlas.State.Trackers.field.none
-          if p2.Icon ~= "rbxassetid://1629547638" then
-            if p2.Icon ~= "rbxassetid://1472135114" and p2.Icon ~= "rbxassetid://2028574353" then
-              if _c1_1[p2.Icon] then
-                now.bufftoken[p2.ID] = { Position = v6, Buff = _c1_1[p2.Icon] }
-                v3 = "bufftoken"
-                v4 = nil
-                v5 = nil
-              elseif Atlas.Config.detected.tprare and (Atlas.State.WorldObjects.rares[v1] or p2.Rainbow and Atlas.State.WorldObjects.rares.Sticker) then
+          if v1 ~= "1629547638" then
+            if v1 ~= "1472135114" and v1 ~= "2028574353" then
+              if Atlas.Config.detected.tprare and (Atlas.State.WorldObjects.rares[v1] or p2.Rainbow and Atlas.State.WorldObjects.rares.Sticker) then
                 Atlas.State.Trackers.rare[p2.ID] = v6
                 Atlas.TaskManager.tasks.rare = true
                 v3 = nil
@@ -3804,6 +3793,11 @@ return function(Atlas)
               elseif Atlas.State.WorldObjects.autofarm[v1] then
                 now.priotoken[p2.ID] = v6
                 v3 = "priotoken"
+                v4 = nil
+                v5 = nil
+              elseif _c1_1[v1] then
+                now.bufftoken[p2.ID] = { Position = v6, Buff = _c1_1[v1] }
+                v3 = "bufftoken"
                 v4 = nil
                 v5 = nil
               elseif Atlas.State.WorldObjects.sprout[v1] then

@@ -162,17 +162,23 @@ return function(Atlas)
         else
           v21 = function()
             while task.wait(0.1) do
-              if Atlas.Player.Humanoid.WalkSpeed < _c1_1.walkspeed then
+              local hum = Atlas.Player and Atlas.Player.Humanoid
+              if Atlas.State.IsRunning and hum then
                 if _c1_1.smartws then
-                  if _c1_1.outsidefield then
-                    if Atlas.TaskManager.status ~= "farm" then
-                      Atlas.Player.Humanoid.WalkSpeed = _c1_1.walkspeed
+                  if _c1_1.outsidefield and Atlas.TaskManager.status ~= "farm" then
+                    local targetWs = _c1_1.walkspeed2 or _c1_1.walkspeed
+                    if hum.WalkSpeed < targetWs then
+                      hum.WalkSpeed = targetWs
                     end
                   else
-                    Atlas.Player.Humanoid.WalkSpeed = _c1_1.walkspeed
+                    if hum.WalkSpeed < _c1_1.walkspeed then
+                      hum.WalkSpeed = _c1_1.walkspeed
+                    end
                   end
                 else
-                  Atlas.Player.Humanoid.WalkSpeed = _c1_1.walkspeed
+                  if hum.WalkSpeed < _c1_1.walkspeed then
+                    hum.WalkSpeed = _c1_1.walkspeed
+                  end
                 end
               end
             end

@@ -2569,13 +2569,14 @@ function M.registerToysAndShrine(Atlas)
             k = Atlas.Modules
             if not not v10 then
               v31(k.Toys, Atlas.Player.LocalPlayer, v34)
-              if name == "Ant Pass Dispenser" then
+              if name == "Ant Pass Dispenser" or name == "Free Ant Pass Dispenser" then
                 return
-              elseif name ~= "Robo Pass Dispenser" then
+              elseif name ~= "Robo Pass Dispenser" and name ~= "Free Robo Pass Dispenser" then
                 if name ~= "Blue Portal" then
                   if name ~= "Red Portal" then
                     if now2 then
-                      while now3 ~= "Red" do
+                      local _toyWaitStart = os.clock()
+                      while now3 ~= "Red" and (os.clock() - _toyWaitStart < 4) do
                         if ctx.cancelled then
                           return true
                         else

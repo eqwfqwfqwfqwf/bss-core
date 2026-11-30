@@ -280,6 +280,10 @@ return function(Atlas)
     return
   end
   Atlas.Movement.ShiftLockHelper = function(p1, ctx)
+    local uis = Atlas.Services and Atlas.Services.UserInputService
+    if uis and uis.TouchEnabled and not uis.KeyboardEnabled then
+      return
+    end
     local shiftLockButton, controlGui
     if p1 ~= (Atlas.Services.UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter) then
       shiftLockButton = Atlas.Player.LocalPlayer.PlayerGui:FindFirstChild("ShiftLockButton")
@@ -981,6 +985,7 @@ return function(Atlas)
   end
   Atlas.Movement.MoveStep = function(ctx, p2)
     local dist, v3, pos, now, pos2, v13, v32, v33, v35
+    local _jumpedStep = false
     v35 = workspace.Toys[p2]
     pos = v35.Platform.Position
     dist = ((Atlas.Player.HRP.Position - pos)).magnitude
@@ -1006,7 +1011,9 @@ return function(Atlas)
               dist(v3)
               return true
             else
-              Atlas.UI.Controls.ToggleSwitch(Atlas.UI.Elements.config.cannon, false)
+              if p2 == "Red Cannon" and (Atlas.Player.BeeCount or 0) < 25 and Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.config and Atlas.UI.Elements.config.cannon then
+                Atlas.UI.Controls.ToggleSwitch(Atlas.UI.Elements.config.cannon, false)
+              end
               return
             end
           else
@@ -1015,16 +1022,26 @@ return function(Atlas)
             if 0.2 < os.clock() - now then
               if ((Atlas.Player.HRP.Position - pos2)).magnitude < 0.1 then
                 v13 = v13 + dist
-                if 0.1 < v13 then
+                if 0.3 < v13 and not _jumpedStep then
+                  _jumpedStep = true
+                  Atlas.Movement.JumpHelper()
+                end
+                if 0.6 < v13 then
+                  if Atlas.State then
+                    Atlas.State.FarmTelemetry = Atlas.State.FarmTelemetry or { startTime = os.clock(), fieldTime = 0, travelTime = 0, convertTime = 0, stuckAborts = 0 }
+                    Atlas.State.FarmTelemetry.stuckAborts = (Atlas.State.FarmTelemetry.stuckAborts or 0) + 1
+                  end
                   return
                 end
               else
                 pos2 = Atlas.Player.HRP.Position
                 v13 = 0
+                _jumpedStep = false
               end
             else
               pos2 = Atlas.Player.HRP.Position
               v13 = 0
+              _jumpedStep = false
             end
           end
         else
@@ -1044,7 +1061,9 @@ return function(Atlas)
       dist(v3)
       return true
     else
-      Atlas.UI.Controls.ToggleSwitch(Atlas.UI.Elements.config.cannon, false)
+      if p2 == "Red Cannon" and (Atlas.Player.BeeCount or 0) < 25 and Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.config and Atlas.UI.Elements.config.cannon then
+        Atlas.UI.Controls.ToggleSwitch(Atlas.UI.Elements.config.cannon, false)
+      end
       return
     end
   end
@@ -1064,8 +1083,164 @@ return function(Atlas)
   _R[10] = RaycastParams.new()
   _R[10].FilterDescendantsInstances = { workspace.Map, v11, workspace.Gates }
   _R[10].FilterType = Enum.RaycastFilterType.Include
+  local _recentReached = setmetatable({}, { __mode = "k" })
+  Atlas.Movement.MarkRecentlyReached = function(tbl, key, ttl)
+    if type(tbl) ~= "table" or key == nil then
+      return
+    end
+    local bucket = _recentReached[tbl]
+    if not bucket then
+      bucket = {}
+      _recentReached[tbl] = bucket
+    end
+    bucket[key] = os.clock() + (ttl or 0.6)
+  end
+  Atlas.Movement.IsRecentlyReached = function(tbl, key)
+    if type(tbl) ~= "table" or key == nil then
+      return false
+    end
+    local bucket = _recentReached[tbl]
+    if not bucket then
+      return false
+    end
+    local exp = bucket[key]
+    if not exp then
+      return false
+    end
+    if os.clock() >= exp then
+      bucket[key] = nil
+      return false
+    end
+    return true
+  end
+
+  -- Classify fixed map regions by minimum Bee Gate requirement so A* never routes through locked gates.
+  Atlas.Movement.GetZoneBeeRequirement = function(p)
+    if not p then
+      return 0
+    end
+    local x, y, z = p.X, p.Y, p.Z
+    if x <= -175 and z >= 355 then
+      return 35
+    end
+    if y >= 200 or (z <= -290 and x < 250) then
+      return 30
+    end
+    if y >= 135 and x > -100 and x < 235 and z > -265 and z < -45 then
+      return 25
+    end
+    if x >= -10 and x <= 230 and z >= 400 then
+      return 20
+    end
+    if y >= 14 and x <= -245 and z >= 45 and z <= 255 then
+      return 15
+    end
+    if y >= 50 and x <= -125 and z <= 125 then
+      return 15
+    end
+    if y >= 55 and x >= 75 and z <= -35 then
+      return 10
+    end
+    if y >= 17 and z <= 82 and x >= -245 and x <= 215 then
+      return 5
+    end
+    return 0
+  end
+
+  local _lockedGateCache = { beeCount = nil, ref = nil, at = 0, parts = {} }
+  local function getLockedGateParts(beeCount)
+    local now = os.clock()
+    local gatesFolder = workspace and workspace:FindFirstChild("Gates")
+    if _lockedGateCache.beeCount == beeCount and _lockedGateCache.ref == gatesFolder and (now - _lockedGateCache.at) < 5 then
+      return _lockedGateCache.parts
+    end
+    local parts = {}
+    if gatesFolder and type(gatesFolder.GetDescendants) == "function" then
+      local ok, desc = pcall(gatesFolder.GetDescendants, gatesFolder)
+      if ok and type(desc) == "table" then
+        for _, inst in ipairs(desc) do
+          local okCheck, isPart = pcall(function()
+            return inst:IsA("BasePart") or inst.ClassName == "Part" or inst.ClassName == "MeshPart"
+          end)
+          if okCheck and isPart and inst.CFrame and inst.Size then
+            local req = tonumber(string.match(inst.Name or "", "(%d+)%s*[Bb]ee"))
+            if not req and inst.Parent then
+              req = tonumber(string.match(inst.Parent.Name or "", "(%d+)%s*[Bb]ee"))
+            end
+            if req and beeCount < req then
+              table.insert(parts, { part = inst, req = req })
+            end
+          end
+        end
+      end
+    end
+    _lockedGateCache.beeCount = beeCount
+    _lockedGateCache.ref = gatesFolder
+    _lockedGateCache.at = now
+    _lockedGateCache.parts = parts
+    return parts
+  end
+
+  local function segmentHitsPartAABB(fromPos, toPos, cf, size)
+    local ok, p0, p1 = pcall(function()
+      return cf:PointToObjectSpace(fromPos), cf:PointToObjectSpace(toPos)
+    end)
+    if not ok or not p0 or not p1 then
+      return false
+    end
+    local hx, hy, hz = (size.X or 0) * 0.5 + 1.5, (size.Y or 0) * 0.5 + 1.5, (size.Z or 0) * 0.5 + 1.5
+    -- Only block crossing from outside/entering; allow if segment stays or starts inside exit recovery.
+    local tmin, tmax = 0, 1
+    local axes = { { p0.X, p1.X, hx }, { p0.Y, p1.Y, hy }, { p0.Z, p1.Z, hz } }
+    for _, ax in ipairs(axes) do
+      local a0, a1, h = ax[1], ax[2], ax[3]
+      local d = a1 - a0
+      if math.abs(d) < 1e-6 then
+        if a0 < -h or a0 > h then
+          return false
+        end
+      else
+        local t1 = (-h - a0) / d
+        local t2 = (h - a0) / d
+        if t1 > t2 then t1, t2 = t2, t1 end
+        if t1 > tmin then tmin = t1 end
+        if t2 < tmax then tmax = t2 end
+        if tmin > tmax then
+          return false
+        end
+      end
+    end
+    return true
+  end
+
+  Atlas.Movement.IsEdgeGateBlocked = function(fromPos, toPos, beeCount)
+    if not fromPos or not toPos then
+      return false
+    end
+    beeCount = tonumber(beeCount) or 0
+    local fromZone = Atlas.Movement.GetZoneBeeRequirement(fromPos)
+    local toZone = Atlas.Movement.GetZoneBeeRequirement(toPos)
+    if toZone > beeCount and toZone > fromZone then
+      return true
+    end
+    local lockedParts = getLockedGateParts(beeCount)
+    if #lockedParts > 0 then
+      for _, entry in ipairs(lockedParts) do
+        local p = entry.part
+        if p.Parent and segmentHitsPartAABB(fromPos, toPos, p.CFrame, p.Size) then
+          if entry.req > fromZone then
+            return true
+          end
+        end
+      end
+    end
+    return false
+  end
+
   _R[114] = (function(_c1_1)
     return function(ctx, p2, p3, p4, p5, p6, p7)
+      local _isNavGraph = (p5 == nil or p5 == Atlas.Data.NavPositions)
+      local _bc = (Atlas.Player and Atlas.Player.BeeCount) or 0
       local k2, v, dist, v4, v5, v6, k3, v2, v10, k4, v3, v13
       local k5, v7, v18, v19, v22, v23
       local _forStack_1 = {}
@@ -1295,7 +1470,7 @@ return function(Atlas)
                       end
                     else
                       k2 = p5[k5]
-                      if v6[k5] then
+                      if v6[k5] or (_isNavGraph and k4 and k2 and Atlas.Movement.IsEdgeGateBlocked(k4, k2, _bc)) then
                         _pc_1 = 110
                       else
                         _pc_1 = 197
@@ -1875,6 +2050,7 @@ return function(Atlas)
     end
   end
   Atlas.Movement.FindPath = function(ctx, p2, p3, p4)
+    local _jumpedFindPath = false
     local v1, item, v4, v5, v6, v7, now, v9, now2, pos, v15, v44
     local _forStack = {}
     local _pc = 502
@@ -1924,6 +2100,18 @@ return function(Atlas)
                 if _pc <= 87 then
                   if _pc <= 53 then
                     v1("No path found", item)
+                    if Atlas.State then
+                      Atlas.State.FarmTelemetry = Atlas.State.FarmTelemetry or { startTime = os.clock(), fieldTime = 0, travelTime = 0, convertTime = 0, stuckAborts = 0 }
+                      Atlas.State.FarmTelemetry.stuckAborts = (Atlas.State.FarmTelemetry.stuckAborts or 0) + 1
+                      Atlas.State._noPathRetry = (Atlas.State._noPathRetry or 0) + 1
+                      if Atlas.State._noPathRetry == 1 and Atlas.Player and Atlas.Player.Humanoid and Atlas.Player.Humanoid.Health ~= 0 then
+                        Atlas.Movement.JumpHelper()
+                        Atlas.Player.Humanoid:Move(Vector3.new(1, 0, 1).Unit, false)
+                        task.wait(0.3)
+                        return
+                      end
+                      Atlas.State._noPathRetry = 0
+                    end
                     v1 = Atlas.Player.LocalPlayer.SpawnPos.Value.Position
                     item = v1.X - Atlas.Player.HRP.Position.X
                     v1 = v1.Z - Atlas.Player.HRP.Position.Z
@@ -1945,6 +2133,9 @@ return function(Atlas)
                 if _pc <= 158 then
                   return
                 else
+                  if Atlas.State then
+                    Atlas.State._noPathRetry = 0
+                  end
                   do local _i, _s, _c = ipairs(p4); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
                   _pc = 262
                 end
@@ -1987,6 +2178,7 @@ return function(Atlas)
                 else
                   pos = Atlas.Player.HRP.Position
                   v15 = 0
+                  _jumpedFindPath = false
                   _pc = 438
                 end
               end
@@ -2198,12 +2390,21 @@ return function(Atlas)
                 else
                   pos = Atlas.Player.HRP.Position
                   v15 = 0
+                  _jumpedFindPath = false
                   _pc = 438
                 end
               else
                 if _pc <= 431 then
                   v15 = v15 + v4
-                  if 0.1 < v15 then
+                  if 0.3 < v15 and not _jumpedFindPath then
+                    _jumpedFindPath = true
+                    Atlas.Movement.JumpHelper()
+                  end
+                  if 0.6 < v15 then
+                    if Atlas.State then
+                      Atlas.State.FarmTelemetry = Atlas.State.FarmTelemetry or { startTime = os.clock(), fieldTime = 0, travelTime = 0, convertTime = 0, stuckAborts = 0 }
+                      Atlas.State.FarmTelemetry.stuckAborts = (Atlas.State.FarmTelemetry.stuckAborts or 0) + 1
+                    end
                     _pc = 476
                   else
                     _pc = 438
@@ -2250,6 +2451,7 @@ return function(Atlas)
                   now2 = os.clock()
                   pos = Atlas.Player.HRP.Position
                   v15 = 0
+                  _jumpedFindPath = false
                   _pc = 438
                 else
                   now = v6.Position.X - Atlas.Player.HRP.Position.X
@@ -2635,6 +2837,7 @@ return function(Atlas)
     end
   end
   Atlas.Movement.MoveInField = function(p1, ctx, p3, p4, p5, p6, p7, p8, p9, p10)
+    local _jumpedInField = false
     local v1, i, item, v5, v8, v9, now, pos, v14, v15, v17, v18
     local _forStack = {}
     local _pc = 83
@@ -2653,7 +2856,15 @@ return function(Atlas)
                 else
                   v17 = v17 + v1
                   v15 = true
-                  if 0.1 < v17 then
+                  if 0.25 < v17 and not _jumpedInField then
+                    _jumpedInField = true
+                    Atlas.Movement.JumpHelper()
+                  end
+                  if 0.5 < v17 then
+                    if Atlas.State then
+                      Atlas.State.FarmTelemetry = Atlas.State.FarmTelemetry or { startTime = os.clock(), fieldTime = 0, travelTime = 0, convertTime = 0, stuckAborts = 0 }
+                      Atlas.State.FarmTelemetry.stuckAborts = (Atlas.State.FarmTelemetry.stuckAborts or 0) + 1
+                    end
                     _pc = 11
                   else
                     _pc = 12
@@ -2705,6 +2916,7 @@ return function(Atlas)
                 pos = Atlas.Player.HRP.Position
                 v15 = true
                 v17 = 0
+                _jumpedInField = false
                 if ctx then
                   _pc = 136
                 else
@@ -2844,7 +3056,11 @@ return function(Atlas)
               end
             else
               if _pc <= 101 then
-                p5[p6] = nil
+                if p7 == "soft" then
+                  Atlas.Movement.MarkRecentlyReached(p5, p6, 0.6)
+                else
+                  p5[p6] = nil
+                end
                 return p1
               else
                 return true
@@ -2912,6 +3128,7 @@ return function(Atlas)
                 pos = Atlas.Player.HRP.Position
                 v15 = true
                 v17 = 0
+                _jumpedInField = false
                 if ctx then
                   _pc = 136
                 else
@@ -3081,8 +3298,11 @@ return function(Atlas)
     if Atlas.Movement.MoveStep(ctx, "Red Cannon") then
       task.wait(p3[1])
       Atlas.Player.Humanoid.Jump = true
+      Atlas.Services.RunService.Heartbeat:Wait()
       Atlas.Player.Humanoid.Jump = false
+      Atlas.Services.RunService.Heartbeat:Wait()
       Atlas.Player.Humanoid.Jump = true
+      Atlas.Services.RunService.Heartbeat:Wait()
       Atlas.Player.Humanoid.Jump = false
       now = os.clock()
       while true do
@@ -3104,6 +3324,8 @@ return function(Atlas)
           end
         end
         Atlas.Player.Humanoid.Jump = true
+        Atlas.Services.RunService.Heartbeat:Wait()
+        Atlas.Player.Humanoid.Jump = false
         Atlas.Movement.DeployGlider(ctx)
         return true
       end
@@ -3159,6 +3381,7 @@ return function(Atlas)
           end
         end
         Atlas.Player.Humanoid.Jump = true
+        Atlas.Services.RunService.Heartbeat:Wait()
         Atlas.Player.Humanoid.Jump = false
         Atlas.Movement.DeployGlider(ctx)
         return true
@@ -3191,6 +3414,7 @@ return function(Atlas)
           end
         end
         Atlas.Player.Humanoid.Jump = true
+        Atlas.Services.RunService.Heartbeat:Wait()
         Atlas.Player.Humanoid.Jump = false
         Atlas.Movement.DeployGlider(ctx)
         return true

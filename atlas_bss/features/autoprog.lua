@@ -28,7 +28,14 @@ return function(Atlas)
     giftedBasicNextWake = 0,
     rjNextWake = 0,
     equipCooldowns = {},
+    equipFailCounts = {},
+    equipFailBeeCount = 0,
     gearNextWake = 0,
+    gearFailCount = 0,
+    gearFailBeeCount = 0,
+    telemetryNextLog = 0,
+    telemetryPrevHoney = nil,
+    telemetryPrevTime = nil,
     eventNextWake = 0,
     slotNextWake = 0,
     gatesNextRefresh = 0,
@@ -931,6 +938,77 @@ return function(Atlas)
       end
     end
 
+    local prioTokens = {
+      Focus = true,
+      Haste = true,
+      Melody = true,
+      ["Baby Love"] = true,
+    }
+    if isRed then
+      prioTokens["Red Boost"] = true
+      if tel.hasPrecise then prioTokens["Target Practice"] = true end
+      if tel.hasSpicy then
+        prioTokens.Inferno = true
+        prioTokens["Flame Fuel"] = true
+      end
+    else
+      prioTokens["Blue Boost"] = true
+      if tel.hasBuoyant then
+        prioTokens["Inflate Balloon"] = true
+        prioTokens["Surprise Party"] = true
+      end
+      if tel.hasTadpole then
+        prioTokens["Summon Frog"] = true
+      end
+    end
+    if (tel.hiveCounts.Fuzzy or 0) > 0 then
+      prioTokens["Fuzz Bombs"] = true
+      prioTokens["Pollen Haze"] = true
+    end
+    if (tel.hiveCounts.Windy or 0) > 0 then
+      prioTokens.Tornado = true
+    end
+    if (tel.hiveCounts.Festive or 0) > 0 then
+      prioTokens["Festive Gift"] = true
+    end
+
+    local allowedBoosters = {}
+    if (not isRed) and (gates.BlueHQ == true) then
+      allowedBoosters["Blue Field Booster"] = true
+    end
+    if isRed and (tel.beeCount >= 15) and (gates.RedHQ == true) then
+      allowedBoosters["Red Field Booster"] = true
+    end
+    if (tel.beeCount >= 25) and (st.stage < 7) then
+      allowedBoosters["Field Booster"] = true
+    end
+
+    local boosterFieldsBl = {}
+    if tel.beeCount < 35 then
+      boosterFieldsBl["Coconut Field"] = true
+      boosterFieldsBl["Pepper Patch"] = true
+    end
+    if tel.beeCount < 25 then
+      boosterFieldsBl["Mountain Top Field"] = true
+    end
+    if tel.beeCount < 15 then
+      boosterFieldsBl["Cactus Field"] = true
+      boosterFieldsBl["Pumpkin Patch"] = true
+      boosterFieldsBl["Pine Tree Forest"] = true
+      boosterFieldsBl["Rose Field"] = true
+    end
+    if tel.beeCount < 10 or (Atlas.Features and Atlas.Features.IsMonsterReady and Atlas.Features.IsMonsterReady("StumpSnail")) then
+      boosterFieldsBl["Stump Field"] = true
+    end
+    if tel.beeCount < 10 then
+      boosterFieldsBl["Pineapple Patch"] = true
+    end
+    if tel.beeCount < 5 then
+      boosterFieldsBl["Spider Field"] = true
+      boosterFieldsBl["Strawberry Field"] = true
+      boosterFieldsBl["Bamboo Field"] = true
+    end
+
     local desired = {
       vars = {
         movement = moveMode,
@@ -973,9 +1051,9 @@ return function(Atlas)
         smileyboosts = false,
         smileyboosts2 = false,
         flames = isRed and ((tel.hiveCounts.Fire or 0) > 0 or (tel.hiveCounts.Demon or 0) > 0 or tel.hasSpicy or st.stage >= 3),
-        fuzzbombs = isRed and (tel.hiveCounts.Fuzzy or 0) > 0,
+        fuzzbombs = (tel.hiveCounts.Fuzzy or 0) > 0,
         leaves = true,
-        marks = (tel.carpenterCount > 0),
+        marks = (tel.carpenterCount >= 2),
         precise = isRed and tel.hasPrecise,
         precisemark = isRed and tel.hasPrecise,
         precisemarkstand = false,
@@ -985,7 +1063,7 @@ return function(Atlas)
         ignorehoney = (tel.beeCount >= 15),
         farmposenabled = false,
         farmposition = false,
-        priority = false,
+        priority = prioTokens,
         dupedtokens2 = false,
         guiding = false,
         guidingfieldsbl = false,
@@ -1310,7 +1388,15 @@ return function(Atlas)
       },
       rbc = { enabled = false },
       assist = { enabled = false },
-      boosters = { enabled = false },
+      boosters = {
+        enabled = (next(allowedBoosters) ~= nil),
+        allowed = next(allowedBoosters) and allowedBoosters or false,
+        fieldsbl = next(boosterFieldsBl) and boosterFieldsBl or false,
+        required = false,
+        wanted = 1,
+        min = 1,
+        dicetime = 90,
+      },
     }
 
     return desired
@@ -1357,6 +1443,10 @@ return function(Atlas)
       tostring(desired.autofarm.badges),
       tostring(desired.autofarm.badgesp),
       tostring(desired.autofarm.badgesclaim),
+      serializeMap(desired.autofarm.priority),
+      tostring(desired.boosters and desired.boosters.enabled),
+      serializeMap(desired.boosters and desired.boosters.allowed),
+      serializeMap(desired.boosters and desired.boosters.fieldsbl),
       tostring(desired.convert.defaultmask),
       tostring(desired.convert.instant),
       serializeMap(desired.convert.instants),
@@ -1545,6 +1635,7 @@ return function(Atlas)
     syncCtrl("farming", "badges", "autofarm", "badges", "toggle")
     syncCtrl("farming", "badgesp", "autofarm", "badgesp", "dropdown")
     syncCtrl("farming", "badgesclaim", "autofarm", "badgesclaim", "toggle")
+    syncCtrl("farming", "priority", "autofarm", "priority", "dropdown")
     syncCtrl("farming", "honey", "convert", "honey", "toggle")
     syncCtrl("farming", "defaultmask", "convert", "defaultmask", "dropdown")
     syncCtrl("farming", "balloon", "convert", "balloon", "toggle")
@@ -1732,6 +1823,13 @@ return function(Atlas)
     syncCtrl("debug", "honeytokens", "antilag", "honeytokens", "toggle")
     syncCtrl("debug", "particles", "antilag", "particles", "toggle")
 
+    syncCtrl("toys", "required", "boosters", "required", "toggle")
+    syncCtrl("toys", "min", "boosters", "min", "slider")
+    syncCtrl("toys", "wanted", "boosters", "wanted", "slider")
+    syncCtrl("toys", "fieldsbl", "boosters", "fieldsbl", "dropdown")
+    syncCtrl("toys", "allowed", "boosters", "allowed", "dropdown")
+    syncCtrl("toys", "boosters", "boosters", "enabled", "toggle")
+
     Atlas.State.SuppressConfigSave = prevSuppress
     Atlas.State.AutoProgSuppressCancel = prevSupCancel
   end
@@ -1748,7 +1846,14 @@ return function(Atlas)
         session.prevIsRunning = (Atlas.State.IsRunning ~= nil and Atlas.State.IsRunning ~= false)
       end
       session.equipCooldowns = {}
+      session.equipFailCounts = {}
+      session.equipFailBeeCount = 0
       session.gearNextWake = 0
+      session.gearFailCount = 0
+      session.gearFailBeeCount = 0
+      session.telemetryNextLog = 0
+      session.telemetryPrevHoney = nil
+      session.telemetryPrevTime = nil
       session.eventNextWake = 0
       session.slotNextWake = 0
       session.gatesNextRefresh = 0
@@ -1864,7 +1969,14 @@ return function(Atlas)
       end
       session.prevIsRunning = nil
       session.equipCooldowns = {}
+      session.equipFailCounts = {}
+      session.equipFailBeeCount = 0
       session.gearNextWake = 0
+      session.gearFailCount = 0
+      session.gearFailBeeCount = 0
+      session.telemetryNextLog = 0
+      session.telemetryPrevHoney = nil
+      session.telemetryPrevTime = nil
       session.eventNextWake = 0
       session.slotNextWake = 0
       session.gatesNextRefresh = 0
@@ -2068,6 +2180,12 @@ return function(Atlas)
     local equippedAcc = type(stats.EquippedAccessories) == "table" and stats.EquippedAccessories or {}
     local now = os.clock()
 
+    if tel.beeCount > (session.equipFailBeeCount or 0) then
+      session.equipFailCounts = {}
+      session.equipCooldowns = {}
+      session.equipFailBeeCount = tel.beeCount
+    end
+
     for cat, bestIdx in pairs(tel.bestOwned) do
       if bestIdx and bestIdx > 0 and cat ~= "planters" then
         local bestName = itemsByCat[cat] and itemsByCat[cat][bestIdx]
@@ -2097,7 +2215,7 @@ return function(Atlas)
               Atlas.UI.Console.status(nil, "AutoProg: Equipping", bestName)
               local equipRes = AutoProg.WithTempTween(ctx, needTween, function(c)
                 if not h.travelToShop(c, shopName) then
-                  return c.cancelled and "cancelled" or "failed"
+                  return c.cancelled and "cancelled" or "travel_fail"
                 end
                 local equipCat = (cat == "tools" and "Collector") or (cat == "sprinklers" and "Sprinkler") or (cat == "gliders" and "Parachute") or "Accessory"
                 task.wait(0.25)
@@ -2106,12 +2224,24 @@ return function(Atlas)
                   Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Update)
                   return "equipped"
                 end
-                return "failed"
+                return "equip_fail"
               end)
               if equipRes == "equipped" or equipRes == "cancelled" then
+                if equipRes == "equipped" then
+                  session.equipFailCounts[bestName] = 0
+                end
                 return "restart"
               end
-              session.equipCooldowns[bestName] = os.clock() + 30
+              local cnt = (session.equipFailCounts[bestName] or 0) + 1
+              session.equipFailCounts[bestName] = cnt
+              session.equipFailBeeCount = tel.beeCount
+              local backoff = (cnt == 1 and 30) or (cnt == 2 and 60) or 150
+              if equipRes == "travel_fail" then
+                logMsg("AutoProg", "travelToShop failed for " .. tostring(shopName) .. " (equip " .. bestName .. "), retry in " .. backoff .. "s")
+              else
+                Atlas.UI.Console.error("[AutoProg] Failed to equip", bestName, "(retry in " .. backoff .. "s)")
+              end
+              session.equipCooldowns[bestName] = os.clock() + backoff
             end
           end
         end
@@ -2125,6 +2255,11 @@ return function(Atlas)
     if not (ng and ng.canAfford) then
       return nil
     end
+    if tel.beeCount > (session.gearFailBeeCount or 0) then
+      session.gearFailCount = 0
+      session.gearNextWake = 0
+      session.gearFailBeeCount = tel.beeCount
+    end
     if os.clock() < (session.gearNextWake or 0) then
       return nil
     end
@@ -2133,7 +2268,7 @@ return function(Atlas)
     Atlas.UI.Console.status(nil, "AutoProg: Buying gear", ng.itemName, "from", ng.shopName)
     local res = AutoProg.WithTempTween(ctx, needTween, function(c)
       if not h.travelToShop(c, ng.shopName) then
-        return c.cancelled and "restart" or "fail"
+        return c.cancelled and "restart" or "travel_fail"
       end
       task.wait(0.25)
       if Atlas.Events.ItemPackageEvent:InvokeServer("Purchase", ng.pkg) then
@@ -2142,14 +2277,22 @@ return function(Atlas)
         logMsg("AutoProg", "Purchased " .. ng.itemName .. " from " .. ng.shopName)
         return "restart"
       else
-        Atlas.UI.Console.error("[AutoProg] Failed to buy", ng.itemName)
-        return "fail"
+        Atlas.UI.Console.error("[AutoProg] Purchase failed for", ng.itemName, "at", ng.shopName)
+        return "buy_fail"
       end
     end)
     if res == "restart" then
+      session.gearFailCount = 0
       return "restart"
     end
-    session.gearNextWake = os.clock() + 15
+    local cnt = (session.gearFailCount or 0) + 1
+    session.gearFailCount = cnt
+    session.gearFailBeeCount = tel.beeCount
+    local backoff = (cnt == 1 and 15) or (cnt == 2 and 45) or 120
+    if res == "travel_fail" then
+      logMsg("AutoProg", "travelToShop failed for " .. tostring(ng.shopName) .. " (" .. ng.itemName .. "), retry in " .. backoff .. "s")
+    end
+    session.gearNextWake = os.clock() + backoff
     return nil
   end
 
@@ -3799,6 +3942,35 @@ return function(Atlas)
     if session.lastStageLog ~= st.stageName .. tostring(st.gearSprint) then
       session.lastStageLog = st.stageName .. tostring(st.gearSprint)
       logMsg("AutoProg", "Stage=" .. st.stageName .. " sprint=" .. tostring(st.gearSprint) .. " bees=" .. tel.beeCount .. " field=" .. tostring(desired.autofarm.field1) .. " mask=" .. tostring(desired.convert.defaultmask))
+    end
+
+    do
+      local nowClock = os.clock()
+      if session.telemetryPrevTime == nil then
+        session.telemetryPrevTime = nowClock
+        session.telemetryPrevHoney = tel.honey or 0
+        session.telemetryNextLog = nowClock + 120
+      elseif nowClock >= (session.telemetryNextLog or 0) then
+        local dtMin = math.max((nowClock - session.telemetryPrevTime) / 60, 0.01)
+        local dHoney = (tel.honey or 0) - (session.telemetryPrevHoney or (tel.honey or 0))
+        local ft = Atlas.State and Atlas.State.FarmTelemetry
+        local fPct, tPct, cPct, aborts = 0, 0, 0, 0
+        if ft then
+          local tot = (ft.fieldTime or 0) + (ft.travelTime or 0) + (ft.convertTime or 0)
+          if tot > 0 then
+            fPct = math.floor((ft.fieldTime or 0) / tot * 100 + 0.5)
+            tPct = math.floor((ft.travelTime or 0) / tot * 100 + 0.5)
+            cPct = math.max(0, 100 - fPct - tPct)
+          end
+          aborts = ft.stuckAborts or 0
+        end
+        logMsg("AutoProg", string.format("Telemetry: +%s/min field=%d%% travel=%d%% convert=%d%% aborts=%d",
+          tostring(Atlas.Utils and Atlas.Utils.FormatNumber and Atlas.Utils.FormatNumber(math.max(0, math.floor(dHoney / dtMin))) or math.floor(dHoney / dtMin)),
+          fPct, tPct, cPct, aborts))
+        session.telemetryPrevTime = nowClock
+        session.telemetryPrevHoney = tel.honey or 0
+        session.telemetryNextLog = nowClock + 120
+      end
     end
 
     if st.goalReached then

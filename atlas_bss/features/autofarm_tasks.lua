@@ -9,6 +9,21 @@ return function(Atlas)
   local _openUpv, _closeUpv, _prepGenIter = _RT._openUpv, _RT._closeUpv, _RT._prepGenIter
 
   local vec2, task_Convert, v145, v149, v155, v158, task_Sprinklers, v160, v161, task_Token
+  local function hasInventoryItem(itemName)
+    local ok, eggs = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get, nil, "Eggs")
+    return ok and type(eggs) == "table" and (tonumber(eggs[itemName]) or 0) > 0
+  end
+  local MAX_BUFF_STACKS = {
+    Focus = 10,
+    ["Red Boost"] = 10,
+    ["Blue Boost"] = 10,
+    Haste = 10,
+    Precision = 10,
+    ["Dark Heat"] = 10,
+    Melody = 1,
+    ["Baby Love"] = 1,
+    ["Flame Fuel"] = 1,
+  }
   _R[6] = Atlas.Config.autofarm
   _R[7] = nil
   _R[8] = _R[5]
@@ -216,6 +231,8 @@ return function(Atlas)
     local v1, v2, pos, now
     if p2.Whirligig and not (180 < os.time() - p2.Whirligig) or not (9 < ((Atlas.Player.LocalPlayer.SpawnPos.Value.Position - Atlas.Player.HRP.Position)).magnitude) then
       return true
+    elseif not hasInventoryItem("Whirligig") then
+      return
     else
       Atlas.Events.PlayerActivesCommand:FireServer({ Name = "Whirligig" })
       p2.Whirligig = os.time()
@@ -899,7 +916,7 @@ return function(Atlas)
                       bG = os.time() - v6.Coconut > 10
                       _pc_7 = 703
                     else
-                      if bG and Atlas.State.CurrentField and not (Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= Atlas.State.CurrentField) then
+                      if bG and hasInventoryItem("Coconut") and Atlas.State.CurrentField and not (Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= Atlas.State.CurrentField) then
                         _pc_7 = 740
                       else
                         _pc_7 = 726
@@ -935,7 +952,7 @@ return function(Atlas)
                       v6.Coconut = os.time()
                       return
                     else
-                      if Atlas.Config.beesmas.snowflake and (v9 >= Atlas.Config.beesmas.snowflakeat and not (v6.Snowflake and not (3 < os.time() - v6.Snowflake)) and (Atlas.State.CurrentField and not (Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= Atlas.State.CurrentField) and not Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Cool Breeze"))) then
+                      if Atlas.Config.beesmas.snowflake and hasInventoryItem("Snowflake") and (v9 >= Atlas.Config.beesmas.snowflakeat and not (v6.Snowflake and not (3 < os.time() - v6.Snowflake)) and (Atlas.State.CurrentField and not (Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= Atlas.State.CurrentField) and not Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Cool Breeze"))) then
                         _pc_7 = 633
                       else
                         _pc_7 = 717
@@ -1003,199 +1020,6 @@ return function(Atlas)
       end
     end
   end)(_R[8], _R[9], Atlas.Features.EquipGear, _R[10], _openUpv(_uv, _R, 6))
-
-  -- === Task: convert ===
-  task_Convert = (function(_c1_1)
-    return function(ctx, p2)
-      local v2, v3, now
-      if _c1_1 then
-        if p2 or Atlas.Config.convert.honey or Atlas.Config.convert.balloon then
-          v2 = Atlas.Features.ConvertPollen(ctx, true, _c1_1.Phase.Value ~= "Idle")
-          if not v2 then
-            if p2 then
-              v2 = "honey"
-              if not v2 then
-                return
-              end
-            elseif not v2 then
-              return
-            end
-          end
-          if v2 == "restart" then
-            return true
-          else
-            Atlas.UI.Console.status(true, "Converting", v2)
-            while Atlas.Features.ConvertPollen(ctx, nil, true) and Atlas.Services.RunService.Heartbeat:Wait() do
-              if Atlas.Movement.WalkTo(ctx, Atlas.Player.LocalPlayer.SpawnPos.Value.Position, "Hive", nil, nil, true) then
-                v2 = Atlas.Webhooks.hourstart
-                if v2 then
-                  v2 = Atlas.Webhooks.laststatus ~= 2
-                  if v2 then
-                    v2 = Atlas.Config.webhook.graph
-                    if v2 or Atlas.Config.webhook.dashboard then
-                      Atlas.Webhooks.graph.status_changes[tostring(os.time() - Atlas.Webhooks.hourstart)] = 2
-                      Atlas.Webhooks.laststatus = 2
-                    end
-                  end
-                end
-                if Atlas.Config.convert.balloon and Atlas.Config.convert.enzymes and Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, "HiveBalloon") then
-                  Atlas.Features.UseBuffs({ Skip = true, Enzymes = true })
-                end
-                if Atlas.Config.beesmas.coolbreeze and not Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Cool Breeze") then
-                  v2 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, "PlayerActiveTimes")
-                  v3 = v2.Snowflake
-                  now = not v3
-                  if v3 then
-                    if os.time() - v2.Snowflake > 3 then
-                      Atlas.Events.PlayerActivesCommand:FireServer({ Name = "Snowflake" })
-                      v2.Snowflake = os.time()
-                    end
-                  elseif now then
-                    Atlas.Events.PlayerActivesCommand:FireServer({ Name = "Snowflake" })
-                    v2.Snowflake = os.time()
-                  end
-                end
-                if _c1_1.Phase.Value == "Idle" then
-                  Atlas.ClientStatCache(Atlas.Modules.Hives, Atlas.Player.LocalPlayer, _c1_1.Platform.Value)
-                  now = os.clock()
-                  while true do
-                    v2 = _c1_1.Phase.Value == "Idle"
-                    if v2 and os.clock() - now < 2 then
-                      Atlas.Services.RunService.Heartbeat:Wait()
-                      continue
-                    end
-                    break
-                  end
-                  if _c1_1.Phase.Value == "Idle" then
-                    Atlas.UI.Console.error("Failed to press convert button")
-                  end
-                end
-                now = os.clock()
-                while true do
-                  v2 = ctx.cancelled
-                  v3 = not v2
-                  if v2 then
-                    if v3 then
-                      Atlas.Services.RunService.Heartbeat:Wait()
-                      continue
-                    end
-                  elseif os.clock() - now < 1 then
-                    Atlas.Services.RunService.Heartbeat:Wait()
-                    continue
-                  end
-                  break
-                end
-              else
-                return true
-              end
-            end
-            now = os.clock()
-            while not (ctx.cancelled or not (os.clock() - now < 5)) do
-              Atlas.Services.RunService.Heartbeat:Wait()
-            end
-            if ctx.cancelled then
-              return true
-            else
-              return
-            end
-          end
-        else
-          return
-        end
-      else
-        return
-      end
-    end
-  end)(Atlas.Player.Hive)
-  Atlas.TaskManager:Add("convert", task_Convert, true, nil, { "combofield", "ignorefield", "ignoreconvert" })
-  _closeUpv(_uv, _R, 6)
-  Atlas.State.Timers.mask = function()
-    local v7, v8, v9, v10
-    v9 = Atlas.Config.convert.honeymask
-    if not v9 then
-      v9 = Atlas.Config.beesmas.honeymaskwreath
-    end
-    Atlas.TaskManager:Cancel("convert", v9, Atlas.TaskManager.task2, "cancelled2")
-    v10 = Atlas.TaskManager
-    v8 = v10
-    v7 = v10.Cancel
-    v10 = Atlas.Config.combat.demonmask
-    if not v10 then
-      v10 = v9
-    end
-    v7(v8, "mask", v10, Atlas.TaskManager.task2, "cancelled", true)
-    return
-  end
-
-  -- === Task: mask ===
-  _R[144] = (function(_c1_1)
-    return function(p1)
-      local v32
-      v32 = Atlas.Config.convert.defaultmask
-      if (v32 ~= "Demon Mask" or not (Atlas.Config.vars.movement ~= "Tween")) and (v32 ~= "Diamond Mask" or not (Atlas.Config.vars.movement ~= "Tween" and not Atlas.Player.Character:FindFirstChild("Glider"))) and not (Atlas.Player.Character:FindFirstChild(v32) or not _c1_1(p1, v32)) then
-        return true
-      else
-        return
-      end
-    end
-  end)(Atlas.Features.EquipGear)
-  Atlas.TaskManager:Add("mask", _R[144], true, "mask", { "combofield", "ignoremask" })
-
-  -- === Task: movetofield ===
-  v145 = function(ctx)
-    local i, item, pos, i2, item2, pos2, v33
-    if Atlas.State.CurrentField and Atlas.Features and Atlas.Features.EnsureFieldTracked then
-      pcall(Atlas.Features.EnsureFieldTracked, Atlas.State.CurrentField)
-    end
-    pos2 = Atlas.Player.HRP.Position
-    for i, item in ipairs(Atlas.Data.FieldBounds) do
-      if ctx.cancelled then
-        return true
-      elseif ctx.cancelled2 then
-        return true
-      elseif item.min.X <= pos2.X and (pos2.X <= item.max.X and item.min.Y <= pos2.Y and (pos2.Y <= item.max.Y and item.min.Z <= pos2.Z and pos2.Z <= item.max.Z)) then
-        if item.name ~= Atlas.State.CurrentField then
-          break
-        else
-          return
-        end
-      end
-    end
-    if ((Atlas.Player.HRP.Position - Atlas.Data.Shops.GummyBearShop)).magnitude < 500 and not Atlas.Movement.TalkToNPC(ctx) then
-      return true
-    else
-      v33 = Atlas.State.CurrentFieldPos
-      if Atlas.State.CurrentField == "Coconut Field" then
-        v33 = v33 + Vector3.new(0, 0, -10)
-      end
-      if Atlas.Config.vars.movement ~= "Tween" or Atlas.Movement.TweenTo(ctx, v33) then
-        if Atlas.Config.vars.movement ~= "Walk" or Atlas.Movement.FindPath(ctx, v33, Atlas.State.CurrentField) then
-          pos = Atlas.Player.HRP.Position
-          Atlas.State.CurrentFieldPart = nil
-          for i2, item2 in ipairs(Atlas.Data.FieldBounds) do
-            if ctx.cancelled then
-              return true
-            elseif ctx.cancelled2 then
-              return true
-            elseif item2.min.X <= pos.X and (pos.X <= item2.max.X and item2.min.Y <= pos.Y and (pos.Y <= item2.max.Y and item2.min.Z <= pos.Z and pos.Z <= item2.max.Z)) then
-              if item2.name ~= Atlas.State.CurrentField then
-                Atlas.State.CurrentFieldPart = item2.name
-                return true
-              else
-                return
-              end
-            end
-          end
-          return true
-        else
-          return true
-        end
-      else
-        return true
-      end
-    end
-  end
-  Atlas.TaskManager:Add("movetofield", v145, true, _R[5], { "ignorefield" })
 
   -- === Task: avoidmondo ===
   v145 = function(p1)
@@ -1430,6 +1254,216 @@ return function(Atlas)
   end
   Atlas.TaskManager:Add("avoidaphid", v145, true, "avoidaphid", { "ignorefield" })
 
+  -- === Task: convert ===
+  task_Convert = (function(_c1_1)
+    return function(ctx, p2)
+      local hive = (Atlas.Player and Atlas.Player.Hive) or _c1_1
+      local v2, v3, now
+      if hive then
+        if p2 or Atlas.Config.convert.honey or Atlas.Config.convert.balloon then
+          v2 = Atlas.Features.ConvertPollen(ctx, true, hive.Phase.Value ~= "Idle")
+          if not v2 then
+            if p2 then
+              v2 = "honey"
+              if not v2 then
+                return
+              end
+            elseif not v2 then
+              return
+            end
+          end
+          if v2 == "restart" then
+            return true
+          else
+            Atlas.UI.Console.status(true, "Converting", v2)
+            while Atlas.Features.ConvertPollen(ctx, nil, true) and Atlas.Services.RunService.Heartbeat:Wait() do
+              hive = (Atlas.Player and Atlas.Player.Hive) or hive
+              if not hive then
+                return
+              end
+              if Atlas.Movement.WalkTo(ctx, Atlas.Player.LocalPlayer.SpawnPos.Value.Position, "Hive", nil, nil, true) then
+                v2 = Atlas.Webhooks.hourstart
+                if v2 then
+                  v2 = Atlas.Webhooks.laststatus ~= 2
+                  if v2 then
+                    v2 = Atlas.Config.webhook.graph
+                    if v2 or Atlas.Config.webhook.dashboard then
+                      Atlas.Webhooks.graph.status_changes[tostring(os.time() - Atlas.Webhooks.hourstart)] = 2
+                      Atlas.Webhooks.laststatus = 2
+                    end
+                  end
+                end
+                if Atlas.Config.convert.balloon and Atlas.Config.convert.enzymes and Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, "HiveBalloon") then
+                  Atlas.Features.UseBuffs({ Skip = true, Enzymes = true })
+                end
+                if Atlas.Config.beesmas.coolbreeze and not Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Cool Breeze") then
+                  v2 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, "PlayerActiveTimes")
+                  v3 = v2.Snowflake
+                  now = not v3
+                  if hasInventoryItem("Snowflake") then
+                    if v3 then
+                      if os.time() - v2.Snowflake > 3 then
+                        Atlas.Events.PlayerActivesCommand:FireServer({ Name = "Snowflake" })
+                        v2.Snowflake = os.time()
+                      end
+                    elseif now then
+                      Atlas.Events.PlayerActivesCommand:FireServer({ Name = "Snowflake" })
+                      v2.Snowflake = os.time()
+                    end
+                  end
+                end
+                if hive.Phase.Value == "Idle" then
+                  Atlas.ClientStatCache(Atlas.Modules.Hives, Atlas.Player.LocalPlayer, hive.Platform.Value)
+                  now = os.clock()
+                  while true do
+                    v2 = hive.Phase.Value == "Idle"
+                    if v2 and os.clock() - now < 2 then
+                      Atlas.Services.RunService.Heartbeat:Wait()
+                      continue
+                    end
+                    break
+                  end
+                  if hive.Phase.Value == "Idle" then
+                    Atlas.UI.Console.error("Failed to press convert button")
+                  end
+                end
+                now = os.clock()
+                while true do
+                  v2 = ctx.cancelled
+                  v3 = not v2
+                  if v2 then
+                    if v3 then
+                      Atlas.Services.RunService.Heartbeat:Wait()
+                      continue
+                    end
+                  elseif os.clock() - now < 1 then
+                    Atlas.Services.RunService.Heartbeat:Wait()
+                    continue
+                  end
+                  break
+                end
+              else
+                return true
+              end
+            end
+            now = os.clock()
+            while not ctx.cancelled and (os.clock() - now < 5) do
+              hive = (Atlas.Player and Atlas.Player.Hive) or hive
+              local elapsed = os.clock() - now
+              if elapsed >= 0.5 and hive and hive.Phase and hive.Phase.Value == "Idle" then
+                local pollenVal = Atlas.Player and Atlas.Player.LocalPlayer and Atlas.Player.LocalPlayer.CoreStats and Atlas.Player.LocalPlayer.CoreStats.Pollen and Atlas.Player.LocalPlayer.CoreStats.Pollen.Value or 0
+                local hasHiveBalloon = Atlas.Config.convert.balloon and Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, "HiveBalloon")
+                if pollenVal <= 0 and not hasHiveBalloon then
+                  break
+                end
+              end
+              Atlas.Services.RunService.Heartbeat:Wait()
+            end
+            if ctx.cancelled then
+              return true
+            else
+              return
+            end
+          end
+        else
+          return
+        end
+      else
+        return
+      end
+    end
+  end)(Atlas.Player.Hive)
+  Atlas.TaskManager:Add("convert", task_Convert, true, nil, { "combofield", "ignorefield", "ignoreconvert" })
+  _closeUpv(_uv, _R, 6)
+  Atlas.State.Timers.mask = function()
+    local v7, v8, v9, v10
+    v9 = Atlas.Config.convert.honeymask
+    if not v9 then
+      v9 = Atlas.Config.beesmas.honeymaskwreath
+    end
+    Atlas.TaskManager:Cancel("convert", v9, Atlas.TaskManager.task2, "cancelled2")
+    v10 = Atlas.TaskManager
+    v8 = v10
+    v7 = v10.Cancel
+    v10 = Atlas.Config.combat.demonmask
+    if not v10 then
+      v10 = v9
+    end
+    v7(v8, "mask", v10, Atlas.TaskManager.task2, "cancelled", true)
+    return
+  end
+
+  -- === Task: mask ===
+  _R[144] = (function(_c1_1)
+    return function(p1)
+      local v32
+      v32 = Atlas.Config.convert.defaultmask
+      local hasGlider = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, "EquippedParachute") == "Glider" or Atlas.Player.Character:FindFirstChild("Glider")
+      if (v32 ~= "Demon Mask" or not (Atlas.Config.vars.movement ~= "Tween")) and (v32 ~= "Diamond Mask" or not (Atlas.Config.vars.movement ~= "Tween" and not hasGlider)) and not (Atlas.Player.Character:FindFirstChild(v32) or not _c1_1(p1, v32)) then
+        return true
+      else
+        return
+      end
+    end
+  end)(Atlas.Features.EquipGear)
+  Atlas.TaskManager:Add("mask", _R[144], true, "mask", { "combofield", "ignoremask" })
+
+  -- === Task: movetofield ===
+  v145 = function(ctx)
+    local i, item, pos, i2, item2, pos2, v33
+    if Atlas.State.CurrentField and Atlas.Features and Atlas.Features.EnsureFieldTracked then
+      pcall(Atlas.Features.EnsureFieldTracked, Atlas.State.CurrentField)
+    end
+    pos2 = Atlas.Player.HRP.Position
+    for i, item in ipairs(Atlas.Data.FieldBounds) do
+      if ctx.cancelled then
+        return true
+      elseif ctx.cancelled2 then
+        return true
+      elseif item.min.X <= pos2.X and (pos2.X <= item.max.X and item.min.Y <= pos2.Y and (pos2.Y <= item.max.Y and item.min.Z <= pos2.Z and pos2.Z <= item.max.Z)) then
+        if item.name ~= Atlas.State.CurrentField then
+          break
+        else
+          return
+        end
+      end
+    end
+    if ((Atlas.Player.HRP.Position - Atlas.Data.Shops.GummyBearShop)).magnitude < 500 and not Atlas.Movement.TalkToNPC(ctx) then
+      return true
+    else
+      v33 = Atlas.State.CurrentFieldPos
+      if Atlas.State.CurrentField == "Coconut Field" then
+        v33 = v33 + Vector3.new(0, 0, -10)
+      end
+      if Atlas.Config.vars.movement ~= "Tween" or Atlas.Movement.TweenTo(ctx, v33) then
+        if Atlas.Config.vars.movement ~= "Walk" or Atlas.Movement.FindPath(ctx, v33, Atlas.State.CurrentField) then
+          pos = Atlas.Player.HRP.Position
+          Atlas.State.CurrentFieldPart = nil
+          for i2, item2 in ipairs(Atlas.Data.FieldBounds) do
+            if ctx.cancelled then
+              return true
+            elseif ctx.cancelled2 then
+              return true
+            elseif item2.min.X <= pos.X and (pos.X <= item2.max.X and item2.min.Y <= pos.Y and (pos.Y <= item2.max.Y and item2.min.Z <= pos.Z and pos.Z <= item2.max.Z)) then
+              if item2.name ~= Atlas.State.CurrentField then
+                Atlas.State.CurrentFieldPart = item2.name
+                return true
+              else
+                return
+              end
+            end
+          end
+          return true
+        else
+          return true
+        end
+      else
+        return true
+      end
+    end
+  end
+  Atlas.TaskManager:Add("movetofield", v145, true, _R[5], { "ignorefield" })
+
   -- === Task: graphstatus2 ===
   v145 = function()
     if Atlas.Webhooks.hourstart then
@@ -1527,7 +1561,7 @@ return function(Atlas)
               else
                 if _pc_1 <= 179 then
                   v2 = v2 + v3
-                  if 0.1 < v2 then
+                  if 0.5 < v2 then
                     _pc_1 = 258
                   else
                     _pc_1 = 219
@@ -2121,6 +2155,7 @@ return function(Atlas)
   Atlas.TaskManager:Add("avoidmobs", v145, true, "avoidmobs", { "ignoreavoidmobs" })
   v149 = function()
     Atlas.State.Trackers.sprinklers = nil
+    Atlas.State.Trackers.sprinklerType = nil
     Atlas.TaskManager.context.cancelled = true
     return
   end
@@ -2158,6 +2193,8 @@ return function(Atlas)
           return true
         elseif ctx.cancelled2 then
           return true
+        elseif Atlas.State.CurrentField and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= Atlas.State.CurrentField then
+          return true
         else
           Atlas.Events.PlayerActivesCommand:FireServer({ Name = "Sprinkler Builder" })
           if 1 < #p3 and i < #p3 then
@@ -2173,11 +2210,11 @@ return function(Atlas)
   task_Sprinklers = (function(_c1_1)
     return function(p1)
       local v7, v8, v9, v12
-      if Atlas.State.Trackers.sprinklers ~= Atlas.State.CurrentField then
+      v7 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, v12, "EquippedSprinkler")
+      if Atlas.State.Trackers.sprinklers ~= Atlas.State.CurrentField or Atlas.State.Trackers.sprinklerType ~= v7 then
         if Atlas.State.Gates.followfield ~= Atlas.State.CurrentField and Atlas.Config.misc.sprinkleronly then
           return
         else
-          v7 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, v12, "EquippedSprinkler")
           if p1.onesprinkler then
             v8 = { p1.origin }
             if v8 then
@@ -2186,6 +2223,7 @@ return function(Atlas)
               end
             end
             Atlas.State.Trackers.sprinklers = Atlas.State.CurrentField
+            Atlas.State.Trackers.sprinklerType = v7
             return
           elseif v7 ~= "The Supreme Saturator" and v7 ~= "Basic Sprinkler" then
             if v7 ~= "Silver Soakers" then
@@ -2196,8 +2234,9 @@ return function(Atlas)
                     if _c1_1(p1, v7, v8) then
                       return true
                     end
+                    Atlas.State.Trackers.sprinklers = Atlas.State.CurrentField
+                    Atlas.State.Trackers.sprinklerType = v7
                   end
-                  Atlas.State.Trackers.sprinklers = Atlas.State.CurrentField
                   return
                 else
                   v8 = { Atlas.State.CurrentFieldPos + Vector3.new(-16, 0, 0), Atlas.State.CurrentFieldPos + Vector3.new(16, 0, 0), Atlas.State.CurrentFieldPos + Vector3.new(0, 0, 16), Atlas.State.CurrentFieldPos + Vector3.new(0, 0, -16) }
@@ -2207,6 +2246,7 @@ return function(Atlas)
                     end
                   end
                   Atlas.State.Trackers.sprinklers = Atlas.State.CurrentField
+                  Atlas.State.Trackers.sprinklerType = v7
                   return
                 end
               else
@@ -2215,6 +2255,7 @@ return function(Atlas)
                   return true
                 else
                   Atlas.State.Trackers.sprinklers = Atlas.State.CurrentField
+                  Atlas.State.Trackers.sprinklerType = v7
                   return
                 end
               end
@@ -2224,6 +2265,7 @@ return function(Atlas)
                 return true
               else
                 Atlas.State.Trackers.sprinklers = Atlas.State.CurrentField
+                Atlas.State.Trackers.sprinklerType = v7
                 return
               end
             end
@@ -2256,6 +2298,7 @@ return function(Atlas)
               return true
             else
               Atlas.State.Trackers.sprinklers = Atlas.State.CurrentField
+              Atlas.State.Trackers.sprinklerType = v7
               return
             end
           end
@@ -2266,7 +2309,7 @@ return function(Atlas)
     end
   end)(_R[6])
   Atlas.TaskManager:Add("sprinklers", task_Sprinklers, true, "sprinklers", { "combofield", "loot", "ignoresprinklers" })
-  Atlas.TaskManager:Add("materials", Atlas.Features.UseBuffs, true, "materials", { "ignoremats" })
+  Atlas.TaskManager:Add("materials", Atlas.Features.UseBuffs, true, nil, { "ignoremats" })
 
   -- === Task: xflame ===
   v161 = function(ctx)
@@ -7077,7 +7120,7 @@ return function(Atlas)
             else
               if _pc <= 53 then
                 if _pc <= 45 then
-                  return Atlas.Movement.MoveInField(true, ctx, v12, 4, v15[v18], v13, true)
+                  return Atlas.Movement.MoveInField(true, ctx, v12, 3.5, v15[v18], v13, "soft")
                 else
                   local _lf = _forStack[#_forStack]
                   local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
@@ -7158,11 +7201,15 @@ return function(Atlas)
                 if _pc <= 123 then
                   return true
                 else
-                  k = ctx.ignoreheight
-                  if k or math.abs(v2.Y - Atlas.Player.HRP.Position.Y) < 6 then
-                    _pc = 55
-                  else
+                  if Atlas.Movement.IsRecentlyReached(v15.priotokenloot, k2) then
                     _pc = 53
+                  else
+                    k = ctx.ignoreheight
+                    if k or math.abs(v2.Y - Atlas.Player.HRP.Position.Y) < 6 then
+                      _pc = 55
+                    else
+                      _pc = 53
+                    end
                   end
                 end
               else
@@ -7231,11 +7278,15 @@ return function(Atlas)
             else
               if _pc <= 214 then
                 if _pc <= 210 then
-                  k = ctx.ignoreheight
-                  if k or math.abs(v3.Y - Atlas.Player.HRP.Position.Y) < 6 then
-                    _pc = 195
-                  else
+                  if Atlas.Movement.IsRecentlyReached(v15.priotoken, k3) then
                     _pc = 216
+                  else
+                    k = ctx.ignoreheight
+                    if k or math.abs(v3.Y - Atlas.Player.HRP.Position.Y) < 6 then
+                      _pc = 195
+                    else
+                      _pc = 216
+                    end
                   end
                 else
                   return true
@@ -7357,9 +7408,15 @@ return function(Atlas)
                   end
                 else
                   k2 = 0
-                  if 4 < v2 then
+                  local _maxS = MAX_BUFF_STACKS[v.Buff] or 1
+                  local _, _curS = Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, v.Buff)
+                  local _needS = (tonumber(_curS) or 0) < _maxS
+                  if 4 < v2 and not _needS then
                     _pc = 250
                   else
+                    if _needS then
+                      k2 = math.min(k2, (tonumber(_curS) or 0) / math.max(_maxS, 1) * 0.5)
+                    end
                     _pc = 303
                   end
                 end
@@ -7451,9 +7508,15 @@ return function(Atlas)
                   _pc = 250
                 end
               else
-                if 4 < v2 then
+                local _maxS = MAX_BUFF_STACKS[v.Buff] or 1
+                local _, _curS = Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, v.Buff)
+                local _needS = (tonumber(_curS) or 0) < _maxS
+                if 4 < v2 and not _needS then
                   _pc = 250
                 else
+                  if _needS then
+                    k2 = math.min(k2, (tonumber(_curS) or 0) / math.max(_maxS, 1) * 0.5)
+                  end
                   _pc = 303
                 end
               end
@@ -7461,11 +7524,15 @@ return function(Atlas)
               if _pc <= 386 then
                 if _pc <= 375 then
                   pos = v.Position
-                  k2 = ctx.ignoreheight
-                  if k2 or math.abs(pos.Y - Atlas.Player.HRP.Position.Y) < 6 then
-                    _pc = 254
-                  else
+                  if Atlas.Movement.IsRecentlyReached(v15.bufftoken, k) then
                     _pc = 250
+                  else
+                    k2 = ctx.ignoreheight
+                    if k2 or math.abs(pos.Y - Atlas.Player.HRP.Position.Y) < 6 then
+                      _pc = 254
+                    else
+                      _pc = 250
+                    end
                   end
                 else
                   table.remove(_forStack)
@@ -8021,11 +8088,15 @@ return function(Atlas)
                 end
               end
             else
-              pos = v.Position
-              if v.Field then
-                _pc = 76
+              if Atlas.Movement.IsRecentlyReached(v4, k) then
+                _pc = 178
               else
-                _pc = 193
+                pos = v.Position
+                if v.Field then
+                  _pc = 76
+                else
+                  _pc = 193
+                end
               end
             end
           end
@@ -8037,7 +8108,7 @@ return function(Atlas)
               if _pc <= 87 then
                 return true
               else
-                return Atlas.Movement.MoveInField(true, ctx, v37, 8.5, v4, v40, true)
+                return Atlas.Movement.MoveInField(true, ctx, v37, 5, v4, v40, "soft")
               end
             else
               v5 = pos.X - ctx.origin.X
@@ -8736,1547 +8807,159 @@ return function(Atlas)
   -- === Task: token ===
   task_Token = (function(_c1_1)
     return function(ctx)
-      local k, v, v5, v6, k2, v2, v10, v12, v13, v14, v15, v16
-      local v17, k3, v3, v33, k4, v4, i, item, k5, v7, k6, v8
-      local v46, k7, v9, k8, v11, i2, item2, k9, v57
-      local _forStack = {}
-      local _pc = 1215
-      while _pc do
-        if _pc <= 616 then
-          if _pc <= 308 then
-            if _pc <= 147 then
-              if _pc <= 94 then
-                if _pc <= 48 then
-                  if _pc <= 41 then
-                    if _pc <= 39 then
-                      if _pc <= 23 then
-                        return
-                      else
-                        if ctx.range then
-                          _pc = 62
-                        else
-                          _pc = 356
-                        end
-                      end
-                    else
-                      table.remove(_forStack)
-                      _pc = 308
-                    end
-                  else
-                    if _pc <= 46 then
-                      if _pc <= 45 then
-                        if k2 then
-                          _pc = 396
-                        else
-                          _pc = 312
-                        end
-                      else
-                        k2 = ctx.loot
-                        _pc = 1255
-                      end
-                    else
-                      if ctx.cancelled then
-                        _pc = 414
-                      else
-                        _pc = 173
-                      end
-                    end
-                  end
-                else
-                  if _pc <= 59 then
-                    if _pc <= 58 then
-                      if _pc <= 50 then
-                        return true
-                      else
-                        local _lf = _forStack[#_forStack]
-                        local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                        if _gv0 ~= nil then
-                          _lf.ctrl = _gv0
-                          i = _gv0
-                          item = _gv1
-                          _pc = 324
-                        else
-                          _pc = 41
-                        end
-                      end
-                    else
-                      table.remove(_forStack)
-                      if v12 then
-                        _pc = 1199
-                      else
-                        _pc = 23
-                      end
-                    end
-                  else
-                    if _pc <= 78 then
-                      if _pc <= 62 then
-                        v6 = v4.X - ctx.origin.X
-                        k2 = v4.Z - ctx.origin.Z
-                        if ctx.range * ctx.range < v6 * v6 + k2 * k2 then
-                          _pc = 394
-                        else
-                          _pc = 356
-                        end
-                      else
-                        v6 = v57.X - Atlas.Player.HRP.Position.X
-                        k2 = v57.Z - Atlas.Player.HRP.Position.Z
-                        v2 = v6 * v6 + k2 * k2
-                        if v12 and v14 <= v2 then
-                          _pc = 175
-                        else
-                          _pc = 105
-                        end
-                      end
-                    else
-                      v6 = ctx.avoid
-                      if v6 then
-                        _pc = 107
-                      else
-                        _pc = 114
-                      end
-                    end
-                  end
-                end
-              else
-                if _pc <= 122 then
-                  if _pc <= 114 then
-                    if _pc <= 107 then
-                      if _pc <= 105 then
-                        if ctx.range then
-                          _pc = 147
-                        else
-                          _pc = 94
-                        end
-                      else
-                        v6 = Atlas.Movement.MathHelper(v57, ctx.avoid)
-                        _pc = 114
-                      end
-                    else
-                      k2 = not v6
-                      if v6 then
-                        _pc = 144
-                      else
-                        _pc = 120
-                      end
-                    end
-                  else
-                    if _pc <= 120 then
-                      if _pc <= 116 then
-                        k2 = ctx.loot
-                        _pc = 1254
-                      else
-                        k2 = ctx.avoid
-                        if k2 then
-                          _pc = 139
-                        else
-                          _pc = 116
-                        end
-                      end
-                    else
-                      if k2 then
-                        _pc = 139
-                      else
-                        _pc = 124
-                      end
-                    end
-                  end
-                else
-                  if _pc <= 135 then
-                    if _pc <= 131 then
-                      if _pc <= 124 then
-                        if _c1_1:check(v57) then
-                          _pc = 139
-                        else
-                          _pc = 175
-                        end
-                      else
-                        v6 = Atlas.Config.autofarm.balloons
-                        k2 = not v6
-                        if v6 then
-                          _pc = 122
-                        else
-                          _pc = 135
-                        end
-                      end
-                    else
-                      k2 = not Atlas.Config.autofarm.marks
-                      if k2 then
-                        _pc = 139
-                      else
-                        _pc = 124
-                      end
-                    end
-                  else
-                    if _pc <= 144 then
-                      if _pc <= 139 then
-                        v16 = "bufftoken"
-                        v12 = v57
-                        v14 = v2
-                        v15 = v
-                        v13 = k3
-                        _pc = 175
-                      else
-                        if k2 then
-                          _pc = 139
-                        else
-                          _pc = 175
-                        end
-                      end
-                    else
-                      v6 = v57.X - ctx.origin.X
-                      k2 = v57.Z - ctx.origin.Z
-                      if ctx.range * ctx.range < v6 * v6 + k2 * k2 then
-                        _pc = 175
-                      else
-                        _pc = 94
-                      end
-                    end
-                  end
-                end
-              end
-            else
-              if _pc <= 229 then
-                if _pc <= 183 then
-                  if _pc <= 175 then
-                    if _pc <= 173 then
-                      if _pc <= 170 then
-                        if ctx.cancelled then
-                          _pc = 521
-                        else
-                          _pc = 507
-                        end
-                      else
-                        if ctx.cancelled2 then
-                          _pc = 413
-                        else
-                          _pc = 392
-                        end
-                      end
-                    else
-                      local _lf = _forStack[#_forStack]
-                      local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                      if _gv0 ~= nil then
-                        _lf.ctrl = _gv0
-                        k3 = _gv0
-                        v3 = _gv1
-                        _pc = 403
-                      else
-                        _pc = 372
-                      end
-                    end
-                  else
-                    if _pc <= 179 then
-                      if _pc <= 176 then
-                        table.remove(_forStack)
-                        _pc = 415
-                      else
-                        if not Atlas.Config.autofarm.ignorehoney then
-                          _pc = 346
-                        else
-                          _pc = 415
-                        end
-                      end
-                    else
-                      v6 = Atlas.Movement.MathHelper(v4, ctx.avoid)
-                      _pc = 339
-                    end
-                  end
-                else
-                  if _pc <= 201 then
-                    if _pc <= 192 then
-                      if _pc <= 190 then
-                        table.remove(_forStack)
-                        _pc = 58
-                      else
-                        v6 = v7.X - Atlas.Player.HRP.Position.X
-                        k2 = v7.Z - Atlas.Player.HRP.Position.Z
-                        v10 = v6 * v6 + k2 * k2
-                        if v12 and v14 <= v10 then
-                          _pc = 277
-                        else
-                          _pc = 246
-                        end
-                      end
-                    else
-                      v6 = ctx.ignoreheight
-                      if v6 or math.abs(v7.Y - Atlas.Player.HRP.Position.Y) < 6 then
-                        _pc = 192
-                      else
-                        _pc = 277
-                      end
-                    end
-                  else
-                    if _pc <= 209 then
-                      if _pc <= 204 then
-                        v12 = v7
-                        v14 = v10
-                        v15 = v
-                        v16 = item
-                        v13 = k5
-                        _pc = 277
-                      else
-                        v6 = v7.X - ctx.origin.X
-                        k2 = v7.Z - ctx.origin.Z
-                        if ctx.range * ctx.range < v6 * v6 + k2 * k2 then
-                          _pc = 277
-                        else
-                          _pc = 229
-                        end
-                      end
-                    else
-                      if ctx.avoid then
-                        _pc = 248
-                      else
-                        _pc = 232
-                      end
-                    end
-                  end
-                end
-              else
-                if _pc <= 272 then
-                  if _pc <= 248 then
-                    if _pc <= 246 then
-                      if _pc <= 232 then
-                        v12 = v7
-                        v14 = v10
-                        v15 = v
-                        v16 = item
-                        v13 = k5
-                        _pc = 277
-                      else
-                        if ctx.range then
-                          _pc = 209
-                        else
-                          _pc = 229
-                        end
-                      end
-                    else
-                      if Atlas.Movement.MathHelper(v7, ctx.avoid) then
-                        _pc = 277
-                      else
-                        _pc = 204
-                      end
-                    end
-                  else
-                    if _pc <= 269 then
-                      if _pc <= 268 then
-                        return true
-                      else
-                        if ctx.cancelled2 then
-                          _pc = 268
-                        else
-                          _pc = 201
-                        end
-                      end
-                    else
-                      if ctx.cancelled then
-                        _pc = 276
-                      else
-                        _pc = 269
-                      end
-                    end
-                  end
-                else
-                  if _pc <= 280 then
-                    if _pc <= 277 then
-                      if _pc <= 276 then
-                        return true
-                      else
-                        local _lf = _forStack[#_forStack]
-                        local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                        if _gv0 ~= nil then
-                          _lf.ctrl = _gv0
-                          k5 = _gv0
-                          v7 = _gv1
-                          _pc = 272
-                        else
-                          _pc = 190
-                        end
-                      end
-                    else
-                      if ctx.cancelled2 then
-                        _pc = 310
-                      else
-                        _pc = 367
-                      end
-                    end
-                  else
-                    if _pc <= 301 then
-                      if _pc <= 282 then
-                        v6 = {}
-                        item = v6
-                        item[1] = "priotoken"
-                        item[2] = "priotokenloot"
-                        item[3] = "tokenlink"
-                        do local _i, _s, _c = ipairs(v6); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                        _pc = 58
-                      else
-                        table.remove(_forStack)
-                        if ctx.ignoreprio then
-                          _pc = 282
-                        else
-                          _pc = 308
-                        end
-                      end
-                    else
-                      local _lf = _forStack[#_forStack]
-                      local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                      if _gv0 ~= nil then
-                        _lf.ctrl = _gv0
-                        k = _gv0
-                        v = _gv1
-                        _pc = 401
-                      else
-                        _pc = 59
-                      end
-                    end
-                  end
-                end
-              end
-            end
-          else
-            if _pc <= 415 then
-              if _pc <= 367 then
-                if _pc <= 331 then
-                  if _pc <= 320 then
-                    if _pc <= 312 then
-                      if _pc <= 310 then
-                        return true
-                      else
-                        if _c1_1:check(v4) then
-                          _pc = 396
-                        else
-                          _pc = 394
-                        end
-                      end
-                    else
-                      local _lf = _forStack[#_forStack]
-                      local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                      if _gv0 ~= nil then
-                        _lf.ctrl = _gv0
-                        k2 = _gv0
-                        v2 = _gv1
-                        _pc = 170
-                      else
-                        _pc = 176
-                      end
-                    end
-                  else
-                    if _pc <= 330 then
-                      if _pc <= 324 then
-                        do local _i, _s, _c = pairs(v[item]); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                        _pc = 277
-                      else
-                        if k2 then
-                          _pc = 396
-                        else
-                          _pc = 394
-                        end
-                      end
-                    else
-                      k2 = not Atlas.Config.autofarm.marks
-                      if k2 then
-                        _pc = 396
-                      else
-                        _pc = 312
-                      end
-                    end
-                  end
-                else
-                  if _pc <= 346 then
-                    if _pc <= 339 then
-                      if _pc <= 335 then
-                        v6 = Atlas.Config.autofarm.balloons
-                        k2 = not v6
-                        if v6 then
-                          _pc = 45
-                        else
-                          _pc = 331
-                        end
-                      else
-                        k2 = not v6
-                        if v6 then
-                          _pc = 330
-                        else
-                          _pc = 351
-                        end
-                      end
-                    else
-                      do local _i, _s, _c = pairs(v.treattoken); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                      _pc = 320
-                    end
-                  else
-                    if _pc <= 356 then
-                      if _pc <= 351 then
-                        k2 = ctx.avoid
-                        if k2 then
-                          _pc = 396
-                        else
-                          _pc = 46
-                        end
-                      else
-                        v6 = ctx.avoid
-                        if v6 then
-                          _pc = 183
-                        else
-                          _pc = 339
-                        end
-                      end
-                    else
-                      v57 = v3.Position
-                      v6 = ctx.ignoreheight
-                      if v6 or math.abs(v57.Y - Atlas.Player.HRP.Position.Y) < 6 then
-                        _pc = 78
-                      else
-                        _pc = 175
-                      end
-                    end
-                  end
-                end
-              else
-                if _pc <= 396 then
-                  if _pc <= 392 then
-                    if _pc <= 387 then
-                      if _pc <= 372 then
-                        table.remove(_forStack)
-                        do local _i, _s, _c = pairs(v.token); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                        _pc = 394
-                      else
-                        k2 = ctx.loot
-                        v6 = not k2
-                        if k2 then
-                          _pc = 395
-                        else
-                          _pc = 179
-                        end
-                      end
-                    else
-                      v6 = ctx.ignoreheight
-                      if v6 or math.abs(v4.Y - Atlas.Player.HRP.Position.Y) < 6 then
-                        _pc = 406
-                      else
-                        _pc = 394
-                      end
-                    end
-                  else
-                    if _pc <= 395 then
-                      if _pc <= 394 then
-                        local _lf = _forStack[#_forStack]
-                        local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                        if _gv0 ~= nil then
-                          _lf.ctrl = _gv0
-                          k4 = _gv0
-                          v4 = _gv1
-                          _pc = 48
-                        else
-                          _pc = 301
-                        end
-                      else
-                        if v6 then
-                          _pc = 346
-                        else
-                          _pc = 415
-                        end
-                      end
-                    else
-                      v16 = "token"
-                      v12 = v4
-                      v14 = v2
-                      v15 = v
-                      v13 = k4
-                      _pc = 394
-                    end
-                  end
-                else
-                  if _pc <= 406 then
-                    if _pc <= 403 then
-                      if _pc <= 401 then
-                        v6 = ctx.loot2
-                        if v6 then
-                          _pc = 346
-                        else
-                          _pc = 387
-                        end
-                      else
-                        if ctx.cancelled then
-                          _pc = 50
-                        else
-                          _pc = 280
-                        end
-                      end
-                    else
-                      v6 = v4.X - Atlas.Player.HRP.Position.X
-                      k2 = v4.Z - Atlas.Player.HRP.Position.Z
-                      v2 = v6 * v6 + k2 * k2
-                      if v12 and v14 <= v2 then
-                        _pc = 394
-                      else
-                        _pc = 39
-                      end
-                    end
-                  else
-                    if _pc <= 414 then
-                      if _pc <= 413 then
-                        return true
-                      else
-                        return true
-                      end
-                    else
-                      do local _i, _s, _c = pairs(v.bufftoken); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                      _pc = 175
-                    end
-                  end
-                end
-              end
-            else
-              if _pc <= 487 then
-                if _pc <= 460 then
-                  if _pc <= 439 then
-                    if _pc <= 426 then
-                      if _pc <= 420 then
-                        v6 = ctx.ignoreheight
-                        if v6 or math.abs(v2.Y - Atlas.Player.HRP.Position.Y) < 6 then
-                          _pc = 426
-                        else
-                          _pc = 320
-                        end
-                      else
-                        v6 = v2.X - Atlas.Player.HRP.Position.X
-                        v10 = v2.Z - Atlas.Player.HRP.Position.Z
-                        v17 = v6 * v6 + v10 * v10
-                        if v12 and v14 <= v17 then
-                          _pc = 320
-                        else
-                          _pc = 458
-                        end
-                      end
-                    else
-                      v6 = Atlas.Movement.MathHelper(v2, ctx.avoid)
-                      _pc = 498
-                    end
-                  else
-                    if _pc <= 458 then
-                      if _pc <= 446 then
-                        v6 = v2.X - ctx.origin.X
-                        v10 = v2.Z - ctx.origin.Z
-                        if ctx.range * ctx.range < v6 * v6 + v10 * v10 then
-                          _pc = 320
-                        else
-                          _pc = 460
-                        end
-                      else
-                        if ctx.range then
-                          _pc = 446
-                        else
-                          _pc = 460
-                        end
-                      end
-                    else
-                      v6 = ctx.avoid
-                      if v6 then
-                        _pc = 439
-                      else
-                        _pc = 498
-                      end
-                    end
-                  end
-                else
-                  if _pc <= 471 then
-                    if _pc <= 467 then
-                      if _pc <= 462 then
-                        v16 = "treattoken"
-                        v12 = v2
-                        v14 = v17
-                        v15 = v
-                        v13 = k2
-                        _pc = 320
-                      else
-                        v6 = Atlas.Config.autofarm.balloons
-                        v10 = not v6
-                        if v6 then
-                          _pc = 487
-                        else
-                          _pc = 471
-                        end
-                      end
-                    else
-                      v10 = not Atlas.Config.autofarm.marks
-                      if v10 then
-                        _pc = 462
-                      else
-                        _pc = 478
-                      end
-                    end
-                  else
-                    if _pc <= 485 then
-                      if _pc <= 478 then
-                        if _c1_1:check(v2) then
-                          _pc = 462
-                        else
-                          _pc = 320
-                        end
-                      else
-                        v10 = ctx.avoid
-                        _pc = 1256
-                      end
-                    else
-                      if v10 then
-                        _pc = 462
-                      else
-                        _pc = 478
-                      end
-                    end
-                  end
-                end
-              else
-                if _pc <= 521 then
-                  if _pc <= 498 then
-                    if _pc <= 490 then
-                      if _pc <= 488 then
-                        if v10 then
-                          _pc = 462
-                        else
-                          _pc = 320
-                        end
-                      else
-                        v10 = ctx.loot
-                        if v10 then
-                          _pc = 462
-                        else
-                          _pc = 485
-                        end
-                      end
-                    else
-                      v10 = not v6
-                      if v6 then
-                        _pc = 488
-                      else
-                        _pc = 490
-                      end
-                    end
-                  else
-                    if _pc <= 513 then
-                      if _pc <= 507 then
-                        if ctx.cancelled2 then
-                          _pc = 513
-                        else
-                          _pc = 420
-                        end
-                      else
-                        return true
-                      end
-                    else
-                      return true
-                    end
-                  end
-                else
-                  if _pc <= 591 then
-                    if _pc <= 583 then
-                      if _pc <= 534 then
-                        k, v, v5 = pairs(Atlas.State.Trackers.field)
-                        v12 = nil
-                        v14 = nil
-                        v15 = nil
-                        v16 = nil
-                        v13 = nil
-                        table.insert(_forStack, _prepGenIter(k, v, v5))
-                        _pc = 308
-                      else
-                        return true
-                      end
-                    else
-                      if ctx.cancelled then
-                        _pc = 583
-                      else
-                        _pc = 616
-                      end
-                    end
-                  else
-                    if _pc <= 593 then
-                      k = v57.X - Atlas.Player.HRP.Position.X
-                      v = v57.Z - Atlas.Player.HRP.Position.Z
-                      v5 = k * k + v * v
-                      if v12 and v2 <= v5 then
-                        _pc = 699
-                      else
-                        _pc = 619
-                      end
-                    else
-                      if ctx.cancelled2 then
-                        _pc = 700
-                      else
-                        _pc = 711
-                      end
-                    end
-                  end
+      local hrpPos = Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position
+      if not hrpPos then
+        return
+      end
+      local nowClock = os.clock()
+      local trackers = Atlas.State and Atlas.State.Trackers
+      local fieldMap = trackers and trackers.field
+      if not fieldMap then
+        return
+      end
+      local tokensMap = trackers.tokensmap
+      local afCfg = Atlas.Config.autofarm
+      local useAreaFilter = (not ctx.avoid) and (not ctx.loot) and (afCfg.marks or afCfg.balloons) and _c1_1 and type(_c1_1.check) == "function"
+      local includeTreat = ctx.loot2 or (not afCfg.ignorehoney)
+      local rangeSq = (ctx.range and ctx.origin) and (ctx.range * ctx.range) or nil
+
+      local bestAreaScore, bestAreaPos, bestAreaTbl, bestAreaId
+      local bestFallScore, bestFallPos, bestFallTbl, bestFallId
+
+      local function scoreAndConsider(pos, tbl, id, tokenBucket, applyAreaFilter)
+        if ctx.cancelled or ctx.cancelled2 then
+          return true
+        end
+        if not pos or Atlas.Movement.IsRecentlyReached(tbl, id) then
+          return false
+        end
+        if not ctx.ignoreheight and math.abs(pos.Y - hrpPos.Y) >= 6 then
+          return false
+        end
+        if rangeSq then
+          local rx = pos.X - ctx.origin.X
+          local rz = pos.Z - ctx.origin.Z
+          if (rx * rx + rz * rz) > rangeSq then
+            return false
+          end
+        end
+        if ctx.avoid and Atlas.Movement.MathHelper(pos, ctx.avoid) then
+          return false
+        end
+
+        local dx = pos.X - hrpPos.X
+        local dz = pos.Z - hrpPos.Z
+        local score = dx * dx + dz * dz
+
+        -- Slightly prioritize tokens expiring soon (< 2.5s left).
+        local tm = tokensMap and tokensMap[id]
+        if tm and tm[5] then
+          local rem = tm[5] - nowClock
+          if rem > 0 and rem < 2.5 then
+            score = score - (2.5 - rem) * 80
+          end
+        end
+
+        -- Slight cluster tie-breaker toward denser token groups.
+        if tokenBucket then
+          local nearCount = 0
+          for oid, opos in pairs(tokenBucket) do
+            if oid ~= id and opos then
+              local ox = opos.X - pos.X
+              local oz = opos.Z - pos.Z
+              if (ox * ox + oz * oz) <= 100 then
+                nearCount = nearCount + 1
+                if nearCount >= 4 then
+                  break
                 end
               end
             end
           end
-        else
-          if _pc <= 926 then
-            if _pc <= 775 then
-              if _pc <= 671 then
-                if _pc <= 633 then
-                  if _pc <= 628 then
-                    if _pc <= 624 then
-                      if _pc <= 619 then
-                        if ctx.range then
-                          _pc = 660
-                        else
-                          _pc = 671
-                        end
-                      else
-                        v = not k
-                        if k then
-                          _pc = 631
-                        else
-                          _pc = 628
-                        end
-                      end
-                    else
-                      v = ctx.avoid
-                      if v then
-                        _pc = 641
-                      else
-                        _pc = 639
-                      end
-                    end
-                  else
-                    if _pc <= 631 then
-                      if _pc <= 630 then
-                        if v then
-                          _pc = 641
-                        else
-                          _pc = 646
-                        end
-                      else
-                        if v then
-                          _pc = 641
-                        else
-                          _pc = 699
-                        end
-                      end
-                    else
-                      k = Atlas.Config.autofarm.balloons
-                      v = not k
-                      if k then
-                        _pc = 630
-                      else
-                        _pc = 654
-                      end
-                    end
-                  end
-                else
-                  if _pc <= 646 then
-                    if _pc <= 641 then
-                      if _pc <= 639 then
-                        v = ctx.loot
-                        _pc = 1257
-                      else
-                        v16 = "bufftoken"
-                        v12 = v57
-                        v2 = v5
-                        v13 = k7
-                        _pc = 699
-                      end
-                    else
-                      if _c1_1:check(v57) then
-                        _pc = 641
-                      else
-                        _pc = 699
-                      end
-                    end
-                  else
-                    if _pc <= 660 then
-                      if _pc <= 654 then
-                        v = not Atlas.Config.autofarm.marks
-                        if v then
-                          _pc = 641
-                        else
-                          _pc = 646
-                        end
-                      else
-                        k = v57.X - ctx.origin.X
-                        v = v57.Z - ctx.origin.Z
-                        if ctx.range * ctx.range < k * k + v * v then
-                          _pc = 699
-                        else
-                          _pc = 671
-                        end
-                      end
-                    else
-                      k = ctx.avoid
-                      if k then
-                        _pc = 684
-                      else
-                        _pc = 624
-                      end
-                    end
-                  end
-                end
-              else
-                if _pc <= 724 then
-                  if _pc <= 699 then
-                    if _pc <= 691 then
-                      if _pc <= 684 then
-                        k = Atlas.Movement.MathHelper(v57, ctx.avoid)
-                        _pc = 624
-                      else
-                        table.remove(_forStack)
-                        do local _i, _s, _c = pairs(v15.token); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                        _pc = 790
-                      end
-                    else
-                      local _lf = _forStack[#_forStack]
-                      local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                      if _gv0 ~= nil then
-                        _lf.ctrl = _gv0
-                        k7 = _gv0
-                        v9 = _gv1
-                        _pc = 591
-                      else
-                        _pc = 691
-                      end
-                    end
-                  else
-                    if _pc <= 711 then
-                      if _pc <= 700 then
-                        return true
-                      else
-                        v57 = v9.Position
-                        k = ctx.ignoreheight
-                        if k or math.abs(v57.Y - Atlas.Player.HRP.Position.Y) < 6 then
-                          _pc = 593
-                        else
-                          _pc = 699
-                        end
-                      end
-                    else
-                      _pc = 1185
-                    end
-                  end
-                else
-                  if _pc <= 743 then
-                    if _pc <= 732 then
-                      if _pc <= 729 then
-                        local _lf = _forStack[#_forStack]
-                        local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                        if _gv0 ~= nil then
-                          _lf.ctrl = _gv0
-                          k6 = _gv0
-                          v8 = _gv1
-                          _pc = 809
-                        else
-                          _pc = 897
-                        end
-                      else
-                        return true
-                      end
-                    else
-                      k = ctx.ignoreheight
-                      if k or math.abs(v8.Y - Atlas.Player.HRP.Position.Y) < 6 then
-                        _pc = 1085
-                      else
-                        _pc = 729
-                      end
-                    end
-                  else
-                    if _pc <= 767 then
-                      if _pc <= 749 then
-                        k = ctx.ignoreheight
-                        if k or math.abs(v11.Y - Atlas.Player.HRP.Position.Y) < 6 then
-                          _pc = 775
-                        else
-                          _pc = 790
-                        end
-                      else
-                        if ctx.range then
-                          _pc = 866
-                        else
-                          _pc = 1185
-                        end
-                      end
-                    else
-                      k = v11.X - Atlas.Player.HRP.Position.X
-                      v = v11.Z - Atlas.Player.HRP.Position.Z
-                      v5 = k * k + v * v
-                      if v12 and v2 <= v5 then
-                        _pc = 790
-                      else
-                        _pc = 767
-                      end
-                    end
-                  end
-                end
-              end
-            else
-              if _pc <= 828 then
-                if _pc <= 802 then
-                  if _pc <= 790 then
-                    if _pc <= 784 then
-                      if _pc <= 783 then
-                        if v then
-                          _pc = 908
-                        else
-                          _pc = 790
-                        end
-                      else
-                        return true
-                      end
-                    else
-                      local _lf = _forStack[#_forStack]
-                      local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                      if _gv0 ~= nil then
-                        _lf.ctrl = _gv0
-                        k8 = _gv0
-                        v11 = _gv1
-                        _pc = 873
-                      else
-                        _pc = 832
-                      end
-                    end
-                  else
-                    if _pc <= 797 then
-                      if _pc <= 795 then
-                        if ctx.cancelled2 then
-                          _pc = 807
-                        else
-                          _pc = 743
-                        end
-                      else
-                        v = ctx.loot
-                        _pc = 1258
-                      end
-                    else
-                      v16 = v3
-                      v13 = k3
-                      v12 = v17
-                      v2 = v33
-                      if v then
-                        _pc = 1181
-                      else
-                        _pc = 814
-                      end
-                    end
-                  end
-                else
-                  if _pc <= 809 then
-                    if _pc <= 808 then
-                      if _pc <= 807 then
-                        return true
-                      else
-                        if v then
-                          _pc = 908
-                        else
-                          _pc = 817
-                        end
-                      end
-                    else
-                      if ctx.cancelled then
-                        _pc = 884
-                      else
-                        _pc = 795
-                      end
-                    end
-                  else
-                    if _pc <= 817 then
-                      if _pc <= 814 then
-                        _pc = 846
-                      else
-                        v = _c1_1:check(v11)
-                        _pc = 877
-                      end
-                    else
-                      k = ctx.loot
-                      v = not k
-                      if k then
-                        _pc = 802
-                      else
-                        _pc = 1049
-                      end
-                    end
-                  end
-                end
-              else
-                if _pc <= 873 then
-                  if _pc <= 842 then
-                    if _pc <= 837 then
-                      if _pc <= 832 then
-                        table.remove(_forStack)
-                        if ctx.ignoreprio then
-                          _pc = 1023
-                        else
-                          _pc = 1034
-                        end
-                      else
-                        v = not k
-                        if k then
-                          _pc = 783
-                        else
-                          _pc = 842
-                        end
-                      end
-                    else
-                      v = ctx.avoid
-                      if v then
-                        _pc = 908
-                      else
-                        _pc = 797
-                      end
-                    end
-                  else
-                    if _pc <= 866 then
-                      if _pc <= 846 then
-                        do local _i, _s, _c = pairs(v15.bufftoken); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                        _pc = 699
-                      else
-                        k = v11.X - ctx.origin.X
-                        v = v11.Z - ctx.origin.Z
-                        if ctx.range * ctx.range < k * k + v * v then
-                          _pc = 790
-                        else
-                          _pc = 724
-                        end
-                      end
-                    else
-                      if ctx.cancelled then
-                        _pc = 732
-                      else
-                        _pc = 1081
-                      end
-                    end
-                  end
-                else
-                  if _pc <= 885 then
-                    if _pc <= 884 then
-                      if _pc <= 877 then
-                        if v then
-                          _pc = 908
-                        else
-                          _pc = 790
-                        end
-                      else
-                        return true
-                      end
-                    else
-                      k = Atlas.Config.autofarm.balloons
-                      v = not k
-                      if k then
-                        _pc = 808
-                      else
-                        _pc = 1035
-                      end
-                    end
-                  else
-                    if _pc <= 908 then
-                      if _pc <= 897 then
-                        table.remove(_forStack)
-                        _pc = 846
-                      else
-                        v16 = "token"
-                        v12 = v11
-                        v2 = v5
-                        v13 = k8
-                        _pc = 790
-                      end
-                    else
-                      return true
-                    end
-                  end
-                end
-              end
+          score = score - nearCount * 35
+        end
+
+        if applyAreaFilter and useAreaFilter then
+          if _c1_1:check(pos) then
+            if not bestAreaPos or score < bestAreaScore then
+              bestAreaScore, bestAreaPos, bestAreaTbl, bestAreaId = score, pos, tbl, id
             end
           else
-            if _pc <= 1098 then
-              if _pc <= 1009 then
-                if _pc <= 955 then
-                  if _pc <= 932 then
-                    if _pc <= 929 then
-                      if _pc <= 927 then
-                        table.remove(_forStack)
-                        _pc = 1033
-                      else
-                        local _lf = _forStack[#_forStack]
-                        local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                        if _gv0 ~= nil then
-                          _lf.ctrl = _gv0
-                          k9 = _gv0
-                          v57 = _gv1
-                          _pc = 1012
-                        else
-                          _pc = 927
-                        end
-                      end
-                    else
-                      if Atlas.Movement.MathHelper(v57, ctx.avoid) then
-                        _pc = 929
-                      else
-                        _pc = 957
-                      end
-                    end
-                  else
-                    if _pc <= 951 then
-                      if _pc <= 946 then
-                        v12 = v57
-                        v2 = k2
-                        v16 = item2
-                        v13 = k9
-                        _pc = 929
-                      else
-                        if ctx.range then
-                          _pc = 962
-                        else
-                          _pc = 955
-                        end
-                      end
-                    else
-                      if ctx.avoid then
-                        _pc = 932
-                      else
-                        _pc = 946
-                      end
-                    end
-                  end
-                else
-                  if _pc <= 985 then
-                    if _pc <= 962 then
-                      if _pc <= 957 then
-                        v12 = v57
-                        v2 = k2
-                        v16 = item2
-                        v13 = k9
-                        _pc = 929
-                      else
-                        k = v57.X - ctx.origin.X
-                        v = v57.Z - ctx.origin.Z
-                        if ctx.range * ctx.range < k * k + v * v then
-                          _pc = 929
-                        else
-                          _pc = 955
-                        end
-                      end
-                    else
-                      return true
-                    end
-                  else
-                    if _pc <= 1003 then
-                      if _pc <= 995 then
-                        k = v57.X - Atlas.Player.HRP.Position.X
-                        v = v57.Z - Atlas.Player.HRP.Position.Z
-                        k2 = k * k + v * v
-                        if v12 and v2 <= k2 then
-                          _pc = 929
-                        else
-                          _pc = 951
-                        end
-                      else
-                        k = ctx.ignoreheight
-                        if k or math.abs(v57.Y - Atlas.Player.HRP.Position.Y) < 6 then
-                          _pc = 995
-                        else
-                          _pc = 929
-                        end
-                      end
-                    else
-                      if ctx.cancelled2 then
-                        _pc = 985
-                      else
-                        _pc = 1003
-                      end
-                    end
-                  end
-                end
-              else
-                if _pc <= 1034 then
-                  if _pc <= 1016 then
-                    if _pc <= 1014 then
-                      if _pc <= 1012 then
-                        if ctx.cancelled then
-                          _pc = 926
-                        else
-                          _pc = 1009
-                        end
-                      else
-                        table.remove(_forStack)
-                        if v12 then
-                          _pc = 1199
-                        else
-                          _pc = 23
-                        end
-                      end
-                    else
-                      do local _i, _s, _c = pairs(v15[item2]); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                      _pc = 929
-                    end
-                  else
-                    if _pc <= 1033 then
-                      if _pc <= 1023 then
-                        k = {}
-                        item2 = k
-                        item2[1] = "priotoken"
-                        item2[2] = "priotokenloot"
-                        item2[3] = "tokenlink"
-                        do local _i, _s, _c = ipairs(k); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                        _pc = 1033
-                      else
-                        local _lf = _forStack[#_forStack]
-                        local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                        if _gv0 ~= nil then
-                          _lf.ctrl = _gv0
-                          i2 = _gv0
-                          item2 = _gv1
-                          _pc = 1016
-                        else
-                          _pc = 1014
-                        end
-                      end
-                    else
-                      if v12 then
-                        _pc = 1199
-                      else
-                        _pc = 23
-                      end
-                    end
-                  end
-                else
-                  if _pc <= 1061 then
-                    if _pc <= 1049 then
-                      if _pc <= 1035 then
-                        v = not Atlas.Config.autofarm.marks
-                        if v then
-                          _pc = 908
-                        else
-                          _pc = 817
-                        end
-                      else
-                        v = not Atlas.Config.autofarm.ignorehoney
-                        _pc = 802
-                      end
-                    else
-                      k = Atlas.Movement.MathHelper(v11, ctx.avoid)
-                      _pc = 837
-                    end
-                  else
-                    if _pc <= 1085 then
-                      if _pc <= 1081 then
-                        if ctx.cancelled2 then
-                          _pc = 784
-                        else
-                          _pc = 749
-                        end
-                      else
-                        k = v8.X - Atlas.Player.HRP.Position.X
-                        v = v8.Z - Atlas.Player.HRP.Position.Z
-                        v5 = k * k + v * v
-                        if v12 and v2 <= v5 then
-                          _pc = 729
-                        else
-                          _pc = 1098
-                        end
-                      end
-                    else
-                      if ctx.range then
-                        _pc = 1113
-                      else
-                        _pc = 1171
-                      end
-                    end
-                  end
-                end
-              end
-            else
-              if _pc <= 1171 then
-                if _pc <= 1142 then
-                  if _pc <= 1113 then
-                    if _pc <= 1112 then
-                      if _pc <= 1106 then
-                        v16 = "treattoken"
-                        v12 = v8
-                        v2 = v5
-                        v13 = k6
-                        _pc = 729
-                      else
-                        if v then
-                          _pc = 1106
-                        else
-                          _pc = 729
-                        end
-                      end
-                    else
-                      k = v8.X - ctx.origin.X
-                      v = v8.Z - ctx.origin.Z
-                      if ctx.range * ctx.range < k * k + v * v then
-                        _pc = 729
-                      else
-                        _pc = 1171
-                      end
-                    end
-                  else
-                    if _pc <= 1141 then
-                      if _pc <= 1123 then
-                        k = Atlas.Movement.MathHelper(v8, ctx.avoid)
-                        _pc = 1167
-                      else
-                        if v then
-                          _pc = 1106
-                        else
-                          _pc = 1144
-                        end
-                      end
-                    else
-                      v = ctx.loot
-                      _pc = 1259
-                    end
-                  end
-                else
-                  if _pc <= 1158 then
-                    if _pc <= 1154 then
-                      if _pc <= 1144 then
-                        if _c1_1:check(v8) then
-                          _pc = 1106
-                        else
-                          _pc = 729
-                        end
-                      else
-                        k = Atlas.Config.autofarm.balloons
-                        v = not k
-                        if k then
-                          _pc = 1141
-                        else
-                          _pc = 1158
-                        end
-                      end
-                    else
-                      v = not Atlas.Config.autofarm.marks
-                      if v then
-                        _pc = 1106
-                      else
-                        _pc = 1144
-                      end
-                    end
-                  else
-                    if _pc <= 1167 then
-                      if _pc <= 1163 then
-                        v = ctx.avoid
-                        if v then
-                          _pc = 1106
-                        else
-                          _pc = 1142
-                        end
-                      else
-                        v = not k
-                        if k then
-                          _pc = 1112
-                        else
-                          _pc = 1163
-                        end
-                      end
-                    else
-                      k = ctx.avoid
-                      if k then
-                        _pc = 1123
-                      else
-                        _pc = 1167
-                      end
-                    end
-                  end
-                end
-              else
-                if _pc <= 1254 then
-                  if _pc <= 1199 then
-                    if _pc <= 1185 then
-                      if _pc <= 1181 then
-                        k6, v8, v46 = pairs(v15.treattoken)
-                        v12 = k3
-                        v2 = v4
-                        v16 = k3
-                        v13 = nil
-                        table.insert(_forStack, _prepGenIter(k6, v8, v46))
-                        _pc = 729
-                      else
-                        k = ctx.avoid
-                        if k then
-                          _pc = 1061
-                        else
-                          _pc = 837
-                        end
-                      end
-                    else
-                      return Atlas.Movement.MoveInField(true, ctx, v12, 4, v15[v16], v13, true)
-                    end
-                  else
-                    if _pc <= 1253 then
-                      if _pc <= 1215 then
-                        if ctx.ignorefield then
-                          _pc = 534
-                        else
-                          _pc = 1253
-                        end
-                      else
-                        v15 = Atlas.State.Trackers and Atlas.State.Trackers.field and Atlas.State.Trackers.field[Atlas.State.CurrentField]
-                        if not v15 then
-                          return
-                        end
-                        v = ctx.loot2
-                        if v then
-                          _pc = 802
-                        else
-                          _pc = 828
-                        end
-                      end
-                    else
-                      if k2 then
-                        _pc = 139
-                      else
-                        _pc = 131
-                      end
-                    end
-                  end
-                else
-                  if _pc <= 1257 then
-                    if _pc <= 1256 then
-                      if _pc <= 1255 then
-                        if k2 then
-                          _pc = 396
-                        else
-                          _pc = 335
-                        end
-                      else
-                        if v10 then
-                          _pc = 462
-                        else
-                          _pc = 467
-                        end
-                      end
-                    else
-                      if v then
-                        _pc = 641
-                      else
-                        _pc = 633
-                      end
-                    end
-                  else
-                    if _pc <= 1258 then
-                      if v then
-                        _pc = 908
-                      else
-                        _pc = 885
-                      end
-                    else
-                      if v then
-                        _pc = 1106
-                      else
-                        _pc = 1154
-                      end
-                    end
-                  end
+            if not bestFallPos or score < bestFallScore then
+              bestFallScore, bestFallPos, bestFallTbl, bestFallId = score, pos, tbl, id
+            end
+          end
+        else
+          if not bestAreaPos or score < bestAreaScore then
+            bestAreaScore, bestAreaPos, bestAreaTbl, bestAreaId = score, pos, tbl, id
+          end
+        end
+        return false
+      end
+
+      local function scanField(fieldTbl)
+        if type(fieldTbl) ~= "table" then
+          return false
+        end
+        if ctx.ignoreprio then
+          for _, bucketName in ipairs({ "priotoken", "priotokenloot", "tokenlink" }) do
+            local tbl = fieldTbl[bucketName]
+            if tbl then
+              for id, pos in pairs(tbl) do
+                if scoreAndConsider(pos, tbl, id, nil, false) then
+                  return true
                 end
               end
             end
           end
         end
+        if includeTreat and fieldTbl.treattoken then
+          for id, pos in pairs(fieldTbl.treattoken) do
+            if scoreAndConsider(pos, fieldTbl.treattoken, id, fieldTbl.token, true) then
+              return true
+            end
+          end
+        end
+        if fieldTbl.token then
+          for id, pos in pairs(fieldTbl.token) do
+            if scoreAndConsider(pos, fieldTbl.token, id, fieldTbl.token, true) then
+              return true
+            end
+          end
+        end
+        if fieldTbl.bufftoken then
+          for id, entry in pairs(fieldTbl.bufftoken) do
+            local pos = entry and entry.Position
+            if scoreAndConsider(pos, fieldTbl.bufftoken, id, fieldTbl.token, true) then
+              return true
+            end
+          end
+        end
+        return false
       end
+
+      if ctx.ignorefield then
+        for _, fieldTbl in pairs(fieldMap) do
+          if scanField(fieldTbl) then
+            return true
+          end
+        end
+      else
+        local curTbl = fieldMap[Atlas.State.CurrentField]
+        if not curTbl then
+          return
+        end
+        if scanField(curTbl) then
+          return true
+        end
+      end
+
+      local chosenPos = bestAreaPos or bestFallPos
+      local chosenTbl = bestAreaPos and bestAreaTbl or bestFallTbl
+      local chosenId = bestAreaPos and bestAreaId or bestFallId
+      if chosenPos then
+        return Atlas.Movement.MoveInField(true, ctx, chosenPos, 3.5, chosenTbl, chosenId, "soft")
+      end
+      return
     end
   end)(_R[144])
   Atlas.TaskManager:Add("token", task_Token, true)
@@ -10837,8 +9520,25 @@ return function(Atlas)
                       end
                     end
                   else
-                    v11 = Atlas.State.CurrentFieldPos.X + math.random(-v17 / 2, v17 / 2)
-                    v9 = Atlas.State.CurrentFieldPos.Z + math.random(-v18 / 2, v18 / 2)
+                    do
+                      local _minX = Atlas.State.CurrentFieldPos.X - math.max(v17 / 2 - 1, 1)
+                      local _maxX = Atlas.State.CurrentFieldPos.X + math.max(v17 / 2 - 1, 1)
+                      local _minZ = Atlas.State.CurrentFieldPos.Z - math.max(v18 / 2 - 1, 1)
+                      local _maxZ = Atlas.State.CurrentFieldPos.Z + math.max(v18 / 2 - 1, 1)
+                      local _hx = (v21 < 40) and math.min(math.max(v17 / 2 - 2, 4), 20) or (v17 / 2)
+                      local _hz = (v21 < 40) and math.min(math.max(v18 / 2 - 2, 4), 20) or (v18 / 2)
+                      local _cx = Atlas.State.CurrentFieldPos.X
+                      local _cz = Atlas.State.CurrentFieldPos.Z
+                      if v21 < 40 and Atlas.Config.autofarm.sprinklers then
+                        if Atlas.Config.autofarm.sprinklerpos == "Top" then
+                          _cz = _cz - Atlas.State.CurrentFieldSize.Z / 4
+                        elseif Atlas.Config.autofarm.sprinklerpos == "Bottom" then
+                          _cz = _cz + Atlas.State.CurrentFieldSize.Z / 4
+                        end
+                      end
+                      v11 = math.clamp(_cx + math.random(-_hx, _hx), _minX, _maxX)
+                      v9 = math.clamp(_cz + math.random(-_hz, _hz), _minZ, _maxZ)
+                    end
                     v21 = v21 + 1
                     k = v11 - Atlas.Player.HRP.Position.X
                     v = v9 - Atlas.Player.HRP.Position.Z

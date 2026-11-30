@@ -64,11 +64,21 @@ return function(Atlas)
       else
         v27 = function()
           local v5
+          local COMBAT_DIG_TASKS = {
+            ant = true, rbc = true, puffshrooms = true, sprouts = true,
+            mondo = true, vicious = true, snail = true, crab = true,
+            windy = true, tunnelbear = true, kingbeetle = true, mob = true,
+            snowbear = true, roboparty = true, stickbug = true,
+          }
           v5 = Atlas.Modules.LocalCollect
           while Atlas.Services.RunService.Heartbeat:Wait() do
             if Atlas.State.IsRunning and not Atlas.State.DigPaused then
-              pcall(Atlas.ClientStatCache, v5)
-              task.wait(0.1)
+              local inField = Atlas.Player and Atlas.Player.HRP and Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= nil
+              local tName = Atlas.TaskManager and Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name
+              if inField or (tName and COMBAT_DIG_TASKS[tName]) then
+                pcall(Atlas.ClientStatCache, v5)
+                task.wait(0.1)
+              end
             end
           end
           return

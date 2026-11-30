@@ -622,13 +622,13 @@ function M.registerProgression(Atlas)
           gooBadge = math.max(gooBadge, tonumber(gooData.LastTier))
         end
       end
-      return beeCount >= 15 and gooBadge >= 2
+      return beeCount >= 20 and gooBadge >= 2
     elseif shopName == "LavaShop" then
       return Atlas.Config.vars.movement == "Tween"
     elseif shopName == "CoconutShop" then
       return not Atlas.Features.IsMonsterReady("CoconutCrab")
     elseif shopName == "DapperPlanterShop" then
-      return gates.DapperShop == true
+      return beeCount >= 10 and gates.DapperShop == true
     elseif shopName == "BadgeBearersGuild" then
       return beeCount >= 15 and gates.BadgeGuild == true
     elseif shopName == "MasterRoomShop" then
@@ -676,7 +676,7 @@ function M.registerProgression(Atlas)
       Atlas.UI.Console.error("Auto Progression: unknown shop coordinates for", shopName)
       return false
     end
-    return Atlas.Movement.WalkTo(ctx, dest, shopName, nil, true)
+    return Atlas.Movement.WalkTo(ctx, dest, shopName, nil, nil)
   end
 
   local function ensureShopItemIndex()
@@ -2115,10 +2115,11 @@ function M.registerProgression(Atlas)
       k, v, v3 = ipairs(Atlas.Modules.HiddenStickers)
       v6 = nil
       now = nil
+      local found = false
       for k, v in k, v, v3 do
         if ctx.cancelled then
           return true
-        elseif v.Type ~= "Seeker" or Atlas.Player.Character:FindFirstChild("Seeker Sticker") then
+        elseif v.Type ~= "Seeker" or Atlas.Player.Character:FindFirstChild("Sticker-Seeker") then
           pos = v.Part.Position
           v9 = pos.X - Atlas.Player.HRP.Position.X
           pos = pos.Z - Atlas.Player.HRP.Position.Z
@@ -2132,6 +2133,8 @@ function M.registerProgression(Atlas)
             v6 = v
             now = pos
           end
+        else
+          found = true
         end
       end
       if v6 then
@@ -2246,6 +2249,7 @@ function M.registerBadges(Atlas)
   v7 = (function(_u1_1, _c1_2)
     return function(ctx, p2)
       local v1, k, v3, v4, v5, v6, v7, v13, v14, v15, v16
+      local skippedByBoss = false
       local _forStack = {}
       local _pc = 214
       while _pc do
@@ -2259,10 +2263,16 @@ function M.registerBadges(Atlas)
                   v14 = nil
                   v15 = nil
                   v16 = nil
+                  skippedByBoss = false
                   table.insert(_forStack, _prepGenIter(k, v3, v4))
                   _pc = 193
                 else
                   if isBadgeFieldBlockedByBoss(k) then
+                    local _bName = string.gsub(string.gsub(string.gsub(k, " Field", ""), " Patch", ""), " Forest", "")
+                    local _bData = Atlas.ClientStatCache(Atlas.Modules.Badges.GetSetData, _bName, p2)
+                    if not _bData or ((_bData.PercentProgress or 0) < 1 and (_bData.LastTier or 0) < 5) then
+                      skippedByBoss = true
+                    end
                     _pc = 193
                   else
                     v5 = string.gsub(string.gsub(string.gsub(k, " Field", ""), " Patch", ""), " Forest", "")
@@ -2298,7 +2308,9 @@ function M.registerBadges(Atlas)
                 end
               else
                 if _pc <= 111 then
-                  Atlas.UI.Controls.ToggleSwitch(Atlas.UI.Elements.farming.badges, false)
+                  if not skippedByBoss and Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.farming and Atlas.UI.Elements.farming.badges then
+                    Atlas.UI.Controls.ToggleSwitch(Atlas.UI.Elements.farming.badges, false)
+                  end
                   return
                 else
                   if v5 then

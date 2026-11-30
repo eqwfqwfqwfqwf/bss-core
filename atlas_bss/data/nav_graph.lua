@@ -33883,9 +33883,10 @@ return function(Atlas)
                 },
               }
               v143 = function()
-                Atlas.Services.VirtualUser:Button2Down(Vector2.new(0, 0), workspace.CurrentCamera.CFrame)
-                task.wait(1)
-                Atlas.Services.VirtualUser:Button2Up(Vector2.new(0, 0), workspace.CurrentCamera.CFrame)
+                pcall(function()
+                  Atlas.Services.VirtualUser:CaptureController()
+                  Atlas.Services.VirtualUser:ClickButton2(Vector2.new())
+                end)
                 return
               end
               Atlas.ConnectionManager:Add("antiafk", Atlas.Player.LocalPlayer.Idled:Connect(v143))

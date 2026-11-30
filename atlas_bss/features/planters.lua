@@ -1183,12 +1183,13 @@ function M.registerTasks(Atlas)
           now2 = nil
           p2.Collected = true
           Atlas.Events.PlanterModelCollect:FireServer(p2.ActorID)
-          v1 = Atlas.Webhooks.stats
-          v1["Total Planters"] = v1["Total Planters"] + 1
           while p2.Active and os.clock() - now < 10 do
             Atlas.Services.RunService.Heartbeat:Wait()
             if Atlas.Player.Humanoid.Health ~= 0 then
               if ctx.cancelled then
+                if p2.Active then
+                  p2.Collected = nil
+                end
                 return true
               end
             else
@@ -1196,9 +1197,12 @@ function M.registerTasks(Atlas)
             end
           end
           if p2.Active then
+            p2.Collected = nil
             Atlas.UI.Console.warn("Failed to harvest", p3, "in", p4)
             return true
           else
+            v1 = Atlas.Webhooks.stats
+            v1["Total Planters"] = (v1["Total Planters"] or 0) + 1
             Atlas.Movement.GetFieldAtPos(p4)
             now3 = os.clock()
             now = {
@@ -1259,6 +1263,12 @@ function M.registerTasks(Atlas)
     end
     v40(v6, "Planting", p2, "in", p3, v46)
     if Atlas.Movement.WalkTo(ctx, workspace.FlowerZones[p3].Position, p3) then
+      if Atlas.Movement.DeployGlider then
+        Atlas.Movement.DeployGlider(ctx)
+      end
+      if ctx.cancelled then
+        return
+      end
       Atlas.Events.PlayerActivesCommand:FireServer({ Name = p2 })
       now = os.clock()
       while true do

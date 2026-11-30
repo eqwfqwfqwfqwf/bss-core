@@ -1136,7 +1136,6 @@ return function(Atlas)
   _closeUpv(_uv, _R, 78)
   _closeUpv(_uv, _R, 79)
   _G.loading = nil
-  Atlas.Net.ToggleMain(true)
   _R[6] = built
   return
 end

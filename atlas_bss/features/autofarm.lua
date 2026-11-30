@@ -2021,7 +2021,7 @@ function M.initBuffs(Atlas)
                     else
                       if _pc <= 401 then
                         if _pc <= 395 then
-                          pos = v2.Position
+                          pos = (v2.Body and v2.Body.Position) or v2.Position
                           v31 = v1
                           _pc = 419
                         else
@@ -2062,7 +2062,7 @@ function M.initBuffs(Atlas)
                         end
                       else
                         if _pc <= 420 then
-                          pos = v2.Position
+                          pos = (v2.Body and v2.Body.Position) or v2.Position
                           v31 = v1
                           _pc = 419
                         else
@@ -2424,9 +2424,16 @@ function M.initBuffs(Atlas)
                             _pc = 650
                           end
                         else
-                          Atlas.Movement.ShiftLockHelper(true)
-                          v3 = workspace.CurrentCamera
-                          v3.CFrame = CFrame.lookAt(v3.CFrame.Position, Vector3.new(pos.X, v3.CFrame.Position.Y - 30, pos.Z))
+                          local _uis = Atlas.Services and Atlas.Services.UserInputService
+                          if _uis and _uis.TouchEnabled and not _uis.KeyboardEnabled then
+                            if Atlas.Player and Atlas.Player.HRP then
+                              Atlas.Player.HRP.CFrame = CFrame.lookAt(Atlas.Player.HRP.Position, Vector3.new(pos.X, Atlas.Player.HRP.Position.Y, pos.Z))
+                            end
+                          else
+                            Atlas.Movement.ShiftLockHelper(true)
+                            v3 = workspace.CurrentCamera
+                            v3.CFrame = CFrame.lookAt(v3.CFrame.Position, Vector3.new(pos.X, v3.CFrame.Position.Y - 30, pos.Z))
+                          end
                           _pc = 650
                         end
                       else
@@ -2963,8 +2970,8 @@ function M.initRunner(Atlas)
                   _pc = 11
                 end
               else
-                table.clear(Atlas.TaskManager.context)
                 if p2 then
+                  table.clear(Atlas.TaskManager.context)
                   _pc = 28
                 else
                   _pc = 9
@@ -3222,6 +3229,24 @@ function M.initRunner(Atlas)
                     end
                   end
                 else
+                  do
+                    local nowT = os.clock()
+                    local ft = Atlas.State.FarmTelemetry
+                    if not ft then
+                      ft = { startTime = nowT, lastTick = nowT, fieldTime = 0, travelTime = 0, convertTime = 0, stuckAborts = 0 }
+                      Atlas.State.FarmTelemetry = ft
+                    end
+                    local dt = math.min(math.max(nowT - (ft.lastTick or nowT), 0), 2)
+                    ft.lastTick = nowT
+                    local curStatus = Atlas.TaskManager.status
+                    if curStatus == "convert" or (Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name == "convert") then
+                      ft.convertTime = ft.convertTime + dt
+                    elseif curStatus == "farm" and Atlas.State.CurrentField and Atlas.Player and Atlas.Player.HRP and Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) == Atlas.State.CurrentField then
+                      ft.fieldTime = ft.fieldTime + dt
+                    else
+                      ft.travelTime = ft.travelTime + dt
+                    end
+                  end
                   table.clear(v15.context)
                   do local _i, _s, _c = ipairs(v15.queue); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
                   _pc = 57
@@ -5807,7 +5832,8 @@ function M.registerSproutsAndPuffs(Atlas)
                     _pc = 39
                   end
                 else
-                  if Atlas.Features.ConvertPollen(ctx, true, _c1_2.Phase.Value ~= "Idle") or not (Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= target.Field) then
+                  local _hive = Atlas.Player and Atlas.Player.Hive
+                  if Atlas.Features.ConvertPollen(ctx, true, _hive and _hive.Phase and _hive.Phase.Value ~= "Idle") or not (Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= target.Field) then
                     _pc = 175
                   else
                     _pc = 125
