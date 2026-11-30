@@ -2033,6 +2033,10 @@ return function(Atlas)
     k, v2, v3 = pairs(Atlas.State.Trackers.mob)
     v7 = nil
     for k in k, v2, v3 do
+      if not k or k.Parent == nil then
+        Atlas.State.Trackers.mob[k] = nil
+        continue
+      end
       v23 = k:FindFirstChild("MonsterType")
       if v23 then
         v23 = v23.Value
@@ -2067,7 +2071,23 @@ return function(Atlas)
       end
     end
     if v7 then
-      return Atlas.Features.KillMob(p1, v8, true)
+      local res = Atlas.Features.KillMob(p1, v8, true)
+      local stillAlive = false
+      for m in pairs(Atlas.State.Trackers.mob) do
+        if not m or m.Parent == nil then
+          Atlas.State.Trackers.mob[m] = nil
+        else
+          local tObj = m:FindFirstChild("Target")
+          if tObj and tObj.Value and tObj.Value.Name == Atlas.Player.LocalPlayer.Name then
+            stillAlive = true
+            break
+          end
+        end
+      end
+      if not stillAlive then
+        Atlas.TaskManager.tasks.avoidmobs = nil
+      end
+      return res
     else
       Atlas.TaskManager.tasks.avoidmobs = nil
       return

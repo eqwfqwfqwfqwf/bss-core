@@ -2570,33 +2570,137 @@ function M.registerMobs(Atlas)
           end
         end
       end
+      local initialMonsterTimes = {}
+      do
+        local okInit, initStats = pcall(Atlas.ClientStatCache, Atlas.GameModules and Atlas.GameModules.ClientStatCache and Atlas.GameModules.ClientStatCache.Get)
+        if okInit and type(initStats) == "table" and type(initStats.MonsterTimes) == "table" then
+          for spName in pairs(target) do
+            initialMonsterTimes[spName] = initStats.MonsterTimes[spName]
+          end
+        end
+      end
+      local seenSpawners = {}
+      local lastAliveMobAt = nil
+      local function isMobAliveTargetingMe(m)
+        if not m or m.Parent == nil then
+          return false
+        end
+        local tVal = m:FindFirstChild("Target")
+        return (tVal and tVal.Value and tVal.Value.Name == Atlas.Player.LocalPlayer.Name) == true
+      end
+      local function hasAliveTargetMob()
+        if Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.mob then
+          for m in pairs(Atlas.State.Trackers.mob) do
+            if not m or m.Parent == nil then
+              Atlas.State.Trackers.mob[m] = nil
+            elseif isMobAliveTargetingMe(m) then
+              local home = m:FindFirstChild("Home")
+              local spName = home and home.Value and home.Value.Name
+              if not spName or target[spName] then
+                return true
+              end
+            end
+          end
+        end
+        local monstersFolder = workspace:FindFirstChild("Monsters")
+        if monstersFolder then
+          for _, m in ipairs(monstersFolder:GetChildren()) do
+            if isMobAliveTargetingMe(m) then
+              local home = m:FindFirstChild("Home")
+              local spName = home and home.Value and home.Value.Name
+              if spName and target[spName] then
+                Atlas.State.Trackers.mob[m] = true
+                return true
+              end
+            end
+          end
+        end
+        return false
+      end
+      local function isKillComplete()
+        local aliveNow = hasAliveTargetMob()
+        if aliveNow then
+          lastAliveMobAt = os.clock()
+        end
+        local curMonsterTimes = nil
+        local okStats, curStats = pcall(Atlas.ClientStatCache, Atlas.GameModules and Atlas.GameModules.ClientStatCache and Atlas.GameModules.ClientStatCache.Get)
+        if okStats and type(curStats) == "table" and type(curStats.MonsterTimes) == "table" then
+          curMonsterTimes = curStats.MonsterTimes
+        end
+        local killedCount = 0
+        for spName in pairs(target) do
+          local seenMob = seenSpawners[spName]
+          local mobStillAlive = seenMob and isMobAliveTargetingMe(seenMob)
+          local kt = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.killtimes and Atlas.State.Trackers.killtimes[spName]
+          local killedByEvent = type(kt) == "number" and (os.time() - kt < 60) and not mobStillAlive
+          local curMt = curMonsterTimes and curMonsterTimes[spName]
+          local initMt = initialMonsterTimes[spName]
+          local killedByCache = type(curMt) == "number" and (initMt == nil or curMt > initMt) and not mobStillAlive
+          if killedByCache and Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.killtimes then
+            Atlas.State.Trackers.killtimes[spName] = os.time()
+          end
+          local killedByGone = seenMob ~= nil and seenMob.Parent == nil and not aliveNow
+          if killedByEvent or killedByCache or killedByGone then
+            killedCount = killedCount + 1
+          end
+        end
+        if v31 <= killedCount then
+          return true
+        end
+        if v32 and not aliveNow and lastAliveMobAt and (os.clock() - lastAliveMobAt >= 2.0) then
+          return true
+        end
+        return false
+      end
+      local function waitResponsive(dur)
+        local t0 = os.clock()
+        while os.clock() - t0 < dur do
+          if ctx.cancelled or (p3 and ctx.cancelled2) or isKillComplete() then
+            return
+          end
+          Atlas.Services.RunService.Heartbeat:Wait()
+        end
+      end
       v30 = {}
       v32 = nil
       v29 = function()
-        local k, v5, target, hrp
+        local k, v5, mobTarget, hrp, home, spName, monstersFolder
         while not ctx.cancelled do
           k = p3
           v5 = not k
-          if k then
-            if not ctx.cancelled2 then
-              for k in pairs(Atlas.State.Trackers.mob) do
-                target = k:FindFirstChild("Target")
-                hrp = k:FindFirstChild("HumanoidRootPart")
-                if hrp and (target and (target.Value and not (target.Value.Name ~= Atlas.Player.LocalPlayer.Name))) then
-                  v30[k] = hrp.Position
+          if (k and not ctx.cancelled2) or v5 then
+            for mob in pairs(Atlas.State.Trackers.mob) do
+              if not mob or mob.Parent == nil then
+                Atlas.State.Trackers.mob[mob] = nil
+              else
+                mobTarget = mob:FindFirstChild("Target")
+                hrp = mob:FindFirstChild("HumanoidRootPart")
+                if hrp and mobTarget and mobTarget.Value and mobTarget.Value.Name == Atlas.Player.LocalPlayer.Name then
+                  v30[mob] = hrp.Position
                   v32 = true
+                  lastAliveMobAt = os.clock()
+                  home = mob:FindFirstChild("Home")
+                  spName = home and home.Value and home.Value.Name
+                  if spName and target[spName] then
+                    seenSpawners[spName] = mob
+                  end
                 end
               end
-              Atlas.Services.RunService.Heartbeat:Wait()
-              continue
             end
-          elseif v5 then
-            for k in pairs(Atlas.State.Trackers.mob) do
-              target = k:FindFirstChild("Target")
-              hrp = k:FindFirstChild("HumanoidRootPart")
-              if hrp and (target and (target.Value and not (target.Value.Name ~= Atlas.Player.LocalPlayer.Name))) then
-                v30[k] = hrp.Position
-                v32 = true
+            monstersFolder = workspace:FindFirstChild("Monsters")
+            if monstersFolder then
+              for _, mob in ipairs(monstersFolder:GetChildren()) do
+                mobTarget = mob:FindFirstChild("Target")
+                hrp = mob:FindFirstChild("HumanoidRootPart")
+                home = mob:FindFirstChild("Home")
+                spName = home and home.Value and home.Value.Name
+                if hrp and spName and target[spName] and mobTarget and mobTarget.Value and mobTarget.Value.Name == Atlas.Player.LocalPlayer.Name then
+                  Atlas.State.Trackers.mob[mob] = true
+                  v30[mob] = hrp.Position
+                  v32 = true
+                  lastAliveMobAt = os.clock()
+                  seenSpawners[spName] = mob
+                end
               end
             end
             Atlas.Services.RunService.Heartbeat:Wait()
@@ -2633,14 +2737,7 @@ function M.registerMobs(Atlas)
               Atlas.ThreadManager:Cancel("mobs")
               return true
             else
-              k2, v13, pos = pairs(Atlas.State.Trackers.killtimes)
-              v3 = 0
-              for k2, v13 in k2, v13, pos do
-                if target[k2] and os.time() - v13 < 60 then
-                  v3 = v3 + 1
-                end
-              end
-              if v31 <= v3 then
+              if isKillComplete() then
                 break
               else
                 if v23 ~= "Pine Tree Forest" then
@@ -2665,9 +2762,13 @@ function M.registerMobs(Atlas)
                   v18 = 0
                   while true do
                     if ctx.cancelled then
+                      Atlas.ThreadManager:Cancel("mobs")
                       return true
                     elseif p3 and ctx.cancelled2 then
+                      Atlas.ThreadManager:Cancel("mobs")
                       return true
+                    elseif isKillComplete() then
+                      break
                     else
                       k = k2.X - Atlas.Player.HRP.Position.X
                       v10 = k2.Z - Atlas.Player.HRP.Position.Z
@@ -2680,6 +2781,7 @@ function M.registerMobs(Atlas)
                           if ((Atlas.Player.HRP.Position - pos)).magnitude < 0.1 then
                             v18 = v18 + v3
                             if 0.1 < v18 then
+                              Atlas.ThreadManager:Cancel("mobs")
                               return true
                             end
                           else
@@ -2694,9 +2796,28 @@ function M.registerMobs(Atlas)
                     end
                   end
                 end
-                task.wait(0.5)
-                Atlas.Movement.JumpHelper()
-                task.wait(1)
+                if isKillComplete() then
+                  break
+                end
+                waitResponsive(0.5)
+                if ctx.cancelled or (p3 and ctx.cancelled2) then
+                  Atlas.ThreadManager:Cancel("mobs")
+                  return true
+                end
+                if isKillComplete() then
+                  break
+                end
+                if hasAliveTargetMob() then
+                  Atlas.Movement.JumpHelper()
+                end
+                waitResponsive(1.0)
+                if ctx.cancelled or (p3 and ctx.cancelled2) then
+                  Atlas.ThreadManager:Cancel("mobs")
+                  return true
+                end
+                if isKillComplete() then
+                  break
+                end
               end
             end
           end
@@ -2719,7 +2840,9 @@ function M.registerMobs(Atlas)
           if p3 then
             Atlas.TaskManager.task1 = { name = "mobs", priority = 0 }
           end
-          Atlas.TaskManager.task1.priority = 0
+          if Atlas.TaskManager.task1 then
+            Atlas.TaskManager.task1.priority = 0
+          end
           for i, item in ipairs(target) do
             if ctx.cancelled then
               return true
@@ -2802,7 +2925,9 @@ function M.registerMobs(Atlas)
               end
             end
           end
-          Atlas.TaskManager.task1.priority = Atlas.TaskManager.priority.mobs
+          if Atlas.TaskManager.task1 then
+            Atlas.TaskManager.task1.priority = Atlas.TaskManager.priority.mobs
+          end
           return
         end
       end

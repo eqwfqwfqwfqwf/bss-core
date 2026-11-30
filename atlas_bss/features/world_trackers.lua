@@ -2184,6 +2184,9 @@ return function(Atlas)
   v149 = (function(_c1_1, _c1_2)
     return function(p1)
       local v4, k, v, name
+      if Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.mob then
+        Atlas.State.Trackers.mob[p1] = nil
+      end
       name = p1.Name
       v4 = _c1_1[name]
       if v4 then
@@ -2231,66 +2234,51 @@ return function(Atlas)
   _R[7] = getConnFn(Atlas.Events.ServerMonsterEvent.OnClientEvent)
   if _R[7] and not isfunctionhooked(_R[7]) then
     _R[9] = _R[5]
-    v8 = (function(_c1_1, _c1_2, _u1_3)
+    v8 = (function(_u1_3)
       return function(p1)
-        local v1, v2, v3, v4, v5
-        if p1.Action ~= "Kill" then
-          if p1.Action ~= "Damage" or not Atlas.Config.antilag.enabled then
-            _u1_3[1][_u1_3[2]](p1)
-            return
-          else
-            return
-          end
-        else
-          if Atlas.Webhooks then
-            v2 = p1.MonsterType
-            if _c1_1[v2] then
-              v1 = Atlas.Webhooks.stats
-              v4 = v1["Total Bug Kills"]
-              v5 = p1.Amount
-              if not v5 then
-                v5 = 1
-              end
-              v1["Total Bug Kills"] = v4 + v5
-            elseif _c1_2[v2] then
-              v1 = Atlas.Webhooks.stats
-              v4 = v1["Total Boss Kills"]
-              v5 = p1.Amount
-              if not v5 then
-                v5 = 1
-              end
-              v1["Total Boss Kills"] = v4 + v5
-            elseif v2 ~= "Windy Bee" then
-              if string.find(v2, "Vicious Bee", 1, true) then
-                v1 = Atlas.Webhooks.stats
-                v3 = v1["Total Vicious Kills"]
-                v4 = p1.Amount
-                if not v4 then
-                  v4 = 1
-                end
-                v1["Total Vicious Kills"] = v3 + v4
-              end
-            else
-              v1 = Atlas.Webhooks.stats
-              v4 = v1["Total Windy Kills"]
-              v5 = p1.Amount
-              if not v5 then
-                v5 = 1
-              end
-              v1["Total Windy Kills"] = v4 + v5
-            end
-          end
-          if Atlas.State.Trackers and p1.Spawner then
-            Atlas.State.Trackers.killtimes[p1.Spawner] = p1.KillTime
-          end
+        if type(p1) ~= "table" or p1.Action ~= "Damage" or not Atlas.Config.antilag.enabled then
           _u1_3[1][_u1_3[2]](p1)
-          return
         end
+        return
       end
-    end)(v13, v14, _openUpv(_uv, _R, 9))
+    end)(_openUpv(_uv, _R, 9))
     _R[9] = hookfunction(_R[7], newcclosure(v8))
     Atlas.State.Session[_R[7]] = true
     _closeUpv(_uv, _R, 9)
+  end
+  do
+    local bugMap, bossMap = v13, v14
+    local function onServerMonsterKill(p1)
+      if type(p1) ~= "table" or p1.Action ~= "Kill" then
+        return
+      end
+      if Atlas.Webhooks and Atlas.Webhooks.stats then
+        local mType = p1.MonsterType
+        local amt = p1.Amount or 1
+        if mType and bugMap[mType] then
+          Atlas.Webhooks.stats["Total Bug Kills"] = (Atlas.Webhooks.stats["Total Bug Kills"] or 0) + amt
+        elseif mType and bossMap[mType] then
+          Atlas.Webhooks.stats["Total Boss Kills"] = (Atlas.Webhooks.stats["Total Boss Kills"] or 0) + amt
+        elseif mType == "Windy Bee" then
+          Atlas.Webhooks.stats["Total Windy Kills"] = (Atlas.Webhooks.stats["Total Windy Kills"] or 0) + amt
+        elseif type(mType) == "string" and string.find(mType, "Vicious Bee", 1, true) then
+          Atlas.Webhooks.stats["Total Vicious Kills"] = (Atlas.Webhooks.stats["Total Vicious Kills"] or 0) + amt
+        end
+      end
+      if Atlas.State.Trackers and Atlas.State.Trackers.killtimes then
+        local sp = p1.Spawner
+        local spName = (type(sp) == "string" and sp)
+          or (typeof and typeof(sp) == "Instance" and sp.Name)
+          or (type(sp) == "table" and type(sp.Name) == "string" and sp.Name)
+          or nil
+        if spName then
+          Atlas.State.Trackers.killtimes[spName] = os.time()
+        end
+      end
+    end
+    if Atlas.Events and Atlas.Events.ServerMonsterEvent and Atlas.Events.ServerMonsterEvent.OnClientEvent then
+      Atlas.ConnectionManager:Add("servermonsterevent_kill", Atlas.Events.ServerMonsterEvent.OnClientEvent:Connect(onServerMonsterKill))
+    end
   end
   _R[7] = Atlas.Modules.CameraTools.DisablePlayerMovement
   if not isfunctionhooked(_R[7]) then
