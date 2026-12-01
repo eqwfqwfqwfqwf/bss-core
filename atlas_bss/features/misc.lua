@@ -2141,7 +2141,9 @@ function M.registerProgression(Atlas)
         Atlas.UI.Console.log("Found hidden sticker:", v6.Type)
         if Atlas.Movement.WalkTo(ctx, v6.Part.Position) then
           now = os.clock()
-          Atlas.ClientStatCache(fireclickdetector, v6.Part.ClickDetector, ((Atlas.Player.HRP.Position - v6.Part.Position)).magnitude)
+          if type(fireclickdetector) == "function" and v6.Part and v6.Part:FindFirstChild("ClickDetector") then
+            pcall(Atlas.ClientStatCache, fireclickdetector, v6.Part.ClickDetector, ((Atlas.Player.HRP.Position - v6.Part.Position)).magnitude)
+          end
           while not (ctx.cancelled or not (v6.Part.Parent and os.clock() - now < 1)) do
             Atlas.Services.RunService.Heartbeat:Wait()
           end

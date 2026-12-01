@@ -826,39 +826,40 @@ return function(Atlas)
     end
   end)(_openUpv(_uv, _R, 7))
   debugUI.rendering = Atlas.UI.AddToggle("Disable 3D Rendering", section, _R[16], antilagCfg, "norender")
+  local _hidePlayerConns = {}
   _R[16] = function(p1)
-    local i, item, packed, char
-    if p1 and not Atlas.ConnectionManager:Get("antilagplayers") then
-      packed = table.pack(Atlas.Services.Players:GetPlayers())
-      for i, item in ipairs(table.unpack(packed, 1, packed.n)) do
-        if item ~= Atlas.Player.LocalPlayer then
-          char = item.Character
-          if not char then
-            char = item.CharacterAdded:Wait()
-          end
-          char:Destroy()
-        end
+    if not p1 then
+      Atlas.ConnectionManager:Cancel("antilagplayers")
+      for _, key in ipairs(_hidePlayerConns) do
+        Atlas.ConnectionManager:Cancel(key)
       end
-      p1 = function(p1)
-        local v2
-        if p1 ~= Atlas.Player.LocalPlayer then
-          Atlas.State.SyncCounter = Atlas.State.SyncCounter + 1
-          v2 = p1.CharacterAdded
-          p1 = function(p1)
-            p1:Destroy()
-            return
-          end
-          Atlas.ConnectionManager:Add(Atlas.State.SyncCounter, v2:Connect(p1))
-          return
-        else
-          return
-        end
-      end
-      Atlas.ConnectionManager:Add("antilagplayers", Atlas.Services.Players.PlayerAdded:Connect(p1))
-      return
-    else
+      table.clear(_hidePlayerConns)
       return
     end
+    if Atlas.ConnectionManager:Get("antilagplayers") then
+      return
+    end
+    local function hookOtherPlayer(plr)
+      if not plr or plr == Atlas.Player.LocalPlayer then
+        return
+      end
+      if plr.Character then
+        pcall(function() plr.Character:Destroy() end)
+      end
+      Atlas.State.SyncCounter = Atlas.State.SyncCounter + 1
+      local cKey = "hideplr_" .. tostring(Atlas.State.SyncCounter)
+      table.insert(_hidePlayerConns, cKey)
+      Atlas.ConnectionManager:Add(cKey, plr.CharacterAdded:Connect(function(ch)
+        if ch then
+          pcall(function() ch:Destroy() end)
+        end
+      end))
+    end
+    for _, item in ipairs(Atlas.Services.Players:GetPlayers()) do
+      hookOtherPlayer(item)
+    end
+    Atlas.ConnectionManager:Add("antilagplayers", Atlas.Services.Players.PlayerAdded:Connect(hookOtherPlayer))
+    return
   end
   debugUI.players = Atlas.UI.AddToggle("Hide Other Players", section, _R[16], antilagCfg, "players")
   _R[16] = function(p1)
@@ -1079,7 +1080,7 @@ return function(Atlas)
                 elseif not v then
                   continue
                 end
-                if Atlas.Player.Humanoid.Health ~= 0 then
+                if Atlas.Player.IsAlive and Atlas.Player.IsAlive() then
                   Atlas.State.CurrentFieldPos = Atlas.Player.HRP.Position
                   Atlas.State.CurrentField = Atlas.Movement.RawHelper(Atlas.Player.HRP.Position)
                   if Atlas.State.CurrentField then
@@ -1110,8 +1111,10 @@ return function(Atlas)
                     end
                   end
                 else
-                  Atlas.Player.LocalPlayer.CharacterAdded:Wait()
-                  task.wait(1)
+                  if Atlas.Player.WaitForAliveCharacter then
+                    Atlas.Player.WaitForAliveCharacter(15)
+                  end
+                  task.wait(0.25)
                 end
               else
                 return

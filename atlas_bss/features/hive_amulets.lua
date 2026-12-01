@@ -1320,7 +1320,12 @@ return function(Atlas)
           Atlas.UI.Controls.ToggleSwitch(Atlas.UI.Elements.toys.moonamulet, false)
           return
         end
-        v11 = workspace.Toys["Moon Amulet Generator"]
+        v11 = workspace.Toys and workspace.Toys:FindFirstChild("Moon Amulet Generator")
+        if not v11 then
+          Atlas.State.Trackers.moonamuletnextwake = os.clock() + 300
+          return
+        end
+        local _moonRollFails = 0
         while true do
           if ctx.cancelled then
             return true
@@ -1394,6 +1399,16 @@ return function(Atlas)
               if ctx.cancelled then
                 return true
               end
+              local _gotMoon = Atlas.State.Trackers["Moon Amulet"] and (os.clock() - Atlas.State.Trackers["Moon Amulet"] <= 0.6)
+              if _gotMoon then
+                _moonRollFails = 0
+              else
+                _moonRollFails = _moonRollFails + 1
+                if _moonRollFails >= 3 then
+                  Atlas.State.Trackers.moonamuletnextwake = os.clock() + 120
+                  return
+                end
+              end
             else
               return true
             end
@@ -1411,8 +1426,13 @@ return function(Atlas)
       elseif Atlas.Config.amulet.star and (Atlas.Config.amulet.star.P1 and Atlas.Config.amulet.star.Type) then
         v13 = Atlas.Config.amulet.star.Type .. " Star Amulet"
         v18 = v13 .. " Generator"
-        v7 = workspace.Toys[v18]
+        v7 = workspace.Toys and workspace.Toys:FindFirstChild(v18)
+        if not v7 then
+          Atlas.State.Trackers.staramuletnextwake = os.clock() + 300
+          return
+        end
         val = v7.Cooldown.Value
+        local _starRollFails = 0
         while true do
           if ctx.cancelled then
             return true
@@ -1503,6 +1523,16 @@ return function(Atlas)
                 end
                 if ctx.cancelled then
                   return true
+                end
+                local _gotStar = Atlas.State.Trackers[v13] and (os.clock() - Atlas.State.Trackers[v13] <= 0.6)
+                if _gotStar then
+                  _starRollFails = 0
+                else
+                  _starRollFails = _starRollFails + 1
+                  if _starRollFails >= 3 then
+                    Atlas.State.Trackers.staramuletnextwake = os.clock() + 120
+                    return
+                  end
                 end
               else
                 return true

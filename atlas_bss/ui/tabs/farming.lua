@@ -65,9 +65,9 @@ return function(Atlas)
         v27 = function()
           local v5
           local COMBAT_DIG_TASKS = {
-            ant = true, rbc = true, puffshrooms = true, sprouts = true,
-            mondo = true, vicious = true, snail = true, crab = true,
-            windy = true, tunnelbear = true, kingbeetle = true, mob = true,
+            ant = true, antchallenge = true, rbc = true, puffshrooms = true, sprouts = true,
+            mondo = true, vicious = true, snail = true, stumpsnail = true, crab = true,
+            windy = true, tunnelbear = true, kingbeetle = true, mob = true, mobs = true,
             snowbear = true, roboparty = true, stickbug = true,
           }
           v5 = Atlas.Modules.LocalCollect

@@ -2548,7 +2548,10 @@ function M.registerToysAndShrine(Atlas)
             return true
           end
         end
-        v34 = workspace.Toys[name]
+        v34 = workspace.Toys and workspace.Toys:FindFirstChild(name)
+        if not v34 then
+          return
+        end
         v31, v32 = Atlas.ClientStatCache(Atlas.GameModules.ToyButtonText, Atlas.Player.LocalPlayer, v34)
         now2 = v31
         now3 = v32

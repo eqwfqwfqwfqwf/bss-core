@@ -228,10 +228,15 @@ return function(Atlas, ...)
         return function(p1, p2)
           local uIPadding, v2, v3, v4, label, icon, label2
           if _u1_1[1][_u1_1[2]] then
-            _u1_1[1][_u1_1[2]]:Destroy()
+            pcall(function() _u1_1[1][_u1_1[2]]:Destroy() end)
+            _u1_1[1][_u1_1[2]] = nil
           end
-          uIPadding, v2 = string.gsub(p2, "\n", " ")
-          Atlas.UI.Console.log(p1 .. ":", uIPadding)
+          local titleStr = tostring(p1 or "")
+          local bodyStr = tostring(p2 or "")
+          uIPadding, v2 = string.gsub(bodyStr, "\n", " ")
+          if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.log then
+            pcall(Atlas.UI.Console.log, titleStr .. ":", uIPadding)
+          end
           icon = Instance.new("ImageLabel")
           icon.BackgroundTransparency = 1
           icon.AnchorPoint = Vector2.new(1, 1)
@@ -242,16 +247,9 @@ return function(Atlas, ...)
           icon.ImageTransparency = 0.3
           icon.Position = UDim2.new(1, -8, 1, -8)
           uIPadding = UDim2.fromOffset
-          if v2 ~= 2 then
-            v4 = 250
-          else
-            v4 = 270
-          end
-          label = v2 == 2
-          if label then
-            label = 80
-          end
-          icon.Size = uIPadding(v4, label)
+          v4 = (v2 >= 1) and 270 or 250
+          local boxHeight = (v2 <= 0) and 64 or math.min(64 + v2 * 20, 160)
+          icon.Size = uIPadding(v4, boxHeight)
           uIPadding = Instance.new("UIPadding")
           uIPadding.PaddingLeft = UDim.new(0, 7)
           uIPadding.Parent = icon
@@ -261,24 +259,31 @@ return function(Atlas, ...)
           label2.TextColor3 = Color3.new(1, 1, 1)
           label2.TextSize = 14
           label2.TextXAlignment = Enum.TextXAlignment.Left
-          label2.Text = p1
+          label2.Text = titleStr
           label2.Position = UDim2.fromOffset(10, 7.5)
-          label2.Size = UDim2.new(0, 230, 0, 20)
+          label2.Size = UDim2.new(0, v4 - 20, 0, 20)
           label2.Parent = icon
           label = Instance.new("TextLabel")
           label.BackgroundTransparency = 1
           label.Font = Enum.Font.GothamSemibold
           label.TextColor3 = Color3.new(1, 1, 1)
           label.TextSize = 13
+          label.TextWrapped = true
           label.TextXAlignment = Enum.TextXAlignment.Left
-          label.Text = p2
-          label.Position = UDim2.fromOffset(10, 37.5)
-          label.Size = UDim2.new(0, 230, 0, 20)
+          label.TextYAlignment = Enum.TextYAlignment.Top
+          label.Text = bodyStr
+          label.Position = UDim2.fromOffset(10, 32)
+          label.Size = UDim2.new(0, v4 - 20, 0, boxHeight - 38)
           label.Parent = icon
           _u1_1[1][_u1_1[2]] = icon
           icon.Parent = Atlas.UI.ScreenGui
           v3 = function()
-            icon:Destroy()
+            if icon and icon.Parent then
+              pcall(function() icon:Destroy() end)
+            end
+            if _u1_1[1][_u1_1[2]] == icon then
+              _u1_1[1][_u1_1[2]] = nil
+            end
             return
           end
           task.delay(4, v3)
@@ -288,12 +293,88 @@ return function(Atlas, ...)
       _closeUpv(_uv, _R, 6)
       Atlas.UI.Notify = coreGui
       Atlas.UI.Elements = { uicolor = {} }
+      Atlas.Player.SyncCharacter = function(char)
+        local lp = Atlas.Player and Atlas.Player.LocalPlayer
+        local c = char or (lp and lp.Character)
+        if not c or not c.Parent then
+          return nil, nil, nil
+        end
+        Atlas.Player.Character = c
+        local hum = c:FindFirstChildOfClass("Humanoid") or c:FindFirstChild("Humanoid")
+        local hrp = c:FindFirstChild("HumanoidRootPart")
+        if hum then
+          Atlas.Player.Humanoid = hum
+        end
+        if hrp then
+          Atlas.Player.HRP = hrp
+          if not (Atlas.State and Atlas.State.InTween) then
+            local ap = hrp:FindFirstChild("AlignPosition")
+            if ap then pcall(function() ap:Destroy() end) end
+            local ao = hrp:FindFirstChild("AlignOrientation")
+            if ao then pcall(function() ao:Destroy() end) end
+          end
+        end
+        return c, hum, hrp
+      end
+      Atlas.Player.IsAlive = function()
+        local lp = Atlas.Player and Atlas.Player.LocalPlayer
+        local liveChar = lp and lp.Character
+        if liveChar and liveChar.Parent then
+          if Atlas.Player.Character ~= liveChar
+            or not Atlas.Player.Humanoid or Atlas.Player.Humanoid.Parent ~= liveChar
+            or not Atlas.Player.HRP or Atlas.Player.HRP.Parent ~= liveChar then
+            Atlas.Player.SyncCharacter(liveChar)
+          end
+        end
+        local hum = Atlas.Player.Humanoid
+        local hrp = Atlas.Player.HRP
+        return hum ~= nil and hrp ~= nil and hum.Parent ~= nil and hrp.Parent ~= nil and hum.Health > 0
+      end
+      Atlas.Player.WaitForAliveCharacter = function(timeoutSec, avoidChar)
+        local maxWait = tonumber(timeoutSec) or 15
+        local deadline = os.clock() + maxWait
+        local lp = Atlas.Player and Atlas.Player.LocalPlayer
+        if not lp then
+          return false
+        end
+        while os.clock() < deadline do
+          if not Atlas.State or Atlas.State.SyncCounter == nil then
+            return false
+          end
+          local c = lp.Character
+          if c and c.Parent and (not avoidChar or c ~= avoidChar) then
+            local _, hum, hrp = Atlas.Player.SyncCharacter(c)
+            if hum and hrp and hum.Parent == c and hrp.Parent == c and hum.Health > 0 then
+              return true
+            end
+          end
+          task.wait(0.1)
+        end
+        local c = lp.Character
+        if c and c.Parent then
+          local _, hum, hrp = Atlas.Player.SyncCharacter(c)
+          return hum ~= nil and hrp ~= nil and hum.Health > 0
+        end
+        return false
+      end
+      Atlas.Player.ResetCharacter = function(timeoutSec)
+        local oldChar = Atlas.Player.Character
+        if Atlas.Player.Humanoid and Atlas.Player.Humanoid.Parent and Atlas.Player.Humanoid.Health > 0 then
+          pcall(function() Atlas.Player.Humanoid.Health = 0 end)
+        end
+        local ok = Atlas.Player.WaitForAliveCharacter(timeoutSec or 15, oldChar)
+        if ok then
+          task.wait(0.5)
+        end
+        return ok
+      end
       _R[6] = Atlas.Player.LocalPlayer.Character
       if _R[6] then
         Atlas.Player.Character = _R[6]
+        Atlas.Player.SyncCharacter(_R[6])
         return
       else
-        Atlas.Player.Character = Atlas.Player.LocalPlayer.CharacterAdded:Wait()
+        Atlas.Player.WaitForAliveCharacter(20)
         return
       end
     end

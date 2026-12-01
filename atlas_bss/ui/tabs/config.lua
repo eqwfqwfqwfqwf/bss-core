@@ -28,9 +28,10 @@ return function(Atlas)
       _c1_1.tweenspeed.Instance.Visible = not v2
       Atlas.UI.Controls.RefreshFolder(_c1_2)
       pcall(function() UserSettings().GameSettings.TouchCameraMovementMode = Enum.TouchCameraMovementMode.Classic end)
-      v10 = workspace.Gates:FindFirstChild("15 Bee Gate")
+      v10 = workspace.Gates and workspace.Gates:FindFirstChild("15 Bee Gate")
       if v10 then
-        v10.Frame.CanCollide = false
+        local _gFrame = v10:FindFirstChild("Frame")
+        if _gFrame then _gFrame.CanCollide = false end
         if p1 ~= "Tween" then
           if p2 ~= "Tween" or not (p1 == "Walk") then
             return
@@ -123,7 +124,7 @@ return function(Atlas)
           if p1 then
             return
           end
-        elseif Atlas.Player.Humanoid.JumpPower < 75 then
+        elseif not (Atlas.Player and Atlas.Player.Humanoid) or Atlas.Player.Humanoid.JumpPower < 75 then
           Atlas.UI.Controls.ToggleSwitch(_c1_2.jumpshortcuts, false)
           Atlas.UI.Notify("Jump Shortcuts", "Your jump power is too low")
           return
@@ -221,7 +222,7 @@ return function(Atlas)
   configUI.walkspeed2 = Atlas.UI.AddSlider("Maximum Walk Speed", _R[7], nil, 30, 90, varsCfg, "walkspeed2", { Left = true, Decimal = true })
   v19 = function(p1)
     local alignPosition
-    alignPosition = Atlas.Player.HRP:FindFirstChild("AlignPosition")
+    alignPosition = Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP:FindFirstChild("AlignPosition")
     if alignPosition then
       alignPosition.MaxVelocity = p1 * 10
       return

@@ -51,6 +51,7 @@ function M.initCore(Atlas)
   }
   Atlas.State.Quests.Dialog = function(ctx, p2)
     local i, item, packed, v11, v13, v14, v15, visible
+    local _dlgStart = os.clock()
     local _forStack = {}
     local _pc = 6
     while _pc do
@@ -59,9 +60,13 @@ function M.initCore(Atlas)
           if _pc <= 36 then
             if _pc <= 26 then
               if _pc <= 6 then
-                v11 = Atlas.Player.LocalPlayer.PlayerGui.Camera.Controllers.NPC.IncrementDialogue
-                v13 = p2.OptionFrame
-                os.clock()
+                local _pg = Atlas.Player and Atlas.Player.LocalPlayer and Atlas.Player.LocalPlayer:FindFirstChild("PlayerGui")
+                local _cam = _pg and _pg:FindFirstChild("Camera")
+                local _ctrls = _cam and _cam:FindFirstChild("Controllers")
+                local _npc = _ctrls and _ctrls:FindFirstChild("NPC")
+                v11 = _npc and _npc:FindFirstChild("IncrementDialogue")
+                v13 = p2 and p2:FindFirstChild("OptionFrame")
+                _dlgStart = os.clock()
                 v14 = Atlas.State.Quests.rbc
                 if v14 then
                   _pc = 113
@@ -69,7 +74,7 @@ function M.initCore(Atlas)
                   _pc = 62
                 end
               else
-                if v13.Visible then
+                if v13 and v13.Visible then
                   _pc = 69
                 else
                   _pc = 146
@@ -77,7 +82,9 @@ function M.initCore(Atlas)
               end
             else
               if _pc <= 29 then
-                if p2.Visible and Atlas.Services.RunService.Heartbeat:Wait() then
+                if (os.clock() - _dlgStart) > 20 or not (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
+                  _pc = 120
+                elseif p2 and p2.Visible and Atlas.Services.RunService.Heartbeat:Wait() then
                   _pc = 47
                 else
                   _pc = 120
@@ -206,7 +213,12 @@ function M.initCore(Atlas)
                 end
               end
             else
-              Atlas.ClientStatCache(v11.Invoke, v11)
+              if v11 then
+                pcall(Atlas.ClientStatCache, v11.Invoke, v11)
+              else
+                _pc = 120
+                continue
+              end
               _pc = 29
             end
           end

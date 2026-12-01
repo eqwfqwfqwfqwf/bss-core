@@ -1096,9 +1096,7 @@ function M.initBuffs(Atlas)
                       end
                     else
                       task.wait(0.5)
-                      Atlas.Player.Humanoid.Health = 0
-                      Atlas.Player.LocalPlayer.CharacterAdded:Wait()
-                      task.wait(1)
+                      Atlas.Player.ResetCharacter(15)
                       return
                     end
                   end
@@ -1524,29 +1522,36 @@ function M.initBuffs(Atlas)
       end
     end
     now2 = os.clock()
+    if not (Atlas.Player and Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
+      return
+    end
     pos = Atlas.Player.HRP.Position
     v9 = 0
+    local _glueStuckFrames = 0
     while true do
-      if ctx.cancelled then
+      if ctx.cancelled or not Atlas.Player.IsAlive() or (os.clock() - now2) > 8 then
         return
       elseif ((Atlas.Player.HRP.Position - p2)).magnitude < 8 then
         return true
       else
-        Atlas.Player.Humanoid:Move(Vector3.new(p2.X - Atlas.Player.HRP.Position.X, 0, p2.Z - Atlas.Player.HRP.Position.Z).Unit, false)
-        v1 = Atlas.Services.RunService.PreRender:Wait()
+        Atlas.Movement.SafeMove(p2.X - Atlas.Player.HRP.Position.X, p2.Z - Atlas.Player.HRP.Position.Z)
+        v1 = math.min(Atlas.Services.RunService.PreRender:Wait() or 0.016, 0.1)
         if 0.2 < os.clock() - now2 then
-          if ((Atlas.Player.HRP.Position - pos)).magnitude < 0.1 then
+          if Atlas.Player.HRP and ((Atlas.Player.HRP.Position - pos)).magnitude < 0.1 then
             v9 = v9 + v1
-            if 0.1 < v9 then
+            _glueStuckFrames = _glueStuckFrames + 1
+            if 0.4 < v9 and _glueStuckFrames >= 4 then
               return
             end
           else
-            pos = Atlas.Player.HRP.Position
+            pos = Atlas.Player.HRP and Atlas.Player.HRP.Position or pos
             v9 = 0
+            _glueStuckFrames = 0
           end
         else
-          pos = Atlas.Player.HRP.Position
+          pos = Atlas.Player.HRP and Atlas.Player.HRP.Position or pos
           v9 = 0
+          _glueStuckFrames = 0
         end
       end
     end
@@ -1594,15 +1599,19 @@ function M.initBuffs(Atlas)
                     else
                       if _pc <= 134 then
                         if _pc <= 120 then
-                          v5 = Instance.new("BodyGyro")
-                          Atlas.State.FarmHighlight = v5
-                          v5.D = 0
-                          v5.P = 5000
-                          v5.Parent = Atlas.Player.HRP
-                          if pos then
-                            _pc = 682
+                          if Atlas.Player and Atlas.Player.HRP then
+                            v5 = Instance.new("BodyGyro")
+                            Atlas.State.FarmHighlight = v5
+                            v5.D = 200
+                            v5.P = 5000
+                            v5.Parent = Atlas.Player.HRP
+                            if pos then
+                              _pc = 682
+                            else
+                              _pc = 98
+                            end
                           else
-                            _pc = 98
+                            _pc = 650
                           end
                         else
                           v8.Field = Atlas.Movement.RawHelper(k3)
@@ -1694,6 +1703,7 @@ function M.initBuffs(Atlas)
                           if v28.fires then
                             _pc = 139
                           else
+                            Atlas.State.DigPaused = nil
                             _pc = 439
                           end
                         else
@@ -1968,14 +1978,20 @@ function M.initBuffs(Atlas)
                         end
                       else
                         if _pc <= 365 then
-                          if v3 and v2.Body.BrickColor.Name ~= "Gold" then
+                          if not (v2 and v2.Body and v2.Body.Parent) then
+                            v[k] = nil
+                            _pc = 419
+                          elseif v3 and v2.Body.BrickColor.Name ~= "Gold" then
                             _pc = 419
                           else
                             _pc = 379
                           end
                         else
-                          v1 = v2.Body.Position
-                          if v2.Field then
+                          v1 = v2 and v2.Body and v2.Body.Position
+                          if not v1 then
+                            v[k] = nil
+                            _pc = 419
+                          elseif v2.Field then
                             _pc = 362
                           else
                             _pc = 425
@@ -2218,9 +2234,13 @@ function M.initBuffs(Atlas)
                       if _pc <= 512 then
                         if _pc <= 510 then
                           v5 = Atlas.State.FarmHighlight
-                          if Atlas.State.FarmHighlight then
+                          if v5 and Atlas.Player and Atlas.Player.HRP and v5.Parent == Atlas.Player.HRP then
                             _pc = 659
                           else
+                            if v5 then
+                              pcall(function() v5:Destroy() end)
+                            end
+                            Atlas.State.FarmHighlight = nil
                             _pc = 120
                           end
                         else
@@ -2429,12 +2449,22 @@ function M.initBuffs(Atlas)
                           local _uis = Atlas.Services and Atlas.Services.UserInputService
                           if _uis and _uis.TouchEnabled and not _uis.KeyboardEnabled then
                             if Atlas.Player and Atlas.Player.HRP then
-                              Atlas.Player.HRP.CFrame = CFrame.lookAt(Atlas.Player.HRP.Position, Vector3.new(pos.X, Atlas.Player.HRP.Position.Y, pos.Z))
+                              local _hp = Atlas.Player.HRP.Position
+                              local _dx, _dz = pos.X - _hp.X, pos.Z - _hp.Z
+                              if (_dx * _dx + _dz * _dz) > 0.0625 then
+                                Atlas.Player.HRP.CFrame = CFrame.lookAt(_hp, Vector3.new(pos.X, _hp.Y, pos.Z))
+                              end
                             end
                           else
                             Atlas.Movement.ShiftLockHelper(true)
                             v3 = workspace.CurrentCamera
-                            v3.CFrame = CFrame.lookAt(v3.CFrame.Position, Vector3.new(pos.X, v3.CFrame.Position.Y - 30, pos.Z))
+                            if v3 then
+                              local _cp = v3.CFrame.Position
+                              local _tgt = Vector3.new(pos.X, _cp.Y - 30, pos.Z)
+                              if (_tgt - _cp).Magnitude > 0.25 then
+                                v3.CFrame = CFrame.lookAt(_cp, _tgt)
+                              end
+                            end
                           end
                           _pc = 650
                         end
@@ -2470,12 +2500,18 @@ function M.initBuffs(Atlas)
                         end
                       else
                         if _pc <= 660 then
-                          v29 = Atlas.Movement.RawHelper(Atlas.Player.HRP.Position)
-                          pos = nil
-                          if v29 ~= Atlas.State.CurrentField then
-                            _pc = 496
+                          if not (Atlas.Player and Atlas.Player.HRP) then
+                            Atlas.State.DigPaused = nil
+                            _pc = 650
                           else
-                            _pc = 690
+                            v29 = Atlas.Movement.RawHelper(Atlas.Player.HRP.Position)
+                            pos = nil
+                            if v29 ~= Atlas.State.CurrentField then
+                              Atlas.State.DigPaused = nil
+                              _pc = 496
+                            else
+                              _pc = 690
+                            end
                           end
                         else
                           if v28.gbubbles then
@@ -2488,8 +2524,16 @@ function M.initBuffs(Atlas)
                     else
                       if _pc <= 690 then
                         if _pc <= 682 then
-                          v5.MaxTorque = Vector3.new(0, math.huge, 0)
-                          v5.CFrame = CFrame.new(Atlas.Player.HRP.Position, pos)
+                          if v5 and v5.Parent and Atlas.Player and Atlas.Player.HRP then
+                            local _hp = Atlas.Player.HRP.Position
+                            local _dx, _dz = pos.X - _hp.X, pos.Z - _hp.Z
+                            if (_dx * _dx + _dz * _dz) > 0.0625 then
+                              v5.MaxTorque = Vector3.new(0, math.huge, 0)
+                              v5.CFrame = CFrame.lookAt(_hp, Vector3.new(pos.X, _hp.Y, pos.Z))
+                            else
+                              v5.MaxTorque = Vector3.new(0, 0, 0)
+                            end
+                          end
                           _pc = 650
                         else
                           pos = nil
@@ -2906,7 +2950,9 @@ function M.initRunner(Atlas)
                 do local _i, _s, _c = ipairs(item.skipconditions); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
                 _pc = 58
               else
-                Atlas.TaskManager.context.cancelled = nil
+                if Atlas.TaskManager.context.cancelled or not Atlas.State.IsRunning or not (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
+                  return true
+                end
                 Atlas.TaskManager.context.cancelled2 = nil
                 do
                   local _origPrio2 = item.priority
@@ -3055,7 +3101,7 @@ function M.initRunner(Atlas)
   v149 = (function(_c1_1)
     return function()
       local k, v, v5, v6, v8, v9, v11, v13, v15, v17
-      local _lastFarmState, _lastActiveTask, _taskStartedAt
+      local _lastFarmState, _lastActiveTask, _taskStartedAt, _frozenSince
       local function logFarmState(state)
         if state ~= _lastFarmState then
           _lastFarmState = state
@@ -3221,7 +3267,7 @@ function M.initRunner(Atlas)
                       _pc = 57
                     end
                   else
-                    if Atlas.Player.Humanoid and Atlas.Player.Humanoid.Health ~= 0 then
+                    if Atlas.Player.IsAlive and Atlas.Player.IsAlive() then
                       local _isProg = (Atlas.Config.autoprog and Atlas.Config.autoprog.enabled) or (Atlas.Config.toys and Atlas.Config.toys.prog)
                       logFarmState("active: field1=" .. tostring(v13.field1) .. " prog=" .. tostring(_isProg))
                       _pc = 67
@@ -3232,6 +3278,34 @@ function M.initRunner(Atlas)
                   end
                 else
                   do
+                    if v11 and v11.PlayerFrozen then
+                      if not _frozenSince then
+                        _frozenSince = os.clock()
+                      else
+                        local fDur = os.clock() - _frozenSince
+                        local hasMenu = false
+                        local refs = Atlas.State and Atlas.State.GuiRefs
+                        if refs and refs.Dialog and refs.Dialog.Visible then hasMenu = true end
+                        if refs and refs.MinigameLayer and refs.MinigameLayer.Visible then hasMenu = true end
+                        local lp = Atlas.Player and Atlas.Player.LocalPlayer
+                        local pg = lp and lp:FindFirstChild("PlayerGui")
+                        local sg = pg and pg:FindFirstChild("ScreenGui")
+                        local rbcGui = sg and sg:FindFirstChild("RoboBearGui")
+                        if rbcGui and rbcGui.Visible then hasMenu = true end
+                        if (not hasMenu and fDur > 20) or fDur > 45 then
+                          if Atlas.Features and type(Atlas.Features.DismissBeePopUp) == "function" then
+                            pcall(Atlas.Features.DismissBeePopUp, 0)
+                          end
+                          pcall(function() v11.PlayerFrozen = false end)
+                          if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.warn then
+                            pcall(Atlas.UI.Console.warn, "[Farm]", "Cleared stuck PlayerFrozen after " .. string.format("%.1fs", fDur))
+                          end
+                          _frozenSince = nil
+                        end
+                      end
+                    else
+                      _frozenSince = nil
+                    end
                     local nowT = os.clock()
                     local ft = Atlas.State.FarmTelemetry
                     if not ft then
@@ -3279,8 +3353,10 @@ function M.initRunner(Atlas)
                   _c1_1(v17)
                   _pc = 12
                 else
-                  Atlas.Player.LocalPlayer.CharacterAdded:Wait()
-                  task.wait(1)
+                  if Atlas.Player.WaitForAliveCharacter then
+                    Atlas.Player.WaitForAliveCharacter(15)
+                  end
+                  task.wait(0.25)
                   _pc = 12
                 end
               end
@@ -3337,6 +3413,7 @@ function M.initRunner(Atlas)
                   _taskStartedAt = os.clock()
                   v5, v6 = pcall(v.fn, v15.context)
                   v.priority = _origPrio1
+                  v15.task1 = nil
                   do
                     local _dt = os.clock() - _taskStartedAt
                     if _dt > 1.5 and Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.fileLog then
@@ -4526,7 +4603,7 @@ function M.registerSproutsAndPuffs(Atlas)
         if not v8 then
           if ((Atlas.Player.HRP.Position - Atlas.Data.Shops.GummyBearShop)).magnitude < 500 and not Atlas.Movement.TalkToNPC(ctx) then
             return true
-          elseif (Atlas.Config.vars.movement ~= "Tween" or Atlas.Movement.TweenTo(ctx, Atlas.State.CurrentFieldPos)) and (Atlas.Config.vars.movement ~= "Walk" or Atlas.Movement.FindPath(ctx, Atlas.State.CurrentFieldPos, Atlas.Config.autofarm.field1)) then
+          elseif (Atlas.Config.vars.movement ~= "Tween" or Atlas.Movement.TweenTo(ctx, Atlas.State.CurrentFieldPos)) and (Atlas.Config.vars.movement == "Tween" or Atlas.Movement.FindPath(ctx, Atlas.State.CurrentFieldPos, Atlas.Config.autofarm.field1)) then
             if Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= Atlas.Config.autofarm.field1 then
               return true
             end
@@ -4546,11 +4623,16 @@ function M.registerSproutsAndPuffs(Atlas)
           end
         end
         k = Atlas.Config.sprouts
-        k.amount = k.amount - 1
-        k = Atlas.Config.sprouts
-        k.left = k.left - 1
+        if type(k.amount) == "number" then
+          k.amount = math.max(0, k.amount - 1)
+        end
+        if type(k.left) == "number" then
+          k.left = math.max(0, k.left - 1)
+        end
         Atlas.Utils.SaveConfig()
-        Atlas.UI.Elements.farming.sproutsleft.Text = "Amount Left: " .. Atlas.Config.sprouts.left
+        if Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.farming and Atlas.UI.Elements.farming.sproutsleft then
+          Atlas.UI.Elements.farming.sproutsleft.Text = "Amount Left: " .. tostring(Atlas.Config.sprouts.left or 0)
+        end
         Atlas.Events.PlayerActivesCommand:FireServer({ Name = "Magic Bean" })
         v16.PlayerActiveTimes["Magic Bean"] = os.time()
         now = os.clock()
@@ -5849,7 +5931,7 @@ function M.registerSproutsAndPuffs(Atlas)
             else
               if _pc <= 152 then
                 if _pc <= 125 then
-                  if (Atlas.Config.vars.movement ~= "Tween" or Atlas.Movement.TweenTo(ctx, target.Position - Vector3.new(0, 4, 0))) and (Atlas.Config.vars.movement ~= "Walk" or Atlas.Movement.FindPath(ctx, target.Position, target.Field)) then
+                  if (Atlas.Config.vars.movement ~= "Tween" or Atlas.Movement.TweenTo(ctx, target.Position - Vector3.new(0, 4, 0))) and (Atlas.Config.vars.movement == "Tween" or Atlas.Movement.FindPath(ctx, target.Position, target.Field)) then
                     _pc = 83
                   else
                     _pc = 39
@@ -5957,10 +6039,15 @@ function M.registerSproutsAndPuffs(Atlas)
                   now2 = target
                   _pc = 280
                 else
-                  Atlas.TaskManager.context.cancelled2 = nil
-                  Atlas.TaskManager.task2 = now2
-                  p2 = now2.fn(Atlas.TaskManager.context, true)
-                  Atlas.TaskManager.task2 = nil
+                  if now2 and type(now2.fn) == "function" then
+                    Atlas.TaskManager.context.cancelled2 = nil
+                    Atlas.TaskManager.task2 = now2
+                    local okP2, resP2 = pcall(now2.fn, Atlas.TaskManager.context, true)
+                    p2 = okP2 and resP2 or nil
+                    Atlas.TaskManager.task2 = nil
+                  else
+                    p2 = nil
+                  end
                   if p2 then
                     _pc = 271
                   else
@@ -6139,7 +6226,7 @@ function M.registerFieldModes(Atlas)
   -- === Task: combococonutfield ===
   v147 = (function(_c1_1)
     return function(ctx)
-      local k, v, v3, pos, k2, v12, v13, v15, v16
+      local k, v, v3, pos, k2, v12, v13, v15, v16, found
       local _forStack = {}
       local _pc = 56
       while _pc do
@@ -6284,6 +6371,7 @@ function M.registerFieldModes(Atlas)
                   if _gv0 ~= nil then
                     _lf.ctrl = _gv0
                     k2 = _gv0
+                    found = true
                     _pc = 111
                   else
                     _pc = 79
@@ -6366,8 +6454,9 @@ function M.registerFieldModes(Atlas)
     local v2, v31
     if not (Atlas.State.Gates.followfield and Atlas.State.Gates.following) then
       v31 = workspace:FindFirstChild(Atlas.Config.misc.follow)
-      if v31 then
-        v2 = Atlas.Movement.RawHelper(v31.HumanoidRootPart.Position)
+      local _followHrp = v31 and v31:FindFirstChild("HumanoidRootPart")
+      if _followHrp then
+        v2 = Atlas.Movement.RawHelper(_followHrp.Position)
         if v2 and v2 ~= Atlas.State.Gates.followfield then
           if Atlas.Config.misc.followfieldsbl then
             if not Atlas.Config.misc.followfieldsbl[v2] then

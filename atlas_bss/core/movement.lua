@@ -97,26 +97,52 @@ return function(Atlas)
   Atlas.State.CurrentFieldSize = nil
   Atlas.State.FieldTokens = {}
   Atlas.Data.FieldBounds = {}
+  Atlas.Movement.SafeUnit = function(vec)
+    if not vec then
+      return Vector3.new(0, 0, 0)
+    end
+    local mag = vec.Magnitude
+    if mag ~= mag or mag < 1e-4 then
+      return Vector3.new(0, 0, 0)
+    end
+    return vec / mag
+  end
+  Atlas.Movement.SafeMove = function(dx, dz)
+    local hum = Atlas.Player and Atlas.Player.Humanoid
+    if not hum or not hum.Parent or hum.Health <= 0 then
+      return false
+    end
+    local dSq = dx * dx + dz * dz
+    if dSq ~= dSq or dSq < 1e-4 then
+      hum:Move(Vector3.new(0, 0, 0), false)
+      return true
+    end
+    local inv = 1 / math.sqrt(dSq)
+    hum:Move(Vector3.new(dx * inv, 0, dz * inv), false)
+    return true
+  end
   Atlas.Movement.MathHelper = function(p1, p2)
     local k, v, pos, v10, dist, pos2, v39
+    if not (Atlas.Player and Atlas.Player.HRP) then
+      return
+    end
     pos = Atlas.Player.HRP.Position
     v10 = p1 - pos
     dist = v10.magnitude
-    v39 = v10.unit
+    local hasSeg = (dist == dist and dist >= 1e-4)
+    v39 = hasSeg and (v10 / dist) or Vector3.new(0, 0, 0)
     for k, v in pairs(p2) do
-      pos2 = type(k) == "vector"
-      if pos2 then
+      if type(k) == "vector" or (type(k) == "table" and k.X ~= nil and k.Y ~= nil and k.Z ~= nil) then
         pos2 = k
-        if not pos2 then
-          pos2 = k.Position
-        end
       else
-        pos2 = k.Position
+        pos2 = k and k.Position
       end
-      if ((p1 - pos2)).magnitude < v then
-        return true
-      elseif v < ((pos - pos2)).magnitude and ((pos2 - (pos + v10 * math.clamp(((pos2 - pos)):Dot(v39) / dist, 0, 1)))).magnitude < v then
-        return true
+      if pos2 then
+        if ((p1 - pos2)).magnitude < v then
+          return true
+        elseif hasSeg and v < ((pos - pos2)).magnitude and ((pos2 - (pos + v10 * math.clamp(((pos2 - pos)):Dot(v39) / dist, 0, 1)))).magnitude < v then
+          return true
+        end
       end
     end
     return
@@ -986,7 +1012,14 @@ return function(Atlas)
   Atlas.Movement.MoveStep = function(ctx, p2)
     local dist, v3, pos, now, pos2, v13, v32, v33, v35
     local _jumpedStep = false
-    v35 = workspace.Toys[p2]
+    local _stepStuckFrames = 0
+    if not (Atlas.Player and Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
+      return
+    end
+    v35 = workspace.Toys and workspace.Toys:FindFirstChild(p2)
+    if not (v35 and v35:FindFirstChild("Platform")) then
+      return
+    end
     pos = v35.Platform.Position
     dist = ((Atlas.Player.HRP.Position - pos)).magnitude
     v3 = dist > 12
@@ -995,8 +1028,11 @@ return function(Atlas)
       pos2 = Atlas.Player.HRP.Position
       v13 = 0
       while true do
-        if Atlas.Player.Humanoid.Health ~= 0 then
+        if Atlas.Player.IsAlive() then
           if ctx and ctx.cancelled then
+            return
+          elseif os.clock() - now > 15 then
+            Atlas.Movement.RecordStuckAbort(ctx, pos and Atlas.Player and Atlas.Player.HRP and (pos - Atlas.Player.HRP.Position) or nil)
             return
           elseif ((Atlas.Player.HRP.Position - pos)).magnitude < 8 then
             v32, v33 = Atlas.ClientStatCache(Atlas.GameModules.ToyButtonText, Atlas.Player.LocalPlayer, v35)
@@ -1017,27 +1053,30 @@ return function(Atlas)
               return
             end
           else
-            Atlas.Player.Humanoid:Move(Vector3.new(pos.X - Atlas.Player.HRP.Position.X, 0, pos.Z - Atlas.Player.HRP.Position.Z).Unit, false)
-            dist = Atlas.Services.RunService.PreRender:Wait()
+            Atlas.Movement.SafeMove(pos.X - Atlas.Player.HRP.Position.X, pos.Z - Atlas.Player.HRP.Position.Z)
+            dist = math.min(Atlas.Services.RunService.PreRender:Wait() or 0.016, 0.1)
             if 0.2 < os.clock() - now then
-              if ((Atlas.Player.HRP.Position - pos2)).magnitude < 0.1 then
+              if Atlas.Player.HRP and ((Atlas.Player.HRP.Position - pos2)).magnitude < 0.1 then
                 v13 = v13 + dist
-                if 0.3 < v13 and not _jumpedStep then
+                _stepStuckFrames = _stepStuckFrames + 1
+                if 0.35 < v13 and _stepStuckFrames >= 2 and not _jumpedStep then
                   _jumpedStep = true
                   Atlas.Movement.JumpHelper()
                 end
-                if 0.6 < v13 then
+                if 0.9 < v13 and _stepStuckFrames >= 4 then
                   Atlas.Movement.RecordStuckAbort(ctx, pos and Atlas.Player and Atlas.Player.HRP and (pos - Atlas.Player.HRP.Position) or nil)
                   return
                 end
               else
-                pos2 = Atlas.Player.HRP.Position
+                pos2 = Atlas.Player.HRP and Atlas.Player.HRP.Position or pos2
                 v13 = 0
+                _stepStuckFrames = 0
                 _jumpedStep = false
               end
             else
-              pos2 = Atlas.Player.HRP.Position
+              pos2 = Atlas.Player.HRP and Atlas.Player.HRP.Position or pos2
               v13 = 0
+              _stepStuckFrames = 0
               _jumpedStep = false
             end
           end
@@ -1323,6 +1362,7 @@ return function(Atlas)
     return function(ctx, p2, p3, p4, p5, p6, p7)
       local _isNavGraph = (p5 == nil or p5 == Atlas.Data.NavPositions)
       local _bc = (Atlas.Player and Atlas.Player.BeeCount) or 0
+      local _fbNode, _fbDist = nil, math.huge
       local k2, v, dist, v4, v5, v6, k3, v2, v10, k4, v3, v13
       local k5, v7, v18, v19, v22, v23
       local _forStack_1 = {}
@@ -1421,7 +1461,12 @@ return function(Atlas)
                 if _pc_1 <= 53 then
                   if _pc_1 <= 50 then
                     if _pc_1 <= 48 then
-                      if v4 < 100 and not workspace:Raycast(p2, v2 - p2, _c1_1) then
+                      if v4 < 100 and math.abs(v2.Y - p2.Y) <= 25 and v4 < _fbDist then
+                        _fbDist = v4
+                        _fbNode = k3
+                      end
+                      local _rayOff = Vector3.new(0, 2, 0)
+                      if v4 < 100 and (not workspace:Raycast(p2, v2 - p2, _c1_1) or not workspace:Raycast(p2 + _rayOff, v2 - p2, _c1_1)) then
                         _pc_1 = 50
                       else
                         _pc_1 = 23
@@ -1437,6 +1482,9 @@ return function(Atlas)
                     end
                   else
                     table.remove(_forStack_1)
+                    if not v6 and _fbNode then
+                      v6 = _fbNode
+                    end
                     if v6 then
                       _pc_1 = 304
                     else
@@ -2049,12 +2097,15 @@ return function(Atlas)
   end)(_R[10])
   Atlas.Movement.TweenTo = function(ctx, p2, p3, p4)
     local v5, v6, v7, v8, alignPosition, pos, v19
+    if not (Atlas.Player and Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
+      return
+    end
     if not (p4 or not Atlas.Player.BeeCount) then
       v19 = RaycastParams.new()
       v19.FilterDescendantsInstances = { workspace.Cave }
       v19.FilterType = Enum.RaycastFilterType.Include
       v6 = p2 - Atlas.Player.HRP.Position
-      if workspace:Raycast(Atlas.Player.HRP.Position, v6.unit * v6.magnitude, v19) then
+      if v6.magnitude > 1e-4 and workspace:Raycast(Atlas.Player.HRP.Position, v6, v19) then
         p4 = Atlas.Movement.TweenTo
         v5 = workspace.FlowerZones
         if 25 <= Atlas.Player.BeeCount then
@@ -2074,65 +2125,110 @@ return function(Atlas)
         end
       end
     end
-    if Atlas.Player.HRP.Position.Y < p2.Y then
+    if not Atlas.Player.IsAlive() then
+      return
+    end
+    local hrp = Atlas.Player.HRP
+    local hum = Atlas.Player.Humanoid
+    local rootAtt = hrp:FindFirstChild("RootAttachment")
+    if not rootAtt then
+      return
+    end
+    if hrp.Position.Y < p2.Y then
       p2 = p2 + Vector3.new(0, 6, 0)
     end
     v7 = p2 + Vector3.new(0, 4, 0)
-    v5 = Atlas.Config.vars.tweenspeed * 10
-    v8 = ((Atlas.Player.HRP.Position - v7)).magnitude / v5
-    alignPosition = Instance.new("AlignPosition")
-    alignPosition.Mode = Enum.PositionAlignmentMode.OneAttachment
-    alignPosition.Attachment0 = Atlas.Player.HRP.RootAttachment
-    if p3 then
-      p2 = 10
-    else
-      p2 = 20
+    v5 = math.max((Atlas.Config.vars.tweenspeed or 6) * 10, 10)
+    v8 = ((hrp.Position - v7)).magnitude / v5
+    local savedCollide = {}
+    local alignOrient = nil
+    local function cleanupTween()
+      if Atlas.State then
+        Atlas.State.InTween = nil
+      end
+      if Atlas.ConnectionManager then
+        pcall(Atlas.ConnectionManager.Cancel, Atlas.ConnectionManager, "tween")
+      end
+      if alignPosition then
+        pcall(function() alignPosition:Destroy() end)
+        alignPosition = nil
+      end
+      if alignOrient then
+        pcall(function() alignOrient:Destroy() end)
+        alignOrient = nil
+      end
+      for part, origCol in pairs(savedCollide) do
+        if part and part.Parent then
+          pcall(function() part.CanCollide = origCol end)
+        end
+      end
+      if hum and hum.Parent and hum.Health > 0 then
+        pcall(function() hum:ChangeState(Enum.HumanoidStateType.Running) end)
+      end
     end
-    alignPosition.Responsiveness = p2
-    alignPosition.MaxForce = math.huge
-    alignPosition.MaxVelocity = v5
-    alignPosition.Position = v7
-    alignPosition.Parent = Atlas.Player.HRP
-    p2 = Instance.new("AlignOrientation")
-    p2.Attachment0 = Atlas.Player.HRP.RootAttachment
-    p2.Mode = Enum.OrientationAlignmentMode.OneAttachment
-    p2.RigidityEnabled = true
-    p2.CFrame = Atlas.Player.HRP.CFrame
-    p2.Parent = Atlas.Player.HRP
-    p3 = os.clock()
-    Atlas.Player.Humanoid:ChangeState(Enum.HumanoidStateType.Physics)
-    v19 = function()
-      local b = Atlas.Player.Character
-      for _, I in ipairs(b:GetDescendants()) do
-        if I:IsA("BasePart") then
-          if I.CanCollide then
-            I.CanCollide = false
+    if Atlas.State then
+      Atlas.State.InTween = true
+    end
+    local okRun, runErr = pcall(function()
+      alignPosition = Instance.new("AlignPosition")
+      alignPosition.Mode = Enum.PositionAlignmentMode.OneAttachment
+      alignPosition.Attachment0 = rootAtt
+      alignPosition.Responsiveness = p3 and 10 or 20
+      alignPosition.MaxForce = math.huge
+      alignPosition.MaxVelocity = v5
+      alignPosition.Position = v7
+      alignPosition.Parent = hrp
+      alignOrient = Instance.new("AlignOrientation")
+      alignOrient.Attachment0 = rootAtt
+      alignOrient.Mode = Enum.OrientationAlignmentMode.OneAttachment
+      alignOrient.RigidityEnabled = true
+      alignOrient.CFrame = hrp.CFrame
+      alignOrient.Parent = hrp
+      local startT = os.clock()
+      hum:ChangeState(Enum.HumanoidStateType.Physics)
+      v19 = function()
+        local b = Atlas.Player and Atlas.Player.Character
+        if not b or not b.Parent then
+          return
+        end
+        for _, I in ipairs(b:GetDescendants()) do
+          if I:IsA("BasePart") then
+            if savedCollide[I] == nil then
+              savedCollide[I] = I.CanCollide
+            end
+            if I.CanCollide then
+              I.CanCollide = false
+            end
           end
         end
       end
-    end
-    Atlas.ConnectionManager:Add("tween", Atlas.Services.RunService.PreSimulation:Connect(v19))
-    while Atlas.Player.Humanoid.Health ~= 0 and not (ctx and ctx.cancelled) and os.clock() - p3 < v8 + 2 and os.clock() - p3 < 30 and 4 < ((Atlas.Player.HRP.Position - v7)).magnitude do
-      Atlas.Services.RunService.Heartbeat:Wait()
-    end
-    if Atlas.Player.Humanoid.Health ~= 0 then
-      alignPosition:Destroy()
-      p2:Destroy()
-      Atlas.ConnectionManager:Cancel("tween")
-      Atlas.Player.Humanoid:ChangeState(Enum.HumanoidStateType.Freefall)
-      if ctx then
-        ctx = ctx.cancelled
+      Atlas.ConnectionManager:Add("tween", Atlas.Services.RunService.PreSimulation:Connect(v19))
+      while Atlas.Player.IsAlive() and Atlas.Player.HRP == hrp and not (ctx and ctx.cancelled) and os.clock() - startT < v8 + 2 and os.clock() - startT < 30 and 4 < ((hrp.Position - v7)).magnitude do
+        Atlas.Services.RunService.Heartbeat:Wait()
       end
-      return not ctx
+    end)
+    cleanupTween()
+    if not okRun then
+      if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.warn then
+        pcall(Atlas.UI.Console.warn, "[TweenTo]", tostring(runErr))
+      end
+      return
+    end
+    if Atlas.Player.IsAlive() then
+      if ctx then
+        return not ctx.cancelled
+      end
+      return true
     else
-      alignPosition:Destroy()
-      p2:Destroy()
-      Atlas.ConnectionManager:Cancel("tween")
       return
     end
   end
   Atlas.Movement.FindPath = function(ctx, p2, p3, p4)
     local _jumpedFindPath = false
+    local _fpStuckFrames = 0
+    if not (Atlas.Player and Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
+      return
+    end
     local v1, item, v4, v5, v6, v7, now, v9, now2, pos, v15, v44
     local _forStack = {}
     local _pc = 502
@@ -2206,8 +2302,7 @@ return function(Atlas)
                       _pc = 95
                     end
                   else
-                    Atlas.Player.Humanoid.Health = 0
-                    Atlas.Player.LocalPlayer.CharacterAdded:Wait()
+                    Atlas.Player.ResetCharacter(15)
                     _pc = 95
                   end
                 else
@@ -2367,8 +2462,8 @@ return function(Atlas)
               if _pc <= 297 then
                 if _pc <= 296 then
                   if _pc <= 284 then
-                    Atlas.Player.Humanoid:Move(Vector3.new(v5, 0, v7).Unit, false)
-                    v4 = Atlas.Services.RunService.PreRender:Wait()
+                    Atlas.Movement.SafeMove(v5, v7)
+                    v4 = math.min(Atlas.Services.RunService.PreRender:Wait() or 0.016, 0.1)
                     if 0.2 < os.clock() - now2 then
                       _pc = 244
                     else
@@ -2460,7 +2555,7 @@ return function(Atlas)
               if _pc <= 427 then
                 if _pc <= 419 then
                   if _pc <= 414 then
-                    if Atlas.Player.Humanoid.Health ~= 0 then
+                    if Atlas.Player.IsAlive() then
                       _pc = 277
                     else
                       _pc = 483
@@ -2475,17 +2570,19 @@ return function(Atlas)
                 else
                   pos = Atlas.Player.HRP.Position
                   v15 = 0
+                  _fpStuckFrames = 0
                   _jumpedFindPath = false
                   _pc = 438
                 end
               else
                 if _pc <= 431 then
                   v15 = v15 + v4
-                  if 0.3 < v15 and not _jumpedFindPath then
+                  _fpStuckFrames = _fpStuckFrames + 1
+                  if 0.35 < v15 and _fpStuckFrames >= 2 and not _jumpedFindPath then
                     _jumpedFindPath = true
                     Atlas.Movement.JumpHelper()
                   end
-                  if 0.6 < v15 then
+                  if 0.9 < v15 and _fpStuckFrames >= 4 then
                     Atlas.Movement.RecordStuckAbort(ctx, item and item.Position and Atlas.Player and Atlas.Player.HRP and (item.Position - Atlas.Player.HRP.Position) or nil)
                     _pc = 476
                   else
@@ -2506,7 +2603,7 @@ return function(Atlas)
               if _pc <= 446 then
                 if _pc <= 441 then
                   if _pc <= 438 then
-                    if Atlas.Player.Humanoid.Health ~= 0 then
+                    if Atlas.Player.IsAlive() then
                       _pc = 270
                     else
                       _pc = 255
@@ -2533,6 +2630,7 @@ return function(Atlas)
                   now2 = os.clock()
                   pos = Atlas.Player.HRP.Position
                   v15 = 0
+                  _fpStuckFrames = 0
                   _jumpedFindPath = false
                   _pc = 438
                 else
@@ -2698,6 +2796,9 @@ return function(Atlas)
     end
   end
   Atlas.Movement.WalkTo = function(p1, p2, p3, p4, p5, p6)
+    if not (Atlas.Player and Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
+      return
+    end
     local val, now, v38
     local _pc = 14
     while _pc do
@@ -2730,10 +2831,17 @@ return function(Atlas)
                 return true
               end
             else
-              if 9 < ((Atlas.Player.HRP.Position - p2)).magnitude then
+              if not Atlas.Player.IsAlive() then
                 _pc = 75
               else
-                _pc = 35
+                local _wDiff = Atlas.Player.HRP.Position - p2
+                local _wHorizSq = _wDiff.X * _wDiff.X + _wDiff.Z * _wDiff.Z
+                local _wArrived = (_wHorizSq <= 100 and math.abs(_wDiff.Y) <= 18) or (_wDiff.magnitude <= 12)
+                if not _wArrived then
+                  _pc = 75
+                else
+                  _pc = 35
+                end
               end
             end
           end
@@ -2743,7 +2851,7 @@ return function(Atlas)
               if _pc <= 75 then
                 return
               else
-                if 0.1 < Atlas.Player.HRP.AssemblyLinearVelocity.magnitude and os.clock() - now < 2 then
+                if Atlas.Player.HRP and 0.1 < Atlas.Player.HRP.AssemblyLinearVelocity.magnitude and os.clock() - now < 2 then
                   _pc = 33
                 else
                   _pc = 48
@@ -2795,7 +2903,8 @@ return function(Atlas)
             if _pc <= 122 then
               if _pc <= 117 then
                 val = Atlas.Player.LocalPlayer.SpawnPos.Value
-                if 0 < val.LookVector:Dot(((Atlas.Player.HRP.Position - val.Position)).Unit) then
+                local _spDiff = Atlas.Player.HRP.Position - val.Position
+                if _spDiff.magnitude > 1e-4 and 0 < val.LookVector:Dot(_spDiff.Unit) then
                   _pc = 160
                 else
                   _pc = 158
@@ -2816,7 +2925,7 @@ return function(Atlas)
                 v38 = p2 + Vector3.new(0, 0, 8)
                 _pc = 108
               else
-                if Atlas.Config.vars.movement ~= "Walk" or Atlas.Movement.FindPath(p1, p2, p3, p4) then
+                if Atlas.Config.vars.movement == "Tween" or Atlas.Movement.FindPath(p1, p2, p3, p4) then
                   _pc = 83
                 else
                   _pc = 180
@@ -2861,32 +2970,16 @@ return function(Atlas)
           Atlas.Services.RunService.Heartbeat:Wait()
         end
         if now.Visible then
-          while now.Visible do
+          local dlgStart = os.clock()
+          while now.Visible and not (ctx and ctx.cancelled) and (os.clock() - dlgStart) < 20 do
             if v7.Visible then
               visible = v7.Option3.Visible
               if visible then
                 visible = v7.Option3
-                if not visible then
-                  visible = v7.Option2.Visible
-                  if visible then
-                    visible = v7.Option2
-                    if not visible then
-                      visible = v7.Option1
-                    end
-                  else
-                    visible = v7.Option1
-                  end
-                end
+              elseif v7.Option2.Visible then
+                visible = v7.Option2
               else
-                visible = v7.Option2.Visible
-                if visible then
-                  visible = v7.Option2
-                  if not visible then
-                    visible = v7.Option1
-                  end
-                else
-                  visible = v7.Option1
-                end
+                visible = v7.Option1
               end
               if Atlas.Runtime.clickButton then
                 Atlas.Runtime.clickButton(visible, v7, 0.15)
@@ -2895,16 +2988,24 @@ return function(Atlas)
               end
               Atlas.Services.RunService.Heartbeat:Wait()
             else
-              visible = Atlas.Player.LocalPlayer.PlayerGui.Camera.Controllers.NPC.IncrementDialogue
-              Atlas.ClientStatCache(visible.Invoke, visible)
+              local pg = Atlas.Player.LocalPlayer:FindFirstChild("PlayerGui")
+              local cam = pg and pg:FindFirstChild("Camera")
+              local ctrls = cam and cam:FindFirstChild("Controllers")
+              local npcCtrl = ctrls and ctrls:FindFirstChild("NPC")
+              visible = npcCtrl and npcCtrl:FindFirstChild("IncrementDialogue")
+              if visible then
+                pcall(Atlas.ClientStatCache, visible.Invoke, visible)
+              else
+                break
+              end
               Atlas.Services.RunService.Heartbeat:Wait()
             end
           end
           now = os.clock()
-          while ((Atlas.Player.HRP.Position - v5.Platform.Position)).magnitude < 500 and os.clock() - now < 2 do
+          while Atlas.Player.HRP and ((Atlas.Player.HRP.Position - v5.Platform.Position)).magnitude < 500 and os.clock() - now < 2 do
             Atlas.Services.RunService.Heartbeat:Wait()
           end
-          return not ctx.cancelled
+          return not (ctx and ctx.cancelled)
         else
           return
         end
@@ -2912,14 +3013,19 @@ return function(Atlas)
         return
       end
     else
-      Atlas.Player.Humanoid.Health = 0
-      Atlas.Player.LocalPlayer.CharacterAdded:Wait()
-      task.wait(1)
-      return not ctx.cancelled
+      Atlas.Player.ResetCharacter(15)
+      return not (ctx and ctx.cancelled)
     end
   end
   Atlas.Movement.MoveInField = function(p1, ctx, p3, p4, p5, p6, p7, p8, p9, p10)
     local _jumpedInField = false
+    local _mifStuckFrames = 0
+    local _mifStart = os.clock()
+    local _mifMaxDur = p10 and 15 or 12
+    local _cloudWaitStart = nil
+    if not (Atlas.Player and Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
+      return true
+    end
     local v1, i, item, v5, v8, v9, now, pos, v14, v15, v17, v18
     local _forStack = {}
     local _pc = 83
@@ -2937,12 +3043,13 @@ return function(Atlas)
                   end
                 else
                   v17 = v17 + v1
+                  _mifStuckFrames = _mifStuckFrames + 1
                   v15 = true
-                  if 0.25 < v17 and not _jumpedInField then
+                  if 0.35 < v17 and _mifStuckFrames >= 2 and not _jumpedInField then
                     _jumpedInField = true
                     Atlas.Movement.JumpHelper()
                   end
-                  if 0.5 < v17 then
+                  if 0.7 < v17 and _mifStuckFrames >= 4 then
                     Atlas.Movement.RecordStuckAbort(ctx, p3 and Atlas.Player and Atlas.Player.HRP and (p3 - Atlas.Player.HRP.Position) or nil)
                     _pc = 11
                   else
@@ -2995,6 +3102,7 @@ return function(Atlas)
                 pos = Atlas.Player.HRP.Position
                 v15 = true
                 v17 = 0
+                _mifStuckFrames = 0
                 _jumpedInField = false
                 if ctx then
                   _pc = 136
@@ -3029,7 +3137,9 @@ return function(Atlas)
                   return p1
                 end
               else
-                if p5 and not p5[p6] then
+                if not Atlas.Player.IsAlive() or (os.clock() - _mifStart) > _mifMaxDur then
+                  _pc = 29
+                elseif p5 and not p5[p6] then
                   _pc = 29
                 else
                   _pc = 30
@@ -3039,7 +3149,7 @@ return function(Atlas)
               if _pc <= 35 then
                 return true
               else
-                if ((Atlas.Player.HRP.Position - pos)).magnitude < 0.1 then
+                if Atlas.Player.HRP and ((Atlas.Player.HRP.Position - pos)).magnitude < 0.1 then
                   _pc = 7
                 else
                   _pc = 138
@@ -3088,8 +3198,8 @@ return function(Atlas)
                   return true
                 end
               else
-                Atlas.Player.Humanoid:Move(Vector3.new(v8, 0, v9).Unit, false)
-                v1 = Atlas.Services.RunService.PreRender:Wait()
+                Atlas.Movement.SafeMove(v8, v9)
+                v1 = math.min(Atlas.Services.RunService.PreRender:Wait() or 0.016, 0.1)
                 if 0.2 < os.clock() - now then
                   _pc = 42
                 else
@@ -3127,10 +3237,20 @@ return function(Atlas)
                 _pc = 18
               else
                 table.remove(_forStack)
-                if v15 and v18 > 9 then
-                  _pc = 69
+                if not p10 then
+                  _pc = 52
                 else
-                  _pc = 13
+                  if not _cloudWaitStart then
+                    _cloudWaitStart = os.clock()
+                  end
+                  if (os.clock() - _cloudWaitStart) > 3 then
+                    p10 = nil
+                    _pc = 52
+                  elseif v15 and v18 > 9 then
+                    _pc = 69
+                  else
+                    _pc = 13
+                  end
                 end
               end
             else
@@ -3196,7 +3316,7 @@ return function(Atlas)
                   _pc = 30
                 end
               else
-                if ctx.cancelled then
+                if not Atlas.Player.IsAlive() or (os.clock() - _mifStart) > _mifMaxDur or ctx.cancelled then
                   _pc = 68
                 else
                   _pc = 81
@@ -3207,6 +3327,7 @@ return function(Atlas)
                 pos = Atlas.Player.HRP.Position
                 v15 = true
                 v17 = 0
+                _mifStuckFrames = 0
                 _jumpedInField = false
                 if ctx then
                   _pc = 136
@@ -3264,7 +3385,7 @@ return function(Atlas)
             v2 = p2.X - Atlas.Player.HRP.Position.X
             v4 = p2.Z - Atlas.Player.HRP.Position.Z
             if not (v2 * v2 + v4 * v4 < 16) then
-              Atlas.Player.Humanoid:Move(Vector3.new(v2, 0, v4).Unit, false)
+              Atlas.Movement.SafeMove(v2, v4)
               Atlas.Services.RunService.PreRender:Wait()
               continue
             end
@@ -3305,7 +3426,7 @@ return function(Atlas)
         elseif Atlas.Movement.MoveInField(nil, p1, Vector3.new(219, 4, 150), 2) then
           return
         else
-          return
+          return true
         end
       end
     elseif Atlas.Movement.MoveInField(v18, p1, Vector3.new(219, 4, 125), 2) then
@@ -3316,7 +3437,7 @@ return function(Atlas)
       if Atlas.Movement.MoveInField(nil, p1, Vector3.new(219, 4, 150), 2) then
         return
       else
-        return
+        return true
       end
     end
   end
@@ -3339,7 +3460,7 @@ return function(Atlas)
           if v3 * v3 + v5 * v5 < 16 then
             break
           else
-            Atlas.Player.Humanoid:Move(Vector3.new(v3, 0, v5).Unit, false)
+            Atlas.Movement.SafeMove(v3, v5)
             Atlas.Services.RunService.PreRender:Wait()
           end
         end
@@ -3360,7 +3481,7 @@ return function(Atlas)
             if v3 * v3 + v5 * v5 < 16 then
               return true
             else
-              Atlas.Player.Humanoid:Move(Vector3.new(v3, 0, v5).Unit, false)
+              Atlas.Movement.SafeMove(v3, v5)
               Atlas.Services.RunService.PreRender:Wait()
             end
           end
@@ -3393,7 +3514,7 @@ return function(Atlas)
               v2 = p2.X - Atlas.Player.HRP.Position.X
               v4 = p2.Z - Atlas.Player.HRP.Position.Z
               if not (v2 * v2 + v4 * v4 < 16) then
-                Atlas.Player.Humanoid:Move(Vector3.new(v2, 0, v4).Unit, false)
+                Atlas.Movement.SafeMove(v2, v4)
                 Atlas.Services.RunService.PreRender:Wait()
                 continue
               end
@@ -3450,7 +3571,7 @@ return function(Atlas)
               v3 = p2.X - Atlas.Player.HRP.Position.X
               v5 = p2.Z - Atlas.Player.HRP.Position.Z
               if not (v3 * v3 + v5 * v5 < 16) then
-                Atlas.Player.Humanoid:Move(Vector3.new(v3, 0, v5).Unit, false)
+                Atlas.Movement.SafeMove(v3, v5)
                 Atlas.Services.RunService.PreRender:Wait()
                 continue
               end
@@ -3483,7 +3604,7 @@ return function(Atlas)
               v2 = p2.X - Atlas.Player.HRP.Position.X
               v4 = p2.Z - Atlas.Player.HRP.Position.Z
               if not (v2 * v2 + v4 * v4 < 16) then
-                Atlas.Player.Humanoid:Move(Vector3.new(v2, 0, v4).Unit, false)
+                Atlas.Movement.SafeMove(v2, v4)
                 Atlas.Services.RunService.PreRender:Wait()
                 continue
               end
@@ -3567,7 +3688,7 @@ return function(Atlas)
             if 2 < math.abs(Atlas.Player.HRP.Position.Y - p2.Y) then
               Atlas.Movement.JumpHelper()
             end
-            Atlas.Player.Humanoid:Move(Vector3.new(v2, 0, v4).Unit, false)
+            Atlas.Movement.SafeMove(v2, v4)
             Atlas.Services.RunService.PreRender:Wait()
           end
         end
@@ -3591,7 +3712,7 @@ return function(Atlas)
           v4 = v8.Z - Atlas.Player.HRP.Position.Z
           if Atlas.Player.Humanoid:GetState() ~= Enum.HumanoidStateType.Landed or not (math.abs(Atlas.Player.HRP.Position.Y - v8.Y) < 2) then
             Atlas.Movement.JumpHelper()
-            Atlas.Player.Humanoid:Move(Vector3.new(v6, 0, v4).Unit, false)
+            Atlas.Movement.SafeMove(v6, v4)
             Atlas.Services.RunService.PreRender:Wait()
           else
             return true

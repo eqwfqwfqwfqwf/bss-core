@@ -81,15 +81,13 @@ return function(Atlas)
   end
 
   local v7, v8
-  Atlas.Player.HRP = Atlas.Player.Character
-  Atlas.Player.Humanoid = Atlas.Player.Character.WaitForChild
-  Atlas.Data.NavNodes = "Humanoid"
-  Atlas.Player.Humanoid = Atlas.Player.Humanoid
-  Atlas.Player.Humanoid = Atlas.Player.Humanoid(Atlas.Player.HRP, Atlas.Data.NavNodes)
-  Atlas.Data.NavNodes = Atlas.Player.Character
-  Atlas.Player.HRP = Atlas.Player.Character.WaitForChild
-  Atlas.Player.HRP = Atlas.Player.HRP
-  Atlas.Player.HRP = Atlas.Player.HRP(Atlas.Data.NavNodes, "HumanoidRootPart")
+  if Atlas.Player.WaitForAliveCharacter and not (Atlas.Player.Character and Atlas.Player.Character:FindFirstChild("Humanoid") and Atlas.Player.Character:FindFirstChild("HumanoidRootPart")) then
+    Atlas.Player.WaitForAliveCharacter(15)
+  end
+  if Atlas.Player.Character then
+    Atlas.Player.Humanoid = Atlas.Player.Character:FindFirstChild("Humanoid") or Atlas.Player.Character:WaitForChild("Humanoid", 15)
+    Atlas.Player.HRP = Atlas.Player.Character:FindFirstChild("HumanoidRootPart") or Atlas.Player.Character:WaitForChild("HumanoidRootPart", 15)
+  end
   Atlas.Utils.FormatNumber = function(p1)
     local v4, v5, v6, v7, v16, v18
     v4 = math.round(p1)
@@ -448,6 +446,7 @@ return function(Atlas)
     local co = task.spawn(v3, table.unpack(callArgs, 1, callArgs.n))
     if not v12 then
       Atlas.ThreadManager.list[v14] = co
+      local cscStart = os.clock()
       while not v12 do
         if not Atlas.State or not Atlas.State.SyncCounter or not Atlas.ThreadManager then
           return
@@ -459,6 +458,19 @@ return function(Atlas)
           warn(msg)
           if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.error then
             pcall(Atlas.UI.Console.error, msg)
+          end
+          error(msg)
+        end
+        if (os.clock() - cscStart) > 15 then
+          if type(co) == "thread" then
+            pcall(task.cancel, co)
+          end
+          Atlas.ThreadManager.list[v14] = nil
+          local fnDesc, callerDesc = describeCaller()
+          local msg = "[Atlas.ClientStatCache] timeout (>15s) calling " .. fnDesc .. " from " .. callerDesc
+          warn(msg)
+          if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.warn then
+            pcall(Atlas.UI.Console.warn, msg)
           end
           error(msg)
         end

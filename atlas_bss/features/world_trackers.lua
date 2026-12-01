@@ -1127,6 +1127,30 @@ return function(Atlas)
           end
         end
       end
+      if Atlas.State.Trackers.leaves then
+        for lk, lv in pairs(Atlas.State.Trackers.leaves) do
+          if not lk or not lk.Parent or (type(lv) == "table" and lv.AddedAt and (now - lv.AddedAt) > 12) then
+            Atlas.State.Trackers.leaves[lk] = nil
+          end
+        end
+      end
+      if Atlas.State.Trackers.balloon then
+        for bk, bv in pairs(Atlas.State.Trackers.balloon) do
+          if not bk or not bk.Parent or type(bv) ~= "table" or not bv.Body or not bv.Body.Parent then
+            Atlas.State.Trackers.balloon[bk] = nil
+          end
+        end
+      end
+      if Atlas.State.Trackers.mark then
+        for mk, mv in pairs(Atlas.State.Trackers.mark) do
+          if type(mv) ~= "table" or (mv.AddedAt and (now - mv.AddedAt) > 60) then
+            Atlas.State.Trackers.mark[mk] = nil
+            if Atlas.State.Trackers.precisemark then
+              Atlas.State.Trackers.precisemark[mk] = nil
+            end
+          end
+        end
+      end
       k = Atlas.TaskManager.tasks.xflame
       if k then
         if k <= now then
@@ -1840,7 +1864,6 @@ return function(Atlas)
                   else
                     if item[3] then Atlas.UI.Controls.ToggleSwitch(item[3], false) end
                   end
-                  if item[3] then Atlas.UI.Controls.ToggleSwitch(item[3], false) end
                   return
                 else
                   if item[3] then Atlas.UI.Controls.ToggleSwitch(item[3], false) end
@@ -1935,7 +1958,7 @@ return function(Atlas)
           end
         end
       end
-      if not (Atlas.Config.autofarm.balloons or (Atlas.Config.face.balloons or Atlas.Config.antilag.gballoons)) then
+      if not (Atlas.Config.autofarm.balloons or (Atlas.Config.face.balloons or Atlas.Config.face.gballoons)) then
         Atlas.ConnectionManager:Cancel("balloons")
         Atlas.ConnectionManager:Cancel("balloons2")
         Atlas.State.Trackers.balloon = {}
@@ -2380,8 +2403,6 @@ return function(Atlas)
       baseDir
     )
   end
-  Atlas.Features.SetTaskContext = Atlas.ConnectionManager
-  Atlas.Features.CheckDemonMask = Atlas.ConnectionManager.Add
   v6 = Atlas.Services.GetService("GuiService").ErrorMessageChanged
   v143 = (function(_c1_1, _c1_2)
     return function(p1)
@@ -2482,9 +2503,7 @@ return function(Atlas)
       return true
     end
   end)(_R[7], v8)
-  Atlas.Features.CheckDemonMask(Atlas.Features.SetTaskContext, "disconnect", v6:Connect(v143))
-  Atlas.Features.SetTaskContext = Atlas.ConnectionManager
-  Atlas.Features.CheckDemonMask = Atlas.ConnectionManager.Add
+  Atlas.ConnectionManager:Add("disconnect", v6:Connect(v143))
   v143 = (function(_c1_1, _c1_2)
     return function()
       task.wait(3)
@@ -2499,7 +2518,7 @@ return function(Atlas)
       return
     end
   end)(_R[7], v8)
-  Atlas.Features.CheckDemonMask(Atlas.Features.SetTaskContext, "reconnect", Atlas.Services.TeleportService.TeleportInitFailed:Connect(v143))
+  Atlas.ConnectionManager:Add("reconnect", Atlas.Services.TeleportService.TeleportInitFailed:Connect(v143))
   v11 = { ["Coconut Crab (Lvl 12)"] = Atlas.State.Trackers.cococrab, ["King Beetle (Lvl 7)"] = Atlas.State.Trackers.kingbeetle, ["Stump Snail (Lvl 6)"] = Atlas.State.Trackers.stumpsnail, ["Tunnel Bear (Lvl 9)"] = Atlas.State.Trackers.tunnelbear }
   v12 = {
     Aphid = Atlas.State.Trackers.aphid,
@@ -2624,9 +2643,7 @@ return function(Atlas)
       end
     end
   end)(v11, v12)
-  Atlas.Features.SetTaskContext = Atlas.ConnectionManager
-  Atlas.Features.CheckDemonMask = Atlas.ConnectionManager.Add
-  Atlas.Features.CheckDemonMask(Atlas.Features.SetTaskContext, "monsters", workspace.Monsters.ChildAdded:Connect(v143))
+  Atlas.ConnectionManager:Add("monsters", workspace.Monsters.ChildAdded:Connect(v143))
   v149 = (function(_c1_1, _c1_2)
     return function(p1)
       local v4, k, v, name
@@ -2636,23 +2653,21 @@ return function(Atlas)
       name = p1.Name
       v4 = _c1_1[name]
       if v4 then
-        v4[p1] = v
+        v4[p1] = nil
         return
       elseif name ~= "Mondo Chick (Lvl 8)" then
         for k, v in pairs(_c1_2) do
           if string.find(name, k, 1, true) then
-            if k ~= "Vicious" then
-              if k ~= "Gifted Vicious" then
-                if k == "Aphid" then
-                  Atlas.TaskManager.tasks.avoidaphid = nil
-                end
-              else
+            v[p1] = nil
+            if k == "Vicious" or k == "Gifted Vicious" then
+              if not next(Atlas.State.Trackers.vicious) and not next(Atlas.State.Trackers.viciousgifted) then
                 Atlas.TaskManager.tasks.avoidvicious = nil
               end
-            else
-              Atlas.TaskManager.tasks.avoidvicious = nil
+            elseif k == "Aphid" then
+              if not next(Atlas.State.Trackers.aphid) then
+                Atlas.TaskManager.tasks.avoidaphid = nil
+              end
             end
-            v[p1] = nil
             return
           end
         end
@@ -4321,7 +4336,7 @@ return function(Atlas)
               U = v17.leaves
             end
             if U then
-              Atlas.State.Trackers.leaves[Q.Parent] = {}
+              Atlas.State.Trackers.leaves[Q.Parent] = { AddedAt = os.clock() }
               if Atlas.TaskManager.task2 then
                 if not (Atlas.TaskManager.context.avoid) then
                   if Atlas.TaskManager.priority.leaves < Atlas.TaskManager.task2.priority then
@@ -4440,15 +4455,19 @@ return function(Atlas)
       if p1 and (v11.precisemark or v11.dupedtokens or v11.marks or Atlas.Config.antilag.marks) then
         if not Atlas.ConnectionManager:Get("marks_fb") and Atlas.Events.StationEvent and Atlas.Events.StationEvent.OnClientEvent then
           Atlas.ConnectionManager:Add("marks_fb", Atlas.Events.StationEvent.OnClientEvent:Connect(function(ev, act)
-            if act == "Spawn" and (v11.precisemark or v11.dupedtokens or v11.marks) then
-              Atlas.State.Trackers.mark[ev.Id] = { Position = ev.Model.Base.Position, Radius = ev.Radius }
-              task.spawn(function()
-                local sign = ev.Model:WaitForChild("Sign", 1)
-                if Atlas.State.Trackers and sign and sign.FrontDecal.Texture == "http://www.roblox.com/asset/?id=8173559749" then
-                  Atlas.State.Trackers.precisemark[ev.Id] = true
-                end
-              end)
-            elseif act == "AnimDestroy" then
+            if act == "Spawn" and type(ev) == "table" and ev.Model and (v11.precisemark or v11.dupedtokens or v11.marks) then
+              local basePart = ev.Model:FindFirstChild("Base")
+              if basePart then
+                Atlas.State.Trackers.mark[ev.Id] = { Position = basePart.Position, Radius = ev.Radius or 10, AddedAt = os.clock() }
+                task.spawn(function()
+                  local sign = ev.Model and ev.Model:WaitForChild("Sign", 1)
+                  local decal = sign and sign:FindFirstChild("FrontDecal")
+                  if Atlas.State.Trackers and decal and decal.Texture == "http://www.roblox.com/asset/?id=8173559749" then
+                    Atlas.State.Trackers.precisemark[ev.Id] = true
+                  end
+                end)
+              end
+            elseif act == "AnimDestroy" and type(ev) == "table" then
               Atlas.State.Trackers.precisemark[ev.Id] = nil
               Atlas.State.Trackers.mark[ev.Id] = nil
             end
@@ -4496,12 +4515,16 @@ return function(Atlas)
                 end
               end
             else
-              Atlas.State.Trackers.mark[p1.Id] = { Position = p1.Model.Base.Position, Radius = p1.Radius }
+              local basePart = p1 and p1.Model and p1.Model:FindFirstChild("Base")
+              if basePart then
+                Atlas.State.Trackers.mark[p1.Id] = { Position = basePart.Position, Radius = p1.Radius or 10, AddedAt = os.clock() }
+              end
               if not Atlas.Config.antilag.marks then
                 _u2_1[3](p1, p2)
               end
-              sign = p1.Model:WaitForChild("Sign", 1)
-              if Atlas.State.Trackers and (sign and not (sign.FrontDecal.Texture ~= "http://www.roblox.com/asset/?id=8173559749")) then
+              sign = p1 and p1.Model and p1.Model:WaitForChild("Sign", 1)
+              local decal = sign and sign:FindFirstChild("FrontDecal")
+              if Atlas.State.Trackers and decal and decal.Texture == "http://www.roblox.com/asset/?id=8173559749" then
                 Atlas.State.Trackers.precisemark[p1.Id] = true
                 return
               else

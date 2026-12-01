@@ -84,9 +84,11 @@ return function(Atlas)
                 v11 = workspace.Honeycombs:FindFirstChild("Hive" .. p1)
                 if v11 and not v11.Owner.Value then
                   for i = 1, 4 do
-                    if Atlas.Player.Humanoid.Health == 0 then
-                      Atlas.Player.LocalPlayer.CharacterAdded:Wait()
-                      task.wait(1)
+                    if not (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
+                      if Atlas.Player.WaitForAliveCharacter then
+                        Atlas.Player.WaitForAliveCharacter(15)
+                      end
+                      task.wait(0.5)
                     end
                     if Atlas.Movement.WalkTo(nil, v11.patharrow.Base.Position, "Hive" .. p1) then
                       honeycomb, v13 = Atlas.ClientStatCache(Atlas.Modules.HivesText, Atlas.Player.LocalPlayer, v11.Platform.Value)

@@ -1028,14 +1028,53 @@ return function(Atlas)
     end
   end)(v9, drag, _R[13], v16, _openUpv(_uv, _R, 15), v17)
   local sessionLogPath = "atlas1/session.log"
+  local logHeader = "=== Atlas BSS session start " .. tostring(os.date("%Y-%m-%d %X")) .. " ===\n"
+  local logQueue = {}
+  local logTail = { logHeader }
+  local logTailBytes = #logHeader
+  local logFileBytes = #logHeader
+  local MAX_LOG_BYTES = 262144
+  local TRIM_LOG_BYTES = 65536
   pcall(function()
     if type(isfolder) == "function" and not isfolder("atlas1") and type(makefolder) == "function" then
       makefolder("atlas1")
     end
     if type(writefile) == "function" then
-      writefile(sessionLogPath, "=== Atlas BSS session start " .. tostring(os.date("%Y-%m-%d %X")) .. " ===\n")
+      writefile(sessionLogPath, logHeader)
     end
   end)
+  local function flushFileLog()
+    if #logQueue == 0 then
+      return
+    end
+    local chunk = table.concat(logQueue)
+    table.clear(logQueue)
+    pcall(function()
+      if type(appendfile) == "function" then
+        if (logFileBytes + #chunk) > MAX_LOG_BYTES and type(writefile) == "function" then
+          local trimmed = table.concat(logTail)
+          writefile(sessionLogPath, trimmed)
+          logFileBytes = #trimmed
+        else
+          appendfile(sessionLogPath, chunk)
+          logFileBytes = logFileBytes + #chunk
+        end
+      elseif type(writefile) == "function" then
+        local out = table.concat(logTail)
+        writefile(sessionLogPath, out)
+        logFileBytes = #out
+      end
+    end)
+  end
+  Atlas.UI.Console.flushFileLog = flushFileLog
+  if Atlas.ThreadManager and Atlas.ThreadManager.Add then
+    Atlas.ThreadManager:Add("filelog", function()
+      while Atlas.State and Atlas.State.SyncCounter ~= nil do
+        task.wait(2)
+        flushFileLog()
+      end
+    end)
+  end
   Atlas.UI.Console.fileLog = function(level, ...)
     local parts = table.pack(...)
     local strs = table.create(parts.n)
@@ -1043,14 +1082,16 @@ return function(Atlas)
       strs[idx] = tostring(parts[idx])
     end
     local line = "[" .. tostring(os.date("%X")) .. "] [" .. tostring(level or "Info") .. "] " .. table.concat(strs, " ") .. "\n"
-    pcall(function()
-      if type(appendfile) == "function" then
-        appendfile(sessionLogPath, line)
-      elseif type(writefile) == "function" then
-        local prev = (type(isfile) == "function" and isfile(sessionLogPath) and type(readfile) == "function") and readfile(sessionLogPath) or ""
-        writefile(sessionLogPath, prev .. line)
-      end
-    end)
+    table.insert(logQueue, line)
+    table.insert(logTail, line)
+    logTailBytes = logTailBytes + #line
+    while logTailBytes > TRIM_LOG_BYTES and #logTail > 1 do
+      local removed = table.remove(logTail, 1)
+      logTailBytes = logTailBytes - #removed
+    end
+    if level == "Error" or #logQueue >= 40 then
+      flushFileLog()
+    end
   end
   Atlas.UI.Console.log = function(...)
     local varargs = table.pack(...)

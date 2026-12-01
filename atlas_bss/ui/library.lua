@@ -618,6 +618,7 @@ return function(Atlas)
     v8 = p1.Value1
     if not (p1.Toggled or not k) then
       if k.Tween and not (Atlas.Config.vars.movement ~= "Walk") then
+        if p1.TextButton then p1.TextButton.Text = "" end
         Atlas.UI.Notify(p1.Text, "Tween must be enabled in config tab")
         if v8 then
           v8[p1.Value2] = false
@@ -627,6 +628,7 @@ return function(Atlas)
           return
         end
       elseif k.FaceFires and not Atlas.Config.face.fires then
+        if p1.TextButton then p1.TextButton.Text = "" end
         Atlas.UI.Notify(p1.Text, "Face fires must be enabled")
         if v8 then
           v8[p1.Value2] = false
@@ -636,6 +638,7 @@ return function(Atlas)
           return
         end
       elseif k.Cannon and not (Atlas.Config.vars.movement ~= "Walk" or Atlas.Config.vars.cannon) then
+        if p1.TextButton then p1.TextButton.Text = "" end
         Atlas.UI.Notify(p1.Text, "You must enable the red cannon")
         if v8 then
           v8[p1.Value2] = false
@@ -721,6 +724,7 @@ return function(Atlas)
           end
         end
         if v9 then
+          if p1.TextButton then p1.TextButton.Text = "" end
           if v8 then
             v8[p1.Value2] = false
             Atlas.Utils.SaveConfig()

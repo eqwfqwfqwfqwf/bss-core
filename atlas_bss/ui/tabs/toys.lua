@@ -1224,7 +1224,11 @@ return function(Atlas)
   v23 = (function(_c1_1)
     return function()
       if Atlas.Config.amulet.star and Atlas.Config.amulet.star.Type then
-        _c1_1.availablerolls.Text = "Available Rolls: " .. math.floor(Atlas.Player.LocalPlayer.CoreStats.Honey.Value / workspace.Toys[Atlas.Config.amulet.star.Type .. " Star Amulet Generator"].CostAmount.Value)
+        local gen = workspace.Toys and workspace.Toys:FindFirstChild(Atlas.Config.amulet.star.Type .. " Star Amulet Generator")
+        local costObj = gen and gen:FindFirstChild("CostAmount")
+        if costObj and costObj.Value and costObj.Value > 0 then
+          _c1_1.availablerolls.Text = "Available Rolls: " .. math.floor(Atlas.Player.LocalPlayer.CoreStats.Honey.Value / costObj.Value)
+        end
         return
       else
         return

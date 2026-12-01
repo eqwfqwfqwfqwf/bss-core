@@ -314,13 +314,20 @@ function M.registerBosses(Atlas)
           end
         else
           vec = Vector3.new(-258, 106, 483)
+          if Atlas.State and Atlas.State._crabPart then
+            pcall(function() Atlas.State._crabPart:Destroy() end)
+            Atlas.State._crabPart = nil
+          end
           part = Instance.new("Part")
           part.Anchored = true
           part.CanCollide = true
           part.Transparency = 1
-          part.Size = Atlas.State.CurrentFieldSize + Vector3.new(10, 1, 10)
+          part.Size = (Atlas.State.CurrentFieldSize or Vector3.new(100, 4, 100)) + Vector3.new(10, 1, 10)
           part.Position = Vector3.new(-258, 106, 483)
           part.Parent = workspace
+          if Atlas.State then
+            Atlas.State._crabPart = part
+          end
           if 50 < ((Atlas.Player.HRP.Position - Vector3.new(-258, 106, 483))).magnitude and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= "Coconut Field" then
             if ((Atlas.Player.HRP.Position - Atlas.Data.Shops.GummyBearShop)).magnitude < 500 and not Atlas.Movement.TalkToNPC(ctx) then
               part:Destroy()
@@ -642,7 +649,21 @@ function M.registerBosses(Atlas)
             return
           end
         end
-        if _c1_2(p1) then
+        local okBoss, resBoss = pcall(_c1_2, p1)
+        if Atlas.State then
+          if Atlas.State._crabPart then
+            pcall(function() Atlas.State._crabPart:Destroy() end)
+            Atlas.State._crabPart = nil
+          end
+          if Atlas.State._tbPart then
+            pcall(function() Atlas.State._tbPart:Destroy() end)
+            Atlas.State._tbPart = nil
+          end
+        end
+        if not okBoss then
+          error(resBoss)
+        end
+        if resBoss then
           return true
         else
           _u1_1[1][_u1_1[2]] = os.clock() + 300
@@ -1136,6 +1157,10 @@ function M.registerBosses(Atlas)
                       _pc = 191
                     end
                   else
+                    if Atlas.State and Atlas.State._tbPart then
+                      pcall(function() Atlas.State._tbPart:Destroy() end)
+                      Atlas.State._tbPart = nil
+                    end
                     part = Instance.new("Part")
                     part.Anchored = true
                     part.CanCollide = true
@@ -1144,6 +1169,9 @@ function M.registerBosses(Atlas)
                     part.Orientation = Vector3.new(135, 0, 0)
                     part.Size = Vector3.new(10, 1, 30)
                     part.Parent = workspace
+                    if Atlas.State then
+                      Atlas.State._tbPart = part
+                    end
                     _pc = 504
                   end
                 else
@@ -1220,7 +1248,21 @@ function M.registerBosses(Atlas)
             end
           end
         end
-        if _c1_2(p1) then
+        local okBoss, resBoss = pcall(_c1_2, p1)
+        if Atlas.State then
+          if Atlas.State._crabPart then
+            pcall(function() Atlas.State._crabPart:Destroy() end)
+            Atlas.State._crabPart = nil
+          end
+          if Atlas.State._tbPart then
+            pcall(function() Atlas.State._tbPart:Destroy() end)
+            Atlas.State._tbPart = nil
+          end
+        end
+        if not okBoss then
+          error(resBoss)
+        end
+        if resBoss then
           return true
         else
           _u1_1[1][_u1_1[2]] = os.clock() + 300
@@ -1440,7 +1482,21 @@ function M.registerBosses(Atlas)
             end
           end
         end
-        if _c1_2(p1) then
+        local okBoss, resBoss = pcall(_c1_2, p1)
+        if Atlas.State then
+          if Atlas.State._crabPart then
+            pcall(function() Atlas.State._crabPart:Destroy() end)
+            Atlas.State._crabPart = nil
+          end
+          if Atlas.State._tbPart then
+            pcall(function() Atlas.State._tbPart:Destroy() end)
+            Atlas.State._tbPart = nil
+          end
+        end
+        if not okBoss then
+          error(resBoss)
+        end
+        if resBoss then
           return true
         else
           _u1_1[1][_u1_1[2]] = os.clock() + 300
@@ -2803,7 +2859,7 @@ function M.registerMobs(Atlas)
                   pos = Atlas.Player.HRP.Position
                   v18 = 0
                   while true do
-                    if ctx.cancelled then
+                    if ctx.cancelled or not (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) or (os.clock() - v13) > 6 then
                       Atlas.ThreadManager:Cancel("mobs")
                       return true
                     elseif p3 and ctx.cancelled2 then
@@ -2817,21 +2873,21 @@ function M.registerMobs(Atlas)
                       if k * k + v10 * v10 < 64 then
                         break
                       else
-                        Atlas.Player.Humanoid:Move(Vector3.new(k, 0, v10).Unit, false)
-                        v3 = Atlas.Services.RunService.PreRender:Wait()
+                        Atlas.Movement.SafeMove(k, v10)
+                        v3 = math.min(Atlas.Services.RunService.PreRender:Wait() or 0.016, 0.1)
                         if 0.2 < os.clock() - v13 then
-                          if ((Atlas.Player.HRP.Position - pos)).magnitude < 0.1 then
+                          if Atlas.Player.HRP and ((Atlas.Player.HRP.Position - pos)).magnitude < 0.1 then
                             v18 = v18 + v3
-                            if 0.1 < v18 then
+                            if 0.4 < v18 then
                               Atlas.ThreadManager:Cancel("mobs")
                               return true
                             end
                           else
-                            pos = Atlas.Player.HRP.Position
+                            pos = Atlas.Player.HRP and Atlas.Player.HRP.Position or pos
                             v18 = 0
                           end
                         else
-                          pos = Atlas.Player.HRP.Position
+                          pos = Atlas.Player.HRP and Atlas.Player.HRP.Position or pos
                           v18 = 0
                         end
                       end
@@ -2879,6 +2935,14 @@ function M.registerMobs(Atlas)
             ignoremats = true,
             ignorestatus = true,
           }
+          local _prevTask1 = Atlas.TaskManager.task1
+          local _prevTask1Prio = _prevTask1 and _prevTask1.priority
+          local function restoreTask1()
+            Atlas.TaskManager.task1 = _prevTask1
+            if _prevTask1 and _prevTask1Prio ~= nil then
+              _prevTask1.priority = _prevTask1Prio
+            end
+          end
           if p3 then
             Atlas.TaskManager.task1 = { name = "mobs", priority = 0 }
           end
@@ -2887,6 +2951,7 @@ function M.registerMobs(Atlas)
           end
           for i, item in ipairs(target) do
             if ctx.cancelled then
+              restoreTask1()
               return true
             else
               v29.origin = item
@@ -2967,9 +3032,7 @@ function M.registerMobs(Atlas)
               end
             end
           end
-          if Atlas.TaskManager.task1 then
-            Atlas.TaskManager.task1.priority = Atlas.TaskManager.priority.mobs
-          end
+          restoreTask1()
           return
         end
       end
@@ -3780,7 +3843,21 @@ function M.registerStumpSnail(Atlas)
             return
           end
         end
-        if _c1_2(p1) then
+        local okBoss, resBoss = pcall(_c1_2, p1)
+        if Atlas.State then
+          if Atlas.State._crabPart then
+            pcall(function() Atlas.State._crabPart:Destroy() end)
+            Atlas.State._crabPart = nil
+          end
+          if Atlas.State._tbPart then
+            pcall(function() Atlas.State._tbPart:Destroy() end)
+            Atlas.State._tbPart = nil
+          end
+        end
+        if not okBoss then
+          error(resBoss)
+        end
+        if resBoss then
           return true
         else
           _u1_1[1][_u1_1[2]] = os.clock() + 300
