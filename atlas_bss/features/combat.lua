@@ -2715,6 +2715,7 @@ function M.registerMobs(Atlas)
         end
         return false
       end
+      local _confirmedKill = false
       local function isKillComplete()
         local aliveNow = hasAliveTargetMob()
         if aliveNow then
@@ -2740,12 +2741,14 @@ function M.registerMobs(Atlas)
           local killedByGone = seenMob ~= nil and seenMob.Parent == nil and not aliveNow
           if killedByEvent or killedByCache or killedByGone then
             killedCount = killedCount + 1
+            _confirmedKill = true
           end
         end
         if v31 <= killedCount then
           return true
         end
-        if v32 and not aliveNow and lastAliveMobAt and (os.clock() - lastAliveMobAt >= 2.0) then
+        local _goneGrace = p3 and 0.9 or 2.0
+        if v32 and not aliveNow and lastAliveMobAt and (os.clock() - lastAliveMobAt >= _goneGrace) then
           return true
         end
         return false
@@ -2921,6 +2924,9 @@ function M.registerMobs(Atlas)
             end
           end
           Atlas.ThreadManager:Cancel("mobs")
+          if p3 and not _confirmedKill then
+            return
+          end
           target = {}
           for v16, v in pairs(v30) do
             table.insert(target, v)

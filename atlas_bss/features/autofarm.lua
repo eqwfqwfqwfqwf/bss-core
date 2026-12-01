@@ -2881,6 +2881,93 @@ function M.initRunner(Atlas)
       end
     end
   end)(Atlas.Features.EquipGear)
+  local _stallAnchorX, _stallAnchorY, _stallAnchorZ = nil, nil, nil
+  local _stallAnchorAt = 0
+  local _stallLastLogAt = 0
+  local function resetStallDiag()
+    _stallAnchorX = nil
+    _stallAnchorY = nil
+    _stallAnchorZ = nil
+    _stallAnchorAt = 0
+    _stallLastLogAt = 0
+  end
+  local function emitStallDiag(dur, t1Name, t2Name, movedOverride)
+    local now = os.clock()
+    if now - _stallLastLogAt < 5 then
+      return false
+    end
+    _stallLastLogAt = now
+    local hrp = Atlas.Player and Atlas.Player.HRP
+    local curField = Atlas.State and Atlas.State.CurrentField
+    local inField = false
+    if hrp and curField and Atlas.Movement and Atlas.Movement.RawHelper then
+      inField = (Atlas.Movement.RawHelper(hrp.Position) == curField)
+    end
+    local frozen = (Atlas.Modules and Atlas.Modules.CameraTools and Atlas.Modules.CameraTools.PlayerFrozen == true) or false
+    local posStr = hrp and string.format("(%.0f,%.0f,%.0f)", hrp.Position.X, hrp.Position.Y, hrp.Position.Z) or "(nil)"
+    local extra = movedOverride and string.format(" moved=%.2f", movedOverride) or ""
+    local msg = string.format(
+      "%.1fs still on %s | t1=%s t2=%s | frozen=%s | inField=%s | pos=%s%s",
+      dur, tostring(curField or "nil"), tostring(t1Name or "none"), tostring(t2Name or "none"),
+      tostring(frozen), tostring(inField), posStr, extra
+    )
+    if Atlas.UI and Atlas.UI.Console then
+      if Atlas.UI.Console.warn then
+        pcall(Atlas.UI.Console.warn, "[StallDiag]", msg)
+      elseif Atlas.UI.Console.fileLog then
+        pcall(Atlas.UI.Console.fileLog, "StallDiag", msg)
+      end
+    end
+    return true
+  end
+  local function checkStallDiag(t1Override, t2Override, taskDur, taskMoved)
+    if not Atlas.State or not Atlas.State.IsRunning
+      or not (Atlas.Config and Atlas.Config.autofarm and Atlas.Config.autofarm.enabled)
+      or not (Atlas.Player and Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
+      resetStallDiag()
+      return false
+    end
+    local t1Name = t1Override or (Atlas.TaskManager and Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name)
+    local t2Name = t2Override or (Atlas.TaskManager and Atlas.TaskManager.task2 and Atlas.TaskManager.task2.name)
+    local st = Atlas.TaskManager and Atlas.TaskManager.status
+    if st == "convert" or t1Name == "convert" or t2Name == "convert" then
+      resetStallDiag()
+      return false
+    end
+    local hrp = Atlas.Player.HRP
+    if not hrp then
+      resetStallDiag()
+      return false
+    end
+    local pos = hrp.Position
+    local px, py, pz = pos.X, pos.Y, pos.Z
+    local now = os.clock()
+    if taskDur and taskDur >= 1.8 and taskMoved and taskMoved < 2.0 then
+      _stallAnchorX, _stallAnchorY, _stallAnchorZ = px, py, pz
+      _stallAnchorAt = now
+      return emitStallDiag(taskDur, t1Name, t2Name, taskMoved)
+    end
+    if not _stallAnchorX then
+      _stallAnchorX, _stallAnchorY, _stallAnchorZ = px, py, pz
+      _stallAnchorAt = now
+      return false
+    end
+    local dx = px - _stallAnchorX
+    local dy = py - _stallAnchorY
+    local dz = pz - _stallAnchorZ
+    if dx * dx + dy * dy + dz * dz >= 2.25 then
+      _stallAnchorX, _stallAnchorY, _stallAnchorZ = px, py, pz
+      _stallAnchorAt = now
+      return false
+    end
+    local stillDur = now - _stallAnchorAt
+    if stillDur >= 1.8 then
+      return emitStallDiag(stillDur, t1Name, t2Name, nil)
+    end
+    return false
+  end
+  Atlas.Features.CheckStallDiag = checkStallDiag
+  Atlas.Features.ResetStallDiag = resetStallDiag
   Atlas.Features.SetTaskContext = function(p1, p2)
     local v2, v3, i, item, v, v16
     local _forStack = {}
@@ -2974,9 +3061,14 @@ function M.initRunner(Atlas)
                 Atlas.TaskManager.context.cancelled2 = nil
                 do
                   local _origPrio2 = item.priority
+                  local _t2Start = os.clock()
+                  local _t2Pos = Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position
                   Atlas.TaskManager.task2 = item
                   v2, v3 = pcall(item.fn, Atlas.TaskManager.context)
                   item.priority = _origPrio2
+                  local _t2Dur = os.clock() - _t2Start
+                  local _t2Moved = (_t2Pos and Atlas.Player and Atlas.Player.HRP) and (Atlas.Player.HRP.Position - _t2Pos).Magnitude or nil
+                  checkStallDiag(p1, item and item.name, _t2Dur, _t2Moved)
                   Atlas.TaskManager.task2 = nil
                 end
                 if v2 then
@@ -3140,6 +3232,7 @@ function M.initRunner(Atlas)
                     if v13.enabled then
                       _pc = 63
                     else
+                      resetStallDiag()
                       logFarmState("idle: autofarm.enabled=false")
                       _pc = 12
                     end
@@ -3152,6 +3245,7 @@ function M.initRunner(Atlas)
                   if Atlas.State.IsRunning then
                     _pc = 1
                   else
+                    resetStallDiag()
                     logFarmState("idle: IsRunning=false (Stop Everything ON)")
                     _pc = 11
                   end
@@ -3290,6 +3384,7 @@ function M.initRunner(Atlas)
                       logFarmState("active: field1=" .. tostring(v13.field1) .. " prog=" .. tostring(_isProg))
                       _pc = 67
                     else
+                      resetStallDiag()
                       logFarmState("idle: Humanoid dead/missing")
                       _pc = 84
                     end
@@ -3337,6 +3432,7 @@ function M.initRunner(Atlas)
                     if curStatus == "convert" or (Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name == "convert") then
                       ft.convertTime = ft.convertTime + dt
                       ft.smoothFieldStreak = 0
+                      resetStallDiag()
                     elseif onFieldNow then
                       ft.fieldTime = ft.fieldTime + dt
                       ft.smoothFieldStreak = (ft.smoothFieldStreak or 0) + dt
@@ -3344,6 +3440,7 @@ function M.initRunner(Atlas)
                         ft.unstuckResets = 0
                         ft.smoothFieldStreak = 0
                       end
+                      checkStallDiag()
                     else
                       ft.travelTime = ft.travelTime + dt
                       ft.smoothFieldStreak = 0
@@ -3427,6 +3524,7 @@ function M.initRunner(Atlas)
                   v15.context.cancelled = nil
                   v15.task2 = nil
                   local _origPrio1 = v.priority
+                  local _t1Pos = Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position
                   v15.task1 = v
                   _taskStartedAt = os.clock()
                   v5, v6 = pcall(v.fn, v15.context)
@@ -3434,6 +3532,11 @@ function M.initRunner(Atlas)
                   v15.task1 = nil
                   do
                     local _dt = os.clock() - _taskStartedAt
+                    if v and v.name == "convert" then
+                      resetStallDiag()
+                    elseif _dt >= 1.8 and _t1Pos and Atlas.Player and Atlas.Player.HRP and Atlas.State.CurrentField and Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) == Atlas.State.CurrentField then
+                      checkStallDiag(v and v.name, nil, _dt, (Atlas.Player.HRP.Position - _t1Pos).Magnitude)
+                    end
                     if _dt > 1.5 and Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.fileLog then
                       Atlas.UI.Console.fileLog("TaskSlow", tostring(v and v.name) .. " took " .. string.format("%.2fs", _dt))
                     end

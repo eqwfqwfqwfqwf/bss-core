@@ -49,6 +49,7 @@ return function(Atlas)
     beequipNextWake = 0,
     beequipFailCounts = {},
     beequipCooldowns = {},
+    pendingBeequipVerify = nil,
   }
 
   local cachedStatus = {
@@ -4377,6 +4378,25 @@ return function(Atlas)
       if (ctx and ctx.cancelled) or type(stats) ~= "table" or type(stats.Beequips) ~= "table" then
         return nil
       end
+      if session.pendingBeequipVerify then
+        local pv = session.pendingBeequipVerify
+        session.pendingBeequipVerify = nil
+        local pvAfter = describeBeequipLocation(stats, pv.idKey)
+        if pvAfter ~= pv.before then
+          session.beequipFailCounts[pv.idKey] = nil
+          session.beequipCooldowns[pv.idKey] = nil
+          session.beequipNextWake = os.clock() + 1.5
+          logMsg("AutoProg", "Beequip " .. pv.action .. " " .. tostring(pv.name) .. ": " .. pv.before .. " -> " .. pvAfter)
+          return "restart"
+        end
+        local fails = (session.beequipFailCounts[pv.idKey] or 0) + 1
+        session.beequipFailCounts[pv.idKey] = fails
+        local backoff = (fails == 1 and 30) or (fails == 2 and 120) or 600
+        session.beequipCooldowns[pv.idKey] = (pv.at or os.clock()) + backoff
+        session.beequipNextWake = os.clock() + 2
+        logMsg("AutoProg", "Beequip " .. pv.action .. " " .. tostring(pv.name) .. " had no effect (backoff " .. backoff .. "s)")
+        return nil
+      end
       local ev = Atlas.Events and Atlas.Events.BeequipEvent
       if not ev then
         session.beequipNextWake = os.clock() + 30
@@ -4396,33 +4416,27 @@ return function(Atlas)
       Atlas.UI.Console.status(nil, "AutoProg: Beequip", plan.action, tostring(plan.name))
       pcall(ev.FireServer, ev, plan.action, payload)
 
-      local after = before
-      for _ = 1, 3 do
-        task.wait(0.3)
-        local okU, fresh = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
-        if not (okU and type(fresh) == "table") then
-          local okG, got = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get)
-          fresh = (okG and type(got) == "table") and got or stats
-        end
-        after = describeBeequipLocation(fresh, plan.idKey)
-        if after ~= before then
-          break
-        end
-      end
+      task.wait(0.2)
+      local okG, got = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get)
+      local fresh = (okG and type(got) == "table") and got or stats
+      local after = describeBeequipLocation(fresh, plan.idKey)
 
       if after ~= before then
+        session.pendingBeequipVerify = nil
         session.beequipFailCounts[plan.idKey] = nil
         session.beequipCooldowns[plan.idKey] = nil
         session.beequipNextWake = os.clock() + 1.5
         logMsg("AutoProg", "Beequip " .. plan.action .. " " .. tostring(plan.name) .. ": " .. before .. " -> " .. after)
         return "restart"
       end
-      local fails = (session.beequipFailCounts[plan.idKey] or 0) + 1
-      session.beequipFailCounts[plan.idKey] = fails
-      local backoff = (fails == 1 and 30) or (fails == 2 and 120) or 600
-      session.beequipCooldowns[plan.idKey] = os.clock() + backoff
+      session.pendingBeequipVerify = {
+        idKey = plan.idKey,
+        before = before,
+        action = plan.action,
+        name = plan.name,
+        at = os.clock(),
+      }
       session.beequipNextWake = os.clock() + 2
-      logMsg("AutoProg", "Beequip " .. plan.action .. " " .. tostring(plan.name) .. " had no effect (backoff " .. backoff .. "s)")
       return nil
     end
 

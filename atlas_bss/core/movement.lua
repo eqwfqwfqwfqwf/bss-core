@@ -1252,8 +1252,23 @@ return function(Atlas)
           perp = horiz.Unit
         end
       end
-      pcall(function() hum:Move(perp, false) end)
       pcall(Atlas.Movement.JumpHelper)
+      local strafeEnd = os.clock() + 0.22
+      local preRender = Atlas.Services and Atlas.Services.RunService and Atlas.Services.RunService.PreRender
+      if preRender and preRender.Wait then
+        for _ = 1, 16 do
+          if (type(ctx) == "table" and ctx.cancelled) or not (Atlas.Player and Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
+            break
+          end
+          Atlas.Movement.SafeMove(perp.X, perp.Z)
+          preRender:Wait()
+          if os.clock() >= strafeEnd then
+            break
+          end
+        end
+      else
+        pcall(function() hum:Move(perp, false) end)
+      end
     end
     return "strafe"
   end
@@ -3042,6 +3057,7 @@ return function(Atlas)
   end
   Atlas.Movement.MoveInField = function(p1, ctx, p3, p4, p5, p6, p7, p8, p9, p10)
     local _jumpedInField = false
+    local _progJumped = false
     local _mifStuckFrames = 0
     local _mifStart = os.clock()
     local _mifMaxDur = p10 and 15 or 12
@@ -3051,6 +3067,9 @@ return function(Atlas)
     local _lastProgAt = _mifStart
     local _flipCount = 0
     local _flipWindowStart = _mifStart
+    if Atlas.State then
+      Atlas.State._lastMifAborted = nil
+    end
     if not (Atlas.Player and Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
       return true
     end
@@ -3088,7 +3107,10 @@ return function(Atlas)
                     _jumpedInField = true
                     Atlas.Movement.JumpHelper()
                   end
-                  if 0.7 < v17 and _mifStuckFrames >= 4 then
+                  if 0.55 < v17 and _mifStuckFrames >= 4 then
+                    if Atlas.State then
+                      Atlas.State._lastMifAborted = true
+                    end
                     if p5 and p6 ~= nil then
                       Atlas.Movement.MarkRecentlyReached(p5, p6, 5.0)
                     end
@@ -3358,6 +3380,9 @@ return function(Atlas)
                           _flipCount = _flipCount + 1
                         end
                         if _flipCount >= 3 then
+                          if Atlas.State then
+                            Atlas.State._lastMifAborted = true
+                          end
                           if p5 and p6 ~= nil then
                             Atlas.Movement.MarkRecentlyReached(p5, p6, 3.0)
                           end
@@ -3371,14 +3396,25 @@ return function(Atlas)
                     end
                   end
                   if _pc ~= 65 then
-                    if _bestDistSq == math.huge or (v18 < _bestDistSq and (math.sqrt(_bestDistSq) - math.sqrt(v18)) >= 1.0) then
+                    if _bestDistSq == math.huge or (v18 < _bestDistSq and (math.sqrt(_bestDistSq) - math.sqrt(v18)) >= 0.75) then
                       _bestDistSq = v18
                       _lastProgAt = _nowMif
-                    elseif not p10 and v15 == true and (_nowMif - _lastProgAt) > 1.8 then
-                      if p5 and p6 ~= nil then
-                        Atlas.Movement.MarkRecentlyReached(p5, p6, 5.0)
+                      _progJumped = false
+                    elseif not p10 and v15 == true then
+                      local _noProg = _nowMif - _lastProgAt
+                      if _noProg > 0.45 and not _progJumped then
+                        _progJumped = true
+                        pcall(Atlas.Movement.JumpHelper)
                       end
-                      return true
+                      if _noProg > 1.0 then
+                        if Atlas.State then
+                          Atlas.State._lastMifAborted = true
+                        end
+                        if p5 and p6 ~= nil then
+                          Atlas.Movement.MarkRecentlyReached(p5, p6, 5.0)
+                        end
+                        return true
+                      end
                     end
                     _prevDx, _prevDz, _prevDistSq = v8, v9, v18
                     _pc = 69

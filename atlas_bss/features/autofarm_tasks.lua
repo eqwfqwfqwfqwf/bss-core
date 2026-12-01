@@ -1462,6 +1462,21 @@ return function(Atlas)
       if Atlas.State.CurrentField == "Coconut Field" then
         v33 = v33 + Vector3.new(0, 0, -10)
       end
+      if Atlas.Config.vars.movement ~= "Tween" and v33 and Atlas.State.CurrentFieldSize and Atlas.Player and Atlas.Player.HRP then
+        local _hp = Atlas.Player.HRP.Position
+        local _halfX = (Atlas.State.CurrentFieldSize.X or 60) * 0.5 + 24
+        local _halfZ = (Atlas.State.CurrentFieldSize.Z or 60) * 0.5 + 24
+        if math.abs(_hp.X - v33.X) <= _halfX and math.abs(_hp.Z - v33.Z) <= _halfZ and math.abs(_hp.Y - v33.Y) <= 12 then
+          Atlas.Movement.MoveInField(nil, ctx, v33, 6)
+          if ctx.cancelled or ctx.cancelled2 then
+            return true
+          end
+          local _afterP = Atlas.Player.HRP and Atlas.Player.HRP.Position
+          if _afterP and Atlas.Movement.RawHelper(_afterP) == Atlas.State.CurrentField then
+            return
+          end
+        end
+      end
       if Atlas.Config.vars.movement ~= "Tween" or Atlas.Movement.TweenTo(ctx, v33) then
         if Atlas.Config.vars.movement == "Tween" or Atlas.Movement.FindPath(ctx, v33, Atlas.State.CurrentField) then
           pos = Atlas.Player.HRP.Position
@@ -1871,7 +1886,12 @@ return function(Atlas)
                 end
               else
                 if _pc_1 <= 430 then
-                  if ctx.cancelled or (ctx.cancelled2 or not v7[v28]) then
+                  if not _ccWaitStart then _ccWaitStart = os.clock() end
+                  local _ccNow2 = os.clock()
+                  local _ccObj2 = v7 and v28 and v7[v28]
+                  local _ccExp2 = (not _ccObj2) or (type(_ccObj2) == "table" and _ccObj2.End and _ccNow2 > _ccObj2.End + 0.35) or (_ccNow2 - _ccWaitStart) > 2.5
+                  if ctx.cancelled or ctx.cancelled2 or _ccExp2 or not (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
+                    if _ccExp2 and v7 and v28 then v7[v28] = nil end
                     _pc_1 = 429
                   else
                     _pc_1 = 417
@@ -2136,6 +2156,14 @@ return function(Atlas)
       target = k:FindFirstChild("Target")
       home = k:FindFirstChild("Home")
       if v23 and home and home.Value and target and target.Value and not (target.Value.Name ~= Atlas.Player.LocalPlayer.Name) then
+        local _mHrp = k:FindFirstChild("HumanoidRootPart")
+        local _pHrp = Atlas.Player and Atlas.Player.HRP
+        if _mHrp and _pHrp then
+          local _mDist = (_mHrp.Position - _pHrp.Position).Magnitude
+          if _mDist > 55 and Atlas.Movement.RawHelper(_mHrp.Position) ~= Atlas.State.CurrentField then
+            continue
+          end
+        end
         v5 = v23 == "Ladybug"
         if v5 then
           v8[home.Value.Name] = v23
@@ -3942,7 +3970,12 @@ return function(Atlas)
                 end
               else
                 if _pc_1 <= 296 then
-                  if ctx.cancelled or (ctx.cancelled2 or not v13[v24]) then
+                  if not _shWaitStart then _shWaitStart = os.clock() end
+                  local _shNow2 = os.clock()
+                  local _shObj2 = v13 and v24 and v13[v24]
+                  local _shExp2 = (not _shObj2) or (type(_shObj2) == "table" and _shObj2.End and _shNow2 > _shObj2.End + 0.35) or (_shNow2 - _shWaitStart) > 2.5
+                  if ctx.cancelled or ctx.cancelled2 or _shExp2 or not (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
+                    if _shExp2 and v13 and v24 then v13[v24] = nil end
                     _pc_1 = 624
                   else
                     _pc_1 = 285
@@ -4264,7 +4297,7 @@ return function(Atlas)
                           _pc = 199
                         end
                       else
-                        if os.clock() - now2 < 4 and Atlas.Services.RunService.Heartbeat:Wait() then
+                        if not ctx.cancelled and not ctx.cancelled2 and (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) and os.clock() - now2 < 2.5 and Atlas.Services.RunService.Heartbeat:Wait() then
                           _pc = 426
                         else
                           _pc = 229
@@ -4305,7 +4338,10 @@ return function(Atlas)
                     if _pc <= 278 then
                       return true
                     else
-                      if ctx.cancelled or (ctx.cancelled2 or not (v13[v14] and os.clock() - now < 4)) then
+                      local _pObj = v13 and v14 and v13[v14]
+                      local _pNow = os.clock()
+                      local _pExp = (not _pObj) or (type(_pObj) == "table" and _pObj.End and _pNow > _pObj.End + 0.35) or (_pNow - now >= 2.5)
+                      if ctx.cancelled or ctx.cancelled2 or _pExp or not (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
                         _pc = 278
                       else
                         _pc = 262
@@ -4555,7 +4591,12 @@ return function(Atlas)
           if i then
             now = os.clock()
             Atlas.TaskManager.task2.priority = Atlas.TaskManager.priority.preciseavoid
-            while not (ctx.cancelled or (ctx.cancelled2 or not v13[v14] or not (os.clock() - now < 4))) do
+            while true do
+              local _po1 = v13 and v14 and v13[v14]
+              local _pn1 = os.clock()
+              if ctx.cancelled or ctx.cancelled2 or not _po1 or (type(_po1) == "table" and _po1.End and _pn1 > _po1.End + 0.35) or (_pn1 - now >= 2.5) or not (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
+                break
+              end
               Atlas.Services.RunService.Heartbeat:Wait()
             end
           else
@@ -4565,7 +4606,12 @@ return function(Atlas)
               if v then
                 now = os.clock()
                 Atlas.TaskManager.task2.priority = Atlas.TaskManager.priority.preciseavoid
-                while not (ctx.cancelled or (ctx.cancelled2 or not v13[v14] or not (os.clock() - now < 4))) do
+                while true do
+                  local _po2 = v13 and v14 and v13[v14]
+                  local _pn2 = os.clock()
+                  if ctx.cancelled or ctx.cancelled2 or not _po2 or (type(_po2) == "table" and _po2.End and _pn2 > _po2.End + 0.35) or (_pn2 - now >= 2.5) or not (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
+                    break
+                  end
                   Atlas.Services.RunService.Heartbeat:Wait()
                 end
               end
@@ -9503,7 +9549,7 @@ return function(Atlas)
                       _pc = 32
                     end
                   else
-                    if ctx.cancelled or ctx.cancelled2 or not (os.clock() - now < 0.25) then
+                    if ctx.cancelled or ctx.cancelled2 or not (os.clock() - now < 0.1) then
                       _pc = 38
                     else
                       _pc = 60
@@ -9599,7 +9645,11 @@ return function(Atlas)
                   end
                 else
                   if _pc <= 84 then
-                    return Atlas.Movement.MoveInField(true, ctx, Vector3.new(v11, 0, v9), 4)
+                    local _flMoveRes = Atlas.Movement.MoveInField(true, ctx, Vector3.new(v11, 0, v9), 4)
+                    if Atlas.State and Atlas.State._lastMifAborted then
+                      _flowerPatternStep = ((_flowerPatternStep + 1) % #FLOWER_PATTERN) + 1
+                    end
+                    return _flMoveRes
                   else
                     table.remove(_forStack)
                     v14 = 0
