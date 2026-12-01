@@ -46,7 +46,7 @@ function M.registerBosses(Atlas)
             return true
           else
             if Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= "Coconut Field" then
-              if Atlas.Config.vars.movement == "Tween" and not Atlas.Movement.TweenTo(ctx, now) or not (Atlas.Config.vars.movement ~= "Walk" or Atlas.Movement.FindPath(ctx, now, "Coconut Field")) then
+              if Atlas.Config.vars.movement == "Tween" and not Atlas.Movement.TweenTo(ctx, now) or not (Atlas.Config.vars.movement == "Tween" or Atlas.Movement.FindPath(ctx, now, "Coconut Field")) then
                 return true
               elseif Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= "Coconut Field" then
                 return true
@@ -2655,16 +2655,28 @@ function M.registerMobs(Atlas)
         table.insert(item, v9)
       end
       v31 = #item
-      if p4 then
+      if p4 or not p3 then
+        if not p3 and v23 and Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.status then
+          Atlas.UI.Console.status(nil, "Killing mobs in", v23)
+        end
         if ((Atlas.Player.HRP.Position - Atlas.Data.Shops.GummyBearShop)).magnitude < 500 and not Atlas.Movement.TalkToNPC(ctx) then
           return true
         elseif Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= v23 then
-          if (Atlas.Config.vars.movement ~= "Tween" or Atlas.Movement.TweenTo(ctx, pos2)) and (Atlas.Config.vars.movement ~= "Walk" or Atlas.Movement.FindPath(ctx, pos2, v23)) then
+          if (Atlas.Config.vars.movement ~= "Tween" or Atlas.Movement.TweenTo(ctx, pos2)) and (Atlas.Config.vars.movement == "Tween" or Atlas.Movement.FindPath(ctx, pos2, v23)) then
             if Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= v23 then
               return true
             end
           else
             return true
+          end
+        elseif not p3 and pos2 and Atlas.Player and Atlas.Player.HRP then
+          local _dxM = pos2.X - Atlas.Player.HRP.Position.X
+          local _dzM = pos2.Z - Atlas.Player.HRP.Position.Z
+          if (_dxM * _dxM + _dzM * _dzM) > 144 then
+            Atlas.Movement.MoveInField(nil, ctx, pos2, 8)
+            if ctx.cancelled then
+              return true
+            end
           end
         end
       end
@@ -2813,7 +2825,7 @@ function M.registerMobs(Atlas)
       end
       Atlas.ThreadManager:Add("mobs", v29)
       v16 = os.clock()
-      local _preAggroCap = p3 and 1.8 or 5.0
+      local _preAggroCap = p3 and 1.5 or 2.5
       while not v32 and not ctx.cancelled and not ctx.cancelled2 and os.clock() - v16 < _preAggroCap do
         Atlas.Services.RunService.Heartbeat:Wait()
       end
@@ -3780,7 +3792,7 @@ function M.registerStumpSnail(Atlas)
           return true
         else
           if Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= "Stump Field" then
-            if (Atlas.Config.vars.movement ~= "Tween" or Atlas.Movement.TweenTo(ctx, Atlas.State.CurrentFieldPos)) and (Atlas.Config.vars.movement ~= "Walk" or Atlas.Movement.FindPath(ctx, Atlas.State.CurrentFieldPos, "Stump Field")) then
+            if (Atlas.Config.vars.movement ~= "Tween" or Atlas.Movement.TweenTo(ctx, Atlas.State.CurrentFieldPos)) and (Atlas.Config.vars.movement == "Tween" or Atlas.Movement.FindPath(ctx, Atlas.State.CurrentFieldPos, "Stump Field")) then
               if Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= "Stump Field" then
                 if not ctx.cancelled then
                   _u1_2[1][_u1_2[2]] = os.clock() + 30

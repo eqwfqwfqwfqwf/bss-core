@@ -2969,6 +2969,22 @@ function M.initRunner(Atlas)
   Atlas.Features.CheckStallDiag = checkStallDiag
   Atlas.Features.ResetStallDiag = resetStallDiag
   Atlas.Features.SetTaskContext = function(p1, p2)
+    local _ctxTbl = Atlas.TaskManager.context
+    local _savedCtx = {}
+    for _ck, _cv in pairs(_ctxTbl) do
+      _savedCtx[_ck] = _cv
+    end
+    local function _exitCtx(retVal)
+      local _wasCancelled = _ctxTbl.cancelled
+      table.clear(_ctxTbl)
+      for _ck, _cv in pairs(_savedCtx) do
+        _ctxTbl[_ck] = _cv
+      end
+      if _wasCancelled then
+        _ctxTbl.cancelled = true
+      end
+      return retVal
+    end
     local v2, v3, i, item, v, v16
     local _forStack = {}
     local _pc = 43
@@ -3048,7 +3064,7 @@ function M.initRunner(Atlas)
                   _pc = 35
                 end
               else
-                return
+                return _exitCtx()
               end
             else
               if _pc <= 21 then
@@ -3056,7 +3072,7 @@ function M.initRunner(Atlas)
                 _pc = 58
               else
                 if Atlas.TaskManager.context.cancelled or not Atlas.State.IsRunning or not (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
-                  return true
+                  return _exitCtx(true)
                 end
                 Atlas.TaskManager.context.cancelled2 = nil
                 do
@@ -3129,7 +3145,11 @@ function M.initRunner(Atlas)
                 end
               else
                 if p2 then
+                  local _keepCancelled = Atlas.TaskManager.context.cancelled
                   table.clear(Atlas.TaskManager.context)
+                  if _keepCancelled then
+                    Atlas.TaskManager.context.cancelled = true
+                  end
                   _pc = 28
                 else
                   _pc = 9
@@ -3180,7 +3200,7 @@ function M.initRunner(Atlas)
                   _pc = 35
                 end
               else
-                return
+                return _exitCtx()
               end
             end
           else
@@ -3189,7 +3209,7 @@ function M.initRunner(Atlas)
                 v2 = nil
                 _pc = 62
               else
-                return true
+                return _exitCtx(true)
               end
             else
               local _lf = _forStack[#_forStack]

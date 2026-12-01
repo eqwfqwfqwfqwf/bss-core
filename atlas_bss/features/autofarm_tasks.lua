@@ -2254,6 +2254,7 @@ return function(Atlas)
       elseif Atlas.Movement.MoveInField(nil, ctx, item, 4) then
         return true
       else
+        Atlas.Movement.SafeMove(0, 0)
         if 1 < i then
           task.wait(0.1)
           Atlas.Movement.JumpHelper()

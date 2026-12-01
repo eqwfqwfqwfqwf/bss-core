@@ -3363,8 +3363,9 @@ return function(Atlas)
               if _pc <= 124 then
                 v9 = v1 - Atlas.Player.HRP.Position.Z
                 v18 = v8 * v8 + v9 * v9
+                local _curStopSq = (v15 == true or p5 == nil) and v14 or math.min(v14, 6.25)
                 local _overshot = (v15 == true and _prevDx ~= nil and _prevDistSq <= _overshootRadiusSq and v18 < _overshootRadiusSq and (_prevDx * v8 + _prevDz * v9) < 0)
-                if v18 < v14 or _overshot then
+                if v18 < _curStopSq or _overshot then
                   _pc = 65
                 else
                   local _nowMif = os.clock()
