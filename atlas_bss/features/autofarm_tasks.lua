@@ -1535,8 +1535,11 @@ return function(Atlas)
                     _pc_1 = 21
                   else
                     if not _ccWaitStart then _ccWaitStart = os.clock() end
-                    if ctx.cancelled or ctx.cancelled2 or not v7[v28] or not (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) or (os.clock() - _ccWaitStart) > 5 then
-                      if (os.clock() - _ccWaitStart) > 5 and v7 and v28 then v7[v28] = nil end
+                    local _ccNow = os.clock()
+                    local _ccObj = v7 and v28 and v7[v28]
+                    local _ccExpired = (not _ccObj) or (type(_ccObj) == "table" and _ccObj.End and _ccNow > _ccObj.End + 0.35) or (_ccNow - _ccWaitStart) > 3.0
+                    if ctx.cancelled or ctx.cancelled2 or _ccExpired or not (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
+                      if _ccExpired and v7 and v28 then v7[v28] = nil end
                       _pc_1 = 429
                     else
                       _pc_1 = 10
@@ -4110,8 +4113,11 @@ return function(Atlas)
                   end
                 else
                   if not _shWaitStart then _shWaitStart = os.clock() end
-                  if ctx.cancelled or ctx.cancelled2 or not v13[v24] or not (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) or (os.clock() - _shWaitStart) > 5 then
-                    if (os.clock() - _shWaitStart) > 5 and v13 and v24 then v13[v24] = nil end
+                  local _shNow = os.clock()
+                  local _shObj = v13 and v24 and v13[v24]
+                  local _shExpired = (not _shObj) or (type(_shObj) == "table" and _shObj.End and _shNow > _shObj.End + 0.35) or (_shNow - _shWaitStart) > 3.0
+                  if ctx.cancelled or ctx.cancelled2 or _shExpired or not (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
+                    if _shExpired and v13 and v24 then v13[v24] = nil end
                     _pc_1 = 624
                   else
                     _pc_1 = 616
@@ -6649,11 +6655,15 @@ return function(Atlas)
           end
         end
         local _cocWait1 = os.clock()
-        while not (ctx.cancelled or ctx.cancelled2 or not v6[v12] or not (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) or (os.clock() - _cocWait1) > 5) do
+        while true do
+          local _cNow1 = os.clock()
+          local _cObj1 = v6 and v12 and v6[v12]
+          local _cExp1 = (not _cObj1) or (type(_cObj1) == "table" and _cObj1.End and _cNow1 > _cObj1.End + 0.35) or (_cNow1 - _cocWait1) > 3.0
+          if ctx.cancelled or ctx.cancelled2 or _cExp1 or not (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
+            if _cExp1 and v6 and v12 then v6[v12] = nil end
+            break
+          end
           Atlas.Services.RunService.Heartbeat:Wait()
-        end
-        if (os.clock() - _cocWait1) > 5 and v6 and v12 then
-          v6[v12] = nil
         end
         return true
       end
@@ -7072,11 +7082,15 @@ return function(Atlas)
         end
       end
       local _cocWait2 = os.clock()
-      while not (ctx.cancelled or ctx.cancelled2 or not v6[v12] or not (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) or (os.clock() - _cocWait2) > 5) do
+      while true do
+        local _cNow2 = os.clock()
+        local _cObj2 = v6 and v12 and v6[v12]
+        local _cExp2 = (not _cObj2) or (type(_cObj2) == "table" and _cObj2.End and _cNow2 > _cObj2.End + 0.35) or (_cNow2 - _cocWait2) > 3.0
+        if ctx.cancelled or ctx.cancelled2 or _cExp2 or not (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
+          if _cExp2 and v6 and v12 then v6[v12] = nil end
+          break
+        end
         Atlas.Services.RunService.Heartbeat:Wait()
-      end
-      if (os.clock() - _cocWait2) > 5 and v6 and v12 then
-        v6[v12] = nil
       end
       return true
     else
@@ -7102,7 +7116,7 @@ return function(Atlas)
         return true
       elseif ctx.cancelled2 then
         return true
-      else
+      elseif not Atlas.Movement.IsRecentlyReached(v10, k) then
         v8 = ctx.ignoreheight
         if v8 or math.abs(v.Y - Atlas.Player.HRP.Position.Y) < 6 then
           v8 = v.X - Atlas.Player.HRP.Position.X
@@ -7673,7 +7687,7 @@ return function(Atlas)
             if _pc <= 77 then
               if _pc <= 72 then
                 v7 = true
-                if v.Field ~= Atlas.State.CurrentField then
+                if v.Field ~= Atlas.State.CurrentField or Atlas.Movement.IsRecentlyReached(i, k) then
                   _pc = 150
                 else
                   _pc = 122
@@ -7943,7 +7957,7 @@ return function(Atlas)
               end
             else
               v10 = true
-              if v.Field ~= Atlas.State.CurrentField then
+              if v.Field ~= Atlas.State.CurrentField or Atlas.Movement.IsRecentlyReached(v5, k) then
                 _pc = 121
               else
                 _pc = 12
@@ -9068,7 +9082,8 @@ return function(Atlas)
                   Atlas.Services.RunService.Heartbeat:Wait()
                   _pc = 48
                 else
-                  if Atlas.Movement.MoveInField(nil, ctx, v25, 4, v6, v28) then
+                  if Atlas.Movement.MoveInField(nil, ctx, v25, 2.5, v6, v28) then
+                    Atlas.Movement.MarkRecentlyReached(v6, v28, 4.0)
                     _pc = 107
                   else
                     _pc = 48
@@ -9102,9 +9117,10 @@ return function(Atlas)
               else
                 if _pc <= 48 then
                   if not _leafWaitStart then _leafWaitStart = os.clock() end
-                  if ctx.cancelled or ctx.cancelled2 or not v6[v28] or not (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) or (os.clock() - _leafWaitStart) > 3 then
-                    if (os.clock() - _leafWaitStart) > 3 and v6 and v28 then
+                  if ctx.cancelled or ctx.cancelled2 or not v6[v28] or not (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) or (os.clock() - _leafWaitStart) > 0.35 then
+                    if v6 and v28 then
                       v6[v28] = nil
+                      Atlas.Movement.MarkRecentlyReached(v6, v28, 4.0)
                     end
                     _pc = 99
                   else
@@ -9186,11 +9202,15 @@ return function(Atlas)
                   table.insert(_forStack, _prepGenIter(v26, v27, v4))
                   _pc = 85
                 else
-                  pos = k.Position
-                  if v.Field then
-                    _pc = 149
+                  if Atlas.Movement.IsRecentlyReached(v6, k) then
+                    _pc = 85
                   else
-                    _pc = 156
+                    pos = k.Position
+                    if v.Field then
+                      _pc = 149
+                    else
+                      _pc = 156
+                    end
                   end
                 end
               else
@@ -9687,7 +9707,7 @@ return function(Atlas)
                     v21 = v21 + 1
                     k = v11 - Atlas.Player.HRP.Position.X
                     v = v9 - Atlas.Player.HRP.Position.Z
-                    local _minDistSq = (v21 < 12) and 36 or 9
+                    local _minDistSq = (v21 < 12) and 36 or 25
                     if _minDistSq < k * k + v * v then
                       _pc = 118
                     else
@@ -9771,7 +9791,11 @@ return function(Atlas)
                     k = v11 - ctx.origin.X
                     v = v9 - ctx.origin.Z
                     k = k * k + v * v
-                    if k < ctx.range * ctx.range and 36 < k then
+                    local _hrpDx = v11 - Atlas.Player.HRP.Position.X
+                    local _hrpDz = v9 - Atlas.Player.HRP.Position.Z
+                    local _hrpDistSq = _hrpDx * _hrpDx + _hrpDz * _hrpDz
+                    local _rMinSq = (v19 < 15) and 36 or 25
+                    if k < ctx.range * ctx.range and _rMinSq < _hrpDistSq then
                       _pc = 169
                     else
                       _pc = 76
@@ -9840,7 +9864,7 @@ return function(Atlas)
                   end
                 else
                   if _pc <= 166 then
-                    if k or _c1_5:check(Vector3.new(v11, 0, v9)) then
+                    if k or v19 >= 25 or _c1_5:check(Vector3.new(v11, 0, v9)) then
                       _pc = 168
                     else
                       _pc = 76

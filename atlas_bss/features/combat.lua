@@ -2810,7 +2810,8 @@ function M.registerMobs(Atlas)
       end
       Atlas.ThreadManager:Add("mobs", v29)
       v16 = os.clock()
-      while not v32 and not ctx.cancelled and not ctx.cancelled2 and os.clock() - v16 < 5 do
+      local _preAggroCap = p3 and 1.8 or 5.0
+      while not v32 and not ctx.cancelled and not ctx.cancelled2 and os.clock() - v16 < _preAggroCap do
         Atlas.Services.RunService.Heartbeat:Wait()
       end
       if ctx.cancelled or p3 and ctx.cancelled2 then
@@ -3021,7 +3022,7 @@ function M.registerMobs(Atlas)
                           if not (0.25 < os.clock() - target) then
                             continue
                           end
-                        else
+                        elseif os.clock() - v9 < 1.0 then
                           continue
                         end
                       end

@@ -1582,6 +1582,9 @@ function M.initBuffs(Atlas)
                           _pc = 650
                         else
                           v5.MaxTorque = Vector3.new(0, 0, 0)
+                          if Atlas.Player and Atlas.Player.Humanoid then
+                            Atlas.Player.Humanoid.AutoRotate = true
+                          end
                           _pc = 650
                         end
                       else
@@ -1602,8 +1605,8 @@ function M.initBuffs(Atlas)
                           if Atlas.Player and Atlas.Player.HRP then
                             v5 = Instance.new("BodyGyro")
                             Atlas.State.FarmHighlight = v5
-                            v5.D = 200
-                            v5.P = 5000
+                            v5.D = 500
+                            v5.P = 3000
                             v5.Parent = Atlas.Player.HRP
                             if pos then
                               _pc = 682
@@ -2246,6 +2249,9 @@ function M.initBuffs(Atlas)
                         else
                           Atlas.State.FarmHighlight:Destroy()
                           Atlas.State.FarmHighlight = nil
+                          if Atlas.Player and Atlas.Player.Humanoid then
+                            Atlas.Player.Humanoid.AutoRotate = true
+                          end
                           _pc = 650
                         end
                       else
@@ -2451,7 +2457,7 @@ function M.initBuffs(Atlas)
                             if Atlas.Player and Atlas.Player.HRP then
                               local _hp = Atlas.Player.HRP.Position
                               local _dx, _dz = pos.X - _hp.X, pos.Z - _hp.Z
-                              if (_dx * _dx + _dz * _dz) > 0.0625 then
+                              if (_dx * _dx + _dz * _dz) > 6.25 then
                                 Atlas.Player.HRP.CFrame = CFrame.lookAt(_hp, Vector3.new(pos.X, _hp.Y, pos.Z))
                               end
                             end
@@ -2490,6 +2496,9 @@ function M.initBuffs(Atlas)
                         if _pc <= 654 then
                           Atlas.State.DigPaused = nil
                           Atlas.Movement.ShiftLockHelper(false)
+                          if Atlas.Player and Atlas.Player.Humanoid then
+                            Atlas.Player.Humanoid.AutoRotate = true
+                          end
                           _pc = 650
                         else
                           if pos then
@@ -2527,11 +2536,17 @@ function M.initBuffs(Atlas)
                           if v5 and v5.Parent and Atlas.Player and Atlas.Player.HRP then
                             local _hp = Atlas.Player.HRP.Position
                             local _dx, _dz = pos.X - _hp.X, pos.Z - _hp.Z
-                            if (_dx * _dx + _dz * _dz) > 0.0625 then
-                              v5.MaxTorque = Vector3.new(0, math.huge, 0)
+                            if (_dx * _dx + _dz * _dz) > 6.25 then
+                              if Atlas.Player.Humanoid then
+                                Atlas.Player.Humanoid.AutoRotate = false
+                              end
+                              v5.MaxTorque = Vector3.new(0, 400000, 0)
                               v5.CFrame = CFrame.lookAt(_hp, Vector3.new(pos.X, _hp.Y, pos.Z))
                             else
                               v5.MaxTorque = Vector3.new(0, 0, 0)
+                              if Atlas.Player.Humanoid then
+                                Atlas.Player.Humanoid.AutoRotate = true
+                              end
                             end
                           end
                           _pc = 650
@@ -2566,6 +2581,9 @@ function M.initBuffs(Atlas)
       Atlas.ThreadManager:Cancel("face")
       Atlas.Movement.ShiftLockHelper(false)
       Atlas.State.DigPaused = nil
+      if Atlas.Player and Atlas.Player.Humanoid then
+        Atlas.Player.Humanoid.AutoRotate = true
+      end
       if Atlas.State.FarmHighlight then
         Atlas.State.FarmHighlight:Destroy()
         Atlas.State.FarmHighlight = nil

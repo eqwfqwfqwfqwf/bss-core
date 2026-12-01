@@ -2322,7 +2322,7 @@ return function(Atlas)
             if Atlas.TaskManager.context.avoid then
               Atlas.State.Trackers.cloud[Q] = { Plane = E, Field = U }
             else
-              if Atlas.TaskManager.priority.clouds < Atlas.TaskManager.task2.priority then
+              if U == Atlas.State.CurrentField and Atlas.TaskManager.priority.clouds < Atlas.TaskManager.task2.priority then
                 Atlas.TaskManager.context.cancelled2 = true
               end
               Atlas.State.Trackers.cloud[Q] = { Plane = E, Field = U }
@@ -2899,7 +2899,7 @@ return function(Atlas)
             v2 = Atlas.State.Trackers.precise[p1.ID]
             if v2 then
               v2.Touched = true
-              if Atlas.TaskManager.task2 and Atlas.TaskManager.priority.precise < Atlas.TaskManager.task2.priority then
+              if v2.Field == Atlas.State.CurrentField and Atlas.TaskManager.task2 and Atlas.TaskManager.priority.precise < Atlas.TaskManager.task2.priority then
                 Atlas.TaskManager.context.cancelled2 = true
                 return
               end
@@ -2915,7 +2915,7 @@ return function(Atlas)
             Atlas.State.Trackers.precise[v2] = v6
             Atlas.State.Trackers.precisegroup[v2] = p1.FEID
             Atlas.TaskManager.tasks.precise = true
-            if Atlas.TaskManager.task2 and Atlas.TaskManager.priority.preciseavoid < Atlas.TaskManager.task2.priority then
+            if v5 == Atlas.State.CurrentField and Atlas.TaskManager.task2 and Atlas.TaskManager.priority.preciseavoid < Atlas.TaskManager.task2.priority then
               Atlas.TaskManager.context.cancelled2 = true
             end
             return
@@ -2942,7 +2942,7 @@ return function(Atlas)
       if (_c1_1.petals or _c1_1.blooms or _c1_2.petals) and Atlas.State.FieldTokens[p1.ZoneName] then
         Atlas.State.Trackers.field[p1.ZoneName].petal[p1.GoalPos] = p2 + p1.Duration
         Atlas.TaskManager.tasks.petals = true
-        if Atlas.TaskManager.task2 and Atlas.TaskManager.priority.petals < Atlas.TaskManager.task2.priority then
+        if p1.ZoneName == Atlas.State.CurrentField and Atlas.TaskManager.task2 and Atlas.TaskManager.priority.petals < Atlas.TaskManager.task2.priority then
           Atlas.TaskManager.context.cancelled2 = true
           return
         end
@@ -3025,9 +3025,10 @@ return function(Atlas)
             end
           end
         end
-        Atlas.State.Trackers.bubble[p1.ID] = { Position = p1.Pos, Gold = p1.Gold }
+        local bField = p1.Pos and Atlas.Movement.RawHelper(p1.Pos)
+        Atlas.State.Trackers.bubble[p1.ID] = { Position = p1.Pos, Gold = p1.Gold, Field = bField }
         Atlas.TaskManager.tasks.bubbles = true
-        if Atlas.TaskManager.task2 and not Atlas.TaskManager.context.avoid then
+        if bField == Atlas.State.CurrentField and Atlas.TaskManager.task2 and not Atlas.TaskManager.context.avoid then
           if Atlas.TaskManager.priority.bubbles < Atlas.TaskManager.task2.priority then
             Atlas.TaskManager.context.cancelled2 = true
           end
@@ -3062,9 +3063,10 @@ return function(Atlas)
             v9.End = v1
             return
           else
-            Atlas.State.Trackers.flame[v7] = { Position = v7, End = v1, Dark = p1.D, Active = true }
+            local flField = v7 and Atlas.Movement.RawHelper(v7)
+            Atlas.State.Trackers.flame[v7] = { Position = v7, End = v1, Dark = p1.D, Active = true, Field = flField }
             Atlas.TaskManager.tasks.flames = true
-            if Atlas.TaskManager.task2 and not Atlas.TaskManager.context.avoid and Atlas.TaskManager.priority.flames < Atlas.TaskManager.task2.priority then
+            if flField == Atlas.State.CurrentField and Atlas.TaskManager.task2 and not Atlas.TaskManager.context.avoid and Atlas.TaskManager.priority.flames < Atlas.TaskManager.task2.priority then
               Atlas.TaskManager.context.cancelled2 = true
             end
             return
@@ -3211,7 +3213,7 @@ return function(Atlas)
               name = Atlas.Movement.RawHelper(plane.Position)
               if name then
                 Atlas.TaskManager.tasks.fuzzbombs = true
-                if Atlas.TaskManager.task2 and not (Atlas.TaskManager.context.avoid or not (Atlas.TaskManager.priority.fuzzbombs < Atlas.TaskManager.task2.priority)) then
+                if name == Atlas.State.CurrentField and Atlas.TaskManager.task2 and not (Atlas.TaskManager.context.avoid or not (Atlas.TaskManager.priority.fuzzbombs < Atlas.TaskManager.task2.priority)) then
                   Atlas.TaskManager.context.cancelled2 = true
                 end
                 Atlas.State.Trackers.fuzzbomb[part] = { Plane = plane, Field = name }
@@ -3227,7 +3229,8 @@ return function(Atlas)
         end
       else
         Atlas.State.Trackers.avoid[part.Position] = 8
-        if 1 < os.clock() - _u1_1[1][_u1_1[2]] and not (Atlas.TaskManager.status ~= "farm") then
+        local wdField = Atlas.Movement.RawHelper(part.Position)
+        if wdField == Atlas.State.CurrentField and 1 < os.clock() - _u1_1[1][_u1_1[2]] and not (Atlas.TaskManager.status ~= "farm") then
           _u1_1[1][_u1_1[2]] = os.clock()
           Atlas.TaskManager.context.cancelled2 = true
           return
@@ -3920,12 +3923,13 @@ return function(Atlas)
       if p1 and (v10.blooms or v11.nearblooms or v13.blooms or v12.blooms) then
         if not Atlas.ConnectionManager:Get("bloom_spawn_fb") and Atlas.Events.PoppablePlant_Spawn and Atlas.Events.PoppablePlant_Spawn.OnClientEvent then
           Atlas.ConnectionManager:Add("bloom_spawn_fb", Atlas.Events.PoppablePlant_Spawn.OnClientEvent:Connect(function(ev)
+            local blField = ev and ev.Pos and Atlas.Movement.RawHelper(ev.Pos)
             if v10.blooms or v11.nearblooms or v13.blooms then
-              Atlas.State.Trackers.bloom[ev.ID] = { Position = ev.Pos }
+              Atlas.State.Trackers.bloom[ev.ID] = { Position = ev.Pos, Field = blField }
             end
             if v10.blooms then
               Atlas.TaskManager.tasks.blooms = true
-              if Atlas.TaskManager.task2 and not Atlas.TaskManager.context.avoid and Atlas.TaskManager.priority.blooms < Atlas.TaskManager.task2.priority then
+              if blField == Atlas.State.CurrentField and Atlas.TaskManager.task2 and not Atlas.TaskManager.context.avoid and Atlas.TaskManager.priority.blooms < Atlas.TaskManager.task2.priority then
                 Atlas.TaskManager.context.cancelled2 = true
               end
             end
@@ -4028,12 +4032,13 @@ return function(Atlas)
       _cv4[3] = nil
       _cv3[3] = (function(_u2_1)
         return function(p1)
+          local blField = p1 and p1.Pos and Atlas.Movement.RawHelper(p1.Pos)
           if v10.blooms or (v11.nearblooms or v13.blooms) then
-            Atlas.State.Trackers.bloom[p1.ID] = { Position = p1.Pos }
+            Atlas.State.Trackers.bloom[p1.ID] = { Position = p1.Pos, Field = blField }
           end
           if v10.blooms then
             Atlas.TaskManager.tasks.blooms = true
-            if Atlas.TaskManager.task2 and not Atlas.TaskManager.context.avoid and Atlas.TaskManager.priority.blooms < Atlas.TaskManager.task2.priority then
+            if blField == Atlas.State.CurrentField and Atlas.TaskManager.task2 and not Atlas.TaskManager.context.avoid and Atlas.TaskManager.priority.blooms < Atlas.TaskManager.task2.priority then
               Atlas.TaskManager.context.cancelled2 = true
             end
           end
@@ -4091,11 +4096,12 @@ return function(Atlas)
         if not Atlas.ConnectionManager:Get("duped_create_fb") and Atlas.Events.DupedTokenCreate and Atlas.Events.DupedTokenCreate.OnClientEvent then
           Atlas.ConnectionManager:Add("duped_create_fb", Atlas.Events.DupedTokenCreate.OnClientEvent:Connect(function(ev)
             if v14.dupedtokens or v15.dupedtokens then
-              local tData = { Position = ev.Pos, Icon = ev.Icon, Start = os.clock() }
+              local dField = ev and ev.Pos and Atlas.Movement.RawHelper(ev.Pos)
+              local tData = { Position = ev.Pos, Icon = ev.Icon, Start = os.clock(), Field = dField }
               local bucket = Atlas.State.WorldObjects.dupedmap[ev.Icon] or "dupedtokens"
               Atlas.State.Trackers[bucket][ev.ID] = tData
               Atlas.TaskManager.tasks[bucket] = true
-              if Atlas.TaskManager.task2 and not Atlas.TaskManager.context.avoid and Atlas.TaskManager.priority[bucket] < Atlas.TaskManager.task2.priority then
+              if dField == Atlas.State.CurrentField and Atlas.TaskManager.task2 and not Atlas.TaskManager.context.avoid and Atlas.TaskManager.priority[bucket] < Atlas.TaskManager.task2.priority then
                 Atlas.TaskManager.context.cancelled2 = true
               end
             end
@@ -4219,14 +4225,15 @@ return function(Atlas)
         return function(p1)
           local v1, v2
           if v14.dupedtokens or v15.dupedtokens then
-            v1 = { Position = p1.Pos, Icon = p1.Icon, Start = os.clock() }
+            local dField = p1 and p1.Pos and Atlas.Movement.RawHelper(p1.Pos)
+            v1 = { Position = p1.Pos, Icon = p1.Icon, Start = os.clock(), Field = dField }
             v2 = Atlas.State.WorldObjects.dupedmap[p1.Icon]
             if not v2 then
               v2 = "dupedtokens"
             end
             Atlas.State.Trackers[v2][p1.ID] = v1
             Atlas.TaskManager.tasks[v2] = true
-            if Atlas.TaskManager.task2 and not Atlas.TaskManager.context.avoid and Atlas.TaskManager.priority[v2] < Atlas.TaskManager.task2.priority then
+            if dField == Atlas.State.CurrentField and Atlas.TaskManager.task2 and not Atlas.TaskManager.context.avoid and Atlas.TaskManager.priority[v2] < Atlas.TaskManager.task2.priority then
               Atlas.TaskManager.context.cancelled2 = true
             end
           end
@@ -4336,8 +4343,10 @@ return function(Atlas)
               U = v17.leaves
             end
             if U then
-              Atlas.State.Trackers.leaves[Q.Parent] = { AddedAt = os.clock() }
-              if Atlas.TaskManager.task2 then
+              local lfPar = Q.Parent
+              local lfField = lfPar and lfPar.Position and Atlas.Movement.RawHelper(lfPar.Position)
+              Atlas.State.Trackers.leaves[lfPar] = { AddedAt = os.clock(), Field = lfField }
+              if lfField == Atlas.State.CurrentField and Atlas.TaskManager.task2 then
                 if not (Atlas.TaskManager.context.avoid) then
                   if Atlas.TaskManager.priority.leaves < Atlas.TaskManager.task2.priority then
                     Atlas.TaskManager.context.cancelled2 = true

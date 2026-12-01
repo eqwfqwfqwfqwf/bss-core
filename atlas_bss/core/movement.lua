@@ -1120,16 +1120,39 @@ return function(Atlas)
   _R[10].FilterDescendantsInstances = { workspace.Map, v11, workspace.Gates }
   _R[10].FilterType = Enum.RaycastFilterType.Include
   local _recentReached = setmetatable({}, { __mode = "k" })
-  Atlas.Movement.MarkRecentlyReached = function(tbl, key, ttl)
+  local _recentHits = setmetatable({}, { __mode = "k" })
+  Atlas.Movement.MarkRecentlyReached = function(tbl, key, ttl, isSoft)
     if type(tbl) ~= "table" or key == nil then
       return
     end
+    local now = os.clock()
     local bucket = _recentReached[tbl]
     if not bucket then
       bucket = {}
       _recentReached[tbl] = bucket
     end
-    bucket[key] = os.clock() + (ttl or 0.6)
+    local effTtl = ttl or 0.6
+    if isSoft then
+      local hb = _recentHits[tbl]
+      if not hb then
+        hb = {}
+        _recentHits[tbl] = hb
+      end
+      local rec = hb[key]
+      local count = 1
+      if rec and (now - rec.ts) <= 15 then
+        count = (rec.count or 0) + 1
+      end
+      hb[key] = { count = count, ts = now }
+      if count == 1 then
+        effTtl = ttl or 0.6
+      elseif count == 2 then
+        effTtl = math.max(ttl or 0.6, 2.5)
+      else
+        effTtl = math.max(ttl or 0.6, 8.0)
+      end
+    end
+    bucket[key] = now + effTtl
   end
   Atlas.Movement.IsRecentlyReached = function(tbl, key)
     if type(tbl) ~= "table" or key == nil then
@@ -3023,9 +3046,25 @@ return function(Atlas)
     local _mifStart = os.clock()
     local _mifMaxDur = p10 and 15 or 12
     local _cloudWaitStart = nil
+    local _prevDx, _prevDz, _prevDistSq = nil, nil, math.huge
+    local _bestDistSq = math.huge
+    local _lastProgAt = _mifStart
+    local _flipCount = 0
+    local _flipWindowStart = _mifStart
     if not (Atlas.Player and Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
       return true
     end
+    local _ws = (Atlas.Player.Humanoid and Atlas.Player.Humanoid.WalkSpeed) or 30
+    local _baseR = p4 or 4
+    local _effR = _baseR
+    if p5 ~= nil or _baseR >= 3 then
+      if p5 ~= nil and _baseR < 3 then
+        _effR = math.max(3.2, math.min(4.0, _ws * 0.06))
+      else
+        _effR = math.max(_baseR, math.min(_baseR + 1.5, _ws * 0.055))
+      end
+    end
+    local _overshootRadiusSq = (_effR + 4.5) * (_effR + 4.5)
     local v1, i, item, v5, v8, v9, now, pos, v14, v15, v17, v18
     local _forStack = {}
     local _pc = 83
@@ -3050,6 +3089,9 @@ return function(Atlas)
                     Atlas.Movement.JumpHelper()
                   end
                   if 0.7 < v17 and _mifStuckFrames >= 4 then
+                    if p5 and p6 ~= nil then
+                      Atlas.Movement.MarkRecentlyReached(p5, p6, 5.0)
+                    end
                     Atlas.Movement.RecordStuckAbort(ctx, p3 and Atlas.Player and Atlas.Player.HRP and (p3 - Atlas.Player.HRP.Position) or nil)
                     _pc = 11
                   else
@@ -3138,6 +3180,9 @@ return function(Atlas)
                 end
               else
                 if not Atlas.Player.IsAlive() or (os.clock() - _mifStart) > _mifMaxDur then
+                  if (os.clock() - _mifStart) > _mifMaxDur and p5 and p6 ~= nil then
+                    Atlas.Movement.MarkRecentlyReached(p5, p6, 5.0)
+                  end
                   _pc = 29
                 elseif p5 and not p5[p6] then
                   _pc = 29
@@ -3216,7 +3261,7 @@ return function(Atlas)
               else
                 now = os.clock()
                 pos = Atlas.Player.HRP.Position
-                v14 = p4 * p4
+                v14 = _effR * _effR
                 v15 = nil
                 v17 = 0
                 if ctx then
@@ -3243,10 +3288,13 @@ return function(Atlas)
                   if not _cloudWaitStart then
                     _cloudWaitStart = os.clock()
                   end
-                  if (os.clock() - _cloudWaitStart) > 3 then
+                  if (os.clock() - _cloudWaitStart) > 0.75 then
+                    if p5 and p6 ~= nil then
+                      Atlas.Movement.MarkRecentlyReached(p5, p6, 5.0)
+                    end
                     p10 = nil
                     _pc = 52
-                  elseif v15 and v18 > 9 then
+                  elseif v18 > 9 then
                     _pc = 69
                   else
                     _pc = 13
@@ -3256,7 +3304,7 @@ return function(Atlas)
             else
               if _pc <= 101 then
                 if p7 == "soft" then
-                  Atlas.Movement.MarkRecentlyReached(p5, p6, 0.6)
+                  Atlas.Movement.MarkRecentlyReached(p5, p6, 0.6, true)
                 else
                   p5[p6] = nil
                 end
@@ -3293,10 +3341,48 @@ return function(Atlas)
               if _pc <= 124 then
                 v9 = v1 - Atlas.Player.HRP.Position.Z
                 v18 = v8 * v8 + v9 * v9
-                if v18 < v14 then
+                local _overshot = (v15 == true and _prevDx ~= nil and _prevDistSq <= _overshootRadiusSq and v18 < _overshootRadiusSq and (_prevDx * v8 + _prevDz * v9) < 0)
+                if v18 < v14 or _overshot then
                   _pc = 65
                 else
-                  _pc = 69
+                  local _nowMif = os.clock()
+                  if v15 == true and _prevDx ~= nil then
+                    local _pMagSq = _prevDx * _prevDx + _prevDz * _prevDz
+                    if _pMagSq > 0.01 and v18 > 0.01 then
+                      local _dot = (_prevDx * v8 + _prevDz * v9) / math.sqrt(_pMagSq * v18)
+                      if _dot < -0.35 then
+                        if (_nowMif - _flipWindowStart) > 1.2 then
+                          _flipCount = 1
+                          _flipWindowStart = _nowMif
+                        else
+                          _flipCount = _flipCount + 1
+                        end
+                        if _flipCount >= 3 then
+                          if p5 and p6 ~= nil then
+                            Atlas.Movement.MarkRecentlyReached(p5, p6, 3.0)
+                          end
+                          if v18 < (_effR + 6) * (_effR + 6) then
+                            _pc = 65
+                          else
+                            return true
+                          end
+                        end
+                      end
+                    end
+                  end
+                  if _pc ~= 65 then
+                    if _bestDistSq == math.huge or (v18 < _bestDistSq and (math.sqrt(_bestDistSq) - math.sqrt(v18)) >= 1.0) then
+                      _bestDistSq = v18
+                      _lastProgAt = _nowMif
+                    elseif not p10 and v15 == true and (_nowMif - _lastProgAt) > 1.8 then
+                      if p5 and p6 ~= nil then
+                        Atlas.Movement.MarkRecentlyReached(p5, p6, 5.0)
+                      end
+                      return true
+                    end
+                    _prevDx, _prevDz, _prevDistSq = v8, v9, v18
+                    _pc = 69
+                  end
                 end
               else
                 v1 = p3.Position.X
@@ -3317,6 +3403,9 @@ return function(Atlas)
                 end
               else
                 if not Atlas.Player.IsAlive() or (os.clock() - _mifStart) > _mifMaxDur or ctx.cancelled then
+                  if (os.clock() - _mifStart) > _mifMaxDur and p5 and p6 ~= nil then
+                    Atlas.Movement.MarkRecentlyReached(p5, p6, 5.0)
+                  end
                   _pc = 68
                 else
                   _pc = 81
