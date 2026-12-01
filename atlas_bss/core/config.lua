@@ -50,6 +50,7 @@ return function(Atlas)
       background = false,
       scale = false,
       color = false,
+      menukey = "RightControl",
     },
   }
   v7 = {

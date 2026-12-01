@@ -50,6 +50,7 @@ return function(Atlas)
     beequipFailCounts = {},
     beequipCooldowns = {},
     pendingBeequipVerify = nil,
+    lastAction = nil,
   }
 
   local cachedStatus = {
@@ -639,31 +640,53 @@ return function(Atlas)
                 local costs = rawCosts[1] and rawCosts or { rawCosts }
                 local reqLines = {}
                 local missingMats = {}
+                local missingSummary = {}
                 local honeyCost = 0
                 local canAfford = true
                 local matsReady = true
+                local totalParts = 0
+                local doneRatioSum = 0
 
                 for _, cost in ipairs(costs) do
                   if type(cost) == "table" then
                     if cost.Category == "Honey" then
                       honeyCost = tonumber(cost.Amount) or 0
-                      if tel.honey < honeyCost then
-                        table.insert(reqLines, "<font color=\"#ff6040\">" .. Atlas.Utils.FormatNumber(honeyCost) .. " Honey</font>")
+                      local haveH = math.max(0, math.floor(tel.honey or 0))
+                      local frac = (honeyCost > 0) and math.min(1, haveH / honeyCost) or 1
+                      totalParts = totalParts + 1
+                      doneRatioSum = doneRatioSum + frac
+                      if haveH < honeyCost then
+                        table.insert(reqLines, "<font color=\"#ff6b52\">✗ " .. Atlas.Utils.FormatNumber(haveH) .. " / " .. Atlas.Utils.FormatNumber(honeyCost) .. " Honey</font>")
+                        table.insert(missingSummary, Atlas.Utils.FormatNumber(honeyCost - haveH) .. " Honey")
                         canAfford = false
                       else
-                        table.insert(reqLines, "<font color=\"#5aff5a\">" .. Atlas.Utils.FormatNumber(honeyCost) .. " Honey</font>")
+                        table.insert(reqLines, "<font color=\"#5aff78\">✓ " .. Atlas.Utils.FormatNumber(math.min(haveH, honeyCost)) .. " / " .. Atlas.Utils.FormatNumber(honeyCost) .. " Honey</font>")
                       end
                     else
                       local display = h.getEggDisplayName(cost.Type, cost.Category)
                       local amt = tonumber(cost.Amount) or 1
                       local okHas, hasIt = pcall(Atlas.ClientStatCache, Atlas.Modules.ItemPackages.PlayerHas, cost, stats)
+                      local haveAmt = 0
+                      if cost.Type == "Ticket" or cost.Category == "Tickets" then
+                        haveAmt = tel.tickets or 0
+                      elseif type(stats.Eggs) == "table" and cost.Type and stats.Eggs[cost.Type] ~= nil then
+                        haveAmt = tonumber(stats.Eggs[cost.Type]) or 0
+                      elseif okHas and hasIt then
+                        haveAmt = amt
+                      end
+                      local frac = (amt > 0) and math.min(1, ((okHas and hasIt) and amt or haveAmt) / amt) or 1
+                      totalParts = totalParts + 1
+                      doneRatioSum = doneRatioSum + frac
+                      local isCraftable = (cfg.craft_gear_mats and cost.Type and Atlas.Modules.BlenderRecipes and Atlas.Modules.BlenderRecipes[cost.Type] ~= nil) == true
                       if okHas and hasIt then
-                        table.insert(reqLines, "<font color=\"#5aff5a\">" .. amt .. "x " .. display .. "</font>")
+                        table.insert(reqLines, "<font color=\"#5aff78\">✓ " .. math.max(haveAmt, amt) .. " / " .. amt .. " " .. display .. "</font>")
                       else
-                        table.insert(reqLines, "<font color=\"#ff6040\">" .. amt .. "x " .. display .. "</font>")
+                        local craftTag = isCraftable and " <font color=\"#f5c242\">[Craft]</font>" or ""
+                        table.insert(reqLines, "<font color=\"#ff6b52\">✗ " .. haveAmt .. " / " .. amt .. " " .. display .. craftTag .. "</font>")
+                        table.insert(missingSummary, math.max(1, amt - haveAmt) .. "x " .. display)
                         canAfford = false
                         matsReady = false
-                        if cfg.craft_gear_mats and cost.Type and Atlas.Modules.BlenderRecipes and Atlas.Modules.BlenderRecipes[cost.Type] then
+                        if isCraftable then
                           local matReq = { Cost = cost, Item = itemName }
                           table.insert(missingMats, matReq)
                           if not seenMissingMat[cost.Type] then
@@ -676,6 +699,7 @@ return function(Atlas)
                   end
                 end
 
+                local goalPct = (totalParts > 0) and math.floor((doneRatioSum / totalParts) * 100 + 0.5) or (canAfford and 100 or 0)
                 local entry = {
                   itemName = itemName,
                   shopName = shopName,
@@ -684,7 +708,9 @@ return function(Atlas)
                   honeyCost = honeyCost,
                   canAfford = canAfford,
                   matsReady = matsReady,
-                  reqText = "Requirements:\n" .. table.concat(reqLines, "\n"),
+                  goalPct = goalPct,
+                  missingSummary = missingSummary,
+                  reqText = table.concat(reqLines, "\n"),
                   missingMats = missingMats,
                 }
                 if not primaryTarget then
@@ -1987,6 +2013,16 @@ return function(Atlas)
         end
       end
       logMsg("AutoProg", "Enabled (color=" .. tostring(cfg.hive_color) .. " bees=" .. tel.beeCount .. "/" .. tostring(cfg.target_bees) .. " stage=" .. st.stageName .. ")")
+      if Atlas.ThreadManager and Atlas.ThreadManager.Add then
+        Atlas.ThreadManager:Add("autoprog_ui", function()
+          while Atlas.Config and Atlas.Config.autoprog and Atlas.Config.autoprog.enabled do
+            task.wait(1.5)
+            if Atlas.UI and Atlas.UI.MainFrame and Atlas.UI.MainFrame.Visible then
+              pcall(refreshUI)
+            end
+          end
+        end)
+      end
     end)
     Atlas.State.AutoProgApplying = nil
     if not ok then
@@ -2048,6 +2084,13 @@ return function(Atlas)
       session.ticketLastFreeHoney = nil
       session.completedClaimBears = {}
       session.appliedClaimBears = {}
+      session.lastAction = nil
+      if Atlas.State then
+        Atlas.State.LastAutoProgAction = nil
+      end
+      if Atlas.ThreadManager and Atlas.ThreadManager.Cancel then
+        Atlas.ThreadManager:Cancel("autoprog_ui")
+      end
       if Atlas.ConfigApply and Atlas.UI and Atlas.UI.Elements then
         Atlas.ConfigApply(Atlas.UI.Elements, restoreRun, true)
       end
@@ -2988,6 +3031,155 @@ return function(Atlas)
       return nil
     end
 
+    local function findVisibleActivateButton(allowPatterns)
+      local lp = Atlas.Player and Atlas.Player.LocalPlayer
+      local pg = lp and lp:FindFirstChild("PlayerGui")
+      local sg = pg and pg:FindFirstChild("ScreenGui")
+      if not sg then return nil, nil end
+      local candidates = {}
+      local direct = sg:FindFirstChild("ActivateButton")
+      if direct then table.insert(candidates, direct) end
+      local box = sg:FindFirstChild("ActivateButtonBox")
+      if box then
+        local inner = box:FindFirstChild("ActivateButton")
+        if inner then table.insert(candidates, inner) end
+      end
+      for _, btn in ipairs(candidates) do
+        local isVis = (btn.Visible == true)
+        if isVis and btn.Parent and btn.Parent ~= sg and btn.Parent.Visible == false then
+          isVis = false
+        end
+        if isVis then
+          local txt = ""
+          pcall(function()
+            local tb = btn:FindFirstChild("TextBox") or btn:FindFirstChildOfClass("TextLabel")
+            if tb and type(tb.Text) == "string" and #tb.Text > 0 then
+              txt = tb.Text
+            elseif type(btn.Text) == "string" then
+              txt = btn.Text
+            end
+          end)
+          local low = string.lower(txt)
+          if not string.find(low, "cancel", 1, true) and not string.find(low, "stop", 1, true) then
+            for _, pat in ipairs(allowPatterns) do
+              if string.find(low, pat, 1, true) then
+                return btn, txt
+              end
+            end
+          end
+        end
+      end
+      return nil, nil
+    end
+
+    local function nearestNavNodeDist(pos)
+      local navPos = Atlas.Data and Atlas.Data.NavPositions
+      if not (pos and type(navPos) == "table") then return 0 end
+      local best = math.huge
+      for _, p in pairs(navPos) do
+        local d = (p - pos).Magnitude
+        if d < best then best = d end
+      end
+      return best
+    end
+
+    local function safeReturnToGround(toyName)
+      if Atlas.Config.vars.movement ~= "Tween" then return end
+      local hrp = Atlas.Player and Atlas.Player.HRP
+      local curPos = hrp and hrp.Position
+      local needReturn = (toyName == "Moon Amulet Generator")
+        or (curPos and curPos.Y > 65)
+        or (curPos and nearestNavNodeDist(curPos) > 25)
+      if not needReturn then return end
+      local groundPos = nil
+      pcall(function()
+        if Atlas.Player.Hive and Atlas.Player.Hive.SpawnPos and Atlas.Player.Hive.SpawnPos.Value then
+          groundPos = Atlas.Player.Hive.SpawnPos.Value.Position
+        end
+      end)
+      if not groundPos then
+        pcall(function()
+          if Atlas.Player.LocalPlayer and Atlas.Player.LocalPlayer.SpawnPos and Atlas.Player.LocalPlayer.SpawnPos.Value then
+            groundPos = Atlas.Player.LocalPlayer.SpawnPos.Value.Position
+          end
+        end)
+      end
+      groundPos = groundPos or (Atlas.State and Atlas.State.CurrentFieldPos) or Vector3.new(-115, 5, 332)
+      local retCtx = { cancelled = false }
+      pcall(Atlas.Movement.WalkTo, retCtx, groundPos + Vector3.new(0, 3, 0), "GroundReturn")
+      if Atlas.Movement and Atlas.Movement.SafeMove then
+        pcall(Atlas.Movement.SafeMove, 0, 0)
+      end
+    end
+
+    local function activateAmuletGenerator(c, toy, genName)
+      local platTop = toy.Platform.Position + Vector3.new(0, 3, 0)
+      if not Atlas.Movement.WalkTo(c, platTop, genName) then
+        return false, nil
+      end
+      if Atlas.Movement and Atlas.Movement.SafeMove then
+        pcall(Atlas.Movement.SafeMove, 0, 0)
+      end
+      task.wait(0.3)
+      local hrp = Atlas.Player and Atlas.Player.HRP
+      local dist = (hrp and hrp.Position) and (hrp.Position - toy.Platform.Position).Magnitude or 0
+      if dist > 12 and dist < 40 and not c.cancelled then
+        Atlas.Movement.WalkTo(c, platTop, genName)
+        if Atlas.Movement and Atlas.Movement.SafeMove then
+          pcall(Atlas.Movement.SafeMove, 0, 0)
+        end
+        task.wait(0.25)
+        hrp = Atlas.Player and Atlas.Player.HRP
+        dist = (hrp and hrp.Position) and (hrp.Position - toy.Platform.Position).Magnitude or 0
+      end
+
+      local preOfferTime = (Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.lastOfferedReward and Atlas.State.Trackers.lastOfferedReward.time) or 0
+      local function waitForOffer(maxSec)
+        local t0 = os.clock()
+        while not c.cancelled and (os.clock() - t0) < maxSec do
+          local offNow = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.lastOfferedReward
+          if (rewardsPopUp and rewardsPopUp.Visible) or (type(offNow) == "table" and (offNow.time or 0) > preOfferTime) then
+            return true
+          end
+          Atlas.Services.RunService.Heartbeat:Wait()
+        end
+        local offNow = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.lastOfferedReward
+        return (rewardsPopUp and rewardsPopUp.Visible) or (type(offNow) == "table" and (offNow.time or 0) > preOfferTime)
+      end
+
+      -- 1. Primary: official BSS Activatables.Toys.ButtonEffect
+      pcall(Atlas.ClientStatCache, Atlas.Modules.Toys, Atlas.Player.LocalPlayer, toy)
+      local offered = waitForOffer(1.2)
+
+      -- 2. Fallback A: live visible ActivateButton click (PC + Mobile)
+      if not offered and not c.cancelled then
+        local actBtn, actTxt = findVisibleActivateButton({ "amulet", "generate", "moon", "star" })
+        if actBtn and Atlas.Runtime and Atlas.Runtime.clickButton then
+          logMsg("AutoProg", genName .. " fallback: clicking ActivateButton (" .. tostring(actTxt) .. ")")
+          pcall(Atlas.Runtime.clickButton, actBtn, nil, 0.25)
+          offered = waitForOffer(1.2)
+        end
+      end
+
+      -- 3. Fallback B: ReplicatedStorage.Events.ToyEvent remote
+      if not offered and not c.cancelled then
+        local toyEv = Atlas.Events and (Atlas.Events:FindFirstChild("ToyEvent") or Atlas.Events.ToyEvent)
+        if toyEv and type(toyEv.FireServer) == "function" then
+          logMsg("AutoProg", genName .. " fallback: firing ToyEvent(" .. tostring(toy.Name) .. ")")
+          pcall(toyEv.FireServer, toyEv, toy.Name)
+          offered = waitForOffer(2.0)
+        end
+      end
+
+      local offRes = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.lastOfferedReward
+      local freshReward = (type(offRes) == "table" and (offRes.time or 0) > preOfferTime) and offRes.data or nil
+      local gotOffer = offered or (rewardsPopUp and rewardsPopUp.Visible) or (freshReward ~= nil)
+      if not gotOffer then
+        logMsg("AutoProg", string.format("%s activation did not open popup (dist=%.1f)", tostring(genName), dist))
+      end
+      return gotOffer, freshReward
+    end
+
     -- 1. Star Amulet / SSA (Check discoveredGiftedCount OR authoritative live ToyButtonText!)
     if os.clock() >= (session.starNextWake or 0) then
       local toysFolder = workspace:FindFirstChild("Toys") or workspace.Toys
@@ -3043,25 +3235,15 @@ return function(Atlas)
                 Atlas.UI.Console.status(nil, "AutoProg: Rolling", amuletTypeName)
                 local rolledOk = false
                 AutoProg.WithTempTween(ctx, needTween, function(c)
-                  if Atlas.Movement.WalkTo(c, toy.Platform.Position, genName) then
-                    local preOfferTime = (Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.lastOfferedReward and Atlas.State.Trackers.lastOfferedReward.time) or 0
-                    Atlas.ClientStatCache(Atlas.Modules.Toys, Atlas.Player.LocalPlayer, toy)
-                    local t0 = os.clock()
-                    while not c.cancelled and (os.clock() - t0) < 4 do
-                      local offNow = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.lastOfferedReward
-                      if (rewardsPopUp and rewardsPopUp.Visible) or (type(offNow) == "table" and (offNow.time or 0) > preOfferTime) then
-                        break
-                      end
-                      Atlas.Services.RunService.Heartbeat:Wait()
-                    end
-                    local offRes = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.lastOfferedReward
-                    local freshReward = (type(offRes) == "table" and (offRes.time or 0) > preOfferTime) and offRes.data or nil
+                  local gotOffer, freshReward = activateAmuletGenerator(c, toy, genName)
+                  if gotOffer then
                     resolvePopup(filter, "Star Amulet", amuletTypeName, isStrictTierUpgrade, fallbackPassive, freshReward, tel.moonCapacity)
                     pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
                     rolledOk = true
                   end
+                  safeReturnToGround(genName)
                 end)
-                session.starNextWake = os.clock() + 30
+                session.starNextWake = os.clock() + (rolledOk and 30 or 60)
                 if rolledOk then
                   logMsg("AutoProg", "Rolled " .. amuletTypeName)
                   return "restart"
@@ -3093,25 +3275,15 @@ return function(Atlas)
               Atlas.UI.Console.status(nil, "AutoProg: Rolling Moon Amulet")
               local rolledOk = false
               AutoProg.WithTempTween(ctx, true, function(c)
-                if Atlas.Movement.WalkTo(c, toy.Platform.Position, "Moon Amulet Generator") then
-                  local preOfferTime = (Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.lastOfferedReward and Atlas.State.Trackers.lastOfferedReward.time) or 0
-                  Atlas.ClientStatCache(Atlas.Modules.Toys, Atlas.Player.LocalPlayer, toy)
-                  local t0 = os.clock()
-                  while not c.cancelled and (os.clock() - t0) < 4 do
-                    local offNow = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.lastOfferedReward
-                    if (rewardsPopUp and rewardsPopUp.Visible) or (type(offNow) == "table" and (offNow.time or 0) > preOfferTime) then
-                      break
-                    end
-                    Atlas.Services.RunService.Heartbeat:Wait()
-                  end
-                  local offRes = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.lastOfferedReward
-                  local freshReward = (type(offRes) == "table" and (offRes.time or 0) > preOfferTime) and offRes.data or nil
+                local gotOffer, freshReward = activateAmuletGenerator(c, toy, "Moon Amulet Generator")
+                if gotOffer then
                   resolvePopup(filter, "Moon Amulet", "Moon Amulet", isFirstMoon, nil, freshReward, tel.moonCapacity)
                   pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
                   rolledOk = true
                 end
+                safeReturnToGround("Moon Amulet Generator")
               end)
-              session.moonNextWake = os.clock() + 180
+              session.moonNextWake = os.clock() + (rolledOk and 180 or 60)
               if rolledOk then
                 logMsg("AutoProg", "Rolled Moon Amulet")
                 return "restart"
@@ -3566,6 +3738,7 @@ return function(Atlas)
         end
         session.blenderClaimCooldown = os.clock() + 30
         if okClaim then
+          logMsg("AutoProg", "Claimed Blender (" .. tostring(bs.Recipe) .. " x" .. tostring(bs.Count) .. ")")
           task.wait(0.25)
           Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Update)
           return "restart"
@@ -4447,6 +4620,97 @@ return function(Atlas)
 
   -- === Live UI Dashboard Updater ===
 
+  local function fmtNum(n)
+    if Atlas.Utils and Atlas.Utils.FormatNumber then
+      return Atlas.Utils.FormatNumber(math.max(0, math.floor(tonumber(n) or 0)))
+    end
+    return tostring(math.max(0, math.floor(tonumber(n) or 0)))
+  end
+
+  local function buildLivePurpose(tel, st, cfg, desired, reservedHoney, slotCostNum, eventGoal)
+    local isOn = (cfg.enabled == true)
+    local lastAct = session.lastAction or (Atlas.State and Atlas.State.LastAutoProgAction) or "—"
+    if not isOn then
+      return {
+        now = "Idle (Auto Progression OFF)",
+        why = "Enable Auto Progression to automate 0→50",
+        last = lastAct,
+      }
+    end
+    if Atlas.State and Atlas.State.IsRunning ~= true then
+      return {
+        now = "Paused (Stop Everything ON)",
+        why = "Uncheck Stop Everything on Home tab to resume",
+        last = lastAct,
+      }
+    end
+
+    local nowTxt = Atlas.State and Atlas.State.LastStatusText
+    if type(nowTxt) ~= "string" or nowTxt == "" or nowTxt == "Started" then
+      local t1 = Atlas.TaskManager and Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name
+      if t1 == "convert" then
+        nowTxt = "Converting honey at Hive"
+      elseif t1 == "sprouts" then
+        nowTxt = "Farming Sprout"
+      elseif t1 == "mobs" then
+        nowTxt = "Clearing Mobs"
+      elseif t1 == "autoquest" then
+        nowTxt = "Working on Bear Quest"
+      elseif t1 == "progression" then
+        nowTxt = "Running Progression Step"
+      elseif desired and desired.autofarm and desired.autofarm.field1 then
+        nowTxt = "Farming " .. tostring(desired.autofarm.field1)
+      else
+        nowTxt = "Active"
+      end
+    end
+
+    local whyTxt = "Advancing progression"
+    if st and tel then
+      local ng = st.nextGear
+      local questsPaused = desired and desired.autoquest and (desired.autoquest.enabled ~= true)
+      if st.goalReached then
+        whyTxt = "Goal reached (" .. tostring(cfg.after_goal or "Farm") .. " mode)"
+      elseif st.gearSprint and ng then
+        if ng.canAfford then
+          whyTxt = "Gear Sprint — ready to buy " .. ng.itemName
+        elseif ng.matsReady and (ng.honeyCost or 0) > 0 then
+          whyTxt = "Gear Sprint — saving " .. fmtNum(ng.honeyCost) .. " Honey for " .. ng.itemName .. (questsPaused and " (quests paused)" or "")
+        else
+          local miss = (type(ng.missingSummary) == "table" and #ng.missingSummary > 0) and table.concat(ng.missingSummary, ", ") or "materials"
+          whyTxt = "Gear Sprint — need " .. miss .. " for " .. ng.itemName .. (questsPaused and " (quests paused)" or "")
+        end
+      elseif ng and ng.matsReady and not ng.canAfford and (ng.honeyCost or 0) > 0 then
+        whyTxt = "Saving " .. fmtNum(ng.honeyCost) .. " Honey for " .. ng.itemName
+      elseif st.stage == 6 and not tel.hasTargetSsaPassive then
+        if tel.discoveredGiftedCount < 40 then
+          whyTxt = string.format("Discovering Gifted Bees (%d/40) for SSA", tel.discoveredGiftedCount)
+        else
+          local pass = (tel.color == "Red") and "Scorching Star" or "Pop Star"
+          whyTxt = "Saving 10B Honey to roll " .. pass .. " SSA"
+        end
+      elseif slotCostNum and tel.beeCount < (st.stageBeeCap or 50) then
+        whyTxt = string.format("Growing hive to %d bees (next slot: %s Honey)", st.stageBeeCap or 50, fmtNum(slotCostNum))
+      elseif ng then
+        local miss = (type(ng.missingSummary) == "table" and #ng.missingSummary > 0) and table.concat(ng.missingSummary, ", ") or ng.itemName
+        whyTxt = "Working toward " .. ng.itemName .. " (" .. miss .. ")"
+      elseif desired and desired.autoquest and desired.autoquest.enabled then
+        whyTxt = "Completing Stage " .. tostring(st.stage) .. " quests & farming " .. tostring(desired.autofarm.field1)
+      elseif desired and desired.autofarm and desired.autofarm.field1 then
+        whyTxt = "Farming " .. tostring(desired.autofarm.field1) .. " for Stage " .. tostring(st.stage)
+      end
+      if reservedHoney and reservedHoney > 0 and not string.find(whyTxt, "Reserved", 1, true) and not string.find(whyTxt, "saving", 1, true) and not string.find(whyTxt, "Saving", 1, true) then
+        whyTxt = whyTxt .. " • Reserved: " .. fmtNum(reservedHoney)
+      end
+    end
+
+    return {
+      now = nowTxt,
+      why = whyTxt,
+      last = lastAct,
+    }
+  end
+
   refreshUI = function(customTel, customSt, customSlotText, customDesired, customStats)
     local cfg = getCfg()
     local tel = customTel
@@ -4466,65 +4730,173 @@ return function(Atlas)
     end
 
     local isOn = (cfg.enabled == true)
-    cachedStatus.statusText = isOn and "Status: Active (Manual config backed up)" or "Status: Idle"
+    cachedStatus.statusText = isOn and "Active • Manual config backed up" or "Idle • Manual controls active"
+
+    local stageRatio = 0
+    local badgeTxt = isOn and "ACTIVE" or "IDLE"
+    local badgeBg = isOn and Color3.fromRGB(30, 118, 72) or Color3.fromRGB(52, 58, 72)
+    local badgeFg = isOn and Color3.fromRGB(218, 255, 232) or Color3.fromRGB(205, 214, 230)
+
+    local goalIconId = "rbxassetid://10734977012"
+    local goalIconTint = Color3.fromRGB(255, 168, 76)
+    local goalBadgeTxt = "0%"
+    local goalBadgeBg = Color3.fromRGB(42, 74, 126)
+    local goalBadgeFg = Color3.fromRGB(224, 238, 255)
+    local goalFillRatio = 0
+    local goalBarLbl = "Honey: 0 / 0"
+
+    local slotFillRatio = 0
+    local slotCostNum = nil
+    local ticketGoalTxt = "Tickets: —"
+    local fieldName = nil
+    local desired = customDesired
+
     if tel and st then
-      local sprintTag = st.gearSprint and " [GEAR SPRINT]" or (st.goalReached and " [COMPLETE]" or "")
-      cachedStatus.stageText = "Stage: " .. st.stageName .. sprintTag
-      cachedStatus.hiveText = string.format("Hive: %d/%d Bees | Avg Lv %.1f | Gifted %d/40", tel.beeCount, tonumber(cfg.target_bees) or 50, tel.avgBeeLevel, tel.discoveredGiftedCount)
-      if customSlotText then
-        cachedStatus.slotText = customSlotText
-      elseif tel.beeCount >= st.stageBeeCap then
-        cachedStatus.slotText = (tel.beeCount >= (cfg.target_bees or 50)) and ("Next hive slot: Done (" .. tel.beeCount .. "/" .. tostring(cfg.target_bees) .. ")") or ("Next hive slot: Held until Stage 7 (" .. tel.beeCount .. "/" .. tostring(cfg.target_bees) .. ")")
-      else
-        local slotCostText = nil
-        if type(stats) == "table" and Atlas.Modules and Atlas.Modules.ItemPackages and Atlas.Modules.ItemPackages.GetCost then
-          local pkg = nil
-          if tel.beeCount < tel.unlockedSlots then
-            pkg = { Category = "Eggs", Type = "Basic", Amount = 1 }
-          else
-            local slotCfg = Atlas.Data.ShopItems and Atlas.Data.ShopItems.ProgressionConfig and Atlas.Data.ShopItems.ProgressionConfig.HiveSlotPackage
-            if type(slotCfg) == "table" and slotCfg.Category and slotCfg.Type then
-              pkg = { Category = slotCfg.Category, Type = slotCfg.Type, Amount = slotCfg.Amount or 1 }
-            end
-          end
-          if pkg then
-            local okC, rawC = pcall(Atlas.ClientStatCache, Atlas.Modules.ItemPackages.GetCost, pkg, stats)
-            local cEntry = (okC and type(rawC) == "table") and (rawC[1] or rawC) or nil
-            local amt = type(cEntry) == "table" and tonumber(cEntry.Amount) or nil
-            if amt then
-              slotCostText = "Next hive slot: " .. Atlas.Utils.FormatNumber(amt) .. " Honey (" .. tel.beeCount .. "/" .. st.stageBeeCap .. ")"
-            end
+      stageRatio = math.clamp((tonumber(st.stage) or 0) / 8, 0, 1)
+      local cleanStage = tostring(st.stageName or "Idle"):gsub("^%d+%.%s*", "")
+      cachedStatus.stageText = string.format("Stage %d/8 • %s", tonumber(st.stage) or 0, cleanStage)
+      if isOn then
+        if st.goalReached then
+          badgeTxt = "COMPLETE"
+          badgeBg = Color3.fromRGB(34, 112, 172)
+          badgeFg = Color3.fromRGB(224, 245, 255)
+        elseif st.gearSprint then
+          badgeTxt = "GEAR SPRINT"
+          badgeBg = Color3.fromRGB(168, 108, 24)
+          badgeFg = Color3.fromRGB(255, 244, 214)
+        end
+      end
+
+      cachedStatus.hiveText = string.format("%d/%d Bees • Avg Lv %.1f • Gifted %d/40", tel.beeCount, tonumber(cfg.target_bees) or 50, tel.avgBeeLevel, tel.discoveredGiftedCount)
+
+      local reservedHoney = computeReservedHoney(tel, st, stats or {}, cfg)
+
+      if type(stats) == "table" and tel.beeCount < st.stageBeeCap and Atlas.Modules and Atlas.Modules.ItemPackages and Atlas.Modules.ItemPackages.GetCost then
+        local pkg = nil
+        if tel.beeCount < tel.unlockedSlots then
+          pkg = { Category = "Eggs", Type = "Basic", Amount = 1 }
+        else
+          local slotCfg = Atlas.Data.ShopItems and Atlas.Data.ShopItems.ProgressionConfig and Atlas.Data.ShopItems.ProgressionConfig.HiveSlotPackage
+          if type(slotCfg) == "table" and slotCfg.Category and slotCfg.Type then
+            pkg = { Category = slotCfg.Category, Type = slotCfg.Type, Amount = slotCfg.Amount or 1 }
           end
         end
-        cachedStatus.slotText = slotCostText or ("Next hive slot: Farming (" .. tel.beeCount .. "/" .. st.stageBeeCap .. ")")
+        if pkg then
+          local okC, rawC = pcall(Atlas.ClientStatCache, Atlas.Modules.ItemPackages.GetCost, pkg, stats)
+          local cEntry = (okC and type(rawC) == "table") and (rawC[1] or rawC) or nil
+          slotCostNum = type(cEntry) == "table" and tonumber(cEntry.Amount) or nil
+        end
       end
+
+      if customSlotText then
+        cachedStatus.slotText = customSlotText
+        slotFillRatio = (slotCostNum and slotCostNum > 0) and math.clamp((tel.honey or 0) / slotCostNum, 0, 1) or 0
+      elseif tel.beeCount >= st.stageBeeCap then
+        slotFillRatio = 1
+        cachedStatus.slotText = (tel.beeCount >= (cfg.target_bees or 50))
+          and ("Hive Slots: Complete (" .. tel.beeCount .. "/" .. tostring(cfg.target_bees) .. ")")
+          or ("Hive Slots: Held until Stage 7 (" .. tel.beeCount .. "/" .. tostring(cfg.target_bees) .. ")")
+      elseif slotCostNum then
+        slotFillRatio = (slotCostNum > 0) and math.clamp((tel.honey or 0) / slotCostNum, 0, 1) or 1
+        local pctS = math.floor(slotFillRatio * 100 + 0.5)
+        cachedStatus.slotText = string.format("Slot #%d: %s / %s Honey (%d%%)", tel.beeCount + 1, fmtNum(tel.honey), fmtNum(slotCostNum), pctS)
+      else
+        cachedStatus.slotText = "Next hive slot: Farming (" .. tel.beeCount .. "/" .. st.stageBeeCap .. ")"
+      end
+
+      local evGoal = nil
+      if type(stats) == "table" then
+        local okEv, resEv = pcall(getNextEventGoal, tel, stats, cfg)
+        if okEv then evGoal = resEv end
+      end
+      if evGoal then
+        if evGoal.kind == "Claimer" then
+          ticketGoalTxt = "Event Goal: Claim " .. tostring(evGoal.bee) .. " Bee (Ready!)"
+        else
+          local evName = evGoal.bee and (evGoal.bee .. " Bee") or tostring(evGoal.label or "Ticket Item")
+          ticketGoalTxt = string.format("Tickets Goal: %s (%d / %dt)", evName, tonumber(tel.tickets) or 0, tonumber(evGoal.cost) or 0)
+        end
+      else
+        ticketGoalTxt = string.format("Tickets: %d (All Event Goals Done)", tonumber(tel.tickets) or 0)
+      end
+
       if st.nextGear then
-        cachedStatus.itemText = "Next item: " .. st.nextGear.itemName .. (st.nextGear.canAfford and " (Ready)" or "")
-        cachedStatus.reqText = st.nextGear.reqText
+        local ng = st.nextGear
+        goalIconId = "rbxassetid://10734977012"
+        goalIconTint = Color3.fromRGB(255, 168, 76)
+        cachedStatus.itemText = ng.itemName .. (ng.canAfford and " (Ready)" or "")
+        cachedStatus.reqText = ng.reqText
+        if ng.canAfford then
+          goalBadgeTxt = "READY"
+          goalBadgeBg = Color3.fromRGB(30, 128, 72)
+          goalBadgeFg = Color3.fromRGB(220, 255, 232)
+        else
+          goalBadgeTxt = tostring(ng.goalPct or 0) .. "%"
+        end
+        local hCost = tonumber(ng.honeyCost) or 0
+        goalFillRatio = (hCost > 0) and math.clamp((tel.honey or 0) / hCost, 0, 1) or (ng.canAfford and 1 or 0)
+        local resTag = (reservedHoney > 0) and (" • Reserved: " .. fmtNum(reservedHoney)) or ""
+        goalBarLbl = "Honey: " .. fmtNum(tel.honey) .. " / " .. fmtNum(hCost) .. resTag
       elseif not tel.hasTargetSsaPassive and cfg.auto_amulets then
         local pass = (tel.color == "Red") and "Scorching Star" or "Pop Star"
-        cachedStatus.itemText = "Next item: Supreme Star Amulet (" .. pass .. ")"
-        cachedStatus.reqText = "Requirements:\n" .. tel.discoveredGiftedCount .. "/40 Gifted Types, 10B Honey"
+        goalIconId = "rbxassetid://10709818626"
+        goalIconTint = Color3.fromRGB(250, 208, 78)
+        cachedStatus.itemText = "Supreme Star Amulet (" .. pass .. ")"
+        cachedStatus.reqText = string.format("%d/40 Gifted Types • 10B Honey", tel.discoveredGiftedCount)
+        local gPct = math.floor(math.clamp(tel.discoveredGiftedCount / 40, 0, 1) * 100 + 0.5)
+        goalBadgeTxt = gPct .. "%"
+        goalFillRatio = math.clamp((tel.honey or 0) / 10000000000, 0, 1)
+        goalBarLbl = "Honey: " .. fmtNum(tel.honey) .. " / 10B" .. (reservedHoney > 0 and (" • Reserved: " .. fmtNum(reservedHoney)) or "")
       else
-        cachedStatus.itemText = "Next item: Target Hive & Levels"
-        cachedStatus.reqText = "Requirements:\nLv " .. string.format("%.1f", tel.minBeeLevel) .. "/" .. tostring(cfg.target_level) .. " | Target " .. tel.color .. " Hive"
+        goalIconId = "rbxassetid://10709818626"
+        goalIconTint = Color3.fromRGB(110, 210, 255)
+        cachedStatus.itemText = "Target " .. tostring(tel.color) .. " Hive & Levels"
+        cachedStatus.reqText = "Min Lv " .. string.format("%.1f", tel.minBeeLevel) .. "/" .. tostring(cfg.target_level) .. " • Target " .. tostring(tel.color) .. " Hive"
+        local lvRatio = math.clamp((tel.minBeeLevel or 0) / math.max(1, tonumber(cfg.target_level) or 12), 0, 1)
+        goalFillRatio = lvRatio
+        if st.goalReached then
+          goalBadgeTxt = "DONE"
+          goalBadgeBg = Color3.fromRGB(34, 112, 172)
+          goalBadgeFg = Color3.fromRGB(224, 245, 255)
+        else
+          goalBadgeTxt = math.floor(lvRatio * 100 + 0.5) .. "%"
+        end
+        goalBarLbl = string.format("Min Level: %.1f / %d", tel.minBeeLevel or 0, tonumber(cfg.target_level) or 12)
       end
-      local d = customDesired or AutoProg.BuildDesiredConfig(tel, st, stats or {}, cfg)
+
+      local d = desired or AutoProg.BuildDesiredConfig(tel, st, stats or {}, cfg)
+      desired = d
+      fieldName = d and d.autofarm and d.autofarm.field1
+      local questBadge = d.autoquest.enabled and "<font color=\"#5aff78\">ON</font>" or "<font color=\"#f5c242\">Sprint Pause</font>"
+      local planterBadge = d.planters.enabled and "<font color=\"#5aff78\">Nectar</font>" or "OFF"
+      local beequipBadge = (cfg.auto_beequips ~= false) and "<font color=\"#5aff78\">ON</font>" or "OFF"
       cachedStatus.subsystemsText = string.format(
-        "Active: Field=%s | Mask=%s | Quests=%s | Planters=%s",
-        tostring(d.autofarm.field1),
-        tostring(d.convert.defaultmask),
-        d.autoquest.enabled and "ON" or "Sprint Pause",
-        d.planters.enabled and "Nectar" or "OFF"
+        "<b>%s</b> • %s\nQuests: %s • Planters: %s • Beequips: %s",
+        tostring(fieldName or "None"),
+        tostring(d.convert.defaultmask or "None"),
+        questBadge,
+        planterBadge,
+        beequipBadge
       )
+
+      local purpose = buildLivePurpose(tel, st, cfg, d, reservedHoney, slotCostNum, evGoal)
+      cachedStatus.nowText = "Now: <font color=\"#8ad4ff\">" .. tostring(purpose.now) .. "</font>"
+      cachedStatus.whyText = "Why: " .. tostring(purpose.why)
+      cachedStatus.lastText = "Last: " .. tostring(purpose.last)
+    else
+      local purpose = buildLivePurpose(nil, nil, cfg, nil, 0, nil, nil)
+      cachedStatus.nowText = "Now: <font color=\"#8ad4ff\">" .. tostring(purpose.now) .. "</font>"
+      cachedStatus.whyText = "Why: " .. tostring(purpose.why)
+      cachedStatus.lastText = "Last: " .. tostring(purpose.last)
     end
 
     local telemetryText = "Farm: 0/s | Field 0% | Trav 0% | Conv 0% | Stuck 0"
+    local effRateStr = "0/s"
+    local fPct, tPct, cPct = 0, 0, 0
     do
       local ft = Atlas.State and Atlas.State.FarmTelemetry
       if ft then
         local rate = math.max(0, math.floor((ft.pollenRate or 0) + 0.5))
-        local fPct, tPct, cPct = 0, 0, 0
         local tot = (ft.fieldTime or 0) + (ft.travelTime or 0) + (ft.convertTime or 0)
         if tot > 0 then
           fPct = math.floor((ft.fieldTime or 0) / tot * 100 + 0.5)
@@ -4533,6 +4905,7 @@ return function(Atlas)
         end
         local aborts = ft.stuckAborts or 0
         local rateStr = (Atlas.Utils and Atlas.Utils.FormatNumber) and Atlas.Utils.FormatNumber(rate) or tostring(rate)
+        effRateStr = tostring(rateStr) .. "/s"
         telemetryText = string.format("Farm: %s/s | Field %d%% | Trav %d%% | Conv %d%% | Stuck %d", tostring(rateStr), fPct, tPct, cPct, aborts)
       end
       cachedStatus.telemetryText = telemetryText
@@ -4555,6 +4928,57 @@ return function(Atlas)
       setL(progUI.itemcosts, cachedStatus.reqText)
       setL(progUI.subsystems, cachedStatus.subsystemsText)
       setL(progUI.telemetry, cachedStatus.telemetryText)
+      setL(progUI.action_now, cachedStatus.nowText)
+      setL(progUI.action_why, cachedStatus.whyText)
+      setL(progUI.action_last, cachedStatus.lastText)
+      setL(progUI.goal_bar_lbl, goalBarLbl)
+      setL(progUI.ticket_goal, ticketGoalTxt)
+
+      if progUI.mode_badge then
+        progUI.mode_badge.Text = badgeTxt
+        progUI.mode_badge.BackgroundColor3 = badgeBg
+        progUI.mode_badge.TextColor3 = badgeFg
+      end
+      if progUI.stage_fill then
+        progUI.stage_fill.Size = UDim2.new(stageRatio, 0, 1, 0)
+      end
+      if progUI.goal_icon then
+        progUI.goal_icon.Image = goalIconId
+        progUI.goal_icon.ImageColor3 = goalIconTint
+      end
+      if progUI.goal_badge then
+        progUI.goal_badge.Text = goalBadgeTxt
+        progUI.goal_badge.BackgroundColor3 = goalBadgeBg
+        progUI.goal_badge.TextColor3 = goalBadgeFg
+      end
+      if progUI.goal_fill then
+        progUI.goal_fill.Size = UDim2.new(goalFillRatio, 0, 1, 0)
+      end
+      if progUI.slot_fill then
+        progUI.slot_fill.Size = UDim2.new(slotFillRatio, 0, 1, 0)
+      end
+      if progUI.field_icon then
+        local fieldMap = Atlas._R and Atlas._R[84]
+        local realImg = (type(fieldMap) == "table" and fieldName and fieldName ~= "None") and fieldMap[fieldName] or nil
+        if realImg then
+          progUI.field_icon.Image = realImg
+          progUI.field_icon.ImageColor3 = Color3.new(1, 1, 1)
+        else
+          progUI.field_icon.Image = "rbxassetid://10723424505"
+          progUI.field_icon.ImageColor3 = Color3.fromRGB(130, 185, 255)
+        end
+      end
+      if progUI.eff_badge then
+        progUI.eff_badge.Text = effRateStr
+      end
+      if progUI.eff_field and progUI.eff_travel and progUI.eff_convert then
+        progUI.eff_field.Size = UDim2.new(fPct / 100, 0, 1, 0)
+        progUI.eff_travel.Position = UDim2.new(fPct / 100, 0, 0, 0)
+        progUI.eff_travel.Size = UDim2.new(tPct / 100, 0, 1, 0)
+        progUI.eff_convert.Position = UDim2.new((fPct + tPct) / 100, 0, 0, 0)
+        progUI.eff_convert.Size = UDim2.new(cPct / 100, 0, 1, 0)
+      end
+
       if changed and progUI.statusfolder and Atlas.UI.Controls and Atlas.UI.Controls.RefreshFolder then
         pcall(Atlas.UI.Controls.RefreshFolder, progUI.statusfolder)
       end

@@ -2608,12 +2608,27 @@ return function(Atlas)
           Atlas.TaskManager.context.cancelled = true
         end
         if Atlas.Config.combat.avoidmobs and (string.find(name, "Ladybug", 1, true) or (string.find(name, "Rhino", 1, true) or not (name ~= "Spider (Lvl 4)" and not string.find(name, "Mantis", 1, true) and not (string.find(name, "Scorpion", 1, true) or not (name ~= "Werewolf (Lvl 7)"))))) then
+          local function isMobRelevant(mobObj)
+            local mHrp = mobObj:FindFirstChild("HumanoidRootPart") or mobObj.PrimaryPart
+            if not mHrp or not mHrp.Position then
+              return true
+            end
+            local curF = Atlas.State and Atlas.State.CurrentField
+            if curF and Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(mHrp.Position) == curF then
+              return true
+            end
+            local pHrp = Atlas.Player and Atlas.Player.HRP
+            if pHrp and pHrp.Position then
+              return (mHrp.Position - pHrp.Position).Magnitude <= 55
+            end
+            return true
+          end
           v4 = os.clock()
           target = p1:FindFirstChild("Target")
           while true do
             if os.clock() - v4 < 1 then
               if target then
-                if target.Value and not (target.Value.Name ~= Atlas.Player.LocalPlayer.Name) then
+                if target.Value and not (target.Value.Name ~= Atlas.Player.LocalPlayer.Name) and isMobRelevant(p1) then
                   Atlas.TaskManager:Cancel("avoidmobs", true, Atlas.TaskManager.task2, "cancelled2", true)
                 end
               else
@@ -2622,7 +2637,7 @@ return function(Atlas)
                 continue
               end
             elseif target then
-              if target.Value and not (target.Value.Name ~= Atlas.Player.LocalPlayer.Name) then
+              if target.Value and not (target.Value.Name ~= Atlas.Player.LocalPlayer.Name) and isMobRelevant(p1) then
                 Atlas.TaskManager:Cancel("avoidmobs", true, Atlas.TaskManager.task2, "cancelled2", true)
               end
             end
@@ -2636,7 +2651,7 @@ return function(Atlas)
         Atlas.TaskManager.tasks.avoidmondo = true
         if Atlas.TaskManager.task1 and Atlas.TaskManager.tasks.mondo then
           Atlas.TaskManager.context.cancelled = true
-        elseif Atlas.TaskManager.task2 and Atlas.TaskManager.tasks.avoidmondo then
+        elseif Atlas.TaskManager.task2 and Atlas.TaskManager.tasks.avoidmondo and Atlas.State.CurrentField == "Mountain Top Field" then
           Atlas.TaskManager.context.cancelled2 = true
         end
         return

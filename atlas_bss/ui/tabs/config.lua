@@ -617,6 +617,117 @@ return function(Atlas)
     end
   end)(_openUpv(_uv, _R, 16), _openUpv(_uv, _R, 15))
   configUI.color = Atlas.UI.AddColorPicker(0 --[[vm_key_Dp]] - 974124574, "Configure Color", _R[7], v21, varsCfg, "color")
+  do
+    local mkRow = Instance.new("Frame")
+    mkRow.Name = "MenuKeyRow"
+    mkRow.BackgroundTransparency = 1
+    mkRow.BorderSizePixel = 0
+    mkRow.Size = UDim2.new(1, -20, 0, 22)
+    mkRow.Parent = _R[7].Box
+
+    local mkLbl = Instance.new("TextLabel")
+    mkLbl.Name = "Title"
+    mkLbl.BackgroundTransparency = 1
+    mkLbl.Font = Enum.Font.GothamSemibold
+    mkLbl.Text = "Menu Toggle Key"
+    mkLbl.TextColor3 = Color3.fromRGB(200, 200, 200)
+    mkLbl.TextSize = 13
+    mkLbl.TextXAlignment = Enum.TextXAlignment.Left
+    mkLbl.Position = UDim2.new(0, 0, 0, 0)
+    mkLbl.Size = UDim2.new(1, -130, 1, 0)
+    mkLbl.Parent = mkRow
+
+    local mkBtn = Instance.new("TextButton")
+    mkBtn.Name = "MenuKeyButton"
+    mkBtn.AutoButtonColor = false
+    mkBtn.BackgroundColor3 = Color3.fromRGB(36, 40, 50)
+    mkBtn.BorderSizePixel = 0
+    mkBtn.Font = Enum.Font.GothamBold
+    mkBtn.TextColor3 = Color3.fromRGB(235, 240, 250)
+    mkBtn.TextSize = 11
+    mkBtn.Position = UDim2.new(1, -124, 0, 0)
+    mkBtn.Size = UDim2.new(0, 124, 0, 22)
+    mkBtn.Parent = mkRow
+    local mkCorner = Instance.new("UICorner")
+    mkCorner.CornerRadius = UDim.new(0, 4)
+    mkCorner.Parent = mkBtn
+    local mkStroke = Instance.new("UIStroke")
+    mkStroke.Color = Color3.fromRGB(75, 95, 135)
+    mkStroke.Thickness = 1
+    mkStroke.Transparency = 0.45
+    mkStroke.Parent = mkBtn
+
+    local captureConn = nil
+    local function stopCapture()
+      if Atlas.State then
+        Atlas.State.CapturingMenuKey = false
+      end
+      if captureConn then
+        pcall(function() captureConn:Disconnect() end)
+        captureConn = nil
+      end
+      if Atlas.ConnectionManager and Atlas.ConnectionManager.Cancel then
+        pcall(function() Atlas.ConnectionManager:Cancel("menukey_capture") end)
+      end
+    end
+
+    local function setMenuKeyLabel(keyName)
+      local clean = (type(keyName) == "string" and keyName ~= "") and keyName or "RightControl"
+      mkBtn.Text = "[ " .. clean .. " ]"
+      mkBtn.BackgroundColor3 = Color3.fromRGB(36, 40, 50)
+    end
+
+    setMenuKeyLabel(varsCfg.menukey)
+
+    mkBtn.MouseButton1Click:Connect(function()
+      if Atlas.State and Atlas.State.CapturingMenuKey then
+        stopCapture()
+        setMenuKeyLabel(varsCfg.menukey)
+        return
+      end
+      if Atlas.State then
+        Atlas.State.CapturingMenuKey = true
+      end
+      mkBtn.Text = "[ Press any key... ]"
+      mkBtn.BackgroundColor3 = Color3.fromRGB(48, 86, 152)
+      captureConn = Atlas.Services.UserInputService.InputBegan:Connect(function(input, _gameProcessed)
+        if not (Atlas.State and Atlas.State.CapturingMenuKey) then
+          stopCapture()
+          return
+        end
+        if input.UserInputType ~= Enum.UserInputType.Keyboard then
+          return
+        end
+        if input.KeyCode == Enum.KeyCode.Escape then
+          stopCapture()
+          setMenuKeyLabel(varsCfg.menukey)
+          return
+        end
+        if input.KeyCode == Enum.KeyCode.Unknown then
+          return
+        end
+        local newName = input.KeyCode.Name
+        varsCfg.menukey = newName
+        stopCapture()
+        setMenuKeyLabel(newName)
+        if Atlas.Utils and Atlas.Utils.SaveConfig then
+          pcall(Atlas.Utils.SaveConfig)
+        end
+        if Atlas.UI and Atlas.UI.Notify then
+          pcall(Atlas.UI.Notify, "Menu key set to " .. newName)
+        end
+      end)
+      if Atlas.ConnectionManager and Atlas.ConnectionManager.Add then
+        Atlas.ConnectionManager:Add("menukey_capture", captureConn)
+      end
+    end)
+
+    configUI.menukey = {
+      Row = mkRow,
+      Button = mkBtn,
+      SetKey = setMenuKeyLabel,
+    }
+  end
   if _G.rainbow and not (type(_G.rainbow) ~= "number") then
     Atlas.ThreadManager:Cancel("rainbow")
     v171 = (function(_u1_1, _u1_2)

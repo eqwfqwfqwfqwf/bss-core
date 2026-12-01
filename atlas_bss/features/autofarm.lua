@@ -3231,7 +3231,7 @@ function M.initRunner(Atlas)
   v149 = (function(_c1_1)
     return function()
       local k, v, v5, v6, v8, v9, v11, v13, v15, v17
-      local _lastFarmState, _lastActiveTask, _taskStartedAt, _frozenSince
+      local _lastFarmState, _lastActiveTask, _taskStartedAt, _frozenSince, _lastLoopStatus
       local function logFarmState(state)
         if state ~= _lastFarmState then
           _lastFarmState = state
@@ -3260,6 +3260,7 @@ function M.initRunner(Atlas)
                     return
                   end
                 else
+                  _lastLoopStatus = v15.status
                   v15.status = nil
                   v = Atlas.State.IsRunning
                   if Atlas.State.IsRunning then
@@ -3447,9 +3448,14 @@ function M.initRunner(Atlas)
                     end
                     local dt = math.min(math.max(nowT - (ft.lastTick or nowT), 0), 2)
                     ft.lastTick = nowT
-                    local curStatus = Atlas.TaskManager.status
-                    local onFieldNow = (curStatus == "farm") and Atlas.State.CurrentField and Atlas.Player and Atlas.Player.HRP and Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) == Atlas.State.CurrentField
-                    if curStatus == "convert" or (Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name == "convert") then
+                    local curStatus = Atlas.TaskManager.status or _lastLoopStatus
+                    local task1Name = Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name
+                    local isConverting = (curStatus == "convert") or (task1Name == "convert")
+                    local curField = Atlas.State.CurrentField
+                    local inCurField = curField and Atlas.Player and Atlas.Player.HRP and Atlas.Movement and Atlas.Movement.RawHelper
+                      and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) == curField
+                    local onFieldNow = (not isConverting) and inCurField and (curStatus == "farm" or (Atlas.State.IsRunning and v13.enabled))
+                    if isConverting then
                       ft.convertTime = ft.convertTime + dt
                       ft.smoothFieldStreak = 0
                       resetStallDiag()
@@ -3472,7 +3478,7 @@ function M.initRunner(Atlas)
                         if dPollen > 0 then
                           local instRate = dPollen / dt
                           ft.pollenRate = (ft.pollenRate and ft.pollenRate > 0) and (ft.pollenRate * 0.7 + instRate * 0.3) or instRate
-                        elseif curStatus ~= "farm" then
+                        elseif not onFieldNow then
                           ft.pollenRate = (ft.pollenRate or 0) * 0.92
                         end
                       end

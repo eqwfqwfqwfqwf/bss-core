@@ -133,8 +133,8 @@ return function(Atlas)
   _R[7].ScrollBarImageTransparency = 1
   _R[7].ScrollingDirection = Enum.ScrollingDirection.Y
   _R[7].VerticalScrollBarInset = Enum.ScrollBarInset.None
-  _R[7].Position = UDim2.new(0, 95, 0, 30)
-  _R[7].Size = UDim2.new(1, -95, 1, -30)
+  _R[7].Position = UDim2.new(0, 109, 0, 30)
+  _R[7].Size = UDim2.new(1, -109, 1, -30)
   Atlas.UI.Templates.tab = _R[7]
   _R[8] = Instance.new("UIPadding")
   _R[8].PaddingBottom = UDim.new(0, 5)
@@ -623,6 +623,15 @@ return function(Atlas)
         v6[i] = tostring(select(i, table.unpack(table.pack(table.unpack(varargs, 1, varargs.n)), 1, (table.pack(table.unpack(varargs, 1, varargs.n))).n)))
       end
       v2 = table.concat(v6, " ")
+      if Atlas.State then
+        Atlas.State.LastStatusText = v2
+        if string.sub(v2, 1, 9) == "AutoProg:" or string.sub(v2, 1, 17) == "Auto Progression:" then
+          local clean = v2:gsub("^AutoProg:%s*", ""):gsub("^Auto Progression:%s*", "")
+          if clean ~= "" and not string.find(clean, "no getupvalue", 1, true) then
+            Atlas.State.LastAutoProgAction = clean
+          end
+        end
+      end
       if _u1_1[1][_u1_1[2]] then
         if _u1_5[1][_u1_5[2]] ~= v2 then
           if _u1_4[1][_u1_4[2]] then
@@ -1165,7 +1174,21 @@ return function(Atlas)
   _R[7](_R[8], v9)
   if Atlas.Services.UserInputService.KeyboardEnabled then
     v171 = function(p1, p2)
-      if not (p2 or p1.KeyCode ~= Enum.KeyCode.RightControl and p1.KeyCode ~= Enum.KeyCode.Semicolon) then
+      if p2 then return end
+      if Atlas.State and Atlas.State.CapturingMenuKey then return end
+      local keyName = Atlas.Config and Atlas.Config.vars and Atlas.Config.vars.menukey
+      if type(keyName) ~= "string" or keyName == "" then
+        keyName = "RightControl"
+      end
+      local _okKey, targetKey = pcall(function() return Enum.KeyCode[keyName] end)
+      if not _okKey or not targetKey then
+        targetKey = Enum.KeyCode.RightControl
+      end
+      local matched = (p1.KeyCode == targetKey)
+      if not matched and keyName == "RightControl" then
+        matched = (p1.KeyCode == Enum.KeyCode.Semicolon)
+      end
+      if matched then
         Atlas.UI.MainFrame.Visible = not Atlas.UI.MainFrame.Visible
         if Atlas.Config.misc.console then
           Atlas.UI.Console.main.Visible = Atlas.UI.MainFrame.Visible
@@ -1223,7 +1246,7 @@ return function(Atlas)
   _R[7].BackgroundTransparency = 1
   _R[7].BorderSizePixel = 0
   _R[7].Position = UDim2.new(0, 0, 0, 25)
-  _R[7].Size = UDim2.new(0, 90, 1, -25)
+  _R[7].Size = UDim2.new(0, 104, 1, -25)
   _R[7].Parent = _R[6]
   _R[87] = Instance.new("ScrollingFrame")
   _R[87].AutomaticCanvasSize = Enum.AutomaticSize.Y

@@ -60,12 +60,6 @@ return function(Atlas)
             if v2.farm_efficiency then
               v2.farm_efficiency.Text = string.format("Field %d%% | Travel %d%% | Conv %d%% | Stuck %d", fPct, tPct, cPct, aborts)
             end
-            if v2.quick_hud_label then
-              v2.quick_hud_label.Text = string.format("F:%d%% T:%d%% S:%d", fPct, tPct, aborts)
-            end
-            if v2.quick_hud_btn then
-              v2.quick_hud_btn.Text = Atlas.State.IsRunning and "PAUSE" or "PLAY"
-            end
           end
           task.wait(1)
         end
@@ -597,6 +591,9 @@ return function(Atlas)
       v5 = Color3.fromHSV(unpack(v20.color))
     end
     i(v5)
+    if v18.menukey and v18.menukey.SetKey then
+      v18.menukey.SetKey(v20.menukey or "RightControl")
+    end
     v8 = p1.debug
     i = Atlas.Config.autofarm
     v6 = Atlas.Config.misc

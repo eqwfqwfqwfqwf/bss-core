@@ -2854,18 +2854,21 @@ function M.registerMobs(Atlas)
               if isKillComplete() then
                 break
               else
+                local kiteZ = 15
                 if v23 ~= "Pine Tree Forest" then
-                  k2 = pos2
-                elseif v then
+                  local halfZ = (Atlas.State.CurrentFieldSize and Atlas.State.CurrentFieldSize.Z or 40) * 0.35
+                  kiteZ = math.clamp(10, 6, math.max(6, halfZ))
+                end
+                if v then
                   if v ~= "left" then
-                    k2 = pos2 + Vector3.new(0, 0, 15)
+                    k2 = pos2 + Vector3.new(0, 0, kiteZ)
                     v = "left"
                   else
-                    k2 = pos2 - Vector3.new(0, 0, 15)
+                    k2 = pos2 - Vector3.new(0, 0, kiteZ)
                     v = "right"
                   end
                 else
-                  k2 = pos2 - Vector3.new(0, 0, 15)
+                  k2 = pos2 - Vector3.new(0, 0, kiteZ)
                   v = "right"
                 end
                 v3 = k2.X - Atlas.Player.HRP.Position.X
@@ -2895,8 +2898,7 @@ function M.registerMobs(Atlas)
                           if Atlas.Player.HRP and ((Atlas.Player.HRP.Position - pos)).magnitude < 0.1 then
                             v18 = v18 + v3
                             if 0.4 < v18 then
-                              Atlas.ThreadManager:Cancel("mobs")
-                              return true
+                              break
                             end
                           else
                             pos = Atlas.Player.HRP and Atlas.Player.HRP.Position or pos
@@ -2913,7 +2915,7 @@ function M.registerMobs(Atlas)
                 if isKillComplete() then
                   break
                 end
-                waitResponsive(0.5)
+                waitResponsive(0.35)
                 if ctx.cancelled or (p3 and ctx.cancelled2) then
                   Atlas.ThreadManager:Cancel("mobs")
                   return true
@@ -2924,7 +2926,7 @@ function M.registerMobs(Atlas)
                 if hasAliveTargetMob() then
                   Atlas.Movement.JumpHelper()
                 end
-                waitResponsive(1.0)
+                waitResponsive(0.55)
                 if ctx.cancelled or (p3 and ctx.cancelled2) then
                   Atlas.ThreadManager:Cancel("mobs")
                   return true
@@ -3040,7 +3042,7 @@ function M.registerMobs(Atlas)
                           if not (0.25 < os.clock() - target) then
                             continue
                           end
-                        elseif os.clock() - v9 < 1.0 then
+                        elseif os.clock() - v9 < 0.45 then
                           continue
                         end
                       end

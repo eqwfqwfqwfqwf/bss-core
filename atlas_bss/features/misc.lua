@@ -1527,16 +1527,44 @@ function M.registerProgression(Atlas)
     if type(bs) ~= "table" or not bs.Recipe or not bs.Count or bs.Count <= 0 then
       return nil, 0
     end
+    local readyCount = 0
     local recipe = Atlas.Modules.BlenderRecipes and Atlas.Modules.BlenderRecipes[bs.Recipe]
-    if type(recipe) ~= "table" or type(recipe.Time) ~= "number" or recipe.Time <= 0 then
-      return bs, 0
+    if type(recipe) == "table" and type(recipe.Time) == "number" and recipe.Time > 0 then
+      local startT = tonumber(bs.StartTime) or 0
+      local elapsed = 0
+      if startT > 1000000000 then
+        -- Epoch-based StartTime
+        elapsed = os.time() - startT
+      elseif type(stats.PlaytimeAtLoad) == "number" then
+        local offlineProgress = tonumber(stats.OfflineProgressTime) or 0
+        local loadTime = tonumber(stats.LoadTime) or os.time()
+        elapsed = stats.PlaytimeAtLoad + offlineProgress + (os.time() - loadTime) - startT
+      elseif type(stats.Totals) == "table" and type(stats.Totals.Playtime) == "number" then
+        local offlineProgress = tonumber(stats.OfflineProgressTime) or 0
+        elapsed = stats.Totals.Playtime + offlineProgress - startT
+      else
+        local offlineProgress = tonumber(stats.OfflineProgressTime) or 0
+        local loadTime = tonumber(stats.LoadTime) or os.time()
+        elapsed = offlineProgress + (os.time() - loadTime) - startT
+      end
+      local ratio = math.clamp(elapsed / (bs.Count * recipe.Time), 0, 1)
+      readyCount = math.floor(ratio * bs.Count)
     end
-    local playtimeAtLoad = stats.PlaytimeAtLoad or 0
-    local offlineProgress = stats.OfflineProgressTime or 0
-    local loadTime = stats.LoadTime or os.time()
-    local elapsed = playtimeAtLoad + offlineProgress + (os.time() - loadTime) - (bs.StartTime or 0)
-    local ratio = math.clamp(elapsed / (bs.Count * recipe.Time), 0, 1)
-    return bs, math.floor(ratio * bs.Count)
+    -- Authoritative live check: if BSS's own ToyButtonText already says Claim/Collect, mark ready!
+    if readyCount < bs.Count and Atlas.GameModules and Atlas.GameModules.ToyButtonText and Atlas.Player and Atlas.Player.LocalPlayer then
+      local toysFolder = workspace:FindFirstChild("Toys") or workspace.Toys
+      local blenderToy = toysFolder and toysFolder:FindFirstChild("Blender")
+      if blenderToy then
+        local okBtn, bTxt = pcall(Atlas.ClientStatCache, Atlas.GameModules.ToyButtonText, Atlas.Player.LocalPlayer, blenderToy)
+        if okBtn and type(bTxt) == "string" then
+          local low = string.lower(bTxt)
+          if string.find(low, "claim", 1, true) or string.find(low, "collect", 1, true) then
+            readyCount = bs.Count
+          end
+        end
+      end
+    end
+    return bs, readyCount
   end
 
   local function defaultBlenderStart(ctx, recipeName, count, useTickets)
@@ -1582,13 +1610,161 @@ function M.registerProgression(Atlas)
       return false
     end
     Atlas.UI.Console.status(nil, "Auto Progression: Claiming Blender")
-    if not Atlas.Movement.WalkTo(ctx, blenderPlat.Position, "Blender") then
+    local targetPos = blenderPlat.Position + Vector3.new(0, 2, 0)
+    if not Atlas.Movement.WalkTo(ctx, targetPos, "Blender") then
       return false
     end
-    task.wait(0.25)
-    Atlas.ClientStatCache(Atlas.Modules.Toys, Atlas.Player.LocalPlayer, blenderToy)
+    if Atlas.Movement and Atlas.Movement.SafeMove then
+      pcall(Atlas.Movement.SafeMove, 0, 0)
+    end
+    task.wait(0.3)
+
+    local hrp = Atlas.Player and Atlas.Player.HRP
+    local dist = (hrp and hrp.Position) and (hrp.Position - blenderPlat.Position).Magnitude or 0
+    if dist > 12 and dist < 35 and not (ctx and ctx.cancelled) then
+      Atlas.Movement.WalkTo(ctx, targetPos, "Blender")
+      if Atlas.Movement and Atlas.Movement.SafeMove then
+        pcall(Atlas.Movement.SafeMove, 0, 0)
+      end
+      task.wait(0.25)
+      hrp = Atlas.Player and Atlas.Player.HRP
+      dist = (hrp and hrp.Position) and (hrp.Position - blenderPlat.Position).Magnitude or 0
+    end
+
+    local function readBlenderState(doUpdate)
+      local fn = (doUpdate and Atlas.GameModules and Atlas.GameModules.ClientStatCache and Atlas.GameModules.ClientStatCache.Update)
+        or (Atlas.GameModules and Atlas.GameModules.ClientStatCache and Atlas.GameModules.ClientStatCache.Get)
+      if type(fn) ~= "function" then return nil end
+      local okS, st = pcall(Atlas.ClientStatCache, fn)
+      if okS and type(st) == "table" and type(st.BlenderState) == "table" and st.BlenderState.Recipe then
+        return st.BlenderState
+      end
+      return nil
+    end
+
+    local prevBs = readBlenderState(false)
+    local prevRecipe = prevBs and prevBs.Recipe or nil
+    local prevCount = prevBs and tonumber(prevBs.Count) or 0
+
+    local function didClaimChange()
+      if prevBs == nil then return true end
+      local cur = readBlenderState(true)
+      if cur == nil then return true end
+      if cur.Recipe ~= prevRecipe then return true end
+      if (tonumber(cur.Count) or 0) < prevCount then return true end
+      return false
+    end
+
+    local methodsTried = {}
+
+    -- 1. Primary: BSS Activatables.Toys.ButtonEffect
+    table.insert(methodsTried, "Toys")
+    pcall(Atlas.ClientStatCache, Atlas.Modules.Toys, Atlas.Player.LocalPlayer, blenderToy)
+    task.wait(0.45)
+    local claimed = didClaimChange()
+
+    -- 2. Fallback A: visible ActivateButton (only if text matches Claim/Collect/Blender, NEVER Cancel/Stop)
+    if not claimed and not (ctx and ctx.cancelled) then
+      local lp = Atlas.Player and Atlas.Player.LocalPlayer
+      local pg = lp and lp:FindFirstChild("PlayerGui")
+      local sg = pg and pg:FindFirstChild("ScreenGui")
+      if sg then
+        local cands = {}
+        local dBtn = sg:FindFirstChild("ActivateButton")
+        if dBtn then table.insert(cands, dBtn) end
+        local bBox = sg:FindFirstChild("ActivateButtonBox")
+        if bBox then
+          local inner = bBox:FindFirstChild("ActivateButton")
+          if inner then table.insert(cands, inner) end
+        end
+        for _, btn in ipairs(cands) do
+          local vis = (btn.Visible == true) and (not btn.Parent or btn.Parent == sg or btn.Parent.Visible ~= false)
+          if vis then
+            local txt = ""
+            pcall(function()
+              local tb = btn:FindFirstChild("TextBox") or btn:FindFirstChildOfClass("TextLabel")
+              if tb and type(tb.Text) == "string" and #tb.Text > 0 then txt = tb.Text
+              elseif type(btn.Text) == "string" then txt = btn.Text end
+            end)
+            local low = string.lower(txt)
+            if not string.find(low, "cancel", 1, true) and not string.find(low, "stop", 1, true)
+               and (string.find(low, "claim", 1, true) or string.find(low, "collect", 1, true) or string.find(low, "blender", 1, true)) then
+              table.insert(methodsTried, "ActivateButton(" .. txt .. ")")
+              if Atlas.Runtime and Atlas.Runtime.clickButton then
+                pcall(Atlas.Runtime.clickButton, btn, nil, 0.25)
+              end
+              task.wait(0.4)
+              claimed = didClaimChange()
+              break
+            end
+          end
+        end
+      end
+    end
+
+    -- 3. Fallback B: ReplicatedStorage.Events.ToyEvent("Blender")
+    if not claimed and not (ctx and ctx.cancelled) then
+      local toyEv = Atlas.Events and (Atlas.Events:FindFirstChild("ToyEvent") or Atlas.Events.ToyEvent)
+      if toyEv and type(toyEv.FireServer) == "function" then
+        table.insert(methodsTried, "ToyEvent")
+        pcall(toyEv.FireServer, toyEv, "Blender")
+        task.wait(0.45)
+        claimed = didClaimChange()
+      end
+    end
+
+    -- 4. Fallback C: visible Blender GUI Claim/Collect button (NEVER Cancel/Stop/Speed)
+    if not claimed and not (ctx and ctx.cancelled) then
+      local lp = Atlas.Player and Atlas.Player.LocalPlayer
+      local pg = lp and lp:FindFirstChild("PlayerGui")
+      local sg = pg and pg:FindFirstChild("ScreenGui")
+      if sg then
+        local okD, desc = pcall(function() return sg:GetDescendants() end)
+        if okD and type(desc) == "table" then
+          for _, obj in ipairs(desc) do
+            if (obj:IsA("TextButton") or obj:IsA("ImageButton")) and obj.Visible then
+              local full = ""
+              pcall(function() full = string.lower(obj:GetFullName()) end)
+              if string.find(full, "blender", 1, true) then
+                local bTxt = ""
+                pcall(function()
+                  if type(obj.Text) == "string" and #obj.Text > 0 then bTxt = obj.Text
+                  else
+                    local tl = obj:FindFirstChildOfClass("TextLabel")
+                    if tl and type(tl.Text) == "string" then bTxt = tl.Text end
+                  end
+                end)
+                local low = string.lower(bTxt)
+                if (string.find(low, "claim", 1, true) or string.find(low, "collect", 1, true))
+                   and not string.find(low, "cancel", 1, true) and not string.find(low, "stop", 1, true) and not string.find(low, "speed", 1, true) then
+                  table.insert(methodsTried, "BlenderGui(" .. bTxt .. ")")
+                  if Atlas.Runtime and Atlas.Runtime.clickButton then
+                    pcall(Atlas.Runtime.clickButton, obj, nil, 0.25)
+                  end
+                  task.wait(0.45)
+                  claimed = didClaimChange()
+                  break
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+
     sessionState.blenderClaimCooldown = os.clock() + 30
-    return true
+    if not claimed and Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.fileLog then
+      local liveBtn = ""
+      pcall(function()
+        if Atlas.GameModules and Atlas.GameModules.ToyButtonText then
+          local t = Atlas.ClientStatCache(Atlas.GameModules.ToyButtonText, Atlas.Player.LocalPlayer, blenderToy)
+          if type(t) == "string" then liveBtn = t end
+        end
+      end)
+      Atlas.UI.Console.fileLog("Blender", string.format("Claim did not clear BlenderState (recipe=%s count=%d dist=%.1f liveBtn=%q tried=%s)",
+        tostring(prevRecipe), prevCount, dist, liveBtn, table.concat(methodsTried, ",")))
+    end
+    return claimed
   end
 
   Atlas.Data.ShopItems.ProgressionConfig.BlenderStartFn = defaultBlenderStart

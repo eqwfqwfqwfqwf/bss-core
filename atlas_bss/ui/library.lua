@@ -154,15 +154,17 @@ return function(Atlas)
           tab = Atlas.UI.Templates.tab:Clone()
           v4 = tab.Frame
           Atlas.UI.Templates[p1 .. "Tab2"] = tab
-          tab.Position = UDim2.new(0.5, 48, 0, 30)
-          v41.Size = UDim2.new(0.5, -47, 1, -30)
+          tab.Position = UDim2.new(0.5, 55, 0, 30)
+          v41.Size = UDim2.new(0.5, -54, 1, -30)
           tab.Size = v41.Size
           v5 = tab
         else
           v5 = v42
         end
       else
-        tabbutton.Text = "        " .. p1
+        tabbutton.Name = p1 .. "TabButton"
+        tabbutton.Text = "       " .. p1
+        tabbutton.ClipsDescendants = true
         tabbutton.ImageLabel.Image = p3
         v41, v42 = Atlas.UI.Templates.tab:Clone()
         v3 = v41.Frame
@@ -174,8 +176,8 @@ return function(Atlas)
             tab = Atlas.UI.Templates.tab:Clone()
             v4 = tab.Frame
             Atlas.UI.Templates[p1 .. "Tab2"] = tab
-            tab.Position = UDim2.new(0.5, 48, 0, 30)
-            v41.Size = UDim2.new(0.5, -47, 1, -30)
+            tab.Position = UDim2.new(0.5, 55, 0, 30)
+            v41.Size = UDim2.new(0.5, -54, 1, -30)
             tab.Size = v41.Size
             v5 = tab
           else

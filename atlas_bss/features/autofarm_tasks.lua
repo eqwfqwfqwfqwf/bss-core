@@ -1174,7 +1174,7 @@ return function(Atlas)
     local k, v, v6, i, item, v11, v12, v2
     k = Atlas.State.Trackers.viciousold
     if k then
-      if k[1].Parent then
+      if k[1].Parent and k[2] and k[2].field == Atlas.State.CurrentField then
         if k then
           if not ctx.avoid then
             v6 = {}
@@ -1228,7 +1228,7 @@ return function(Atlas)
     local v1, k, v
     v1 = Atlas.State.Trackers.aphidold
     if v1 then
-      if v1[1].Parent then
+      if v1[1].Parent and v1[2] and v1[2].field == Atlas.State.CurrentField then
         if v1 then
           v1 = v1[2].root
           if not p1.avoid then
@@ -2193,14 +2193,25 @@ return function(Atlas)
     if v7 then
       local res = Atlas.Features.KillMob(p1, v8, true)
       local stillAlive = false
+      local curFieldM = Atlas.State and Atlas.State.CurrentField
+      local pHrpM = Atlas.Player and Atlas.Player.HRP
       for m in pairs(Atlas.State.Trackers.mob) do
         if not m or m.Parent == nil then
           Atlas.State.Trackers.mob[m] = nil
         else
           local tObj = m:FindFirstChild("Target")
           if tObj and tObj.Value and tObj.Value.Name == Atlas.Player.LocalPlayer.Name then
-            stillAlive = true
-            break
+            local mHrp = m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart
+            local relevant = true
+            if mHrp and mHrp.Position then
+              local inCur = curFieldM and Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(mHrp.Position) == curFieldM
+              local closeBy = pHrpM and pHrpM.Position and ((mHrp.Position - pHrpM.Position).Magnitude <= 55)
+              relevant = (inCur == true) or (closeBy == true)
+            end
+            if relevant then
+              stillAlive = true
+              break
+            end
           end
         end
       end
