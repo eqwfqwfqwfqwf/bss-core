@@ -168,11 +168,11 @@ return function(Atlas)
     end
   end)(Atlas.Features.AmuletUtils)
   Atlas.Features.AmuletUtils.ResolvePopupChoice = function(want, rewardPayload, popupRef)
-    if not popupRef then
-      local lp = Atlas.Player and Atlas.Player.LocalPlayer
-      local pg = lp and lp:FindFirstChild("PlayerGui")
-      local sg = pg and pg:FindFirstChild("ScreenGui")
-      popupRef = sg and sg:FindFirstChild("RewardsPopUp")
+    local lp = Atlas.Player and Atlas.Player.LocalPlayer
+    local pg = lp and lp:FindFirstChild("PlayerGui")
+    local sg = pg and pg:FindFirstChild("ScreenGui")
+    if not popupRef and sg then
+      popupRef = sg:FindFirstChild("RewardsPopUp")
     end
 
     local function isPopupVisible()
@@ -185,7 +185,125 @@ return function(Atlas)
       return okV and vNow == true
     end
 
-    -- When a reward just arrived, allow mobile UI animation up to 2.5s to present RewardsPopUp (0 waits if already visible)
+    local function closePopupSilently()
+      if Atlas.Modules and type(Atlas.Modules.RewardsPopUp) == "table" then
+        for _, fnName in ipairs({ "Close", "Hide", "ClosePopUp" }) do
+          local fn = Atlas.Modules.RewardsPopUp[fnName]
+          if type(fn) == "function" then
+            pcall(fn)
+          end
+        end
+      end
+      if popupRef then
+        pcall(function() popupRef.Visible = false end)
+        task.defer(function()
+          if popupRef then
+            pcall(function() popupRef.Visible = false end)
+          end
+        end)
+      end
+    end
+
+    -- Resolve amulet payload (from argument, fresh ServerOfferReward, or ClientStatCache.IncomingAmulets)
+    local am = (type(rewardPayload) == "table" and type(rewardPayload[1]) == "table" and rewardPayload[1]) or nil
+    if not am then
+      local lastOff = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.lastOfferedReward
+      if type(lastOff) == "table" and (os.clock() - (lastOff.time or 0)) < 15 and type(lastOff.data) == "table" and type(lastOff.data[1]) == "table" then
+        local af = popupRef and popupRef:FindFirstChild("AmuletFrame")
+        local titleObj = af and af:FindFirstChild("Title")
+        local titleTxt = titleObj and titleObj.Text
+        if type(titleTxt) ~= "string" or titleTxt == "" or (type(lastOff.type) == "string" and string.find(titleTxt, lastOff.type, 1, true)) then
+          am = lastOff.data[1]
+        end
+      end
+    end
+    if not am and Atlas.GameModules and Atlas.GameModules.ClientStatCache and type(Atlas.GameModules.ClientStatCache.Get) == "function" then
+      local okInc, inc = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get, nil, "IncomingAmulets")
+      if okInc and type(inc) == "table" then
+        for _, entry in pairs(inc) do
+          if type(entry) == "table" and type(entry.Type) == "string" then
+            am = entry
+            break
+          end
+        end
+      end
+    end
+
+    -- 1. REMOTE-FIRST HEADLESS PATH (Zero QuestionBox "Equip Yes/No", zero 0.5s click lock, PC + Mobile)
+    local acceptedViaRemote = false
+    local handledViaRemote = false
+    if type(am) == "table" and type(am.Type) == "string" then
+      local def = Atlas.Modules and Atlas.Modules.AmuletTypes and Atlas.Modules.AmuletTypes[am.Type]
+      local group = (type(def) == "table" and type(def.Group) == "string") and def.Group or nil
+      if not group then
+        pcall(function()
+          local amMod = require(Atlas.Services.ReplicatedStorage.Amulets)
+          if type(amMod) == "table" and type(amMod.GetGroup) == "function" then
+            local g = amMod.GetGroup(am.Type)
+            if type(g) == "string" and #g > 0 then group = g end
+          end
+        end)
+      end
+
+      local function getRemoteEv(evName)
+        if not Atlas.Events then return nil end
+        local okD, direct = pcall(function() return Atlas.Events[evName] end)
+        if okD and direct ~= nil and type(direct.FireServer) == "function" then
+          return direct
+        end
+        if type(Atlas.Events.FindFirstChild) == "function" then
+          local okF, found = pcall(Atlas.Events.FindFirstChild, Atlas.Events, evName)
+          if okF and found ~= nil and type(found.FireServer) == "function" then
+            return found
+          end
+        end
+        return nil
+      end
+
+      if group then
+        if want == true then
+          local desc = nil
+          if Atlas.Modules and type(Atlas.Modules.Amulets) == "function" then
+            local okD, d = pcall(Atlas.ClientStatCache, Atlas.Modules.Amulets, am)
+            if okD and type(d) == "string" then
+              desc = d
+            end
+          end
+          if type(desc) ~= "string" or #desc == 0 then
+            pcall(function()
+              local af = popupRef and popupRef:FindFirstChild("AmuletFrame")
+              local infoNew = af and af:FindFirstChild("InfoNew")
+              if infoNew and type(infoNew.Text) == "string" and #infoNew.Text > 0 then
+                desc = infoNew.Text
+              end
+            end)
+          end
+          local accEv = getRemoteEv("ClientAcceptAmulet")
+          if type(desc) == "string" and accEv then
+            local okFire = pcall(accEv.FireServer, accEv, group, am.Type, desc)
+            if okFire then
+              acceptedViaRemote = true
+              handledViaRemote = true
+            end
+          end
+        else
+          local rejEv = getRemoteEv("ClientRejectAmulet")
+          if rejEv then
+            local okFire = pcall(rejEv.FireServer, rejEv, group, am.Type)
+            if okFire then
+              handledViaRemote = true
+            end
+          end
+        end
+      end
+    end
+
+    if handledViaRemote then
+      closePopupSilently()
+      return true, acceptedViaRemote
+    end
+
+    -- 2. FALLBACK UI PATH (only when no payload / remote unavailable — respects BSS 0.5s debounce & QuestionBox)
     if rewardPayload ~= nil and popupRef and not isPopupVisible() then
       local waitStart = os.clock()
       while (os.clock() - waitStart) < 2.5 do
@@ -197,73 +315,51 @@ return function(Atlas)
     end
 
     if isPopupVisible() then
+      -- Live RewardsPopUp ignores clicks for 0.5s after Show() (if tick() - u16 < 0.5 then return end)
+      local lastOff = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.lastOfferedReward
+      if type(lastOff) == "table" and type(lastOff.time) == "number" then
+        local rem = 0.55 - (os.clock() - lastOff.time)
+        if rem > 0 and rem <= 0.6 then
+          task.wait(rem)
+        end
+      end
+
       local btn = want and popupRef:FindFirstChild("YesButton") or popupRef:FindFirstChild("NoButton")
       if btn then
+        if Atlas.State then
+          Atlas.State._autoAcceptingAmulet = (want == true)
+        end
+        local function tryClickQuestionBoxYes()
+          if want ~= true or not sg then return end
+          local qBox = sg:FindFirstChild("QuestionBox")
+          if qBox and qBox.Visible == true then
+            local qYes = qBox:FindFirstChild("YesButton", true)
+            if qYes and Atlas.Runtime and Atlas.Runtime.clickButton then
+              pcall(Atlas.Runtime.clickButton, qYes, qBox, 0.25)
+            end
+          end
+        end
         if Atlas.Runtime and Atlas.Runtime.clickButton then
           Atlas.Runtime.clickButton(btn, popupRef, 0.25)
+          tryClickQuestionBoxYes()
           if isPopupVisible() then
-            task.wait(0.1)
+            task.wait(0.3)
             Atlas.Runtime.clickButton(btn, popupRef, 0.25)
+            tryClickQuestionBoxYes()
           end
         elseif Atlas.Runtime and Atlas.Runtime.fireSignal then
           Atlas.Runtime.fireSignal(btn.MouseButton1Click)
+          tryClickQuestionBoxYes()
         end
-      end
-    end
-
-    -- Authoritative remote fallback if UI click failed or popup never appeared (never guess when want == false)
-    local acceptedViaRemote = false
-    if (not popupRef or isPopupVisible()) and want == true then
-      local am = (type(rewardPayload) == "table" and type(rewardPayload[1]) == "table" and rewardPayload[1]) or nil
-      if not am then
-        local lastOff = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.lastOfferedReward
-        if type(lastOff) == "table" and (os.clock() - (lastOff.time or 0)) < 15 and type(lastOff.data) == "table" and type(lastOff.data[1]) == "table" then
-          local af = popupRef and popupRef:FindFirstChild("AmuletFrame")
-          local titleObj = af and af:FindFirstChild("Title")
-          local titleTxt = titleObj and titleObj.Text
-          if type(titleTxt) ~= "string" or titleTxt == "" or (type(lastOff.type) == "string" and string.find(titleTxt, lastOff.type, 1, true)) then
-            am = lastOff.data[1]
-          end
-        end
-      end
-      if type(am) == "table" and type(am.Type) == "string" then
-        local def = Atlas.Modules and Atlas.Modules.AmuletTypes and Atlas.Modules.AmuletTypes[am.Type]
-        local desc = nil
-        if Atlas.Modules and type(Atlas.Modules.Amulets) == "function" then
-          local okD, d = pcall(Atlas.ClientStatCache, Atlas.Modules.Amulets, am)
-          if okD and type(d) == "string" then
-            desc = d
-          end
-        end
-        if type(def) == "table" and type(def.Group) == "string" and type(desc) == "string"
-          and Atlas.Events and Atlas.Events.ClientAcceptAmulet
-          and type(Atlas.Events.ClientAcceptAmulet.FireServer) == "function" then
-          local okFire = pcall(Atlas.Events.ClientAcceptAmulet.FireServer, Atlas.Events.ClientAcceptAmulet, def.Group, am.Type, desc)
-          if okFire then
-            acceptedViaRemote = true
-          end
+        if Atlas.State then
+          Atlas.State._autoAcceptingAmulet = nil
         end
       end
     end
 
     -- Close/hide stuck popup ONLY if rejecting OR if we actually accepted via ClientAcceptAmulet
     if isPopupVisible() and (want == false or acceptedViaRemote == true) then
-      if Atlas.Modules and type(Atlas.Modules.RewardsPopUp) == "table" then
-        for _, fnName in ipairs({ "Close", "Hide", "ClosePopUp" }) do
-          local fn = Atlas.Modules.RewardsPopUp[fnName]
-          if type(fn) == "function" then
-            pcall(fn)
-            if not isPopupVisible() then
-              break
-            end
-          end
-        end
-      end
-      if isPopupVisible() then
-        pcall(function()
-          popupRef.Visible = false
-        end)
-      end
+      closePopupSilently()
     end
 
     return (not isPopupVisible()), acceptedViaRemote
@@ -4677,10 +4773,18 @@ return function(Atlas)
     _R[9] = _R[5]
     v8 = (function(_u1_1)
       return function(p1, p2)
-        if p1 ~= "Spend 500 billion honey to guarantee 2 passive abilities?" then
+        if p1 == "Equip the new amulet?" then
+          if Atlas.State and (Atlas.State._autoAcceptingAmulet == true
+            or (Atlas.State.IsRunning and (Atlas.Config.autofarm.enabled or (Atlas.Config.autoprog and Atlas.Config.autoprog.enabled))
+              and Atlas.TaskManager and Atlas.TaskManager.task1
+              and (Atlas.TaskManager.task1.name == "amulet" or Atlas.TaskManager.task1.name == "progression" or Atlas.TaskManager.task1.name == "autoprog"))) then
+            return true
+          end
+          return _u1_1[1][_u1_1[2]](p1, p2)
+        elseif p1 ~= "Spend 500 billion honey to guarantee 2 passive abilities?" then
           return _u1_1[1][_u1_1[2]](p1, p2)
         elseif Atlas.State.IsRunning then
-          if Atlas.Config.autofarm.enabled then
+          if Atlas.Config.autofarm.enabled or (Atlas.Config.autoprog and Atlas.Config.autoprog.enabled) then
             if Atlas.TaskManager.task1 then
               if Atlas.TaskManager.task1.name ~= "amulet" and Atlas.TaskManager.task1.name ~= "progression" and Atlas.TaskManager.task1.name ~= "autoprog" then
                 return _u1_1[1][_u1_1[2]](p1, p2)
@@ -4708,6 +4812,44 @@ return function(Atlas)
       end
     end
     _closeUpv(_uv, _R, 9)
+  end
+  -- Headless popup suppression hooks (only active while Atlas.State._headlessAmuletUntil or _suppressBlenderGui is set)
+  if _RT.hasHookFunction() then
+    local rpMod = Atlas.Modules and Atlas.Modules.RewardsPopUp
+    if type(rpMod) == "table" and type(rpMod.Show) == "function" and not isfunctionhooked(rpMod.Show) then
+      local origShow
+      origShow = nil
+      local showWrap = function(...)
+        if Atlas.State and Atlas.State._headlessAmuletUntil and os.clock() < Atlas.State._headlessAmuletUntil then
+          return
+        end
+        return origShow(...)
+      end
+      local okS, oldS = pcall(hookfunction, rpMod.Show, newcclosure(showWrap))
+      if okS and type(oldS) == "function" then
+        origShow = oldS
+        Atlas.State.Session[rpMod.Show] = true
+      end
+    end
+    local okBG, bgMod = pcall(function() return require(Atlas.Services.ReplicatedStorage.Gui.BlenderGui) end)
+    if okBG and type(bgMod) == "table" then
+      Atlas.Modules.BlenderGui = bgMod
+      if type(bgMod.Open) == "function" and not isfunctionhooked(bgMod.Open) then
+        local origOpen
+        origOpen = nil
+        local openWrap = function(...)
+          if Atlas.State and Atlas.State._suppressBlenderGui == true then
+            return
+          end
+          return origOpen(...)
+        end
+        local okO, oldO = pcall(hookfunction, bgMod.Open, newcclosure(openWrap))
+        if okO and type(oldO) == "function" then
+          origOpen = oldO
+          Atlas.State.Session[bgMod.Open] = true
+        end
+      end
+    end
   end
   v149 = function()
     Atlas.UI.ScreenGui.Enabled = false

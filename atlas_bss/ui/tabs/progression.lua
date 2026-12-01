@@ -41,8 +41,6 @@ return function(Atlas)
     if progUI.walkspeed then Atlas.UI.Controls.SetSlider(progUI.walkspeed, ap.walkspeed) end
     if progUI.autorejoin then Atlas.UI.Controls.ToggleSwitch(progUI.autorejoin, ap.autorejoin, true) end
     if progUI.antilag then Atlas.UI.Controls.ToggleSwitch(progUI.antilag, ap.antilag, true) end
-    if progUI.buy_cheap_tickets then Atlas.UI.Controls.ToggleSwitch(progUI.buy_cheap_tickets, ap.buy_cheap_tickets, true) end
-    if progUI.max_ticket_honey_pct then Atlas.UI.Controls.SetSlider(progUI.max_ticket_honey_pct, ap.max_ticket_honey_pct) end
     if progUI.buy_ticket_shop_items then Atlas.UI.Controls.ToggleSwitch(progUI.buy_ticket_shop_items, ap.buy_ticket_shop_items, true) end
     if progUI.use_star_treats then Atlas.UI.Controls.ToggleSwitch(progUI.use_star_treats, ap.use_star_treats, true) end
     if progUI.auto_star_egg then Atlas.UI.Controls.ToggleSwitch(progUI.auto_star_egg, ap.auto_star_egg, true) end
@@ -354,8 +352,6 @@ return function(Atlas)
 
   -- === Right Column: Resources, Quests & Bosses ===
   local resSec = Atlas.UI.AddSection("Resources, Quests & Bosses", tab, rightCol)
-  progUI.buy_cheap_tickets = Atlas.UI.AddToggle("Buy Cheap Tickets", resSec, onOptionChanged, cfg, "buy_cheap_tickets")
-  progUI.max_ticket_honey_pct = Atlas.UI.AddSlider("Max Ticket Honey %", resSec, onOptionChanged, 1, 25, cfg, "max_ticket_honey_pct", { Left = true })
   progUI.buy_ticket_shop_items = Atlas.UI.AddToggle("Buy Ticket Diamond Eggs / Star Treats", resSec, onOptionChanged, cfg, "buy_ticket_shop_items")
   progUI.use_star_treats = Atlas.UI.AddToggle("Auto Feed Star Treats", resSec, onOptionChanged, cfg, "use_star_treats")
   progUI.auto_star_egg = Atlas.UI.AddToggle("Auto Hatch Star Egg (Safe Only)", resSec, onOptionChanged, cfg, "auto_star_egg", { Tooltip = "Only hatches Star Egg when all non-mythic Gifted bees are in hive" })
@@ -380,8 +376,6 @@ return function(Atlas)
       walkspeed = 45,
       autorejoin = true,
       antilag = true,
-      buy_cheap_tickets = false,
-      max_ticket_honey_pct = 5,
       buy_ticket_shop_items = true,
       use_star_treats = true,
       auto_star_egg = false,

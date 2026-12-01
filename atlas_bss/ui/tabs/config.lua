@@ -714,7 +714,7 @@ return function(Atlas)
           pcall(Atlas.Utils.SaveConfig)
         end
         if Atlas.UI and Atlas.UI.Notify then
-          pcall(Atlas.UI.Notify, "Menu key set to " .. newName)
+          pcall(Atlas.UI.Notify, "Menu Toggle Key", "Bound to " .. newName)
         end
       end)
       if Atlas.ConnectionManager and Atlas.ConnectionManager.Add then

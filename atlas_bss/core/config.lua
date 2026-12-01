@@ -650,8 +650,6 @@ return function(Atlas)
     walkspeed = 45,
     autorejoin = true,
     antilag = true,
-    buy_cheap_tickets = false,
-    max_ticket_honey_pct = 5,
     buy_ticket_shop_items = true,
     use_star_treats = true,
     auto_star_egg = false,

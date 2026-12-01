@@ -1401,6 +1401,7 @@ return function(Atlas)
       local _isNavGraph = (p5 == nil or p5 == Atlas.Data.NavPositions)
       local _bc = (Atlas.Player and Atlas.Player.BeeCount) or 0
       local _fbNode, _fbDist = nil, math.huge
+      local _deadFbNode, _deadFbDist = nil, math.huge
       local k2, v, dist, v4, v5, v6, k3, v2, v10, k4, v3, v13
       local k5, v7, v18, v19, v22, v23
       local _forStack_1 = {}
@@ -1471,7 +1472,14 @@ return function(Atlas)
                 else
                   if _pc_1 <= 30 then
                     if _pc_1 <= 26 then
-                      if p7 then
+                      local _isDeadEndStart = _isNavGraph and type(v18) == "table" and (type(v18[k3]) ~= "table" or next(v18[k3]) == nil)
+                      if _isDeadEndStart then
+                        if v4 < 100 and math.abs(v2.Y - p2.Y) <= 25 and v4 < _deadFbDist then
+                          _deadFbDist = v4
+                          _deadFbNode = k3
+                        end
+                        _pc_1 = 23
+                      elseif p7 then
                         _pc_1 = 30
                       else
                         _pc_1 = 48
@@ -1522,6 +1530,8 @@ return function(Atlas)
                     table.remove(_forStack_1)
                     if not v6 and _fbNode then
                       v6 = _fbNode
+                    elseif not v6 and _deadFbNode then
+                      v6 = _deadFbNode
                     end
                     if v6 then
                       _pc_1 = 304

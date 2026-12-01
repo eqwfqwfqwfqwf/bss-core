@@ -71,12 +71,12 @@ local function sanitize(val, depth, seen)
     end
     return val
   elseif t == "string" then
-    if #val > 4000 then
-      return string.sub(val, 1, 4000) .. "...<truncated>"
+    if #val > 26000 then
+      return string.sub(val, 1, 26000) .. "...<truncated>"
     end
     return val
   elseif t == "table" then
-    if depth >= 6 then
+    if depth >= 8 then
       return "<max_depth>"
     end
     if seen[val] then
@@ -275,7 +275,7 @@ end
 local dump = {
   meta = {
     tool = "BSS Universal Zero-Touch Dumper",
-    version = "1.0",
+    version = "1.1",
     timestamp = startTime,
     errors = {},
   },
@@ -476,7 +476,7 @@ runSection("toys_and_modules", function()
     if decompileFn then
       local okD, src = pcall(decompileFn, inst)
       if okD and type(src) == "string" and #src > 0 then
-        entry.decompiledSnippet = (#src > 3500) and (string.sub(src, 1, 3500) .. "\n-- <truncated>") or src
+        entry.decompiledSnippet = (#src > 25000) and (string.sub(src, 1, 25000) .. "\n-- <truncated>") or src
       end
     end
     out.modules[label or inst.Name] = entry
@@ -495,20 +495,26 @@ runSection("toys_and_modules", function()
     end
   end
 
-  -- Inspect BlenderRecipes, ToyButtonText, and any Blender/RewardsPopUp/ActivateButton scripts in ReplicatedStorage
+  -- Inspect BlenderRecipes, StatTools, ToyButtonText, Amulets, QuestionBox, and Blender ClientEffect
   if ReplicatedStorage then
-    for _, fixedName in ipairs({ "BlenderRecipes", "ToyButtonText", "Amulets", "AmuletTypes" }) do
+    for _, fixedName in ipairs({ "BlenderRecipes", "StatTools", "ToyButtonText", "Amulets", "AmuletTypes" }) do
       local m = ReplicatedStorage:FindFirstChild(fixedName)
       if m then inspectModuleInstance(m, fixedName) end
+    end
+    local guiF = ReplicatedStorage:FindFirstChild("Gui")
+    if guiF then
+      local qb = guiF:FindFirstChild("QuestionBox")
+      if qb then inspectModuleInstance(qb, "Gui.QuestionBox") end
     end
     local okDesc, desc = pcall(function() return ReplicatedStorage:GetDescendants() end)
     if okDesc and type(desc) == "table" then
       local inspected = 0
       for _, obj in ipairs(desc) do
-        if (obj.ClassName == "ModuleScript" or obj.ClassName == "LocalScript") and inspected < 15 then
+        if (obj.ClassName == "ModuleScript" or obj.ClassName == "LocalScript") and inspected < 18 then
           local low = string.lower(obj.Name)
           if string.find(low, "blender", 1, true) or string.find(low, "rewardspopup", 1, true)
-             or string.find(low, "activatebutton", 1, true) or string.find(low, "moonamulet", 1, true) then
+             or string.find(low, "activatebutton", 1, true) or string.find(low, "moonamulet", 1, true)
+             or string.find(low, "questionbox", 1, true) then
             local key = obj.Name
             if not out.modules[key] then
               inspectModuleInstance(obj, key)
@@ -519,6 +525,12 @@ runSection("toys_and_modules", function()
       end
     end
   end
+  pcall(function()
+    local tFolder = workspace and workspace:FindFirstChild("Toys")
+    local bToy = tFolder and tFolder:FindFirstChild("Blender")
+    local bCli = bToy and bToy:FindFirstChild("ClientEffect")
+    if bCli then inspectModuleInstance(bCli, "Blender.ClientEffect") end
+  end)
 
   -- Inspect workspace.Toys
   local keyToySet = {
@@ -692,21 +704,33 @@ runSection("stats", function()
   end)
 
   -- BlenderState & exact timing verification
+  local statToolsPlaytime = nil
+  pcall(function()
+    local stMod = ReplicatedStorage and ReplicatedStorage:FindFirstChild("StatTools")
+    local loaded = stMod and require(stMod)
+    if type(loaded) == "table" and type(loaded.GetTotalPlaytime) == "function" then
+      statToolsPlaytime = loaded.GetTotalPlaytime(st, true)
+    end
+  end)
   local blenderInfo = {
     BlenderState = sanitize(st.BlenderState, 2, {}),
     PlaytimeAtLoad = st.PlaytimeAtLoad,
+    PlayTime = st.PlayTime,
+    OfflineTime = st.OfflineTime,
     OfflineProgressTime = st.OfflineProgressTime,
     LoadTime = st.LoadTime,
+    StatTools_GetTotalPlaytime = statToolsPlaytime,
     Totals_Playtime = type(st.Totals) == "table" and st.Totals.Playtime or nil,
     os_time = os.time(),
   }
   if type(st.BlenderState) == "table" and st.BlenderState.Recipe then
     local startT = tonumber(st.BlenderState.StartTime) or 0
-    local offT = tonumber(st.OfflineProgressTime) or 0
+    local offT = tonumber(st.OfflineProgressTime) or tonumber(st.OfflineTime) or 0
     local loadT = tonumber(st.LoadTime) or os.time()
     blenderInfo.computedElapsed = {
+      formula_StatTools = (type(statToolsPlaytime) == "number") and (statToolsPlaytime - startT) or nil,
       formula_PlaytimeAtLoad = (tonumber(st.PlaytimeAtLoad) or 0) + offT + (os.time() - loadT) - startT,
-      formula_TotalsPlaytime = (type(st.Totals) == "table" and tonumber(st.Totals.Playtime) or 0) + offT - startT,
+      formula_PlayTime = (tonumber(st.PlayTime) or 0) - startT,
       formula_Epoch = os.time() - startT,
     }
   end
@@ -727,19 +751,20 @@ runSection("stats", function()
     end
   end
 
-  -- Hive summary
+  -- Hive summary (real BSS Honeycomb stores bee type in cell.Type, legacy/mock may use cell.BT)
   local hiveSummary = { beeCount = 0, levelSum = 0, minLevel = 999, giftedCount = 0, bees = {} }
   if type(st.Honeycomb) == "table" then
     for _, col in pairs(st.Honeycomb) do
       if type(col) == "table" then
         for _, cell in pairs(col) do
-          if type(cell) == "table" and cell.BT and cell.BT ~= "" then
+          local bt = type(cell) == "table" and (cell.Type or cell.BT) or nil
+          if type(bt) == "string" and bt ~= "" then
             hiveSummary.beeCount = hiveSummary.beeCount + 1
             local lv = tonumber(cell.Lvl) or 1
             hiveSummary.levelSum = hiveSummary.levelSum + lv
             if lv < hiveSummary.minLevel then hiveSummary.minLevel = lv end
-            if cell.Gifted then hiveSummary.giftedCount = hiveSummary.giftedCount + 1 end
-            hiveSummary.bees[cell.BT] = (hiveSummary.bees[cell.BT] or 0) + 1
+            if cell.Gifted or cell.G then hiveSummary.giftedCount = hiveSummary.giftedCount + 1 end
+            hiveSummary.bees[bt] = (hiveSummary.bees[bt] or 0) + 1
           end
         end
       end
@@ -773,7 +798,10 @@ runSection("stats", function()
   return {
     coreStats = core,
     blender = blenderInfo,
-    amulets = sanitize(st.Amulets, 3, {}),
+    amulets = sanitize(st.Amulets, 2, {}),
+    incomingAmulets = sanitize(st.IncomingAmulets, 2, {}),
+    discGiftTypes = sanitize(st.DiscGiftTypes, 2, {}),
+    unlockedCells = st.UnlockedCells,
     equipped = sanitize(st.Equipped or st.EquippedAccessories, 2, {}),
     eggs = keyEggs,
     hive = hiveSummary,

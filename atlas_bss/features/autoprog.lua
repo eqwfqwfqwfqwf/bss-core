@@ -19,6 +19,7 @@ return function(Atlas)
     ticketLastFreeHoney = nil,
     blenderClaimCooldown = 0,
     blenderStartCooldown = 0,
+    blenderSpeedUpCooldown = 0,
     starTreatNextWake = 0,
     questShrineNextWake = 0,
     questFeedNextWake = 0,
@@ -347,9 +348,9 @@ return function(Atlas)
       end
     end
 
-    -- Count Gifted Bee Types from stats.DiscoveredGifted / DiscoveredGiftedBees / GiftedBees / DiscoveredBees + Hive fallback
+    -- Count Gifted Bee Types from live stats.DiscGiftTypes (+ legacy fallbacks & Hive fallback)
     local giftedMap = {}
-    for _, keyName in ipairs({ "DiscoveredGifted", "DiscoveredGiftedBees", "GiftedBees" }) do
+    for _, keyName in ipairs({ "DiscGiftTypes", "DiscoveredGifted", "DiscoveredGiftedBees", "GiftedBees" }) do
       local tbl = stats[keyName]
       if type(tbl) == "table" then
         for k, v in pairs(tbl) do
@@ -1939,6 +1940,7 @@ return function(Atlas)
       session.gatesNextRefresh = 0
       session.blenderClaimCooldown = 0
       session.blenderStartCooldown = 0
+      session.blenderSpeedUpCooldown = 0
       session.starTreatNextWake = 0
       session.questShrineNextWake = 0
       session.questFeedNextWake = 0
@@ -2075,6 +2077,7 @@ return function(Atlas)
       session.gatesNextRefresh = 0
       session.blenderClaimCooldown = 0
       session.blenderStartCooldown = 0
+      session.blenderSpeedUpCooldown = 0
       session.starTreatNextWake = 0
       session.questShrineNextWake = 0
       session.questFeedNextWake = 0
@@ -2127,6 +2130,51 @@ return function(Atlas)
     end
 
     local ok, res = pcall(fn, ctx)
+
+    -- Unified safe Tween descent BEFORE switching back to Walk (protects Moon Amulet, Star Amulets, LavaShop, GummyBearShop & 0-edge NavNodes)
+    if switched and Atlas.Config.vars.movement == "Tween" then
+      local hrp = Atlas.Player and Atlas.Player.HRP
+      local curPos = hrp and hrp.Position
+      local needReturn = false
+      if curPos then
+        local navPos = Atlas.Data and Atlas.Data.NavPositions
+        local navNodes = Atlas.Data and Atlas.Data.NavNodes
+        local bestId, bestDist = nil, math.huge
+        if type(navPos) == "table" then
+          for id, p in pairs(navPos) do
+            local d = (p - curPos).Magnitude
+            if d < bestDist then
+              bestDist = d
+              bestId = id
+            end
+          end
+        end
+        local onDeadEnd = (bestId ~= nil and type(navNodes) == "table" and (type(navNodes[bestId]) ~= "table" or next(navNodes[bestId]) == nil))
+        local offGraph = (bestDist < math.huge and bestDist > 25)
+        local highSky = (curPos.Y > 65)
+        needReturn = onDeadEnd or offGraph or highSky
+      end
+      if needReturn then
+        local groundPos = nil
+        pcall(function()
+          if Atlas.Player.Hive and Atlas.Player.Hive.SpawnPos and Atlas.Player.Hive.SpawnPos.Value then
+            groundPos = Atlas.Player.Hive.SpawnPos.Value.Position
+          end
+        end)
+        if not groundPos then
+          pcall(function()
+            if Atlas.Player.LocalPlayer and Atlas.Player.LocalPlayer.SpawnPos and Atlas.Player.LocalPlayer.SpawnPos.Value then
+              groundPos = Atlas.Player.LocalPlayer.SpawnPos.Value.Position
+            end
+          end)
+        end
+        groundPos = groundPos or (Atlas.State and Atlas.State.CurrentFieldPos) or Vector3.new(-115, 5, 332)
+        pcall(Atlas.Movement.WalkTo, { cancelled = false }, groundPos + Vector3.new(0, 3, 0), "GroundReturn")
+        if Atlas.Movement and Atlas.Movement.SafeMove then
+          pcall(Atlas.Movement.SafeMove, 0, 0)
+        end
+      end
+    end
 
     if switched then
       local curCfg = getCfg()
@@ -2961,25 +3009,38 @@ return function(Atlas)
     end
 
     local function sweepStuckAmuletPopup()
-      if not rewardsPopUp then
-        return false
+      local titleTxt = nil
+      local rewardData = nil
+      local isVis = false
+      if rewardsPopUp then
+        local visOk, vNow = pcall(function() return rewardsPopUp.Visible == true end)
+        isVis = (visOk and vNow == true)
+        if isVis then
+          local amuletFrame = rewardsPopUp:FindFirstChild("AmuletFrame")
+          local titleObj = amuletFrame and amuletFrame:FindFirstChild("Title")
+          if titleObj and type(titleObj.Text) == "string" and #titleObj.Text > 0 then
+            titleTxt = titleObj.Text
+          end
+        end
       end
-      local visOk, isVis = pcall(function()
-        return rewardsPopUp.Visible == true
-      end)
-      if not (visOk and isVis) then
-        return false
+      if not titleTxt and type(stats.IncomingAmulets) == "table" then
+        for _, incAm in pairs(stats.IncomingAmulets) do
+          if type(incAm) == "table" and type(incAm.Type) == "string" and #incAm.Type > 0 then
+            titleTxt = incAm.Type
+            rewardData = { incAm }
+            break
+          end
+        end
       end
-      local amuletFrame = rewardsPopUp:FindFirstChild("AmuletFrame")
-      local titleObj = amuletFrame and amuletFrame:FindFirstChild("Title")
-      local titleTxt = titleObj and titleObj.Text
       if type(titleTxt) ~= "string" or titleTxt == "" then
         return false
       end
 
-      local lastOff = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.lastOfferedReward
-      local rewardData = (type(lastOff) == "table" and (os.clock() - (lastOff.time or 0)) < 15
-        and type(lastOff.type) == "string" and string.find(titleTxt, lastOff.type, 1, true)) and lastOff.data or nil
+      if not rewardData then
+        local lastOff = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.lastOfferedReward
+        rewardData = (type(lastOff) == "table" and (os.clock() - (lastOff.time or 0)) < 15
+          and type(lastOff.type) == "string" and string.find(titleTxt, lastOff.type, 1, true)) and lastOff.data or nil
+      end
 
       local ams = type(stats.Amulets) == "table" and stats.Amulets or {}
       if string.find(titleTxt, "Ant Amulet", 1, true)
@@ -3147,27 +3208,32 @@ return function(Atlas)
         return (rewardsPopUp and rewardsPopUp.Visible) or (type(offNow) == "table" and (offNow.time or 0) > preOfferTime)
       end
 
+      -- Suppress client RewardsPopUp animation while rolling headlessly (ServerOfferReward still delivers payload)
+      if Atlas.State then
+        Atlas.State._headlessAmuletUntil = os.clock() + 6
+      end
+
       -- 1. Primary: official BSS Activatables.Toys.ButtonEffect
       pcall(Atlas.ClientStatCache, Atlas.Modules.Toys, Atlas.Player.LocalPlayer, toy)
       local offered = waitForOffer(1.2)
 
-      -- 2. Fallback A: live visible ActivateButton click (PC + Mobile)
+      -- 2. Fallback A: ReplicatedStorage.Events.ToyEvent remote (100% headless, zero UI)
+      if not offered and not c.cancelled then
+        local toyEv = Atlas.Events and (Atlas.Events:FindFirstChild("ToyEvent") or Atlas.Events.ToyEvent)
+        if toyEv and type(toyEv.FireServer) == "function" then
+          logMsg("AutoProg", genName .. " fallback: firing ToyEvent(" .. tostring(toy.Name) .. ")")
+          pcall(toyEv.FireServer, toyEv, toy.Name)
+          offered = waitForOffer(1.8)
+        end
+      end
+
+      -- 3. Fallback B: live visible ActivateButton click (PC + Mobile)
       if not offered and not c.cancelled then
         local actBtn, actTxt = findVisibleActivateButton({ "amulet", "generate", "moon", "star" })
         if actBtn and Atlas.Runtime and Atlas.Runtime.clickButton then
           logMsg("AutoProg", genName .. " fallback: clicking ActivateButton (" .. tostring(actTxt) .. ")")
           pcall(Atlas.Runtime.clickButton, actBtn, nil, 0.25)
           offered = waitForOffer(1.2)
-        end
-      end
-
-      -- 3. Fallback B: ReplicatedStorage.Events.ToyEvent remote
-      if not offered and not c.cancelled then
-        local toyEv = Atlas.Events and (Atlas.Events:FindFirstChild("ToyEvent") or Atlas.Events.ToyEvent)
-        if toyEv and type(toyEv.FireServer) == "function" then
-          logMsg("AutoProg", genName .. " fallback: firing ToyEvent(" .. tostring(toy.Name) .. ")")
-          pcall(toyEv.FireServer, toyEv, toy.Name)
-          offered = waitForOffer(2.0)
         end
       end
 
@@ -3241,7 +3307,7 @@ return function(Atlas)
                     pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
                     rolledOk = true
                   end
-                  safeReturnToGround(genName)
+                  if Atlas.State then Atlas.State._headlessAmuletUntil = nil end
                 end)
                 session.starNextWake = os.clock() + (rolledOk and 30 or 60)
                 if rolledOk then
@@ -3281,7 +3347,7 @@ return function(Atlas)
                   pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
                   rolledOk = true
                 end
-                safeReturnToGround("Moon Amulet Generator")
+                if Atlas.State then Atlas.State._headlessAmuletUntil = nil end
               end)
               session.moonNextWake = os.clock() + (rolledOk and 180 or 60)
               if rolledOk then
@@ -3724,7 +3790,33 @@ return function(Atlas)
     return needs
   end
 
-  local function tryBlenderCraft(ctx, tel, st, stats, cfg, questNeeds)
+  local function shouldAutoSpeedUpBlender(bs, readyCount, tel, st, eventGoal)
+    if type(bs) ~= "table" or not bs.Recipe or not bs.Count or readyCount >= bs.Count then
+      return false, 0
+    end
+    local recipe = Atlas.Modules and Atlas.Modules.BlenderRecipes and Atlas.Modules.BlenderRecipes[bs.Recipe]
+    local perTicket = math.max(1, (type(recipe) == "table" and tonumber(recipe.AutoCompletePerTicket)) or 1)
+    local rem = math.max(1, (tonumber(bs.Count) or 1) - (tonumber(readyCount) or 0))
+    local ticketCost = math.ceil(rem / perTicket)
+    local haveTix = tonumber(tel and tel.tickets) or 0
+    if haveTix < ticketCost then
+      return false, ticketCost
+    end
+    if not eventGoal then
+      return (ticketCost <= 15 and haveTix >= ticketCost + 25), ticketCost
+    end
+    local goalCost = tonumber(eventGoal.cost) or 0
+    if goalCost > 0 and haveTix >= goalCost + ticketCost and ticketCost <= 10 then
+      return true, ticketCost
+    end
+    if st and st.gearSprint == true and ticketCost <= 3 and haveTix >= 30 then
+      return true, ticketCost
+    end
+    return false, ticketCost
+  end
+  AutoProg.ShouldAutoSpeedUpBlender = shouldAutoSpeedUpBlender
+
+  local function tryBlenderCraft(ctx, tel, st, stats, cfg, questNeeds, eventGoal)
     if tel.beeCount < 15 or not (Atlas.State.Gates and Atlas.State.Gates.gates and Atlas.State.Gates.gates.BadgeGuild) then
       return nil
     end
@@ -3742,6 +3834,23 @@ return function(Atlas)
           task.wait(0.25)
           Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Update)
           return "restart"
+        end
+      elseif readyCount < (bs.Count or 1) and os.clock() >= (session.blenderSpeedUpCooldown or 0) and type(h.defaultBlenderSpeedUp) == "function" then
+        local doSpeed, tCost = shouldAutoSpeedUpBlender(bs, readyCount, tel, st, eventGoal)
+        if doSpeed then
+          session.blenderSpeedUpCooldown = os.clock() + 60
+          Atlas.UI.Console.status(nil, "AutoProg: Speeding up Blender (" .. tostring(tCost) .. "t)")
+          local okSpd = h.defaultBlenderSpeedUp(ctx)
+          if ctx and ctx.cancelled then
+            return "restart"
+          end
+          if okSpd then
+            logMsg("AutoProg", "Sped up Blender (" .. tostring(bs.Recipe) .. " x" .. tostring(bs.Count) .. " for " .. tostring(tCost) .. "t)")
+            pcall(h.defaultBlenderClaim, ctx)
+            task.wait(0.25)
+            Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Update)
+            return "restart"
+          end
         end
       end
       return nil
@@ -4015,21 +4124,72 @@ return function(Atlas)
     return nil
   end
 
-  local function tryBuyCheapTicket(ctx, tel, st, eventGoal, stats, cfg)
-    if not cfg.buy_cheap_tickets or not eventGoal or tel.tickets >= (eventGoal.cost or 9999) then
+  local function computeAutoTicketPolicy(tel, st, eventGoal, stats, cfg)
+    if cfg and cfg.buy_cheap_tickets == false then
       return nil
     end
-    if os.clock() < (session.ticketNextWake or 0) or tel.beeCount < 10 then
+    if not eventGoal or eventGoal.kind == "Claimer" or (tel.tickets or 0) >= (eventGoal.cost or 9999) then
+      return nil
+    end
+    if (tel.beeCount or 0) < 10 or (st and st.gearSprint == true) then
       return nil
     end
     local reserved = computeReservedHoney(tel, st, stats or {}, cfg or getCfg())
-    local freeHoney = math.max(0, tel.honey - reserved)
-    local pct = math.clamp(tonumber(cfg.max_ticket_honey_pct) or 5, 1, 25) / 100
+    local slotCost = nil
+    if (tel.beeCount or 0) < (st and st.stageBeeCap or 50) then
+      slotCost = getNextHiveSlotCost(tel, stats or {})
+      if slotCost and slotCost > 0 then
+        reserved = math.max(reserved, slotCost)
+      end
+    end
+    local freeHoney = math.max(0, (tel.honey or 0) - reserved)
+    if freeHoney <= 0 then
+      return nil
+    end
+
+    local budgetPct, maxSinglePct = 0.08, 0.03
+    if eventGoal.kind == "TicketBee" and (eventGoal.bee == "Tabby" or eventGoal.bee == "Photon") then
+      budgetPct, maxSinglePct = 0.15, 0.05
+    elseif eventGoal.kind == "TicketItem" then
+      if (tel.beeCount or 0) < 25 then
+        return nil
+      end
+      budgetPct, maxSinglePct = 0.10, 0.04
+    end
+
+    local maxSinglePrice = freeHoney * maxSinglePct
+    if slotCost and slotCost > 0 then
+      maxSinglePrice = math.min(maxSinglePrice, slotCost * 0.20)
+    end
+    if maxSinglePrice <= 0 then
+      return nil
+    end
+
+    return {
+      freeHoney = freeHoney,
+      budgetPct = budgetPct,
+      maxSinglePrice = maxSinglePrice,
+      slotCost = slotCost,
+    }
+  end
+  AutoProg.ComputeAutoTicketPolicy = computeAutoTicketPolicy
+
+  local function tryBuyCheapTicket(ctx, tel, st, eventGoal, stats, cfg)
+    if os.clock() < (session.ticketNextWake or 0) then
+      return nil
+    end
+    local policy = computeAutoTicketPolicy(tel, st, eventGoal, stats, cfg)
+    if not policy then
+      return nil
+    end
+    local freeHoney = policy.freeHoney
+    local pct = policy.budgetPct
+    local maxSinglePrice = policy.maxSinglePrice
     if session.ticketLastFreeHoney == nil then
       session.ticketLastFreeHoney = freeHoney
       session.ticketBudget = freeHoney * pct
     elseif freeHoney > session.ticketLastFreeHoney then
-      session.ticketBudget = (session.ticketBudget or 0) + (freeHoney - session.ticketLastFreeHoney) * pct
+      session.ticketBudget = math.min(freeHoney * pct, (session.ticketBudget or 0) + (freeHoney - session.ticketLastFreeHoney) * pct)
       session.ticketLastFreeHoney = freeHoney
     elseif freeHoney < session.ticketLastFreeHoney then
       session.ticketLastFreeHoney = freeHoney
@@ -4044,7 +4204,7 @@ return function(Atlas)
     local okCost, rawCost = pcall(Atlas.ClientStatCache, Atlas.Modules.ItemPackages.GetCost, ticketPkg, stats)
     local cEntry = (okCost and type(rawCost) == "table") and (rawCost[1] or rawCost) or nil
     local price = (type(cEntry) == "table" and tonumber(cEntry.Amount)) or nil
-    if price and price > 0 and freeHoney >= price and price <= (session.ticketBudget or 0) then
+    if price and price > 0 and freeHoney >= price and price <= maxSinglePrice and price <= (session.ticketBudget or 0) then
       local dest = Atlas.Data.Shops.EventShop or Vector3.new(-230, 16, 400)
       Atlas.UI.Console.status(nil, "AutoProg: Buying cheap Tickets (" .. Atlas.Utils.FormatNumber(price) .. "+)")
       if Atlas.Movement.WalkTo(ctx, dest, "Ticket Shop") then
@@ -4058,7 +4218,7 @@ return function(Atlas)
           local okCur, curRaw = pcall(Atlas.ClientStatCache, Atlas.Modules.ItemPackages.GetCost, ticketPkg, stats)
           local curEntry = (okCur and type(curRaw) == "table") and (curRaw[1] or curRaw) or nil
           local curPrice = (type(curEntry) == "table" and tonumber(curEntry.Amount)) or nil
-          if not curPrice or curPrice <= 0 or (spent + curPrice) > (session.ticketBudget or 0) or (spent + curPrice) > freeHoney then
+          if not curPrice or curPrice <= 0 or curPrice > maxSinglePrice or (spent + curPrice) > (session.ticketBudget or 0) or (spent + curPrice) > freeHoney then
             break
           end
           task.wait(0.15)
@@ -5164,7 +5324,7 @@ return function(Atlas)
     local questNeeds = collectActiveQuestNeeds(stats, cfg)
 
     -- 8.2. Blender craft for next gear materials or active Craft quest tasks
-    if tryBlenderCraft(ctx, tel, st, stats, cfg, questNeeds) == "restart" then
+    if tryBlenderCraft(ctx, tel, st, stats, cfg, questNeeds, eventGoal) == "restart" then
       return true
     end
 
