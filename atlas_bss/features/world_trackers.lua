@@ -1934,18 +1934,24 @@ return function(Atlas)
                 local okSt, st = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get)
                 local ams = (okSt and type(st) == "table" and type(st.Amulets) == "table") and st.Amulets or {}
                 local want = false
-                if item[1] == "ant" then
-                  local rank = { Bronze = 1, Silver = 2, Gold = 3, Diamond = 4, Supreme = 5 }
-                  local newTier = string.match(tostring(v13), "^(%w+)%s+Ant Amulet")
-                  local oldType = type(ams.Ant) == "table" and (ams.Ant.Type or ams.Ant.Tier) or nil
+                local rank = { Bronze = 1, Silver = 2, Gold = 3, Diamond = 4, Supreme = 5 }
+                local function tierUpgrade(curEntry, pat)
+                  if curEntry == nil then
+                    return true
+                  end
+                  local newTier = string.match(tostring(v13), pat) or string.match(tostring(v13), "^(%w+)")
+                  local oldType = type(curEntry) == "table" and (curEntry.Type or curEntry.Tier) or nil
                   local oldTier = type(oldType) == "string" and (string.match(oldType, "^(%w+)") or oldType) or nil
-                  want = (ams.Ant == nil) or ((rank[newTier] or 0) > (rank[oldTier] or 0))
+                  return (rank[newTier] or 0) > (rank[oldTier] or 0)
+                end
+                if item[1] == "ant" then
+                  want = tierUpgrade(ams.Ant, "^(%w+)%s+Ant Amulet")
                 elseif item[1] == "kb" then
                   want = (ams.KingBeetle == nil)
                 elseif item[1] == "snail" then
-                  want = (ams.Shell == nil)
+                  want = tierUpgrade(ams.Shell, "^(%w+)%s+Shell Amulet")
                 elseif item[1] == "stickbug" then
-                  want = (ams.StickBug == nil)
+                  want = tierUpgrade(ams.StickBug, "^(%w+)%s+Stick Bug Amulet")
                 end
                 Atlas.ClientStatCache(want and (_c1_3 or _c1_2) or _c1_2, p1)
                 return

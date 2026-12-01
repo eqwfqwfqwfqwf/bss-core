@@ -113,6 +113,7 @@ return function(Atlas, ...)
         end,
         Cancel = function(p1, p2, p3, p4, p5, p6)
           local v2, v4
+          local suppressProgCancel = (Atlas.State and Atlas.State.AutoProgSuppressCancel == true and p4 and p4.name == "progression" and p2 ~= "progression")
           if p6 then
             v2 = p1.tasks
             if p3 then
@@ -121,6 +122,9 @@ return function(Atlas, ...)
               v4 = nil
             end
             v2[p2] = v4
+            if suppressProgCancel then
+              return
+            end
             if p4 then
               if not p1.context[p5] then
                 if p3 then
@@ -139,6 +143,9 @@ return function(Atlas, ...)
             end
             return
           else
+            if suppressProgCancel then
+              return
+            end
             if p4 then
               if not p1.context[p5] then
                 if p3 then

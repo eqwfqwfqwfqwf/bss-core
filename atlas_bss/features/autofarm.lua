@@ -6763,6 +6763,9 @@ function M.registerFieldModes(Atlas)
                 table.remove(_forStack)
                 table.sort(v10, Atlas.Features.PickBestField)
                 v2 = v10[1]
+                if v2 and Atlas.Features and Atlas.Features.QuestDirector and Atlas.Features.QuestDirector.ShouldYieldBoostedField and Atlas.Features.QuestDirector.ShouldYieldBoostedField(v2.field, v2.combo) then
+                  v2 = nil
+                end
                 if v2 then
                   _pc = 90
                 else

@@ -1226,7 +1226,11 @@ function M.initCore(Atlas)
                         return false
                       end
                     end
-                    table.sort(v18, k)
+                    if Atlas.Config and Atlas.Config.autoprog and Atlas.Config.autoprog.enabled and Atlas.Features and Atlas.Features.QuestDirector and Atlas.Features.QuestDirector.OrderQuestList then
+                      Atlas.Features.QuestDirector.OrderQuestList(v18, v11)
+                    else
+                      table.sort(v18, k)
+                    end
                     v6 = function(p1, p2)
                       if p1.Type == p2.Type then
                         return false
@@ -1838,11 +1842,15 @@ function M.registerClaimQuests(Atlas)
                     end
                   else
                     local _lf = _forStack[#_forStack]
-                    local _gv0 = _lf.iter(_lf.state, _lf.ctrl)
+                    local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
                     if _gv0 ~= nil then
                       _lf.ctrl = _gv0
-                      k2 = _gv0
-                      _pc = 75
+                      if not _gv1 then
+                        _pc = 94
+                      else
+                        k2 = _gv0
+                        _pc = 75
+                      end
                     else
                       _pc = 103
                     end
@@ -2453,7 +2461,8 @@ function M.registerQuestPriority(Atlas)
                   else
                     item2 = {}
                     v12 = item.Type == "Rage"
-                    if v12 and 10 <= Atlas.Player.BeeCount and _c1_1("StumpSnail") then
+                    local _allowSnailRage = not (Atlas.Config and Atlas.Config.autoprog and Atlas.Config.autoprog.enabled) or (Atlas.Player.BeeCount >= 25 and Atlas.Config.autoprog.farm_snail == true)
+                    if v12 and _allowSnailRage and 10 <= Atlas.Player.BeeCount and _c1_1("StumpSnail") then
                       _pc = 230
                     else
                       _pc = 595

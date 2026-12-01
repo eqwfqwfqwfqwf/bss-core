@@ -76,8 +76,9 @@ return function(Atlas)
     v15 = Atlas.Config.face
     v16 = Atlas.Config.misc
     for i = 1, 3 do
-      if not Atlas.State.FieldTokens[v10["field" .. i]] then
-        v10["field" .. i] = "Dandelion Field"
+      local fName = v10["field" .. i]
+      if not Atlas.State.FieldTokens[fName] and not (i > 1 and fName == "None") then
+        v10["field" .. i] = (i == 1) and "Dandelion Field" or "None"
       end
     end
     Atlas.UI.Controls.SetDropdown(v8.field1, v10.field1)
@@ -422,7 +423,11 @@ return function(Atlas)
     Atlas.UI.Controls.ToggleSwitch(v8.hiddenstickers, v11.hiddenstickers, true)
     if v8.nextitem then v8.nextitem.Text = "Next item: ?" end
     if v8.hiveslot then v8.hiveslot.Text = "Next hive slot: 0?" end
-    if v8.prog then Atlas.UI.Controls.ToggleSwitch(v8.prog, v11.prog) end
+    if v8.prog then
+      Atlas.UI.Controls.ToggleSwitch(v8.prog, v11.prog)
+    elseif Atlas.TaskManager and Atlas.TaskManager.tasks then
+      Atlas.TaskManager.tasks.progression = (v11.prog == true) and true or nil
+    end
     Atlas.UI.Controls.ToggleSwitch(v8.bqbuy, v10.bqbuy)
     Atlas.UI.Controls.SetSlider(v8.dapperslots, v10.dapperslots)
     Atlas.UI.Controls.ToggleSwitch(v8.bqdel, v10.bqdel)

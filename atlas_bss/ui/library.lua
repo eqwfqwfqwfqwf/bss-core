@@ -1401,7 +1401,7 @@ return function(Atlas)
     return
   end
   Atlas.UI.Controls.SetDropdown = (function(_c1_1)
-    return function(p1, p2)
+    return function(p1, p2, p3)
       local v2, v3, k, v, v7, v8, v9, v10, v11, k2, v4, v40
       v2 = p1.Options
       v8 = p1.Callback
@@ -1490,13 +1490,13 @@ return function(Atlas)
         v3 = v9[v10]
         v9[v10] = p2
         Atlas.Utils.SaveConfig()
-        if v8 then
+        if v8 and not p3 then
           v8(p2, v3)
           return
         else
           return
         end
-      elseif v8 then
+      elseif v8 and not p3 then
         v8(p2, v3)
         return
       else

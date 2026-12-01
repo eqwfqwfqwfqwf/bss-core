@@ -895,6 +895,9 @@ return function(Atlas)
       end
       Atlas.ConnectionManager:Add("antilag", Atlas.Services.Lighting.Changed:Connect(p1))
       return
+    elseif not p1 and Atlas.ConnectionManager:Get("antilag") then
+      Atlas.ConnectionManager:Cancel("antilag")
+      return
     else
       return
     end

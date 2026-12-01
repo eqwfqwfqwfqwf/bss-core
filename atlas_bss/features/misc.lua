@@ -265,7 +265,6 @@ function M.registerProgression(Atlas)
       "Honey Dipper",
       "Bubble Wand",
       "Scythe",
-      "Sticker-Seeker",
       "Golden Rake",
       "Spark Staff",
       "Porcelain Dipper",
@@ -1846,6 +1845,16 @@ function M.registerProgression(Atlas)
       local recipeName = req.Cost and req.Cost.Type
       local recipe = recipeName and Atlas.Modules.BlenderRecipes and Atlas.Modules.BlenderRecipes[recipeName]
       if type(recipe) == "table" then
+        local reqsOk = true
+        if type(recipe.Requirements) == "table" and #recipe.Requirements > 0 and Atlas.Modules and Atlas.Modules.StatReqs then
+          local okReq, met = pcall(Atlas.ClientStatCache, Atlas.Modules.StatReqs, stats, recipe.Requirements)
+          if okReq and not met then
+            reqsOk = false
+          end
+        end
+        if not reqsOk then
+          continue
+        end
         local needed = math.max(1, (req.Cost.Amount or 1) - (eggs[recipeName] or 0))
         local maxCraftable = needed
         local ingredients = recipe.Ingredients or recipe.Costs

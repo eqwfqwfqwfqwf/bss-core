@@ -3592,8 +3592,17 @@ function M.registerToysAndShrine(Atlas)
                   end
                 else
                   _u1_1[1][_u1_1[2]] = nil
-                  val = Atlas.Player.LocalPlayer.CoreStats.Honey.Value
+                  local _apReserved = (Atlas.Config and Atlas.Config.autoprog and Atlas.Config.autoprog.enabled and tonumber(Atlas.State.AutoProgReservedHoney)) or 0
+                  val = math.max(0, Atlas.Player.LocalPlayer.CoreStats.Honey.Value - _apReserved)
                   v43 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get)
+                  if Atlas.Config and Atlas.Config.autoprog and Atlas.Config.autoprog.enabled and type(v43) == "table" and type(v43.Beequips) == "table" then
+                    local _stor = type(v43.Beequips.Storage) == "table" and #v43.Beequips.Storage or 0
+                    local _storCap = tonumber(v43.Beequips.StorageSize) or 10
+                    if _stor >= _storCap then
+                      _u1_1[1][_u1_1[2]] = os.clock() + 300
+                      return
+                    end
+                  end
                   v7 = table.pack(Atlas.ClientStatCache(Atlas.Modules.CyclingShopTools.GetCache))
                   do local _i, _s, _c = pairs(table.unpack(v7, 1, v7.n)); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
                   _pc = 175

@@ -155,7 +155,7 @@ return function(Atlas)
       title.TextSize = 10.5
       title.TextXAlignment = Enum.TextXAlignment.Left
       title.Position = UDim2.fromOffset(19, 0)
-      title.Size = UDim2.new(1, -112, 1, 0)
+      title.Size = UDim2.new(1, -126, 1, 0)
       title.Parent = hdr
 
       return card, hdr, ico
@@ -226,9 +226,9 @@ return function(Atlas)
       return lbl
     end
 
-    -- 1. Header / Stage Card
+    -- 1. Header / Stage Card (Live Status v2: 6-Mode Director badge)
     local c1, h1 = makeCard("CardStage", 1, ICON_TROPHY, "PROGRESSION STAGE", 56, Color3.fromRGB(245, 198, 76))
-    progUI.mode_badge = makeBadge(h1, Color3.fromRGB(52, 58, 72), Color3.fromRGB(205, 214, 230), "IDLE", 86)
+    progUI.mode_badge = makeBadge(h1, Color3.fromRGB(52, 58, 72), Color3.fromRGB(205, 214, 230), "IDLE", 106)
     progUI.stage = makeText(c1, 2, "Stage: Idle", 12.5, Enum.Font.GothamBold, Color3.fromRGB(242, 246, 255))
     progUI.status = makeText(c1, 3, "Status: Idle", 10.5, Enum.Font.Gotham, Color3.fromRGB(154, 168, 192))
     local _, stageFill = makeBar(c1, 4, Color3.fromRGB(74, 154, 255), 6)
@@ -298,9 +298,9 @@ return function(Atlas)
     progUI.field_icon = fieldIco
     progUI.subsystems = makeText(c5, 2, "Active: Autofarm Off", 11.5, Enum.Font.GothamSemibold, Color3.fromRGB(220, 230, 245), true)
 
-    -- 6. Farm Efficiency Card (3-Segment Bar)
+    -- 6. Farm Efficiency Card (3-Segment Bar + Rolling HPH)
     local c6, h6 = makeCard("CardEfficiency", 6, ICON_GAUGE, "FARM EFFICIENCY", 52, Color3.fromRGB(82, 206, 138))
-    progUI.eff_badge = makeBadge(h6, Color3.fromRGB(32, 48, 66), Color3.fromRGB(165, 235, 195), "0/s", 74)
+    progUI.eff_badge = makeBadge(h6, Color3.fromRGB(32, 48, 66), Color3.fromRGB(165, 235, 195), "0/s", 88)
     local effTrack = Instance.new("Frame")
     effTrack.Name = "EffTrack"
     effTrack.BackgroundColor3 = Color3.fromRGB(15, 17, 23)

@@ -1,0 +1,577 @@
+-- ============================================================================
+-- Atlas BSS :: features/quest_director.lua
+-- Multi-Quest Synergy Engine: scores all accessible fields across simultaneous
+-- active bears, integrates field boosts/winds/planters/fruit drops, prevents
+-- boostedfield hijacking, and drives dynamic autofarm/mob/goo overrides.
+-- ============================================================================
+
+return function(Atlas)
+  Atlas.Features = Atlas.Features or {}
+  Atlas.State = Atlas.State or {}
+
+  local QD = {}
+  Atlas.Features.QuestDirector = QD
+
+  -- Static BSS field metadata (17 playable flower fields)
+  local FIELD_META = {
+    ["Dandelion Field"]   = { zone = 0,  baseYield = 1.0, colors = { White = 0.85, Blue = 0.08, Red = 0.07 }, fruit = nil,            mobs = {} },
+    ["Sunflower Field"]   = { zone = 0,  baseYield = 1.1, colors = { White = 0.60, Red = 0.20, Blue = 0.20 }, fruit = "SunflowerSeed", mobs = {} },
+    ["Mushroom Field"]    = { zone = 0,  baseYield = 1.1, colors = { Red = 0.70, White = 0.30 },              fruit = "Strawberry",    mobs = { Ladybug = true } },
+    ["Blue Flower Field"] = { zone = 0,  baseYield = 1.1, colors = { Blue = 0.75, White = 0.25 },             fruit = "Blueberry",     mobs = { ["Rhino Beetle"] = true } },
+    ["Clover Field"]      = { zone = 0,  baseYield = 1.25,colors = { White = 0.34, Red = 0.33, Blue = 0.33 }, fruit = nil,             mobs = { Ladybug = true, ["Rhino Beetle"] = true } },
+    ["Spider Field"]      = { zone = 5,  baseYield = 1.65,colors = { White = 1.00 },                          fruit = nil,             mobs = { Spider = true } },
+    ["Strawberry Field"]  = { zone = 5,  baseYield = 1.65,colors = { Red = 0.80, White = 0.20 },              fruit = "Strawberry",    mobs = { Ladybug = true } },
+    ["Bamboo Field"]      = { zone = 5,  baseYield = 1.65,colors = { Blue = 0.80, White = 0.20 },             fruit = "Blueberry",     mobs = { ["Rhino Beetle"] = true } },
+    ["Pineapple Patch"]   = { zone = 10, baseYield = 2.05,colors = { White = 0.75, Blue = 0.13, Red = 0.12 }, fruit = "Pineapple",     mobs = { Mantis = true, ["Rhino Beetle"] = true } },
+    ["Stump Field"]       = { zone = 10, baseYield = 2.50,colors = { Blue = 0.75, White = 0.15, Red = 0.10 }, fruit = "Blueberry",     mobs = { ["Stump Snail"] = true } },
+    ["Cactus Field"]      = { zone = 15, baseYield = 2.25,colors = { Red = 0.45, Blue = 0.45, White = 0.10 }, fruit = "SunflowerSeed", mobs = { Werewolf = true } },
+    ["Pumpkin Patch"]     = { zone = 15, baseYield = 2.35,colors = { White = 0.70, Red = 0.15, Blue = 0.15 }, fruit = "SunflowerSeed", mobs = { Werewolf = true } },
+    ["Pine Tree Forest"]  = { zone = 15, baseYield = 2.85,colors = { Blue = 0.90, White = 0.10 },             fruit = "Blueberry",     mobs = { Mantis = true, Werewolf = true } },
+    ["Rose Field"]        = { zone = 15, baseYield = 2.60,colors = { Red = 0.85, White = 0.15 },              fruit = "Strawberry",    mobs = { Scorpion = true } },
+    ["Mountain Top Field"]= { zone = 25, baseYield = 2.85,colors = { Red = 0.50, Blue = 0.50 },               fruit = nil,             mobs = { ["Mondo Chick"] = true } },
+    ["Coconut Field"]     = { zone = 35, baseYield = 3.25,colors = { White = 0.70, Red = 0.15, Blue = 0.15 }, fruit = "Coconut",       mobs = { ["Coconut Crab"] = true } },
+    ["Pepper Patch"]      = { zone = 35, baseYield = 3.40,colors = { Red = 0.90, White = 0.10 },              fruit = "Strawberry",    mobs = {} },
+  }
+  QD.FieldMeta = FIELD_META
+
+  local MOB_CONFIG_MAP = {
+    ["Ladybug"] = "ladybug",
+    ["Rhino Beetle"] = "beetle",
+    ["Spider"] = "spider",
+    ["Mantis"] = "mantis",
+    ["Scorpion"] = "scorpion",
+    ["Werewolf"] = "werewolf",
+    ["King Beetle"] = "kingbeetle",
+    ["Tunnel Bear"] = "tunnelbear",
+    ["Vicious Bee"] = "vicious",
+    ["Ant"] = "ant",
+  }
+
+  local state = {
+    lastField = nil,
+    lastSwitchAt = 0,
+    snapshot = nil,
+  }
+
+  function QD.Reset()
+    state.lastField = nil
+    state.lastSwitchAt = 0
+    state.snapshot = nil
+    Atlas.State.QuestDirector = nil
+  end
+
+  function QD.GetBearWeights(stage, color, opts)
+    local isRed = (color == "Red")
+    local st = tonumber(stage) or 1
+    local doBeesmas = type(opts) == "table" and opts.do_beesmas == true
+    local translators = type(opts) == "table" and (tonumber(opts.translators) or 0) or 0
+    return {
+      ["Spirit Bear"] = (st >= 5) and 3.0 or 2.6,
+      ["Science Bear"] = (translators < 3) and 2.5 or 1.4,
+      ["Mother Bear"] = 2.4,
+      ["Black Bear"] = 2.1,
+      ["Panda Bear"] = 1.8,
+      ["Onett"] = 1.75,
+      ["Dapper Bear"] = 1.65,
+      ["Bucko Bee"] = isRed and 0.95 or 1.55,
+      ["Riley Bee"] = isRed and 1.55 or 0.95,
+      ["Polar Bear"] = 1.25,
+      ["Brown Bear"] = 1.0,
+      ["Honey Bee"] = 0.9,
+      ["Bee Bear"] = doBeesmas and 2.2 or 0.5,
+      ["Gummy Bear"] = 1.4,
+      ["Stick Bug"] = 1.3,
+    }
+  end
+
+  local function safeGetBuffStacks(buffName)
+    if not (Atlas.GameModules and Atlas.GameModules.BuffTile and type(Atlas.GameModules.BuffTile.GetBuffInfo) == "function") then
+      return 0
+    end
+    local ok, _, stacks = pcall(Atlas.ClientStatCache, Atlas.GameModules.BuffTile.GetBuffInfo, buffName)
+    if ok and type(stacks) == "number" and stacks > 0 then
+      return stacks
+    end
+    return 0
+  end
+
+  local function getActivePlanterFields(stats)
+    local out = {}
+    if type(stats) ~= "table" then
+      return out
+    end
+    local planters = stats.Planters or (type(stats.Data) == "table" and stats.Data.Planters)
+    if type(planters) == "table" then
+      for _, p in pairs(planters) do
+        if type(p) == "table" then
+          local z = p.Zone or p.Field
+          if type(z) == "string" and FIELD_META[z] then
+            out[z] = true
+          end
+        end
+      end
+    end
+    return out
+  end
+
+  local function normalizeColor(c)
+    if type(c) ~= "string" then
+      return nil
+    end
+    local lc = string.lower(c)
+    if lc == "blue" then return "Blue" end
+    if lc == "red" then return "Red" end
+    if lc == "white" then return "White" end
+    return nil
+  end
+
+  -- Scan ALL active quests simultaneously from stats.Quests.Active (or fallback Atlas.State.Quests.list)
+  function QD.Scan(stats, opts)
+    local tasks = {}
+    local activeBears = {}
+    local needs = {
+      needHoneyTokens = false,
+      needGoo = false,
+      needBubbles = false,
+      needFlames = false,
+      needMarks = false,
+      needMobs = {},
+      needMotherLevel = nil,
+      needRageTokens = false,
+      activeBearCount = 0,
+      activeBears = activeBears,
+    }
+
+    local qTypes = Atlas.Modules and Atlas.Modules.QuestTypes
+    local active = type(stats) == "table" and type(stats.Quests) == "table" and stats.Quests.Active
+
+    if type(active) == "table" and type(qTypes) == "table" then
+      for _, qEntry in ipairs(active) do
+        local qName = type(qEntry) == "table" and qEntry.Name
+        local qDef = qName and qTypes[qName]
+        if type(qDef) == "table" and type(qDef.Tasks) == "table" then
+          local npc = qDef.NPC or "Unknown"
+          local tProg = type(qEntry.Tasks) == "table" and qEntry.Tasks or {}
+          local hasIncomplete = false
+          for i, tDef in ipairs(qDef.Tasks) do
+            if type(tDef) == "table" then
+              local rawP = tProg[i]
+              local prog = 0
+              if type(rawP) == "number" then
+                prog = rawP
+              elseif type(rawP) == "table" then
+                prog = tonumber(rawP[1] or rawP.Amount or rawP.Progress) or 0
+              end
+              local needed = tonumber(tDef.Amount) or tonumber(tDef.Count) or 1
+              if prog < needed then
+                hasIncomplete = true
+                local rem = math.max(0, needed - prog)
+                local pct = (needed > 0) and math.clamp(prog / needed, 0, 1) or 0
+                local tType = tostring(tDef.Type or "")
+                local zone = (type(tDef.Zone) == "string" and FIELD_META[tDef.Zone]) and tDef.Zone or nil
+                local color = normalizeColor(tDef.Color)
+                local monster = type(tDef.MonsterType) == "string" and tDef.MonsterType or nil
+                local tokenType = type(tDef.TokenType) == "string" and tDef.TokenType or (type(tDef.AbilityType) == "string" and tDef.AbilityType or nil)
+                local desc = tostring(tDef.Description or "")
+                local isGoo = (tType == "Collect Goo")
+                local isPollen = (tType == "Collect Pollen")
+                local isHoneyTok = (tType == "Collect Tokens" and (tokenType == "Honey" or string.find(desc, "Honey Token", 1, true) ~= nil))
+                local isMob = (tType == "Defeat Monsters")
+                local isBubble = (tType == "Pop Bubbles" or string.find(desc, "Bubble", 1, true) ~= nil)
+                local isFlame = (tType == "Collect Flames" or string.find(desc, "Flame", 1, true) ~= nil)
+                local isMark = (string.find(desc, "Mark", 1, true) ~= nil)
+                local isRage = (tokenType == "Rage" or string.find(desc, "Rage Token", 1, true) ~= nil)
+                local isBeeLvl = (tType == "Bees To Level" or tType == "Raise Bees")
+
+                if isGoo then needs.needGoo = true end
+                if isHoneyTok then needs.needHoneyTokens = true end
+                if isBubble then needs.needBubbles = true end
+                if isFlame then needs.needFlames = true end
+                if isMark then needs.needMarks = true end
+                if isRage then needs.needRageTokens = true end
+                if isMob and monster then
+                  local cfgKey = MOB_CONFIG_MAP[monster]
+                  if cfgKey then
+                    needs.needMobs[cfgKey] = true
+                  end
+                end
+                if isBeeLvl then
+                  local reqLvl = tonumber(tDef.Level) or tonumber(string.match(desc, "Level (%d+)")) or 0
+                  local reqCnt = tonumber(tDef.Amount) or tonumber(tDef.Count) or 1
+                  if reqLvl > 0 and (not needs.needMotherLevel or reqLvl < needs.needMotherLevel.level) then
+                    needs.needMotherLevel = { level = reqLvl, count = reqCnt, npc = npc }
+                  end
+                end
+
+                table.insert(tasks, {
+                  npc = npc,
+                  title = qName,
+                  type = tType,
+                  field = zone,
+                  color = color,
+                  monster = monster,
+                  token = tokenType,
+                  needed = needed,
+                  progress = prog,
+                  remaining = rem,
+                  pct = pct,
+                  isGoo = isGoo,
+                  isPollen = isPollen,
+                  isMob = isMob,
+                  isHoneyToken = isHoneyTok,
+                  isBubble = isBubble,
+                  isFlame = isFlame,
+                  isMark = isMark,
+                })
+              end
+            end
+          end
+          if hasIncomplete and not activeBears[npc] then
+            activeBears[npc] = true
+            needs.activeBearCount = needs.activeBearCount + 1
+          end
+        end
+      end
+    elseif type(Atlas.State.Quests) == "table" and type(Atlas.State.Quests.list) == "table" then
+      -- Fallback when QuestTypes is unavailable in lightweight harnesses
+      for _, it in ipairs(Atlas.State.Quests.list) do
+        if type(it) == "table" then
+          local npc = it.NPC or "Unknown"
+          local needed = tonumber(it.Amount) or 1
+          local prog = tonumber(it.Progress) or 0
+          local rem = math.max(1, needed - prog)
+          local pct = (needed > 0) and math.clamp(prog / needed, 0, 1) or 0
+          local isGoo = (it.Type == "Goo")
+          if isGoo then needs.needGoo = true end
+          if not activeBears[npc] then
+            activeBears[npc] = true
+            needs.activeBearCount = needs.activeBearCount + 1
+          end
+          table.insert(tasks, {
+            npc = npc,
+            title = it.Title or "",
+            type = it.Type or "Farm",
+            field = (type(it.Field) == "string" and FIELD_META[it.Field]) and it.Field or nil,
+            color = normalizeColor(it.Color),
+            needed = needed,
+            progress = prog,
+            remaining = rem,
+            pct = pct,
+            isGoo = isGoo,
+            isPollen = (it.Type == "Farm"),
+            isMob = false,
+          })
+        end
+      end
+    end
+
+    return {
+      tasks = tasks,
+      needs = needs,
+    }
+  end
+
+  -- Check if a single task is advanced by farming fieldName
+  -- Returns (matchWeight, isFieldSpecific)
+  local function taskMatchWeight(task, fieldName, meta)
+    if task.field then
+      if task.field == fieldName then
+        return 1.0, true
+      end
+      return 0, false
+    end
+    if task.isMob and task.monster then
+      if meta.mobs and meta.mobs[task.monster] then
+        return 0.75, true
+      end
+      return 0, false
+    end
+    if task.color then
+      local cShare = meta.colors and meta.colors[task.color] or 0
+      if cShare >= 0.45 then
+        return cShare, true
+      end
+      return 0, false
+    end
+    if task.isPollen or task.isGoo then
+      return 0.60 * math.clamp((meta.baseYield or 1.0) / 2.2, 0.45, 1.35), false
+    end
+    if task.isHoneyToken or task.isBubble or task.isFlame or task.isMark then
+      return 0.35, false
+    end
+    return 0, false
+  end
+
+  -- Score all accessible fields across ALL active quests simultaneously
+  function QD.ScoreFields(scan, ctxInfo)
+    ctxInfo = ctxInfo or {}
+    local beeCount = tonumber(ctxInfo.beeCount) or (Atlas.Player and Atlas.Player.BeeCount) or 0
+    local color = ctxInfo.color or "Blue"
+    local stage = tonumber(ctxInfo.stage) or 1
+    local mode = ctxInfo.mode or "QUEST_SYNERGY"
+    local now = tonumber(ctxInfo.now) or os.clock()
+    local wantedFruits = type(ctxInfo.wantedFruits) == "table" and ctxInfo.wantedFruits or {}
+    local planterFields = type(ctxInfo.planterFields) == "table" and ctxInfo.planterFields or getActivePlanterFields(ctxInfo.stats)
+    local activeBoosts = type(ctxInfo.activeBoosts) == "table" and ctxInfo.activeBoosts or nil
+    local activeWinds = type(ctxInfo.activeWinds) == "table" and ctxInfo.activeWinds or nil
+    local snailAlive = ctxInfo.snailAlive
+    local crabAlive = ctxInfo.crabAlive
+    local farmSnail = ctxInfo.farmSnail == true
+    local weights = QD.GetBearWeights(stage, color, ctxInfo)
+
+    local scores = {}
+    local bestField, bestScore, bestInfo = nil, -1, nil
+
+    for fieldName, meta in pairs(FIELD_META) do
+      local accessible = (meta.zone <= beeCount)
+      if accessible and fieldName == "Stump Field" and snailAlive and not farmSnail then
+        accessible = false
+      end
+      if accessible and fieldName == "Coconut Field" and crabAlive and beeCount < 35 then
+        accessible = false
+      end
+
+      if accessible then
+        local rawSum = 0
+        local bearsMap = {}
+        local specBearsMap = {}
+        local bearList = {}
+        local specBearCount = 0
+        local taskCount = 0
+        local topTaskPct = 0
+
+        for _, t in ipairs(scan.tasks or {}) do
+          local matchW, isSpec = taskMatchWeight(t, fieldName, meta)
+          if matchW > 0 then
+            local bW = weights[t.npc] or 1.0
+            local urgency = 1.0
+            if t.pct >= 0.80 then
+              urgency = 1.60
+            elseif t.pct >= 0.50 then
+              urgency = 1.25
+            end
+            -- Quick-finish nudge for smaller remaining work
+            local quickBonus = 1.0
+            if t.remaining > 0 and t.remaining <= 25000 then
+              quickBonus = 1.15
+            end
+            rawSum = rawSum + (bW * urgency * quickBonus * matchW)
+            taskCount = taskCount + 1
+            if t.pct > topTaskPct then
+              topTaskPct = t.pct
+            end
+            if not bearsMap[t.npc] then
+              bearsMap[t.npc] = true
+              table.insert(bearList, t.npc)
+            end
+            if isSpec and not specBearsMap[t.npc] then
+              specBearsMap[t.npc] = true
+              specBearCount = specBearCount + 1
+            end
+          end
+        end
+
+        local nBears = #bearList
+        local boostStacks = activeBoosts and (tonumber(activeBoosts[fieldName]) or 0) or safeGetBuffStacks(fieldName .. " Boost")
+        local windStacks = activeWinds and (tonumber(activeWinds[fieldName]) or 0) or safeGetBuffStacks(fieldName .. " Winds")
+
+        local synergyMult = 1.0 + 0.35 * math.max(0, nBears - 1)
+        local boostMult = 1.0 + 0.30 * boostStacks + 0.15 * windStacks
+        local planterMult = planterFields[fieldName] and 1.20 or 1.0
+        local fruitMult = (mode == "MAT_HARVEST" and meta.fruit and wantedFruits[meta.fruit]) and 1.25 or 1.0
+        local yieldMult = 1.0
+        if mode == "HONEY_SPRINT" or mode == "ZONE_RUSH" then
+          yieldMult = 0.65 + 0.25 * (meta.baseYield or 1.0)
+          local ownShare = meta.colors and meta.colors[color] or 0
+          if ownShare >= 0.70 then
+            yieldMult = yieldMult * 1.15
+          end
+        else
+          yieldMult = 0.85 + 0.08 * (meta.baseYield or 1.0)
+        end
+
+        local finalScore = rawSum * synergyMult * boostMult * planterMult * fruitMult * yieldMult
+        table.sort(bearList)
+
+        local info = {
+          field = fieldName,
+          score = finalScore,
+          rawSum = rawSum,
+          bears = bearList,
+          bearCount = nBears,
+          specificBearCount = specBearCount,
+          taskCount = taskCount,
+          topTaskPct = topTaskPct,
+          boostStacks = boostStacks,
+          windStacks = windStacks,
+          hasPlanter = planterFields[fieldName] == true,
+          fruitBonus = fruitMult > 1.0,
+        }
+        scores[fieldName] = info
+
+        if nBears > 0 and finalScore > bestScore then
+          bestScore = finalScore
+          bestField = fieldName
+          bestInfo = info
+        end
+      end
+    end
+
+    -- Hysteresis (1.18x / 120s) to prevent field thrashing
+    if bestField and state.lastField and state.lastField ~= bestField then
+      local prevInfo = scores[state.lastField]
+      if prevInfo and prevInfo.bearCount > 0 and (now - state.lastSwitchAt) < 120 then
+        if bestScore < prevInfo.score * 1.18 then
+          bestField = state.lastField
+          bestScore = prevInfo.score
+          bestInfo = prevInfo
+        end
+      end
+    end
+
+    if bestField and bestField ~= state.lastField then
+      state.lastField = bestField
+      state.lastSwitchAt = now
+    elseif not bestField then
+      state.lastField = nil
+    end
+
+    local reason = "No active quest fields"
+    if bestInfo then
+      local parts = {}
+      if bestInfo.bearCount >= 2 then
+        table.insert(parts, tostring(bestInfo.bearCount) .. " bears stacked (" .. table.concat(bestInfo.bears, ", ") .. ")")
+      elseif bestInfo.bearCount == 1 then
+        table.insert(parts, bestInfo.bears[1])
+      end
+      if bestInfo.topTaskPct >= 0.80 then
+        table.insert(parts, "finishing " .. tostring(math.floor(bestInfo.topTaskPct * 100)) .. "%")
+      end
+      if bestInfo.boostStacks > 0 then
+        table.insert(parts, "+" .. tostring(bestInfo.boostStacks * 100) .. "% boost")
+      end
+      if bestInfo.hasPlanter then
+        table.insert(parts, "2x planter")
+      end
+      if bestInfo.fruitBonus then
+        table.insert(parts, "mat fruit")
+      end
+      reason = table.concat(parts, " | ")
+    end
+
+    local snap = {
+      bestField = bestField,
+      bestScore = bestScore > 0 and bestScore or 0,
+      stackedBears = bestInfo and bestInfo.bears or {},
+      stackedCount = bestInfo and bestInfo.bearCount or 0,
+      taskCount = bestInfo and bestInfo.taskCount or 0,
+      reason = reason,
+      needs = scan.needs,
+      fieldScores = scores,
+      mode = mode,
+      updatedAt = now,
+    }
+    state.snapshot = snap
+    Atlas.State.QuestDirector = snap
+    return snap
+  end
+
+  -- Determine best color fields for autoquest so Color-Pollen tasks land on the synergy field
+  function QD.ResolveBestColorFields(snap, beeCount, color)
+    local bc = tonumber(beeCount) or 0
+    local blueDef = (bc >= 15 and "Pine Tree Forest") or (bc >= 5 and "Bamboo Field") or "Blue Flower Field"
+    local redDef = (bc >= 35 and "Pepper Patch") or (bc >= 15 and "Rose Field") or (bc >= 5 and "Strawberry Field") or "Mushroom Field"
+    local whiteDef = (bc >= 35 and "Coconut Field") or (bc >= 15 and "Pumpkin Patch") or (bc >= 10 and "Pineapple Patch") or (bc >= 5 and "Spider Field") or "Dandelion Field"
+
+    local bf = snap and snap.bestField
+    local meta = bf and FIELD_META[bf]
+    if meta and meta.colors then
+      if (meta.colors.Blue or 0) >= 0.45 then blueDef = bf end
+      if (meta.colors.Red or 0) >= 0.45 then redDef = bf end
+      if (meta.colors.White or 0) >= 0.45 then whiteDef = bf end
+    end
+    return blueDef, redDef, whiteDef
+  end
+
+  -- H4 fix: decide whether autofarm's boostedfield (#31) should yield to quests (#37) / badges (#38)
+  function QD.ShouldYieldBoostedField(fieldName, combo)
+    if not (Atlas.Config and Atlas.Config.autoprog and Atlas.Config.autoprog.enabled) then
+      return false
+    end
+    local dir = Atlas.State.ProgDirector
+    if type(dir) == "table" and dir.needGateBadges == true then
+      return true
+    end
+    local snap = state.snapshot or Atlas.State.QuestDirector
+    if not snap or (snap.stackedCount or 0) == 0 then
+      return false
+    end
+    local mode = (type(dir) == "table" and dir.mode) or snap.mode or "QUEST_SYNERGY"
+    -- In pure honey modes, farm strong boosts freely
+    if mode == "HONEY_SPRINT" or mode == "ZONE_RUSH" or mode == "HIVE_BUILD" or mode == "GOAL_FARM" then
+      return false
+    end
+    -- If the boosted field is the winning quest field OR advances a specific field/color/mob quest, farm it!
+    if fieldName == snap.bestField then
+      return false
+    end
+    local fInfo = snap.fieldScores and snap.fieldScores[fieldName]
+    if fInfo and (fInfo.specificBearCount or 0) > 0 then
+      return false
+    end
+    -- Otherwise in QUEST_SYNERGY / MAT_HARVEST, do not let a random 1-2x boost on a non-quest field hijack quests
+    if (tonumber(combo) or 0) < 3 then
+      return true
+    end
+    return false
+  end
+
+  -- Order quests.lua's v18 farmable task list so tasks aligned with QuestDirector.bestField run first
+  function QD.OrderQuestList(list, cfg)
+    if type(list) ~= "table" or #list <= 1 then
+      return
+    end
+    local snap = state.snapshot or Atlas.State.QuestDirector
+    local bestField = snap and snap.bestField
+    local bestMeta = bestField and FIELD_META[bestField]
+    local dir = Atlas.State.ProgDirector
+    local weights = QD.GetBearWeights(dir and dir.stage or 1, Atlas.Config and Atlas.Config.autoprog and Atlas.Config.autoprog.hive_color or "Blue", Atlas.Config and Atlas.Config.autoprog)
+
+    local function taskScore(t)
+      local s = (weights[t.NPC] or 1.0) * 10
+      if t.Type == "Duped" then s = s + 25 end
+      if t.Type == "Goo" then s = s + 6 end
+      if bestField and bestMeta then
+        if t.Field == bestField then
+          s = s + 100
+        elseif not t.Field and t.Color and (bestMeta.colors[t.Color] or 0) >= 0.45 then
+          s = s + 80
+        elseif not t.Field and not t.Color and (t.Type == "Farm" or t.Type == "Goo") then
+          s = s + 60
+        end
+      end
+      if t.Type2 == "Field" then s = s + 2 elseif t.Type2 == "Color" then s = s + 1 end
+      return s
+    end
+
+    local function remainingOf(t)
+      local amt = tonumber(t.Amount) or 0
+      local prog = tonumber(t.Progress) or 0
+      return math.max(0, amt - prog)
+    end
+
+    table.sort(list, function(a, b)
+      local sa, sb = taskScore(a), taskScore(b)
+      if sa ~= sb then
+        return sa > sb
+      end
+      local ra, rb = remainingOf(a), remainingOf(b)
+      if ra ~= rb then
+        return ra < rb
+      end
+      return tostring(a.Title or "") < tostring(b.Title or "")
+    end)
+  end
+
+  return QD
+end

@@ -376,6 +376,15 @@ return function(Atlas)
           ok2, res2 = pcall(Atlas.Services.HttpService.JSONDecode, Atlas.Services.HttpService, readfile("atlas1/" .. v14))
           if ok then
             if ok2 then
+              if Atlas.State.AutoProgLocked or (Atlas.Config.autoprog and Atlas.Config.autoprog.enabled) then
+                if Atlas.Features and Atlas.Features.AutoProg and Atlas.Features.AutoProg.Disable then
+                  pcall(Atlas.Features.AutoProg.Disable, true)
+                end
+                Atlas.State.AutoProgLocked = false
+                if Atlas.Config.autoprog then
+                  Atlas.Config.autoprog.enabled = false
+                end
+              end
               Atlas.Utils.MergeConfig(res)
               Atlas.Utils.MergeConfig(res2)
               Atlas.State.ConfigName = _u1_1[1][_u1_1[2]]
