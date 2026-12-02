@@ -2938,6 +2938,7 @@ function M.initRunner(Atlas)
       resetStallDiag()
       return false
     end
+    local minStallDur = (t1Name == "vicious") and 10.0 or 1.8
     local hrp = Atlas.Player.HRP
     if not hrp then
       resetStallDiag()
@@ -2946,7 +2947,7 @@ function M.initRunner(Atlas)
     local pos = hrp.Position
     local px, py, pz = pos.X, pos.Y, pos.Z
     local now = os.clock()
-    if taskDur and taskDur >= 1.8 and taskMoved and taskMoved < 2.0 then
+    if taskDur and taskDur >= minStallDur and taskMoved and taskMoved < 2.0 then
       _stallAnchorX, _stallAnchorY, _stallAnchorZ = px, py, pz
       _stallAnchorAt = now
       return emitStallDiag(taskDur, t1Name, t2Name, taskMoved)
@@ -2965,7 +2966,7 @@ function M.initRunner(Atlas)
       return false
     end
     local stillDur = now - _stallAnchorAt
-    if stillDur >= 1.8 then
+    if stillDur >= minStallDur then
       return emitStallDiag(stillDur, t1Name, t2Name, nil)
     end
     return false

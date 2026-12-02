@@ -18,6 +18,7 @@ return function(Atlas)
     ticketBudget = nil,
     ticketLastFreeHoney = nil,
     blenderClaimCooldown = 0,
+    blenderClaimFails = 0,
     blenderStartCooldown = 0,
     blenderSpeedUpCooldown = 0,
     blenderRecipeCooldowns = {},
@@ -71,6 +72,7 @@ return function(Atlas)
     session.ticketBudget = nil
     session.ticketLastFreeHoney = nil
     session.blenderClaimCooldown = 0
+    session.blenderClaimFails = 0
     session.blenderStartCooldown = 0
     session.blenderSpeedUpCooldown = 0
     session.blenderRecipeCooldowns = {}
@@ -5155,19 +5157,25 @@ return function(Atlas)
       return nil
     end
     local h = H()
-    local bs, readyCount = h.computeBlenderReadyCount(stats)
+    local bs, readyCount, elapsed, totalTime, btnSaysClaim = h.computeBlenderReadyCount(stats)
     if bs then
-      if readyCount >= (bs.Count or 1) and os.clock() >= (session.blenderClaimCooldown or 0) then
+      local claimBufferReady = btnSaysClaim or (totalTime == nil or totalTime <= 0) or (elapsed == nil) or (elapsed >= totalTime + 5)
+      if readyCount >= (bs.Count or 1) and claimBufferReady and os.clock() >= (session.blenderClaimCooldown or 0) then
         local okClaim = h.defaultBlenderClaim(ctx)
         if ctx and ctx.cancelled then
           return "restart"
         end
-        session.blenderClaimCooldown = os.clock() + 30
         if okClaim then
+          session.blenderClaimFails = 0
+          session.blenderClaimCooldown = os.clock() + 10
           logMsg("AutoProg", "Claimed Blender (" .. tostring(bs.Recipe) .. " x" .. tostring(bs.Count) .. ")")
           task.wait(0.25)
           Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Update)
           return "restart"
+        else
+          session.blenderClaimFails = (session.blenderClaimFails or 0) + 1
+          local backoff = math.min(240, 30 * (2 ^ math.min(3, session.blenderClaimFails - 1)))
+          session.blenderClaimCooldown = os.clock() + backoff
         end
       elseif readyCount < (bs.Count or 1) and os.clock() >= (session.blenderSpeedUpCooldown or 0) and type(h.defaultBlenderSpeedUp) == "function" then
         local doSpeed, tCost = shouldAutoSpeedUpBlender(bs, readyCount, tel, st, eventGoal)
@@ -5180,7 +5188,7 @@ return function(Atlas)
           end
           if okSpd then
             logMsg("AutoProg", "Sped up Blender (" .. tostring(bs.Recipe) .. " x" .. tostring(bs.Count) .. " for " .. tostring(tCost) .. "t)")
-            pcall(h.defaultBlenderClaim, ctx)
+            pcall(h.defaultBlenderClaim, ctx, { force = true })
             task.wait(0.25)
             Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Update)
             return "restart"
@@ -6969,20 +6977,20 @@ return function(Atlas)
 
     local questNeeds = collectActiveQuestNeeds(stats, cfg)
 
-    -- 8.2. Blender craft for next gear materials or active Craft quest tasks (zero travel remote -> Tier A)
-    if tryBlenderCraft(ctx, tel, st, stats, cfg, questNeeds, eventGoal) == "restart" then
-      session.pitStopClean = false
-      return true
-    end
-
     -- 8. Star / Moon Amulet roll (First Star / SSA = Tier B; routine Star/Moon = Tier C)
     if tryRollAmuletSafe(ctx, tel, st, stats, cfg, deferRoutineHiveTrips) == "restart" then
       session.pitStopClean = false
       return true
     end
 
-    -- === Tier C (Routine Hive / Shop Maintenance — runs immediately at Pit-Stop/off-field, or after Field Dwell) ===
+    -- === Tier C (Routine Hive / Shop / Blender Maintenance — runs immediately at Pit-Stop/off-field, or after Field Dwell) ===
     if not deferRoutineHiveTrips then
+      -- 8.2. Blender claim / craft (walks to Badge Bearer's Guild -> Tier C so it never yanks player off-field mid-dwell)
+      if tryBlenderCraft(ctx, tel, st, stats, cfg, questNeeds, eventGoal) == "restart" then
+        session.pitStopClean = false
+        return true
+      end
+
       -- 7. Hive leveling up to stage floor & Mother Bear Have Bees targets
       if tryLevelUpHive(ctx, tel, st, stats, cfg, questNeeds) == "restart" then
         session.pitStopClean = false

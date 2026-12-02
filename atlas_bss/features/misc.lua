@@ -1538,19 +1538,48 @@ function M.registerProgression(Atlas)
     return nil
   end
 
+  local _cachedOsTimeFn = nil
+  local _osTimeProbed = false
+  local function getServerOsTime()
+    if not _osTimeProbed then
+      _osTimeProbed = true
+      pcall(function()
+        local rs = Atlas.Services and Atlas.Services.ReplicatedStorage
+        local otMod = rs and rs:FindFirstChild("OsTime")
+        if otMod then
+          local fn = require(otMod)
+          if type(fn) == "function" then
+            _cachedOsTimeFn = fn
+          end
+        end
+      end)
+    end
+    if type(_cachedOsTimeFn) == "function" then
+      local okT, val = pcall(_cachedOsTimeFn)
+      if okT and type(val) == "number" and val > 0 then
+        return val
+      end
+    end
+    return os.time()
+  end
+
   local function computeBlenderReadyCount(stats)
     local bs = stats and stats.BlenderState
     if type(bs) ~= "table" or not bs.Recipe or not bs.Count or bs.Count <= 0 then
-      return nil, 0
+      return nil, 0, nil, 0, false
     end
     local readyCount = 0
+    local elapsed = nil
+    local totalTime = 0
+    local btnSaysClaim = false
     local recipe = Atlas.Modules.BlenderRecipes and Atlas.Modules.BlenderRecipes[bs.Recipe]
     if type(recipe) == "table" and type(recipe.Time) == "number" and recipe.Time > 0 then
+      totalTime = bs.Count * recipe.Time
       local startT = tonumber(bs.StartTime) or 0
-      local elapsed = nil
+      local nowServer = getServerOsTime()
       if startT > 1000000000 then
         -- Epoch-based StartTime
-        elapsed = os.time() - startT
+        elapsed = nowServer - startT
       end
       -- Primary: official BSS StatTools.GetTotalPlaytime(stats, true) (confirmed in live Activatables.Toys decompile)
       if elapsed == nil and Atlas.Modules and Atlas.Modules.StatTools and type(Atlas.Modules.StatTools.GetTotalPlaytime) == "function" then
@@ -1560,20 +1589,22 @@ function M.registerProgression(Atlas)
         end
       end
       if elapsed == nil then
-        local offlineProgress = tonumber(stats.OfflineProgressTime) or tonumber(stats.OfflineTime) or 0
+        -- Match live BlenderGui.SpeedUpOrder formula: PlaytimeAtLoad + (OsTime() - LoadTime) + (OfflineProgressTime or 0)
+        -- NEVER use stats.OfflineTime (lifetime/logout stat, not OfflineProgressTime).
+        local offlineProgress = tonumber(stats.OfflineProgressTime) or 0
         if type(stats.PlaytimeAtLoad) == "number" then
-          local loadTime = tonumber(stats.LoadTime) or os.time()
-          elapsed = stats.PlaytimeAtLoad + offlineProgress + (os.time() - loadTime) - startT
+          local loadTime = tonumber(stats.LoadTime) or nowServer
+          elapsed = stats.PlaytimeAtLoad + offlineProgress + (nowServer - loadTime) - startT
         elseif type(stats.PlayTime) == "number" then
           elapsed = stats.PlayTime - startT
         elseif type(stats.Totals) == "table" and type(stats.Totals.Playtime) == "number" then
           elapsed = stats.Totals.Playtime + offlineProgress - startT
         else
-          local loadTime = tonumber(stats.LoadTime) or os.time()
-          elapsed = offlineProgress + (os.time() - loadTime) - startT
+          local loadTime = tonumber(stats.LoadTime) or nowServer
+          elapsed = offlineProgress + (nowServer - loadTime) - startT
         end
       end
-      local ratio = math.clamp(elapsed / (bs.Count * recipe.Time), 0, 1)
+      local ratio = math.clamp(elapsed / totalTime, 0, 1)
       readyCount = math.floor(ratio * bs.Count)
     end
     -- Authoritative live check: if BSS's own ToyButtonText already says Claim/Collect, mark ready!
@@ -1586,11 +1617,12 @@ function M.registerProgression(Atlas)
           local low = string.lower(bTxt)
           if string.find(low, "claim", 1, true) or string.find(low, "collect", 1, true) then
             readyCount = bs.Count
+            btnSaysClaim = true
           end
         end
       end
     end
-    return bs, readyCount
+    return bs, readyCount, elapsed, totalTime, btnSaysClaim
   end
 
   local function closeBlenderGuiSafely()
@@ -1693,17 +1725,25 @@ function M.registerProgression(Atlas)
     return false
   end
 
-  local function defaultBlenderClaim(ctx)
+  local function defaultBlenderClaim(ctx, opts)
     local toysFolder = workspace:FindFirstChild("Toys") or workspace.Toys
     local blenderToy = toysFolder and toysFolder:FindFirstChild("Blender")
     local blenderPlat = blenderToy and blenderToy:FindFirstChild("Platform")
     if not (blenderToy and blenderPlat) then
       return false
     end
+    local forceClaim = (opts == true) or (type(opts) == "table" and opts.force == true)
     Atlas.UI.Console.status(nil, "Auto Progression: Claiming Blender")
     -- Stand squarely inside live Activatables.Toys.Search cylinder (Platform.Y <= Y < Platform.Y + 10, dist2D <= 12)
     local targetPos = blenderPlat.Position + Vector3.new(0, 3, 0)
     if not Atlas.Movement.WalkTo(ctx, targetPos, "Blender") then
+      if not (ctx and ctx.cancelled) and Atlas.UI and Atlas.UI.Console then
+        local hrpFail = Atlas.Player and Atlas.Player.HRP
+        local dFail = (hrpFail and hrpFail.Position) and (hrpFail.Position - blenderPlat.Position).Magnitude or -1
+        local msg = string.format("WalkTo Blender failed (dist=%.1f)", dFail)
+        if Atlas.UI.Console.warn then pcall(Atlas.UI.Console.warn, "[Blender]", msg) end
+        if Atlas.UI.Console.fileLog then pcall(Atlas.UI.Console.fileLog, "Blender", msg) end
+      end
       return false
     end
     if Atlas.Movement and Atlas.Movement.SafeMove then
@@ -1723,20 +1763,45 @@ function M.registerProgression(Atlas)
       dist = (hrp and hrp.Position) and (hrp.Position - blenderPlat.Position).Magnitude or 0
     end
 
-    local function readBlenderState(doUpdate)
-      local fn = (doUpdate and Atlas.GameModules and Atlas.GameModules.ClientStatCache and Atlas.GameModules.ClientStatCache.Update)
-        or (Atlas.GameModules and Atlas.GameModules.ClientStatCache and Atlas.GameModules.ClientStatCache.Get)
-      if type(fn) ~= "function" then return nil end
-      local okS, st = pcall(Atlas.ClientStatCache, fn)
-      if okS and type(st) == "table" and type(st.BlenderState) == "table" and st.BlenderState.Recipe then
-        return st.BlenderState
+    local function readStats(doUpdate)
+      local csc = Atlas.GameModules and Atlas.GameModules.ClientStatCache
+      if not csc then return nil end
+      if doUpdate and type(csc.Update) == "function" then
+        local okU, stU = pcall(Atlas.ClientStatCache, csc.Update)
+        if okU and type(stU) == "table" then
+          return stU
+        end
+      end
+      if type(csc.Get) == "function" then
+        local okG, stG = pcall(Atlas.ClientStatCache, csc.Get)
+        if okG and type(stG) == "table" then
+          return stG
+        end
       end
       return nil
     end
 
-    local prevBs = readBlenderState(false)
-    local prevRecipe = prevBs and prevBs.Recipe or nil
-    local prevCount = prevBs and tonumber(prevBs.Count) or 0
+    local function readBlenderState(doUpdate)
+      local st = readStats(doUpdate)
+      if type(st) == "table" and type(st.BlenderState) == "table" and st.BlenderState.Recipe then
+        return st.BlenderState, st
+      end
+      return nil, st
+    end
+
+    local prevBs, prevStats = readBlenderState(true)
+    if prevBs == nil then
+      closeBlenderGuiSafely()
+      return true
+    end
+    local prevRecipe = prevBs.Recipe
+    local prevCount = tonumber(prevBs.Count) or 0
+
+    local _, _, elapsedNow, totalTimeNow, btnSaysClaim = computeBlenderReadyCount(prevStats)
+    -- Safety buffer (+5s past 100%) before invoking StopOrder so clock skew can NEVER cancel an unfinished craft early!
+    local isSafeForStopOrder = forceClaim
+      or btnSaysClaim
+      or (totalTimeNow > 0 and elapsedNow ~= nil and elapsedNow >= totalTimeNow + 5)
 
     local function didClaimChange()
       if prevBs == nil then return true end
@@ -1750,7 +1815,7 @@ function M.registerProgression(Atlas)
     local methodsTried = {}
     local claimed = false
 
-    -- 1. Headless Primary: fire ToyEvent("Blender") directly -> runs ServerEffect WITHOUT ClientEffect (0 BlenderGui, 0 Freeze!)
+    -- 1. Headless Primary A: fire ToyEvent("Blender") directly -> runs ServerEffect WITHOUT ClientEffect (0 BlenderGui, 0 Freeze!)
     local toyEv = Atlas.Events and (Atlas.Events:FindFirstChild("ToyEvent") or Atlas.Events.ToyEvent)
     if toyEv and type(toyEv.FireServer) == "function" then
       table.insert(methodsTried, "ToyEvent")
@@ -1759,7 +1824,25 @@ function M.registerProgression(Atlas)
       claimed = didClaimChange()
     end
 
-    -- 2. Headless Fallback A: Activatables.Toys.ButtonEffect with BlenderGui.Open() suppressed + immediate closeBlenderGuiSafely()
+    -- 2. Headless Primary B (Official BSS Blender Collect RPC from live BlenderGui.StopOrder):
+    -- In live BSS, Blender only has 3 RPCs (PlaceOrder / SpeedUpOrder / StopOrder). When 100% done,
+    -- the green Collect/End Crafting button invokes BlenderCommand:InvokeServer("StopOrder"), which awards
+    -- all finished items and clears BlenderState = nil on the server! Guarded by +5s completion buffer.
+    if not claimed and isSafeForStopOrder and not (ctx and ctx.cancelled) then
+      local blenderCmd = Atlas.Events and (Atlas.Events:FindFirstChild("BlenderCommand") or Atlas.Events.BlenderCommand)
+      if blenderCmd and type(blenderCmd.InvokeServer) == "function" then
+        table.insert(methodsTried, "BlenderCommand:StopOrder")
+        local okStop = pcall(blenderCmd.InvokeServer, blenderCmd, "StopOrder")
+        task.wait(0.35)
+        claimed = didClaimChange()
+        if not claimed and okStop and not (ctx and ctx.cancelled) then
+          task.wait(0.45)
+          claimed = didClaimChange()
+        end
+      end
+    end
+
+    -- 3. Headless Fallback A: Activatables.Toys.ButtonEffect with BlenderGui.Open() suppressed + immediate closeBlenderGuiSafely()
     if not claimed and not (ctx and ctx.cancelled) then
       table.insert(methodsTried, "Toys(headless)")
       if Atlas.State then Atlas.State._suppressBlenderGui = true end
@@ -1770,7 +1853,7 @@ function M.registerProgression(Atlas)
       claimed = didClaimChange()
     end
 
-    -- 3. Fallback B: visible ActivateButton (ONLY if text says Claim/Collect — NEVER Cancel/Stop/End/Open)
+    -- 4. Fallback B: visible ActivateButton (ONLY if text says Claim/Collect — NEVER Cancel/Stop/End/Open)
     if not claimed and not (ctx and ctx.cancelled) then
       local lp = Atlas.Player and Atlas.Player.LocalPlayer
       local pg = lp and lp:FindFirstChild("PlayerGui")
@@ -1815,7 +1898,7 @@ function M.registerProgression(Atlas)
 
     closeBlenderGuiSafely()
     sessionState.blenderClaimCooldown = os.clock() + 30
-    if not claimed and Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.fileLog then
+    if not claimed and not (ctx and ctx.cancelled) and Atlas.UI and Atlas.UI.Console then
       local liveBtn = ""
       pcall(function()
         if Atlas.GameModules and Atlas.GameModules.ToyButtonText then
@@ -1823,8 +1906,15 @@ function M.registerProgression(Atlas)
           if type(t) == "string" then liveBtn = t end
         end
       end)
-      Atlas.UI.Console.fileLog("Blender", string.format("Claim did not clear BlenderState (recipe=%s count=%d dist=%.1f liveBtn=%q tried=%s)",
-        tostring(prevRecipe), prevCount, dist, liveBtn, table.concat(methodsTried, ",")))
+      local dyVal = (hrp and hrp.Position) and (hrp.Position.Y - blenderPlat.Position.Y) or 0
+      local msg = string.format(
+        "Claim failed (recipe=%s x%d dist=%.1f dy=%.1f elapsed=%s/%ds safeStop=%s liveBtn=%q tried=%s)",
+        tostring(prevRecipe), prevCount, dist, dyVal,
+        elapsedNow and string.format("%.0f", elapsedNow) or "nil",
+        math.floor(totalTimeNow or 0), tostring(isSafeForStopOrder), liveBtn, table.concat(methodsTried, ",")
+      )
+      if Atlas.UI.Console.warn then pcall(Atlas.UI.Console.warn, "[Blender]", msg) end
+      if Atlas.UI.Console.fileLog then pcall(Atlas.UI.Console.fileLog, "Blender", msg) end
     end
     return claimed
   end
@@ -1840,9 +1930,10 @@ function M.registerProgression(Atlas)
       return false
     end
     local cfg = Atlas.Data.ShopItems.ProgressionConfig
-    local bs, readyCount = computeBlenderReadyCount(stats)
+    local bs, readyCount, elapsed, totalTime, btnSaysClaim = computeBlenderReadyCount(stats)
     if bs then
-      if readyCount >= (bs.Count or 1) and os.clock() >= (sessionState.blenderClaimCooldown or 0) then
+      local claimBufferReady = btnSaysClaim or (totalTime == nil or totalTime <= 0) or (elapsed == nil) or (elapsed >= totalTime + 5)
+      if readyCount >= (bs.Count or 1) and claimBufferReady and os.clock() >= (sessionState.blenderClaimCooldown or 0) then
         local claimFn = (type(cfg.BlenderClaimFn) == "function") and cfg.BlenderClaimFn or defaultBlenderClaim
         local okClaim = claimFn(ctx)
         if okClaim then
