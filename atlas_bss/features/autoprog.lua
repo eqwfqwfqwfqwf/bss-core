@@ -4939,6 +4939,8 @@ return function(Atlas)
       elseif rjReason == "cancelled" then
         cancelled = true
         break
+      elseif rjReason == "out_of_egg" then
+        break
       else
         failedAny = true
         session.rjFailedCells = session.rjFailedCells or {}

@@ -855,6 +855,8 @@ function M.registerProgression(Atlas)
     setAutoJellySettings(stats, {})
   end
 
+  local _lastHiveEggAt = 0
+
   local function applyHiveEgg(ctx, stats, x, y, eggType, label, opts)
     if isHiveCellLocked(x, y) then
       Atlas.UI.Console.warn("Auto Progression: Skipped locked hive cell x" .. tostring(x) .. " y" .. tostring(y))
@@ -880,9 +882,43 @@ function M.registerProgression(Atlas)
       end
       task.wait(0.15)
     end
+    -- Respect BSS server-side ConstructHiveCellFromEgg cooldown (~0.3-0.35s) across consecutive/batch rolls
+    local sinceLast = os.clock() - _lastHiveEggAt
+    if sinceLast >= 0 and sinceLast < 0.35 then
+      task.wait(0.35 - sinceLast)
+      if ctx and ctx.cancelled then
+        return false, "cancelled"
+      end
+    end
     local okCall, remCount, ok, newHoneycomb, newDiscovered, newEggUses =
       pcall(Atlas.Events.ConstructHiveCellFromEgg.InvokeServer, Atlas.Events.ConstructHiveCellFromEgg, x, y, eggType, 1, false)
+    -- If server returned 0 remaining without success (e.g. Auto-Jelly exhausted stock), sync cleanly without fake Error
+    if okCall and not ok and type(remCount) == "number" and remCount <= 0 then
+      if stats.Eggs then
+        stats.Eggs[eggType] = 0
+      end
+      pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
+      return false, "out_of_egg"
+    end
+    -- Single automatic retry after 0.45s for transient BSS server debounce on rapid consecutive/batch rolls
+    local isRapidRoll = skipWalkIfNear or (_lastHiveEggAt > 0 and (os.clock() - _lastHiveEggAt) < 2.0)
+    if isRapidRoll and (not okCall or not ok) and not (ctx and ctx.cancelled) and not isHiveCellLocked(x, y) then
+      task.wait(0.45)
+      if ctx and ctx.cancelled then
+        return false, "cancelled"
+      end
+      okCall, remCount, ok, newHoneycomb, newDiscovered, newEggUses =
+        pcall(Atlas.Events.ConstructHiveCellFromEgg.InvokeServer, Atlas.Events.ConstructHiveCellFromEgg, x, y, eggType, 1, false)
+      if okCall and not ok and type(remCount) == "number" and remCount <= 0 then
+        if stats.Eggs then
+          stats.Eggs[eggType] = 0
+        end
+        pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
+        return false, "out_of_egg"
+      end
+    end
     if okCall and ok then
+      _lastHiveEggAt = os.clock()
       if stats.Eggs and remCount ~= nil then
         stats.Eggs[eggType] = remCount
       end
@@ -912,16 +948,17 @@ function M.registerProgression(Atlas)
       end
       refreshGates(stats)
       if isBatch then
-        task.wait(0.12)
+        task.wait(0.35)
       else
-        task.wait(0.3)
+        task.wait(0.35)
         if eggType ~= "Treat" and Atlas.Features and type(Atlas.Features.DismissBeePopUp) == "function" then
           pcall(Atlas.Features.DismissBeePopUp, 0.35)
         end
       end
       return true
     end
-    Atlas.UI.Console.error("Auto Progression: Failed to use", eggType, "on cell x" .. x .. " y" .. y)
+    pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
+    Atlas.UI.Console.error("Auto Progression: Failed to use", eggType, "on cell x" .. x .. " y" .. y .. " (rem=" .. tostring(remCount) .. ", ok=" .. tostring(ok) .. ")")
     return false, "invoke_failed"
   end
 
