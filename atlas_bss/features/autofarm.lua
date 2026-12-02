@@ -2940,7 +2940,10 @@ function M.initRunner(Atlas)
     end
     local isCombatHold = (t1Name == "vicious" or t1Name == "mondo" or t1Name == "crab"
       or t2Name == "avoidvicious" or t2Name == "avoidmondo" or t2Name == "avoidsnail" or t2Name == "avoidaphid")
-    local minStallDur = (t1Name == "stumpsnail") and 30.0 or (isCombatHold and 10.0 or 1.8)
+    local minStallDur = (t1Name == "stumpsnail") and 30.0
+      or (isCombatHold and 10.0)
+      or ((t1Name == "antchallenge") and 6.0)
+      or 1.8
     local hrp = Atlas.Player.HRP
     if not hrp then
       resetStallDiag()
@@ -3016,7 +3019,30 @@ function M.initRunner(Atlas)
     return fs
   end
 
-  local function markFieldEntered(fieldName, nowT)
+  local NON_FARM_ENTRY_TASKS = {
+    mobs = true,
+    vicious = true,
+    mondo = true,
+    sprouts = true,
+    puffshrooms = true,
+    rare = true,
+    crab = true,
+    tunnelbear = true,
+    kingbeetle = true,
+    antchallenge = true,
+    ["Ant Challenge"] = true,
+    planters = true,
+    toys = true,
+    boostersmaintain = true,
+    claimquests = true,
+    rbc = true,
+    rbcstart = true,
+    hiddenstickers = true,
+    badges = true,
+    convert = true,
+  }
+
+  local function markFieldEntered(fieldName, nowT, entryTask)
     if not fieldName then return end
     local fs = ensureFieldSession()
     local now = nowT or os.clock()
@@ -3024,6 +3050,11 @@ function M.initRunner(Atlas)
       fs.field = fieldName
       fs.enteredAt = now
       fs.onField = true
+      fs.enteredByTask = entryTask
+    elseif entryTask and fs.enteredByTask and NON_FARM_ENTRY_TASKS[fs.enteredByTask] and not NON_FARM_ENTRY_TASKS[entryTask] then
+      -- Transitioned on the SAME field from a quick non-farm task (e.g. mobs) into actual farming (e.g. quests)
+      fs.enteredAt = now
+      fs.enteredByTask = entryTask
     end
   end
 
@@ -3032,13 +3063,15 @@ function M.initRunner(Atlas)
     if not fs.onField then return end
     local now = nowT or os.clock()
     local prevField = fs.field
+    local prevEntryTask = fs.enteredByTask
     local dwellSec = math.max(0, now - (fs.enteredAt or now))
     fs.onField = false
+    fs.enteredByTask = nil
     fs.lastLeftAt = now
 
     local tName = tostring(interrupterTask or fs.lastTask or "")
     local alive = not (Atlas.Player and Atlas.Player.IsAlive) or Atlas.Player.IsAlive()
-    if not alive or prevField == nil or NON_BOUNCE_TASKS[tName] then
+    if not alive or prevField == nil or NON_BOUNCE_TASKS[tName] or (prevEntryTask and NON_FARM_ENTRY_TASKS[prevEntryTask]) then
       return
     end
     local lp = Atlas.Player and Atlas.Player.LocalPlayer
@@ -3623,7 +3656,7 @@ function M.initRunner(Atlas)
                       ft.smoothFieldStreak = 0
                       resetStallDiag()
                     elseif onFieldNow then
-                      markFieldEntered(curField, nowT)
+                      markFieldEntered(curField, nowT, task1Name or _lastActiveTask)
                       ft.fieldTime = ft.fieldTime + dt
                       ft.smoothFieldStreak = (ft.smoothFieldStreak or 0) + dt
                       if ft.smoothFieldStreak >= 20 then
