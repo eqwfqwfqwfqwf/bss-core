@@ -960,6 +960,9 @@ return function(Atlas)
     commando = {},
     vicious = {},
     viciousgifted = {},
+    viciousSpikes = {},
+    viciousIgnored = {},
+    viciousBackoff = {},
   }
   Atlas.State.WorldObjects = {
     autofarm = {
@@ -2648,6 +2651,190 @@ return function(Atlas)
     Snowbear = true,
     ["Tunnel Bear"] = true,
   }
+  local VICIOUS_FIELD_META = {
+    ["Clover Field"]       = { reqBees = 0,  minLvl = 1,  maxLvl = 3 },
+    ["Spider Field"]       = { reqBees = 5,  minLvl = 4,  maxLvl = 5 },
+    ["Cactus Field"]       = { reqBees = 15, minLvl = 6,  maxLvl = 8 },
+    ["Rose Field"]         = { reqBees = 15, minLvl = 6,  maxLvl = 8 },
+    ["Mountain Top Field"] = { reqBees = 25, minLvl = 8,  maxLvl = 10 },
+    ["Pepper Patch"]       = { reqBees = 35, minLvl = 10, maxLvl = 12 },
+  }
+
+  local ViciousUtils = {}
+  ViciousUtils.FieldMeta = VICIOUS_FIELD_META
+
+  function ViciousUtils.ResolveField(pos)
+    if not pos then
+      return nil
+    end
+    if Atlas.Movement and Atlas.Movement.RawHelper then
+      local direct = Atlas.Movement.RawHelper(pos)
+      if direct then
+        return direct
+      end
+    end
+    local zones = workspace and workspace:FindFirstChild("FlowerZones")
+    if not zones then
+      return nil
+    end
+    local bestName, bestDist = nil, 95
+    for _, z in ipairs(zones:GetChildren()) do
+      if z:IsA("BasePart") or (z.Position ~= nil and z.Size ~= nil) then
+        local dx = pos.X - z.Position.X
+        local dz = pos.Z - z.Position.Z
+        local halfX = z.Size.X * 0.5
+        local halfZ = z.Size.Z * 0.5
+        local ex = math.max(0, math.abs(dx) - halfX)
+        local ez = math.max(0, math.abs(dz) - halfZ)
+        local edgeDist = math.sqrt(ex * ex + ez * ez)
+        if edgeDist < bestDist and math.abs(pos.Y - z.Position.Y) <= 120 then
+          bestDist = edgeDist
+          bestName = z.Name
+        end
+      end
+    end
+    return bestName
+  end
+
+  function ViciousUtils.IsFieldUnlocked(fieldName)
+    if type(fieldName) ~= "string" then
+      return false
+    end
+    local meta = VICIOUS_FIELD_META[fieldName]
+    local beeCount = (Atlas.Player and tonumber(Atlas.Player.BeeCount)) or 0
+    if meta then
+      return beeCount >= meta.reqBees
+    end
+    if Atlas.State and Atlas.State.FieldTokens and Atlas.State.FieldTokens[fieldName] ~= nil then
+      return true
+    end
+    return false
+  end
+
+  function ViciousUtils.CheckDailyAllow(isGifted, isThorn)
+    local cfg = Atlas.Config and Atlas.Config.combat
+    if not cfg or not cfg.viciousdaily then
+      return true
+    end
+    local okT, dailyTs = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get, nil, { "SystemTimes", "DailyVStingers" })
+    if not okT or type(dailyTs) ~= "number" or (os.time() - dailyTs) > 86400 then
+      return true
+    end
+    if isGifted or isThorn then
+      return (cfg.viciousignore == true) or (cfg.viciousgifted == true)
+    end
+    return false
+  end
+
+  function ViciousUtils.MatchesLiveTarget(model, info)
+    local cfg = Atlas.Config and Atlas.Config.combat
+    if not cfg or not cfg.vicious or type(info) ~= "table" then
+      return false
+    end
+    if not model or not model.Parent or not info.root then
+      return false
+    end
+    if Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.viciousIgnored and Atlas.State.Trackers.viciousIgnored[model] then
+      return false
+    end
+    if not ViciousUtils.IsFieldUnlocked(info.field) then
+      return false
+    end
+    local minL = tonumber(cfg.viciousmin) or 1
+    local maxL = tonumber(cfg.viciousmax) or 12
+    if minL > maxL then minL, maxL = maxL, minL end
+    local lvl = tonumber(info.lvl) or 1
+    if lvl < minL or lvl > maxL then
+      return false
+    end
+    if cfg.viciousgifted and not info.gifted then
+      return false
+    end
+    return ViciousUtils.CheckDailyAllow(info.gifted == true, false)
+  end
+
+  function ViciousUtils.MatchesThornTarget(thModel, info)
+    local cfg = Atlas.Config and Atlas.Config.combat
+    if not cfg or not cfg.vicious or type(info) ~= "table" then
+      return false
+    end
+    local part = info.part
+    if not thModel or not thModel.Parent or not part or not part.Parent then
+      return false
+    end
+    local okP, tr, pos = pcall(function() return part.Transparency, part.Position end)
+    if not okP or (tonumber(tr) or 1) >= 0.85 or not pos or pos.Y <= -20 or pos.Y >= 260 then
+      return false
+    end
+    local trk = Atlas.State and Atlas.State.Trackers
+    if trk and trk.viciousBackoff and (trk.viciousBackoff[thModel] or 0) > os.clock() then
+      return false
+    end
+    local field = info.field or ViciousUtils.ResolveField(pos)
+    if not field then
+      return false
+    end
+    info.field = field
+    info.pos = pos
+    if not ViciousUtils.IsFieldUnlocked(field) then
+      return false
+    end
+    local minL = tonumber(cfg.viciousmin) or 1
+    local maxL = tonumber(cfg.viciousmax) or 12
+    if minL > maxL then minL, maxL = maxL, minL end
+    local meta = VICIOUS_FIELD_META[field]
+    if meta and (meta.minLvl > maxL or meta.maxLvl < minL) then
+      return false
+    end
+    return ViciousUtils.CheckDailyAllow(false, true)
+  end
+
+  function ViciousUtils.HasActionableTarget()
+    local cfg = Atlas.Config and Atlas.Config.combat
+    local trk = Atlas.State and Atlas.State.Trackers
+    if not cfg or not cfg.vicious or not trk then
+      return false
+    end
+    for _, tbl in ipairs({ trk.viciousgifted, trk.vicious }) do
+      if type(tbl) == "table" then
+        for m, info in pairs(tbl) do
+          if not m or not m.Parent then
+            tbl[m] = nil
+          elseif ViciousUtils.MatchesLiveTarget(m, info) then
+            return true
+          end
+        end
+      end
+    end
+    if type(trk.viciousSpikes) == "table" then
+      for th, info in pairs(trk.viciousSpikes) do
+        if not th or not th.Parent then
+          trk.viciousSpikes[th] = nil
+        elseif ViciousUtils.MatchesThornTarget(th, info) then
+          return true
+        end
+      end
+    end
+    return false
+  end
+
+  function ViciousUtils.SyncTask(cancelNow)
+    local active = ViciousUtils.HasActionableTarget()
+    if active then
+      Atlas.TaskManager.tasks.vicious = true
+      if cancelNow and Atlas.TaskManager and Atlas.TaskManager.Cancel then
+        Atlas.TaskManager:Cancel("vicious", true, Atlas.TaskManager.task1, "cancelled", true)
+      end
+    elseif cancelNow and Atlas.TaskManager and Atlas.TaskManager.Cancel then
+      Atlas.TaskManager:Cancel("vicious", nil, Atlas.TaskManager.task1, "cancelled", true)
+    else
+      Atlas.TaskManager.tasks.vicious = nil
+    end
+    return active
+  end
+
+  Atlas.Features.ViciousUtils = ViciousUtils
+
   v143 = (function(_c1_1, _c1_2)
     return function(p1)
       local target, k, v4, v7, name, hrp
@@ -2660,24 +2847,39 @@ return function(Atlas)
         target[p1] = true
         return
       elseif name ~= "Mondo Chick (Lvl 8)" then
+        local mTypeObj = p1:FindFirstChild("MonsterType")
+        local mTypeVal = (mTypeObj and type(mTypeObj.Value) == "string") and mTypeObj.Value or ""
+        local isGiftedVicious = (mTypeVal == "Gifted Vicious Bee") or (string.find(name, "Gifted Vicious", 1, true) ~= nil)
+        local isVicious = isGiftedVicious or (mTypeVal == "Vicious Bee") or (string.find(name, "Vicious", 1, true) ~= nil)
+        if isVicious then
+          hrp = p1:WaitForChild("HumanoidRootPart", 2) or p1.PrimaryPart or p1:FindFirstChildWhichIsA("BasePart", true)
+          if hrp then
+            v7 = ViciousUtils.ResolveField(hrp.Position)
+            if v7 then
+              local dest = isGiftedVicious and Atlas.State.Trackers.viciousgifted or Atlas.State.Trackers.vicious
+              local lvl = tonumber(string.match(p1.Name, "%d+")) or 1
+              dest[p1] = { gifted = isGiftedVicious, lvl = lvl, field = v7, root = hrp }
+              Atlas.TaskManager.tasks.avoidvicious = true
+              Atlas.State.Trackers.viciousold = nil
+              ViciousUtils.SyncTask(true)
+            end
+          end
+          return
+        end
         for k, v4 in pairs(_c1_2) do
-          if string.find(name, k, 1, true) then
-            if k ~= "Vicious" and k ~= "Gifted Vicious" then
-              if k ~= "Aphid" then
-                v4[p1] = true
-                return
-              elseif Atlas.Config.combat.aphid then
-                hrp = p1:WaitForChild("HumanoidRootPart", 2)
-                if hrp then
-                  target = Atlas.Movement.RawHelper(hrp.Position)
-                  if target then
-                    Atlas.TaskManager.tasks.avoidaphid = true
-                    Atlas.State.Trackers.aphidold = nil
-                    v4[p1] = { field = target, root = hrp }
-                    return
-                  else
-                    return
-                  end
+          if k ~= "Vicious" and k ~= "Gifted Vicious" and string.find(name, k, 1, true) then
+            if k ~= "Aphid" then
+              v4[p1] = true
+              return
+            elseif Atlas.Config.combat.aphid then
+              hrp = p1:WaitForChild("HumanoidRootPart", 2)
+              if hrp then
+                target = Atlas.Movement.RawHelper(hrp.Position)
+                if target then
+                  Atlas.TaskManager.tasks.avoidaphid = true
+                  Atlas.State.Trackers.aphidold = nil
+                  v4[p1] = { field = target, root = hrp }
+                  return
                 else
                   return
                 end
@@ -2685,23 +2887,7 @@ return function(Atlas)
                 return
               end
             else
-              hrp = p1:WaitForChild("HumanoidRootPart", 2)
-              if hrp then
-                v7 = Atlas.Movement.RawHelper(hrp.Position)
-                if v7 then
-                  if Atlas.Config.combat.vicious then
-                    Atlas.TaskManager.tasks.vicious = true
-                  end
-                  Atlas.TaskManager.tasks.avoidvicious = true
-                  Atlas.State.Trackers.viciousold = nil
-                  v4[p1] = { gifted = k == "Gifted Vicious", lvl = tonumber(string.match(p1.Name, "%d+")), field = v7, root = hrp }
-                  return
-                else
-                  return
-                end
-              else
-                return
-              end
+              return
             end
           end
         end
@@ -2773,14 +2959,27 @@ return function(Atlas)
         v4[p1] = nil
         return
       elseif name ~= "Mondo Chick (Lvl 8)" then
+        if Atlas.State and Atlas.State.Trackers then
+          if Atlas.State.Trackers.vicious and Atlas.State.Trackers.vicious[p1] then
+            Atlas.State.Trackers.vicious[p1] = nil
+          end
+          if Atlas.State.Trackers.viciousgifted and Atlas.State.Trackers.viciousgifted[p1] then
+            Atlas.State.Trackers.viciousgifted[p1] = nil
+          end
+          if Atlas.State.Trackers.viciousIgnored then
+            Atlas.State.Trackers.viciousIgnored[p1] = nil
+          end
+          if Atlas.State.Trackers.viciousold and Atlas.State.Trackers.viciousold[1] == p1 then
+            Atlas.State.Trackers.viciousold = nil
+          end
+          if not next(Atlas.State.Trackers.vicious) and not next(Atlas.State.Trackers.viciousgifted) then
+            Atlas.TaskManager.tasks.avoidvicious = nil
+          end
+        end
         for k, v in pairs(_c1_2) do
-          if string.find(name, k, 1, true) then
+          if k ~= "Vicious" and k ~= "Gifted Vicious" and string.find(name, k, 1, true) then
             v[p1] = nil
-            if k == "Vicious" or k == "Gifted Vicious" then
-              if not next(Atlas.State.Trackers.vicious) and not next(Atlas.State.Trackers.viciousgifted) then
-                Atlas.TaskManager.tasks.avoidvicious = nil
-              end
-            elseif k == "Aphid" then
+            if k == "Aphid" then
               if not next(Atlas.State.Trackers.aphid) then
                 Atlas.TaskManager.tasks.avoidaphid = nil
               end
@@ -3384,6 +3583,85 @@ return function(Atlas)
     end
   end
   Atlas.ConnectionManager:Add("particles2", workspace.Particles.ChildRemoved:Connect(v149))
+  do
+    local wtConns = {}
+    local function trackWaitingThorn(th)
+      if not th or not th.Parent or not (Atlas.State and Atlas.State.Trackers) then
+        return
+      end
+      local part = (th:IsA("BasePart") or th:IsA("Part")) and th or th:FindFirstChildWhichIsA("BasePart", true) or th:FindFirstChildWhichIsA("Part", true)
+      if not part then
+        return
+      end
+      local function evaluateThorn()
+        if not th.Parent or not part.Parent then
+          Atlas.State.Trackers.viciousSpikes[th] = nil
+          return
+        end
+        local okP, tr, pos = pcall(function() return part.Transparency, part.Position end)
+        if not okP or not pos then
+          return
+        end
+        if (tonumber(tr) or 1) < 0.85 and pos.Y > -20 and pos.Y < 260 then
+          local fld = ViciousUtils.ResolveField(pos)
+          if fld then
+            Atlas.State.Trackers.viciousSpikes[th] = { model = th, part = part, field = fld, pos = pos }
+            ViciousUtils.SyncTask(true)
+          end
+        else
+          Atlas.State.Trackers.viciousSpikes[th] = nil
+        end
+      end
+      evaluateThorn()
+      if not wtConns[th] and type(part.GetPropertyChangedSignal) == "function" then
+        local okSig, sig = pcall(function() return part:GetPropertyChangedSignal("Transparency") end)
+        if okSig and sig and type(sig.Connect) == "function" then
+          wtConns[th] = sig:Connect(evaluateThorn)
+        end
+      end
+    end
+
+    local function untrackWaitingThorn(th)
+      if wtConns[th] then
+        pcall(function() wtConns[th]:Disconnect() end)
+        wtConns[th] = nil
+      end
+      if Atlas.State and Atlas.State.Trackers then
+        if Atlas.State.Trackers.viciousSpikes then
+          Atlas.State.Trackers.viciousSpikes[th] = nil
+        end
+        if Atlas.State.Trackers.viciousBackoff then
+          Atlas.State.Trackers.viciousBackoff[th] = nil
+        end
+      end
+    end
+
+    local boundWTs = nil
+    local function bindWTsFolder(folder)
+      if not folder or folder == boundWTs then
+        return
+      end
+      boundWTs = folder
+      Atlas.ConnectionManager:Add("vicious_wts_add", folder.ChildAdded:Connect(trackWaitingThorn))
+      Atlas.ConnectionManager:Add("vicious_wts_rem", folder.ChildRemoved:Connect(untrackWaitingThorn))
+      for _, th in ipairs(folder:GetChildren()) do
+        trackWaitingThorn(th)
+      end
+    end
+
+    local particlesFolder = workspace:FindFirstChild("Particles")
+    if particlesFolder then
+      local existingWTs = particlesFolder:FindFirstChild("WTs")
+      if existingWTs then
+        bindWTsFolder(existingWTs)
+      end
+      Atlas.ConnectionManager:Add("vicious_wts_folder", particlesFolder.ChildAdded:Connect(function(child)
+        if child and child.Name == "WTs" then
+          bindWTsFolder(child)
+        end
+      end))
+    end
+  end
   _closeUpv(_uv, _R, 7)
   Atlas.ConnectionManager.rbcmobs = function(p1)
     local i, item, v3, i2, item2, v7, v8, v12, v13, v14, v15, v16

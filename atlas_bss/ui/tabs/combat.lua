@@ -160,20 +160,24 @@ return function(Atlas)
   end
   label3 = (function(_c1_1)
     return function()
-      local v6, v7, v9, v12
-      Atlas.State.Trackers.viciousold = v12
+      local v6, v7, v9
+      Atlas.State.Trackers.viciousold = nil
+      if Atlas.State.Trackers.viciousIgnored then
+        table.clear(Atlas.State.Trackers.viciousIgnored)
+      end
+      if Atlas.Features and Atlas.Features.ViciousUtils and Atlas.Features.ViciousUtils.SyncTask then
+        Atlas.Features.ViciousUtils.SyncTask(true)
+        return
+      end
       v9 = Atlas.TaskManager
       v7 = v9
       v6 = v9.Cancel
       v9 = _c1_1.vicious
       if v9 then
-        if next(Atlas.State.Trackers.vicious) then
+        if next(Atlas.State.Trackers.vicious) or next(Atlas.State.Trackers.viciousgifted) or next(Atlas.State.Trackers.viciousSpikes or {}) then
           v9 = true
         else
-          v9 = next(Atlas.State.Trackers.viciousgifted)
-          if v9 then
-            v9 = true
-          end
+          v9 = nil
         end
       end
       v6(v7, "vicious", v9, Atlas.TaskManager.task1, "cancelled", true)

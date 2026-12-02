@@ -804,21 +804,27 @@ function M.registerProgression(Atlas)
     setAutoJellySettings(stats, {})
   end
 
-  local function applyHiveEgg(ctx, stats, x, y, eggType, label)
+  local function applyHiveEgg(ctx, stats, x, y, eggType, label, opts)
     local spawnPosVal = Atlas.Player.LocalPlayer and Atlas.Player.LocalPlayer.SpawnPos
     local hivePos = spawnPosVal and spawnPosVal.Value and spawnPosVal.Value.Position
     if not hivePos then
       Atlas.UI.Console.error("Auto Progression: Hive SpawnPos unavailable")
       return false, "no_hive"
     end
+    local isBatch = type(opts) == "table" and opts.batch == true
+    local skipWalkIfNear = type(opts) == "table" and opts.skipWalkIfNear == true
     Atlas.UI.Console.status(nil, "Auto Progression: Using", label or eggType, "on cell x" .. x .. " y" .. y)
-    if not Atlas.Movement.WalkTo(ctx, hivePos, "Hive") then
-      return false, (ctx and ctx.cancelled) and "cancelled" or "walk_failed"
+    local hrp = Atlas.Player and Atlas.Player.HRP
+    local alreadyAtHive = skipWalkIfNear and hrp and hrp.Position and ((hrp.Position - hivePos).Magnitude <= 14)
+    if not alreadyAtHive then
+      if not Atlas.Movement.WalkTo(ctx, hivePos, "Hive") then
+        return false, (ctx and ctx.cancelled) and "cancelled" or "walk_failed"
+      end
+      if Atlas.Movement and Atlas.Movement.SafeMove then
+        pcall(Atlas.Movement.SafeMove, 0, 0)
+      end
+      task.wait(0.15)
     end
-    if Atlas.Movement and Atlas.Movement.SafeMove then
-      pcall(Atlas.Movement.SafeMove, 0, 0)
-    end
-    task.wait(0.15)
     local okCall, remCount, ok, newHoneycomb, newDiscovered, newEggUses =
       pcall(Atlas.Events.ConstructHiveCellFromEgg.InvokeServer, Atlas.Events.ConstructHiveCellFromEgg, x, y, eggType, 1, false)
     if okCall and ok then
@@ -834,7 +840,9 @@ function M.registerProgression(Atlas)
       if stats.Totals and newEggUses then
         stats.Totals.EggUses = newEggUses
       end
-      pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
+      if not isBatch then
+        pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
+      end
       Atlas.ClientStatCache(Atlas.Modules.GateManager)
       if Atlas.Features and type(Atlas.Features.SyncBeeCountAndFields) == "function" then
         pcall(Atlas.Features.SyncBeeCountAndFields, stats)
@@ -848,9 +856,13 @@ function M.registerProgression(Atlas)
         end
       end
       refreshGates(stats)
-      task.wait(0.3)
-      if eggType ~= "Treat" and Atlas.Features and type(Atlas.Features.DismissBeePopUp) == "function" then
-        pcall(Atlas.Features.DismissBeePopUp, 0.35)
+      if isBatch then
+        task.wait(0.12)
+      else
+        task.wait(0.3)
+        if eggType ~= "Treat" and Atlas.Features and type(Atlas.Features.DismissBeePopUp) == "function" then
+          pcall(Atlas.Features.DismissBeePopUp, 0.35)
+        end
       end
       return true
     end

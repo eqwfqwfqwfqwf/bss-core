@@ -387,11 +387,16 @@ return function(Atlas)
   _R[8].Size = UDim2.new(0, 45, 0, 20)
   _R[8].Parent = _R[7]
   _R[7] = Instance.new("TextLabel")
+  _R[7].Active = false
+  _R[7].Selectable = false
   _R[7].BackgroundTransparency = 1
   _R[7].Font = Enum.Font.Ubuntu
   _R[7].TextSize = 14
+  _R[7].TextWrapped = true
   _R[7].TextXAlignment = Enum.TextXAlignment.Left
-  _R[7].Size = UDim2.new(0, 0, 0, 15)
+  _R[7].TextYAlignment = Enum.TextYAlignment.Top
+  _R[7].AutomaticSize = Enum.AutomaticSize.Y
+  _R[7].Size = UDim2.new(1, -12, 0, 0)
   Atlas.UI.Templates.console = _R[7]
   _R[7] = Instance.new("Frame")
   _R[7].Active = true
@@ -484,36 +489,59 @@ return function(Atlas)
   frame.BackgroundTransparency = 0.05
   frame.BorderSizePixel = 0
   frame.ClipsDescendants = true
-  _R[11] = UDim2.fromOffset
-  if _R[82] then
-    _R[8] = 775
-  else
-    _R[8] = 475
+  do
+    local initW, initH = _R[76].X, _R[76].Y
+    local initX, initY = _R[82] and 775 or 475, 100
+    local okVp, vp = pcall(function()
+      local cam = workspace and workspace.CurrentCamera
+      return cam and cam.ViewportSize
+    end)
+    if okVp and vp and vp.X > 0 and vp.Y > 0 then
+      if not _R[82] then
+        initW = math.min(initW, math.max(260, math.floor(vp.X * 0.82)))
+        initH = math.min(initH, math.max(170, math.floor(vp.Y * 0.52)))
+        _R[76] = Vector2.new(initW, initH)
+        _R[75] = Vector2.new(math.min(_R[75].X, initW), math.min(_R[75].Y, initH))
+      end
+      initX = math.clamp(initX, 8, math.max(8, math.floor(vp.X - initW - 8)))
+      initY = math.clamp(initY, 36, math.max(36, math.floor(vp.Y - initH - 8)))
+    end
+    frame.Position = UDim2.fromOffset(initX, initY)
+    frame.Size = UDim2.fromOffset(initW, initH)
   end
-  frame.Position = _R[11](_R[8], 100)
-  frame.Size = UDim2.fromOffset(_R[76].X, _R[76].Y)
   frame.Visible = false
   _R[7] = Instance.new("UICorner")
   _R[7].CornerRadius = UDim.new(0, 5)
   _R[7].Parent = frame
   v9 = Instance.new("ScrollingFrame")
-  v9.AutomaticCanvasSize = Enum.AutomaticSize.XY
+  v9.Active = true
+  v9.Selectable = false
+  v9.ScrollingEnabled = true
+  v9.ClipsDescendants = true
+  v9.AutomaticCanvasSize = Enum.AutomaticSize.Y
   v9.BackgroundTransparency = 1
   v9.BorderSizePixel = 0
-  v9.CanvasSize = UDim2.new()
-  v9.ElasticBehavior = Enum.ElasticBehavior.Never
-  v9.ScrollBarThickness = 6
-  v9.ScrollingDirection = Enum.ScrollingDirection.XY
+  v9.CanvasSize = UDim2.new(0, 0, 0, 0)
+  v9.ElasticBehavior = Enum.ElasticBehavior.WhenScrollable
+  v9.ScrollBarThickness = _R[82] and 6 or 10
+  v9.ScrollingDirection = Enum.ScrollingDirection.Y
+  v9.VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar
   v9.Position = UDim2.new(0, 5, 0, 30)
   v9.Size = UDim2.new(1, -10, 1, -35)
   v9.Parent = frame
+  Atlas.UI.Console.scroll = v9
   _R[7] = Instance.new("UIListLayout")
   _R[7].SortOrder = Enum.SortOrder.LayoutOrder
   _R[7].Padding = UDim.new(0, 4)
   _R[7].Parent = v9
+  _R[7] = Instance.new("UIPadding")
+  _R[7].PaddingRight = UDim.new(0, 4)
+  _R[7].PaddingBottom = UDim.new(0, 10)
+  _R[7].Parent = v9
   _R[11] = Instance.new("Frame")
   _R[11].BackgroundTransparency = 1
   _R[11].BorderSizePixel = 0
+  _R[11].ZIndex = 3
   _R[11].Position = UDim2.new(1, -20, 1, -20)
   _R[11].Size = UDim2.new(0, 20, 0, 20)
   _R[11].Parent = frame
@@ -634,15 +662,22 @@ return function(Atlas)
       end
       if _u1_1[1][_u1_1[2]] then
         if _u1_5[1][_u1_5[2]] ~= v2 then
+          local wasPinned = (_c1_2.CanvasPosition.Y + _c1_2.AbsoluteSize.Y) >= (_c1_2.UIListLayout.AbsoluteContentSize.Y - 24)
           if _u1_4[1][_u1_4[2]] then
             Atlas.UI.Console.log(_u1_5[1][_u1_5[2]])
           elseif Atlas.UI.Console.fileLog and v2 ~= "" then
             Atlas.UI.Console.fileLog("Status", v2)
           end
           _u1_1[1][_u1_1[2]].Text = v2
-          _u1_1[1][_u1_1[2]].Size = UDim2.fromOffset(_u1_1[1][_u1_1[2]].TextBounds.X, 15)
+          _u1_1[1][_u1_1[2]].TextWrapped = true
+          _u1_1[1][_u1_1[2]].AutomaticSize = Enum.AutomaticSize.Y
+          _u1_1[1][_u1_1[2]].Size = UDim2.new(1, -12, 0, 0)
           _u1_4[1][_u1_4[2]] = not p1
           _u1_5[1][_u1_5[2]] = v2
+          if wasPinned then
+            local maxY = math.max(0, _c1_2.UIListLayout.AbsoluteContentSize.Y - _c1_2.AbsoluteSize.Y)
+            _c1_2.CanvasPosition = Vector2.new(0, maxY)
+          end
           return
         else
           return
@@ -651,21 +686,26 @@ return function(Atlas)
         if Atlas.UI.Console.fileLog and v2 ~= "" then
           Atlas.UI.Console.fileLog("Status", v2)
         end
-        v7 = _c1_2.CanvasPosition.Y + _c1_2.AbsoluteSize.Y >= _c1_2.UIListLayout.AbsoluteContentSize.Y
+        v7 = (_c1_2.CanvasPosition.Y + _c1_2.AbsoluteSize.Y) >= (_c1_2.UIListLayout.AbsoluteContentSize.Y - 24)
         console = table.remove(_c1_3)
         if not console then
           console = Atlas.UI.Templates.console:Clone()
         end
+        console.Active = false
+        console.Selectable = false
         console.LayoutOrder = 2
         console.TextColor3 = Color3.new(1, 1, 1)
+        console.TextWrapped = true
+        console.AutomaticSize = Enum.AutomaticSize.Y
+        console.Size = UDim2.new(1, -12, 0, 0)
         console.Text = v2
         console.Parent = _c1_2
-        console.Size = UDim2.fromOffset(console.TextBounds.X, 15)
         _u1_4[1][_u1_4[2]] = not p1
         _u1_1[1][_u1_1[2]] = console
         _u1_5[1][_u1_5[2]] = v2
         if v7 then
-          _c1_2.CanvasPosition = Vector2.new(0, _c1_2.UIListLayout.AbsoluteContentSize.Y)
+          local maxY = math.max(0, _c1_2.UIListLayout.AbsoluteContentSize.Y - _c1_2.AbsoluteSize.Y)
+          _c1_2.CanvasPosition = Vector2.new(0, maxY)
         end
         return
       end
@@ -687,12 +727,13 @@ return function(Atlas)
                   if _pc <= 7 then
                     table.remove(_forStack)
                     v4 = table.concat(i2, " ")
-                    v10 = _c1_1.CanvasPosition.Y + _c1_1.AbsoluteSize.Y >= _c1_1.UIListLayout.AbsoluteContentSize.Y
+                    v10 = (_c1_1.CanvasPosition.Y + _c1_1.AbsoluteSize.Y) >= (_c1_1.UIListLayout.AbsoluteContentSize.Y - 24)
                     v11 = "[" .. os.date("%X") .. "] [" .. p1 .. "] "
                     do local _i, _s, _c = ipairs(string.split(v4, "\n")); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
                     _pc = 151
                   else
-                    _c1_1.CanvasPosition = Vector2.new(0, _c1_1.UIListLayout.AbsoluteContentSize.Y)
+                    local maxY = math.max(0, _c1_1.UIListLayout.AbsoluteContentSize.Y - _c1_1.AbsoluteSize.Y)
+                    _c1_1.CanvasPosition = Vector2.new(0, maxY)
                     return
                   end
                 else
@@ -718,9 +759,14 @@ return function(Atlas)
               if _pc <= 119 then
                 if _pc <= 117 then
                   if _pc <= 105 then
+                    console.Active = false
+                    console.Selectable = false
+                    console.LayoutOrder = 1
+                    console.TextWrapped = true
+                    console.AutomaticSize = Enum.AutomaticSize.Y
+                    console.Size = UDim2.new(1, -12, 0, 0)
                     console.Text = item
                     console.Parent = _c1_1
-                    console.Size = UDim2.fromOffset(console.TextBounds.X, 15)
                     table.insert(_c1_3, console)
                     i2 = Atlas.State.Gates.disconnect
                     item = not i2
@@ -779,7 +825,7 @@ return function(Atlas)
                     end
                   end
                 else
-                  if 30 < #_c1_3 then
+                  if 120 < #_c1_3 then
                     _pc = 321
                   else
                     _pc = 151

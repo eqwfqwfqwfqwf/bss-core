@@ -1191,11 +1191,18 @@ return function(Atlas)
           ctx.ignoresprinklers = true
           ctx.ignoreavoidmobs = true
           ctx.ignorestatus = true
-          v12 = workspace.Particles.WTs:FindFirstChild("WaitingThorn")
+          local wtFolder = workspace.Particles and workspace.Particles:FindFirstChild("WTs")
+          v12 = wtFolder and wtFolder:FindFirstChild("WaitingThorn")
           if v12 and v12.Parent then
-            ctx.loot = true
-            ctx.origin = v12.Position + Vector3.new(0, 0, 5)
-            ctx.range = 6
+            local tPart = v12:IsA("BasePart") and v12 or v12:FindFirstChildWhichIsA("BasePart", true)
+            if tPart and tPart.Parent and (tonumber(tPart.Transparency) or 1) < 0.85 then
+              local refPos = k[2].root and k[2].root.Parent and k[2].root.Position
+              if not refPos or (tPart.Position - refPos).Magnitude <= 95 then
+                ctx.loot = true
+                ctx.origin = tPart.Position + Vector3.new(0, 0, 5)
+                ctx.range = 6
+              end
+            end
             return
           else
             return

@@ -137,10 +137,29 @@ return function(Atlas)
       needMarks = false,
       needMobs = {},
       needMotherLevel = nil,
+      motherLevelReqs = {},
       needRageTokens = false,
       activeBearCount = 0,
       activeBears = activeBears,
     }
+
+    local function countHiveBeesAtLevel(reqLvl)
+      local hc = type(stats) == "table" and stats.Honeycomb
+      if type(hc) ~= "table" then
+        return 0
+      end
+      local n = 0
+      for _, col in pairs(hc) do
+        if type(col) == "table" then
+          for _, cell in pairs(col) do
+            if type(cell) == "table" and type(cell.Type) == "string" and (tonumber(cell.Lvl) or 1) >= reqLvl then
+              n = n + 1
+            end
+          end
+        end
+      end
+      return n
+    end
 
     local qTypes = Atlas.Modules and Atlas.Modules.QuestTypes
     local active = type(stats) == "table" and type(stats.Quests) == "table" and stats.Quests.Active
@@ -163,16 +182,28 @@ return function(Atlas)
                 prog = tonumber(rawP[1] or rawP.Amount or rawP.Progress) or 0
               end
               local needed = tonumber(tDef.Amount) or tonumber(tDef.Count) or 1
+              local tType = tostring(tDef.Type or "")
+              local desc = tostring(tDef.Description or "")
+              local isBeeLvl = (tType == "Have Bees" and tonumber(tDef.Level) ~= nil)
+                or tType == "Bees To Level"
+                or tType == "Raise Bees"
+              if isBeeLvl then
+                local reqLvl = tonumber(tDef.Level) or tonumber(string.match(desc, "Level (%d+)")) or 0
+                if reqLvl > 0 then
+                  local liveHave = countHiveBeesAtLevel(reqLvl)
+                  if liveHave > prog then
+                    prog = liveHave
+                  end
+                end
+              end
               if prog < needed then
                 hasIncomplete = true
                 local rem = math.max(0, needed - prog)
                 local pct = (needed > 0) and math.clamp(prog / needed, 0, 1) or 0
-                local tType = tostring(tDef.Type or "")
                 local zone = (type(tDef.Zone) == "string" and FIELD_META[tDef.Zone]) and tDef.Zone or nil
                 local color = normalizeColor(tDef.Color)
                 local monster = type(tDef.MonsterType) == "string" and tDef.MonsterType or nil
                 local tokenType = type(tDef.TokenType) == "string" and tDef.TokenType or (type(tDef.AbilityType) == "string" and tDef.AbilityType or nil)
-                local desc = tostring(tDef.Description or "")
                 local isGoo = (tType == "Collect Goo")
                 local isPollen = (tType == "Collect Pollen")
                 local isHoneyTok = (tType == "Collect Tokens" and (tokenType == "Honey" or string.find(desc, "Honey Token", 1, true) ~= nil))
@@ -181,7 +212,6 @@ return function(Atlas)
                 local isFlame = (tType == "Collect Flames" or string.find(desc, "Flame", 1, true) ~= nil)
                 local isMark = (string.find(desc, "Mark", 1, true) ~= nil)
                 local isRage = (tokenType == "Rage" or string.find(desc, "Rage Token", 1, true) ~= nil)
-                local isBeeLvl = (tType == "Bees To Level" or tType == "Raise Bees")
 
                 if isGoo then needs.needGoo = true end
                 if isHoneyTok then needs.needHoneyTokens = true end
@@ -198,8 +228,15 @@ return function(Atlas)
                 if isBeeLvl then
                   local reqLvl = tonumber(tDef.Level) or tonumber(string.match(desc, "Level (%d+)")) or 0
                   local reqCnt = tonumber(tDef.Amount) or tonumber(tDef.Count) or 1
-                  if reqLvl > 0 and (not needs.needMotherLevel or reqLvl < needs.needMotherLevel.level) then
-                    needs.needMotherLevel = { level = reqLvl, count = reqCnt, npc = npc }
+                  if reqLvl > 0 and prog < reqCnt then
+                    table.insert(needs.motherLevelReqs, {
+                      level = reqLvl,
+                      count = reqCnt,
+                      have = prog,
+                      missing = math.max(1, reqCnt - prog),
+                      npc = npc,
+                      quest = qName,
+                    })
                   end
                 end
 
@@ -263,6 +300,16 @@ return function(Atlas)
           })
         end
       end
+    end
+
+    if #needs.motherLevelReqs > 0 then
+      table.sort(needs.motherLevelReqs, function(a, b)
+        if a.level ~= b.level then
+          return a.level < b.level
+        end
+        return (a.missing or 1) < (b.missing or 1)
+      end)
+      needs.needMotherLevel = needs.motherLevelReqs[1]
     end
 
     return {

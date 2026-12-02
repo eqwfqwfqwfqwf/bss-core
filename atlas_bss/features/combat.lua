@@ -1964,7 +1964,7 @@ function M.registerMondoAndVicious(Atlas)
       v8 = p2[1]
       v10 = p2[2]
       v2 = Atlas.UI.Console.status
-      v3 = v10.lvl
+      v3 = tonumber(v10.lvl) or 1
       if v10.gifted then
         v4 = " Gifted"
       else
@@ -1972,6 +1972,8 @@ function M.registerMondoAndVicious(Atlas)
       end
       v2(nil, "Killing Lvl", v3 .. v4, "Vicious Bee in", v10.field)
       Atlas.Movement.GetFieldAtPos(v10.field)
+      local fieldPart = workspace and workspace:FindFirstChild("FlowerZones") and workspace.FlowerZones:FindFirstChild(v10.field)
+      local fieldCenter = fieldPart and fieldPart.Position or nil
       v4 = {
         avoid = Atlas.State.Trackers.avoid,
         ignoremask = true,
@@ -1981,23 +1983,39 @@ function M.registerMondoAndVicious(Atlas)
         ignoreavoidmobs = true,
         ignorestatus = true,
       }
-      while not (ctx.cancelled or not (v8.Parent and Atlas.Services.RunService.Heartbeat:Wait())) do
+      local lastKnownPos = (v10.root and v10.root.Position) or fieldCenter
+      while not (ctx.cancelled or not (v8 and v8.Parent and Atlas.Services.RunService.Heartbeat:Wait())) do
+        local rootPos = (v10.root and v10.root.Position) or lastKnownPos
+        if rootPos then
+          lastKnownPos = rootPos
+        end
         local wtFolder = workspace.Particles and workspace.Particles:FindFirstChild("WTs")
         waitingThorn = wtFolder and wtFolder:FindFirstChild("WaitingThorn")
-        v4.avoid = Atlas.State.Trackers.avoid
+        local useThorn = false
         if waitingThorn and waitingThorn.Parent then
-          v4.loot = true
-          v4.origin = waitingThorn.Position + Vector3.new(0, 0, 5)
-          v4.range = 6
-        else
+          local okT, tPart = pcall(function()
+            return waitingThorn:IsA("BasePart") and waitingThorn or waitingThorn:FindFirstChildWhichIsA("BasePart", true)
+          end)
+          if okT and tPart and tPart.Parent and (tonumber(tPart.Transparency) or 1) < 0.85 then
+            local refPos = fieldCenter or rootPos
+            if not refPos or (tPart.Position - refPos).Magnitude <= 95 then
+              useThorn = true
+              v4.loot = true
+              v4.origin = tPart.Position + Vector3.new(0, 0, 5)
+              v4.range = 6
+            end
+          end
+        end
+        v4.avoid = Atlas.State.Trackers.avoid
+        if not useThorn then
           v4.loot = nil
-          v4.origin = v10.root.Position
+          v4.origin = rootPos
           v4.range = 30
         end
         _c1_1("vicious", v4)
       end
-      if not ctx.cancelled and not v8.Parent then
-        local lootOrigin = (v10.root and v10.root.Position) or (Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position)
+      if not ctx.cancelled and (not v8 or not v8.Parent) then
+        local lootOrigin = lastKnownPos or (Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position)
         local lootStart = os.clock()
         local lootCtx = {
           loot = true,
@@ -2011,9 +2029,9 @@ function M.registerMondoAndVicious(Atlas)
           ignorestatus = true,
           avoid = Atlas.State.Trackers.avoid,
           origin = lootOrigin,
-          range = 35,
+          range = 38,
         }
-        while not ctx.cancelled and (os.clock() - lootStart < 4) and Atlas.Services.RunService.Heartbeat:Wait() do
+        while not ctx.cancelled and (os.clock() - lootStart < 5) and Atlas.Services.RunService.Heartbeat:Wait() do
           _c1_1("vicious", lootCtx)
         end
       end
@@ -2024,114 +2042,184 @@ function M.registerMondoAndVicious(Atlas)
   -- === Task: vicious ===
   v147 = (function(_c1_1)
     return function(ctx)
-      local k, v, v3, pos, k2, v2, v8, v10, v28
-      k = Atlas.State.Trackers.viciousold
-      if k then
-        if k[1].Parent then
-          if k then
-            return _c1_1(ctx, k)
-          end
-        else
-          Atlas.State.Trackers.viciousold = nil
-        end
+      local vu = Atlas.Features and Atlas.Features.ViciousUtils
+      local trk = Atlas.State and Atlas.State.Trackers
+      local cfg = Atlas.Config and Atlas.Config.combat
+      if not trk then
+        Atlas.TaskManager.tasks.vicious = nil
+        return
       end
-      v8 = true
-      if Atlas.Config.combat.viciousdaily then
-        v = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, { "SystemTimes", "DailyVStingers" })
-        if v then
-          v = os.time() - v
+
+      -- Resume already-engaged live Vicious Bee if still alive (ui/tabs/combat.lua clears viciousold when toggled OFF)
+      local cached = trk.viciousold
+      if cached then
+        if cached[1] and cached[1].Parent and cached[2] then
+          if not (cfg and cfg.vicious) or not vu or vu.MatchesLiveTarget(cached[1], cached[2]) then
+            return _c1_1(ctx, cached)
+          end
         end
-        v8 = not v
-        if v then
-          v8 = v > 86400
-          if not v8 then
-            if not Atlas.Config.combat.viciousgifted then
-              Atlas.TaskManager.tasks.vicious = nil
-              return
-            end
-          end
-          pos = {}
-          v = pos
-          v[1] = Atlas.State.Trackers.viciousgifted
-          if v8 and not Atlas.Config.combat.viciousgifted then
-            table.insert(pos, Atlas.State.Trackers.vicious)
-          end
-          k, v, v3 = ipairs(pos)
-          v28 = nil
-          v8 = nil
-          for k, v in k, v, v3 do
-            for k2, v2 in pairs(v) do
+        trk.viciousold = nil
+      end
+
+      if not (cfg and cfg.vicious) then
+        Atlas.TaskManager.tasks.vicious = nil
+        return
+      end
+
+      local function pickBestLive()
+        local hrpPos = Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position
+        local bestPair, bestDist = nil, math.huge
+        for _, tbl in ipairs({ trk.viciousgifted, trk.vicious }) do
+          if type(tbl) == "table" then
+            for model, info in pairs(tbl) do
               if ctx.cancelled then
-                return true
-              elseif Atlas.Config.combat.viciousmin <= v2.lvl and v2.lvl <= Atlas.Config.combat.viciousmax then
-                pos = v2.root.Position
-                v10 = pos.X - Atlas.Player.HRP.Position.X
-                pos = pos.Z - Atlas.Player.HRP.Position.Z
-                pos = v10 * v10 + pos * pos
-                if v28 then
-                  if pos < v8 then
-                    v28 = { k2, v2 }
-                    v8 = pos
+                return "cancelled"
+              end
+              if not model or not model.Parent then
+                tbl[model] = nil
+              else
+                local okMatch = vu and vu.MatchesLiveTarget(model, info)
+                if not vu then
+                  local minL = tonumber(cfg.viciousmin) or 1
+                  local maxL = tonumber(cfg.viciousmax) or 12
+                  local lvl = tonumber(info.lvl) or 1
+                  okMatch = (lvl >= minL and lvl <= maxL) and (not cfg.viciousgifted or info.gifted)
+                end
+                if okMatch then
+                  local pos = info.root and info.root.Position
+                  local d2 = 0
+                  if pos and hrpPos then
+                    local dx, dz = pos.X - hrpPos.X, pos.Z - hrpPos.Z
+                    d2 = dx * dx + dz * dz
                   end
-                else
-                  v28 = { k2, v2 }
-                  v8 = pos
+                  -- Prioritize Gifted Vicious over normal Vicious, then closest distance
+                  if not bestPair or (info.gifted and not bestPair[2].gifted) or (info.gifted == bestPair[2].gifted and d2 < bestDist) then
+                    bestPair = { model, info }
+                    bestDist = d2
+                  end
                 end
               end
             end
           end
-          if v28 then
-            Atlas.State.Trackers.viciousold = v28
-            return _c1_1(ctx, v28)
-          else
-            Atlas.TaskManager.tasks.vicious = nil
-            return
-          end
         end
+        return bestPair
       end
-      if not v8 then
-        if not Atlas.Config.combat.viciousgifted then
-          Atlas.TaskManager.tasks.vicious = nil
-          return
-        end
-      end
-      pos = {}
-      v = pos
-      v[1] = Atlas.State.Trackers.viciousgifted
-      if v8 and not Atlas.Config.combat.viciousgifted then
-        table.insert(pos, Atlas.State.Trackers.vicious)
-      end
-      k, v, v3 = ipairs(pos)
-      v28 = nil
-      v8 = nil
-      for k, v in k, v, v3 do
-        for k2, v2 in pairs(v) do
-          if ctx.cancelled then
-            return true
-          elseif Atlas.Config.combat.viciousmin <= v2.lvl and v2.lvl <= Atlas.Config.combat.viciousmax then
-            pos = v2.root.Position
-            v10 = pos.X - Atlas.Player.HRP.Position.X
-            pos = pos.Z - Atlas.Player.HRP.Position.Z
-            pos = v10 * v10 + pos * pos
-            if v28 then
-              if pos < v8 then
-                v28 = { k2, v2 }
-                v8 = pos
+
+      local function pickBestThorn()
+        local hrpPos = Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position
+        local bestThorn, bestInfo, bestDist = nil, nil, math.huge
+        if type(trk.viciousSpikes) == "table" then
+          for th, info in pairs(trk.viciousSpikes) do
+            if ctx.cancelled then
+              return "cancelled"
+            end
+            if not th or not th.Parent then
+              trk.viciousSpikes[th] = nil
+            elseif vu and vu.MatchesThornTarget(th, info) then
+              local pos = info.pos or (info.part and info.part.Position)
+              local d2 = 0
+              if pos and hrpPos then
+                local dx, dz = pos.X - hrpPos.X, pos.Z - hrpPos.Z
+                d2 = dx * dx + dz * dz
               end
-            else
-              v28 = { k2, v2 }
-              v8 = pos
+              if d2 < bestDist then
+                bestThorn = th
+                bestInfo = info
+                bestDist = d2
+              end
             end
           end
         end
+        return bestThorn, bestInfo
       end
-      if v28 then
-        Atlas.State.Trackers.viciousold = v28
-        return _c1_1(ctx, v28)
-      else
-        Atlas.TaskManager.tasks.vicious = nil
-        return
+
+      -- Phase 1: Engage any live Vicious Bee / Gifted Vicious Bee matching filters
+      local liveTarget = pickBestLive()
+      if liveTarget == "cancelled" then
+        return true
+      elseif liveTarget then
+        trk.viciousold = liveTarget
+        return _c1_1(ctx, liveTarget)
       end
+
+      -- Phase 2: Wake a globally detected WaitingThorn in workspace.Particles.WTs
+      local thornModel, thornInfo = pickBestThorn()
+      if thornModel == "cancelled" then
+        return true
+      elseif thornModel and thornInfo then
+        local thornPos = (thornInfo.part and thornInfo.part.Parent and thornInfo.part.Position) or thornInfo.pos
+        if thornPos then
+          Atlas.UI.Console.status(nil, "Waking Vicious Bee spike in", tostring(thornInfo.field))
+          Atlas.Movement.GetFieldAtPos(thornInfo.field)
+          local targetPos = thornPos + Vector3.new(0, 2, 0)
+          local walked = Atlas.Movement.WalkTo(ctx, targetPos, thornInfo.field)
+          if ctx.cancelled then
+            return true
+          end
+          if not walked then
+            trk.viciousBackoff = trk.viciousBackoff or {}
+            trk.viciousBackoff[thornModel] = os.clock() + 45
+            return true
+          end
+          -- Nudge directly onto the spike + jump to guarantee Rogue Vicious Bee trigger
+          if Atlas.Movement and Atlas.Movement.JumpHelper then
+            pcall(Atlas.Movement.JumpHelper)
+          end
+          local wakeDeadline = os.clock() + 4.5
+          while not ctx.cancelled and os.clock() < wakeDeadline do
+            local spawned = pickBestLive()
+            if spawned == "cancelled" then
+              return true
+            elseif spawned then
+              trk.viciousold = spawned
+              return _c1_1(ctx, spawned)
+            end
+            -- If a non-matching Vicious spawned right next to us (wrong level / non-gifted), stop waiting!
+            local foundNonMatch = false
+            for _, tbl in ipairs({ trk.viciousgifted, trk.vicious }) do
+              for m, info in pairs(tbl or {}) do
+                if m and m.Parent and info.field == thornInfo.field then
+                  foundNonMatch = true
+                  break
+                end
+              end
+              if foundNonMatch then break end
+            end
+            if foundNonMatch then
+              trk.viciousBackoff = trk.viciousBackoff or {}
+              trk.viciousBackoff[thornModel] = os.clock() + 60
+              break
+            end
+            if not thornModel.Parent then
+              break
+            end
+            if thornInfo.part and thornInfo.part.Parent and Atlas.Player and Atlas.Player.HRP then
+              local d = thornInfo.part.Position - Atlas.Player.HRP.Position
+              if d.X * d.X + d.Z * d.Z > 4 and Atlas.Movement and Atlas.Movement.SafeMove then
+                pcall(Atlas.Movement.SafeMove, d.X, d.Z)
+              end
+            end
+            Atlas.Services.RunService.Heartbeat:Wait()
+          end
+          -- If still un-triggered after 4.5s, apply backoff so we never loop on a stale spike
+          local afterSpawn = pickBestLive()
+          if afterSpawn == "cancelled" then
+            return true
+          elseif afterSpawn then
+            trk.viciousold = afterSpawn
+            return _c1_1(ctx, afterSpawn)
+          end
+          trk.viciousBackoff = trk.viciousBackoff or {}
+          trk.viciousBackoff[thornModel] = os.clock() + 45
+          if vu and not vu.HasActionableTarget() then
+            Atlas.TaskManager.tasks.vicious = nil
+          end
+          return true
+        end
+      end
+
+      Atlas.TaskManager.tasks.vicious = nil
+      return
     end
   end)(_R[6])
   Atlas.TaskManager:Add("vicious", v147, _R[5], "vicious")
