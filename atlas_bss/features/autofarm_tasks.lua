@@ -1291,6 +1291,9 @@ return function(Atlas)
           if v2 == "restart" then
             return true
           else
+            if Atlas.Features and Atlas.Features.RecordFieldExit then
+              pcall(Atlas.Features.RecordFieldExit, "convert")
+            end
             Atlas.UI.Console.status(true, "Converting", v2)
             local _failPresses = 0
             while Atlas.Features.ConvertPollen(ctx, nil, true) and Atlas.Services.RunService.Heartbeat:Wait() do
@@ -1396,7 +1399,12 @@ return function(Atlas)
             if ctx.cancelled then
               return true
             else
-              return
+              -- Finished converting at Hive: refresh stats & run Pit-Stop (claimquests/AutoProg) BEFORE movetofield walks out!
+              pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
+              if Atlas.Features and Atlas.Features.AutoProg and Atlas.Features.AutoProg.OnHiveVisit then
+                pcall(Atlas.Features.AutoProg.OnHiveVisit)
+              end
+              return true
             end
           end
         else
@@ -1458,6 +1466,9 @@ return function(Atlas)
         if item.name ~= Atlas.State.CurrentField then
           break
         else
+          if Atlas.Features and Atlas.Features.MarkFieldEntered then
+            Atlas.Features.MarkFieldEntered(Atlas.State.CurrentField)
+          end
           return
         end
       end
@@ -1480,9 +1491,21 @@ return function(Atlas)
           end
           local _afterP = Atlas.Player.HRP and Atlas.Player.HRP.Position
           if _afterP and Atlas.Movement.RawHelper(_afterP) == Atlas.State.CurrentField then
+            if Atlas.Features and Atlas.Features.MarkFieldEntered then
+              Atlas.Features.MarkFieldEntered(Atlas.State.CurrentField)
+            end
             return
           end
         end
+      end
+      -- Pre-Flight Pit-Stop check before committing to a cross-map walk to the field
+      if Atlas.Config and Atlas.Config.autoprog and Atlas.Config.autoprog.enabled
+        and Atlas.Features and Atlas.Features.AutoProg
+        and Atlas.Features.AutoProg.NeedsPitStopCheck and Atlas.Features.AutoProg.NeedsPitStopCheck() then
+        if Atlas.Features.AutoProg.WakeNow then
+          Atlas.Features.AutoProg.WakeNow()
+        end
+        return true
       end
       if Atlas.Config.vars.movement ~= "Tween" or Atlas.Movement.TweenTo(ctx, v33) then
         if Atlas.Config.vars.movement == "Tween" or Atlas.Movement.FindPath(ctx, v33, Atlas.State.CurrentField) then
@@ -1498,6 +1521,9 @@ return function(Atlas)
                 Atlas.State.CurrentFieldPart = item2.name
                 return true
               else
+                if Atlas.Features and Atlas.Features.MarkFieldEntered then
+                  Atlas.Features.MarkFieldEntered(Atlas.State.CurrentField)
+                end
                 return
               end
             end

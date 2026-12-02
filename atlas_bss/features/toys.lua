@@ -3371,6 +3371,9 @@ function M.registerToysAndShrine(Atlas)
   v145 = (function(_u1_1, _u1_2, _u1_3, _c1_4, _c1_5)
     return function(ctx, p2)
       local v1, v2, item, v4, v5, v19, v20, v21
+      if not p2 and Atlas.Features and Atlas.Features.ShouldDeferRoutineFieldInterrupt and Atlas.Features.ShouldDeferRoutineFieldInterrupt(25) then
+        return
+      end
       if not p2 then
         if ctx.nointerrupt then
           v1 = Atlas.Config.toys.intwhitelist

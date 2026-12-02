@@ -352,6 +352,11 @@ return function(Atlas)
   -- Score all accessible fields across ALL active quests simultaneously
   function QD.ScoreFields(scan, ctxInfo)
     ctxInfo = ctxInfo or {}
+    if type(scan) == "table" and scan.tasks == nil and scan.Quests ~= nil then
+      ctxInfo.stats = ctxInfo.stats or scan
+      scan = QD.Scan(scan)
+    end
+    scan = type(scan) == "table" and scan or { tasks = {}, needs = {} }
     local beeCount = tonumber(ctxInfo.beeCount) or (Atlas.Player and Atlas.Player.BeeCount) or 0
     local color = ctxInfo.color or "Blue"
     local stage = tonumber(ctxInfo.stage) or 1
@@ -464,10 +469,40 @@ return function(Atlas)
       end
     end
 
-    -- Hysteresis (1.18x / 120s) to prevent field thrashing
+    -- On-Field Commitment Lock: while actively farming a field with unfinished quest tasks (< minDwell), NEVER bounce away!
+    local fs = Atlas.State and Atlas.State.FieldSession
+    local fsOnField, fsField, fsDwell, fsMinDwell = false, nil, 0, 45
+    if Atlas.Features and type(Atlas.Features.GetFieldDwellInfo) == "function" then
+      local okD, onF, dSec, _, mDw, curF = pcall(Atlas.Features.GetFieldDwellInfo, now)
+      if okD and onF and curF then
+        fsOnField = true
+        fsField = curF
+        fsDwell = dSec or 0
+        fsMinDwell = mDw or 45
+      end
+    elseif fs and fs.onField and fs.field then
+      fsOnField = true
+      fsField = fs.field
+      fsDwell = math.max(0, now - (fs.enteredAt or now))
+    end
+
+    if bestField and fsOnField and fsField and fsField ~= bestField and fsDwell < fsMinDwell then
+      local curInfo = scores[fsField]
+      if curInfo and curInfo.bearCount > 0 then
+        bestField = fsField
+        bestScore = curInfo.score
+        bestInfo = curInfo
+      end
+    end
+
+    -- Hysteresis (1.18x / 120s anchored to actual field entry) to prevent field thrashing
     if bestField and state.lastField and state.lastField ~= bestField then
       local prevInfo = scores[state.lastField]
-      if prevInfo and prevInfo.bearCount > 0 and (now - state.lastSwitchAt) < 120 then
+      local anchorAt = state.lastSwitchAt or 0
+      if fsOnField and fsField == state.lastField and fs and (fs.enteredAt or 0) > anchorAt then
+        anchorAt = fs.enteredAt
+      end
+      if prevInfo and prevInfo.bearCount > 0 and (now - anchorAt) < 120 then
         if bestScore < prevInfo.score * 1.18 then
           bestField = state.lastField
           bestScore = prevInfo.score
@@ -549,6 +584,13 @@ return function(Atlas)
     if type(dir) == "table" and dir.needGateBadges == true then
       return true
     end
+    -- Protect newly entered quest/farm field from low-stack (<3x) random boost hijack
+    if Atlas.Features and type(Atlas.Features.GetFieldDwellInfo) == "function" then
+      local okD, onF, dSec, bagPct, mDw, curF = pcall(Atlas.Features.GetFieldDwellInfo)
+      if okD and onF and curF and curF ~= fieldName and (dSec or 0) < (mDw or 45) and (bagPct or 0) < 85 and (tonumber(combo) or 0) < 3 then
+        return true
+      end
+    end
     local snap = state.snapshot or Atlas.State.QuestDirector
     if not snap or (snap.stackedCount or 0) == 0 then
       return false
@@ -584,10 +626,28 @@ return function(Atlas)
     local dir = Atlas.State.ProgDirector
     local weights = QD.GetBearWeights(dir and dir.stage or 1, Atlas.Config and Atlas.Config.autoprog and Atlas.Config.autoprog.hive_color or "Blue", Atlas.Config and Atlas.Config.autoprog)
 
+    local stickField, stickMeta = nil, nil
+    if Atlas.Features and type(Atlas.Features.GetFieldDwellInfo) == "function" then
+      local okD, onF, dSec, _, mDw, curF = pcall(Atlas.Features.GetFieldDwellInfo)
+      if okD and onF and curF and (dSec or 0) < (mDw or 45) then
+        stickField = curF
+        stickMeta = FIELD_META[curF]
+      end
+    end
+
     local function taskScore(t)
       local s = (weights[t.NPC] or 1.0) * 10
       if t.Type == "Duped" then s = s + 25 end
       if t.Type == "Goo" then s = s + 6 end
+      if stickField and stickMeta then
+        if t.Field == stickField then
+          s = s + 150
+        elseif not t.Field and t.Color and (stickMeta.colors[t.Color] or 0) >= 0.45 then
+          s = s + 110
+        elseif not t.Field and not t.Color and (t.Type == "Farm" or t.Type == "Goo") then
+          s = s + 90
+        end
+      end
       if bestField and bestMeta then
         if t.Field == bestField then
           s = s + 100

@@ -3226,6 +3226,27 @@ function M.registerMobs(Atlas)
         now, i, item = _c1_2(v8, v12)
         v8 = i
         if now then
+          if Atlas.Features and Atlas.Features.ShouldDeferRoutineFieldInterrupt and Atlas.Features.ShouldDeferRoutineFieldInterrupt(25) then
+            local hasLocalMob = false
+            local curF = Atlas.State and Atlas.State.CurrentField
+            if curF and type(item) == "table" and Atlas.Movement and Atlas.Movement.RawHelper then
+              local spFolder = workspace and (workspace:FindFirstChild("MonsterSpawners") or workspace.MonsterSpawners)
+              for spName in pairs(item) do
+                local spObj = spFolder and spFolder:FindFirstChild(spName)
+                local spPos = spObj and (spObj.Position or (spObj:FindFirstChild("Territory") and spObj.Territory.Value and spObj.Territory.Value.Position))
+                if spPos then
+                  local okR, rf = pcall(Atlas.Movement.RawHelper, spPos)
+                  if okR and rf == curF then
+                    hasLocalMob = true
+                    break
+                  end
+                end
+              end
+            end
+            if not hasLocalMob then
+              return
+            end
+          end
           now = _c1_3(ctx, item)
           if now then
             for i, item in ipairs(now) do

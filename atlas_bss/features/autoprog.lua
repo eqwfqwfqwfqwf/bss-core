@@ -60,6 +60,8 @@ return function(Atlas)
     beequipCooldowns = {},
     pendingBeequipVerify = nil,
     lastAction = nil,
+    pitStopClean = false,
+    lastActiveQuestSig = nil,
   }
 
   local function resetSession()
@@ -106,6 +108,8 @@ return function(Atlas)
     session.beequipCooldowns = {}
     session.pendingBeequipVerify = nil
     session.lastAction = nil
+    session.pitStopClean = false
+    session.lastActiveQuestSig = nil
     if Atlas.Features and Atlas.Features.QuestDirector and Atlas.Features.QuestDirector.Reset then
       Atlas.Features.QuestDirector.Reset()
     end
@@ -3222,7 +3226,7 @@ return function(Atlas)
     return nil, goal
   end
 
-  local function tryHatchOrBuySlot(ctx, tel, st, stats, cfg)
+  local function tryHatchOrBuySlot(ctx, tel, st, stats, cfg, onlyUrgent)
     local h = H()
     local prof = P()
     local slotInfo = { text = "Next hive slot: Done (" .. tel.beeCount .. "/" .. tostring(cfg.target_bees) .. ")" }
@@ -3392,7 +3396,8 @@ return function(Atlas)
       end
       local shopName = slotCfg.Shop or "Mountaintop"
       local buyBlockedByGear = st.nextGear and st.nextGear.matsReady and slotCost and (st.nextGear.honeyCost <= slotCost)
-      if not buyBlockedByGear and h.canAccessShop(shopName, stats) and Atlas.Modules:CanPurchase(slotPkg, stats) and os.clock() >= (session.slotNextWake or 0) then
+      local isZoneGateSlot = (tel.beeCount or 0) < 35
+      if (not onlyUrgent or isZoneGateSlot) and not buyBlockedByGear and h.canAccessShop(shopName, stats) and Atlas.Modules:CanPurchase(slotPkg, stats) and os.clock() >= (session.slotNextWake or 0) then
         Atlas.UI.Console.status(nil, "AutoProg: Buying Hive Slot", tel.beeCount + 1)
         if h.travelToShop(ctx, shopName) then
           task.wait(0.25)
@@ -3808,7 +3813,7 @@ return function(Atlas)
     return nil
   end
 
-  local function tryRollAmuletSafe(ctx, tel, st, stats, cfg)
+  local function tryRollAmuletSafe(ctx, tel, st, stats, cfg, onlyUrgent)
     if not cfg.auto_amulets then
       return nil
     end
@@ -4129,7 +4134,8 @@ return function(Atlas)
       end
 
       local econ = computeEconomyPlan(tel, st, stats, cfg)
-      local canSpendStar = targetTier and ((targetTier.tier == "Supreme")
+      local isUrgentStar = targetTier and ((tel.currentStarAmuletTier == nil) or (targetTier.tier == "Supreme" and not tel.hasTargetSsaPassive))
+      local canSpendStar = targetTier and (not onlyUrgent or isUrgentStar) and ((targetTier.tier == "Supreme")
         or (econ.availableT2 >= targetTier.cost))
       if canSpendStar then
         local amuletTypeName = targetTier.tier .. " Star Amulet"
@@ -4175,7 +4181,7 @@ return function(Atlas)
     end
 
     -- 2. Moon Amulet (ramping to 250k Capacity + good stat via Hybrid Temp Tween; stop once maxed)
-    if os.clock() >= (session.moonNextWake or 0) and tel.beeCount >= 15 and not tel.moonMaxed then
+    if (not onlyUrgent) and os.clock() >= (session.moonNextWake or 0) and tel.beeCount >= 15 and not tel.moonMaxed then
       local moonCharms = (stats.Eggs and tonumber(stats.Eggs.MoonCharm)) or 0
       -- M9 fix: 100 Moon Charms is the exact roll cost even at 250k cap
       local reqCharms = 100
@@ -6711,6 +6717,62 @@ return function(Atlas)
   function AutoProg.InvalidateDiff()
     session.lastAppliedSig = nil
     session.nextWake = nil
+    session.pitStopClean = false
+  end
+
+  function AutoProg.WakeNow()
+    session.nextWake = nil
+  end
+
+  function AutoProg.NeedsPitStopCheck()
+    local cfg = getCfg()
+    if not cfg.enabled then
+      return false
+    end
+    if session.pitStopClean == true then
+      return false
+    end
+    return (session.nextWake ~= nil and os.clock() < session.nextWake)
+  end
+
+  function AutoProg.OnQuestStateChanged()
+    session.nextWake = nil
+    session.pitStopClean = false
+    session.lastAppliedSig = nil
+    session.questFeedNextWake = 0
+    session.levelUpNextWake = 0
+    session.rjNextWake = 0
+    session.questShrineNextWake = 0
+    if Atlas.State and Atlas.State.Quests then
+      Atlas.State.Quests.lastcheck = 0
+    end
+  end
+
+  function AutoProg.OnHiveVisit()
+    session.nextWake = nil
+    session.pitStopClean = false
+    session.questFeedNextWake = 0
+    session.levelUpNextWake = 0
+    if (session.rjFailCount or 0) == 0 then
+      session.rjNextWake = 0
+    end
+    session.slotNextWake = 0
+    session.ticketNextWake = 0
+  end
+
+  local function computeActiveQuestSig(stats)
+    local active = stats and stats.Quests and stats.Quests.Active
+    if type(active) ~= "table" then
+      return ""
+    end
+    local names = {}
+    for _, q in ipairs(active) do
+      if type(q) == "table" and q.Name then
+        table.insert(names, tostring(q.Name))
+      end
+    end
+    table.sort(names)
+    return table.concat(names, "|")
   end
 
   -- === Main Autonomous Tick (Called by TaskManager "progression") ===
@@ -6729,6 +6791,19 @@ return function(Atlas)
     if not okStats or type(stats) ~= "table" then
       session.nextWake = os.clock() + 1
       return
+    end
+
+    -- Safety net: if active quests changed since last tick, immediately clear stale quest/hive cooldowns
+    do
+      local qSig = computeActiveQuestSig(stats)
+      if session.lastActiveQuestSig ~= nil and qSig ~= session.lastActiveQuestSig then
+        session.questFeedNextWake = 0
+        session.levelUpNextWake = 0
+        session.rjNextWake = 0
+        session.questShrineNextWake = 0
+        session.pitStopClean = false
+      end
+      session.lastActiveQuestSig = qSig
     end
 
     local h = H()
@@ -6834,87 +6909,112 @@ return function(Atlas)
       pcall(Atlas.Features.DismissBeePopUp, 0)
     end
 
-    -- 1. Free promo codes
+    local onFieldNow, fieldDwellSec, bagPct, minDwell = false, 0, 0, 45
+    if Atlas.Features and type(Atlas.Features.GetFieldDwellInfo) == "function" then
+      onFieldNow, fieldDwellSec, bagPct, minDwell = Atlas.Features.GetFieldDwellInfo()
+    end
+    local deferRoutineHiveTrips = onFieldNow and (fieldDwellSec < minDwell) and (bagPct < 85)
+
+    -- === Tier A (Zero-Travel Remote) & Tier B (Urgent Progression Interrupts) ===
+    -- 1. Free promo codes (zero travel)
     if tryRedeemCodes(ctx, stats) == "restart" then
+      session.pitStopClean = false
       refreshUI(tel, st, nil, desired, stats)
       return true
     end
 
-    -- 2. Feed Star Treat to priority Event Bee
+    -- 2. Feed Star Treat to priority Event Bee (urgent power spike)
     if tryFeedStarTreat(ctx, tel, stats, cfg) == "restart" then
+      session.pitStopClean = false
       refreshUI(tel, st, nil, desired, stats)
       return true
     end
 
-    -- 3. Auto-equip best already owned item
+    -- 3. Auto-equip best already owned item (urgent upgrade)
     if tryEquipBestOwned(ctx, tel, stats, cfg) == "restart" then
+      session.pitStopClean = false
       refreshUI(tel, st, nil, desired, stats)
       return true
     end
 
-    -- 3.5. Auto-manage and equip Beequips (BeequipEvent protocol observed in live dump)
+    -- 3.5. Auto-manage and equip Beequips (zero travel remote)
     if tryManageBeequips(ctx, tel, stats, cfg) == "restart" then
+      session.pitStopClean = false
       refreshUI(tel, st, nil, desired, stats)
       return true
     end
 
-    -- 4. Next Gear item purchase
+    -- 4. Next Gear item purchase (urgent Tier 1 upgrade)
     if tryBuyNextGear(ctx, tel, st, stats, cfg) == "restart" then
+      session.pitStopClean = false
       refreshUI(tel, st, nil, desired, stats)
       return true
     end
 
-    -- 5. Event Bee / Diamond Egg (400t) / Star Treat (1000t)
+    -- 5. Event Bee / Diamond Egg (400t) / Star Treat (1000t) (urgent)
     local evRes, eventGoal = tryEventOrTicketPurchase(ctx, tel, stats, cfg, st)
     if evRes == "restart" then
+      session.pitStopClean = false
       refreshUI(tel, st, nil, desired, stats)
       return true
     end
 
-    -- 6. Safe Egg hatch or Hive Slot up to stage cap
-    local slotRes, slotInfo = tryHatchOrBuySlot(ctx, tel, st, stats, cfg)
+    -- 6. Safe Egg hatch or Hive Slot up to stage cap (Event/Star/Zone-Gate = Tier B; non-gate slot = Tier C)
+    local slotRes, slotInfo = tryHatchOrBuySlot(ctx, tel, st, stats, cfg, deferRoutineHiveTrips)
     refreshUI(tel, st, slotInfo and slotInfo.text, desired, stats)
     if slotRes == "restart" then
+      session.pitStopClean = false
       return true
     end
 
     local questNeeds = collectActiveQuestNeeds(stats, cfg)
 
-    -- 7. Hive leveling up to stage floor & Mother Bear Have Bees targets
-    if tryLevelUpHive(ctx, tel, st, stats, cfg, questNeeds) == "restart" then
-      return true
-    end
-
-    -- 8. Star / Moon Amulet roll
-    if tryRollAmuletSafe(ctx, tel, st, stats, cfg) == "restart" then
-      return true
-    end
-
-    -- 8.2. Blender craft for next gear materials or active Craft quest tasks
+    -- 8.2. Blender craft for next gear materials or active Craft quest tasks (zero travel remote -> Tier A)
     if tryBlenderCraft(ctx, tel, st, stats, cfg, questNeeds, eventGoal) == "restart" then
+      session.pitStopClean = false
       return true
     end
 
-    -- 8.3. Active Quest special tasks (Donate To Wind Shrine, Use Items / Feed Bees + auto-buy Treats)
-    if tryQuestSpecialSteps(ctx, tel, st, stats, cfg, questNeeds) == "restart" then
+    -- 8. Star / Moon Amulet roll (First Star / SSA = Tier B; routine Star/Moon = Tier C)
+    if tryRollAmuletSafe(ctx, tel, st, stats, cfg, deferRoutineHiveTrips) == "restart" then
+      session.pitStopClean = false
       return true
     end
 
-    -- 8.5. Auto Roll Gifted Basic Bee (Stage 5+ dynamic Tier 3 surplus)
-    if tryRollGiftedBasic(ctx, tel, st, stats, cfg, questNeeds) == "restart" then
-      return true
+    -- === Tier C (Routine Hive / Shop Maintenance — runs immediately at Pit-Stop/off-field, or after Field Dwell) ===
+    if not deferRoutineHiveTrips then
+      -- 7. Hive leveling up to stage floor & Mother Bear Have Bees targets
+      if tryLevelUpHive(ctx, tel, st, stats, cfg, questNeeds) == "restart" then
+        session.pitStopClean = false
+        return true
+      end
+
+      -- 8.3. Active Quest special tasks (Donate To Wind Shrine, Use Items / Feed Bees + auto-buy Treats)
+      if tryQuestSpecialSteps(ctx, tel, st, stats, cfg, questNeeds) == "restart" then
+        session.pitStopClean = false
+        return true
+      end
+
+      -- 8.5. Auto Roll Gifted Basic Bee (Stage 5+ dynamic Tier 3 surplus)
+      if tryRollGiftedBasic(ctx, tel, st, stats, cfg, questNeeds) == "restart" then
+        session.pitStopClean = false
+        return true
+      end
+
+      -- 9. Mixed Hygiene / Quest RJ / Gifted Discovery / Target Hive RJ
+      if tryHiveRoyalJelly(ctx, tel, st, stats, cfg, questNeeds) == "restart" then
+        session.pitStopClean = false
+        return true
+      end
+
+      -- 10. Optional cheap Tickets
+      if tryBuyCheapTicket(ctx, tel, st, eventGoal, stats, cfg) == "restart" then
+        session.pitStopClean = false
+        return true
+      end
     end
 
-    -- 9. Mixed Hygiene / Quest RJ / Gifted Discovery / Target Hive RJ
-    if tryHiveRoyalJelly(ctx, tel, st, stats, cfg, questNeeds) == "restart" then
-      return true
-    end
-
-    -- 10. Optional cheap Tickets
-    if tryBuyCheapTicket(ctx, tel, st, eventGoal, stats, cfg) == "restart" then
-      return true
-    end
-
+    session.pitStopClean = true
     session.nextWake = os.clock() + 2
     return
   end

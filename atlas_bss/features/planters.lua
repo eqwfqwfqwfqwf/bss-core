@@ -4611,6 +4611,8 @@ function M.registerTasks(Atlas)
       end
       if _u1_1[1][_u1_1[2]] and os.clock() < _u1_1[1][_u1_1[2]] then
         return
+      elseif Atlas.Features and Atlas.Features.ShouldDeferRoutineFieldInterrupt and Atlas.Features.ShouldDeferRoutineFieldInterrupt(25) then
+        return
       else
         _u1_1[1][_u1_1[2]] = nil
         local _activePlanters = Atlas.Features.GetActivePlanters()

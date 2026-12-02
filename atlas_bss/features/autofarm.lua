@@ -2968,6 +2968,158 @@ function M.initRunner(Atlas)
   end
   Atlas.Features.CheckStallDiag = checkStallDiag
   Atlas.Features.ResetStallDiag = resetStallDiag
+
+  -- === FieldSession Tracker, Dwell Info & Anti-Bounce Watchdog ===
+  local NON_BOUNCE_TASKS = {
+    convert = true,
+    vicious = true,
+    mondo = true,
+    sprouts = true,
+    puffshrooms = true,
+    rare = true,
+    crab = true,
+    tunnelbear = true,
+    kingbeetle = true,
+    claimquests = true,
+    menus = true,
+    rbc = true,
+    rbcstart = true,
+    antchallenge = true,
+  }
+
+  local function ensureFieldSession()
+    local fs = Atlas.State and Atlas.State.FieldSession
+    if not fs then
+      fs = {
+        field = nil,
+        enteredAt = 0,
+        onField = false,
+        lastLeftAt = 0,
+        lastTask = nil,
+        shortVisitTimestamps = {},
+        elevatedDwellUntil = 0,
+        bounceCount = 0,
+        lastBounceLogAt = 0,
+      }
+      if Atlas.State then
+        Atlas.State.FieldSession = fs
+      end
+    end
+    return fs
+  end
+
+  local function markFieldEntered(fieldName, nowT)
+    if not fieldName then return end
+    local fs = ensureFieldSession()
+    local now = nowT or os.clock()
+    if (not fs.onField) or fs.field ~= fieldName then
+      fs.field = fieldName
+      fs.enteredAt = now
+      fs.onField = true
+    end
+  end
+
+  local function recordFieldExit(interrupterTask, nowT)
+    local fs = ensureFieldSession()
+    if not fs.onField then return end
+    local now = nowT or os.clock()
+    local prevField = fs.field
+    local dwellSec = math.max(0, now - (fs.enteredAt or now))
+    fs.onField = false
+    fs.lastLeftAt = now
+
+    local tName = tostring(interrupterTask or fs.lastTask or "")
+    local alive = not (Atlas.Player and Atlas.Player.IsAlive) or Atlas.Player.IsAlive()
+    if not alive or prevField == nil or NON_BOUNCE_TASKS[tName] then
+      return
+    end
+    local lp = Atlas.Player and Atlas.Player.LocalPlayer
+    local cs = lp and lp.CoreStats
+    local pol = cs and cs.Pollen and tonumber(cs.Pollen.Value) or 0
+    local cap = cs and cs.Capacity and tonumber(cs.Capacity.Value) or 0
+    if cap > 0 and (pol / cap) >= 0.85 then
+      return
+    end
+
+    if dwellSec < 8 then
+      local list = fs.shortVisitTimestamps or {}
+      local kept = {}
+      for _, ts in ipairs(list) do
+        if (now - ts) <= 120 then
+          table.insert(kept, ts)
+        end
+      end
+      table.insert(kept, now)
+      fs.shortVisitTimestamps = kept
+      fs.bounceCount = (fs.bounceCount or 0) + 1
+      if (now - (fs.lastBounceLogAt or 0)) >= 3 then
+        fs.lastBounceLogAt = now
+        local msg = string.format("Left %s after %.1fs -> interrupted by %s (%d/3)", tostring(prevField), dwellSec, tName ~= "" and tName or "unknown", #kept)
+        if Atlas.UI and Atlas.UI.Console then
+          if Atlas.UI.Console.warn then
+            pcall(Atlas.UI.Console.warn, "[AntiBounce]", msg)
+          elseif Atlas.UI.Console.fileLog then
+            pcall(Atlas.UI.Console.fileLog, "AntiBounce", msg)
+          end
+        end
+      end
+      if #kept >= 3 and now >= (fs.elevatedDwellUntil or 0) then
+        fs.elevatedDwellUntil = now + 180
+        if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.warn then
+          pcall(Atlas.UI.Console.warn, "[AntiBounce]", "Elevated field dwell lock (75s for 180s) after 3 rapid bounces")
+        end
+      end
+    end
+  end
+
+  local function getFieldDwellInfo(nowT)
+    local fs = ensureFieldSession()
+    local now = nowT or os.clock()
+    local minDwell = (now < (fs.elevatedDwellUntil or 0)) and 75 or 45
+    local lp = Atlas.Player and Atlas.Player.LocalPlayer
+    local cs = lp and lp.CoreStats
+    local pol = cs and cs.Pollen and tonumber(cs.Pollen.Value) or 0
+    local cap = cs and cs.Capacity and tonumber(cs.Capacity.Value) or 0
+    local bagPct = (cap > 0) and (pol / cap * 100) or 0
+
+    local curField = Atlas.State and Atlas.State.CurrentField
+    local inCurField = false
+    if curField and Atlas.Player and Atlas.Player.HRP and Atlas.Movement and Atlas.Movement.RawHelper then
+      local okRaw, fName = pcall(Atlas.Movement.RawHelper, Atlas.Player.HRP.Position)
+      inCurField = (okRaw and fName == curField)
+    end
+    if inCurField then
+      if (not fs.onField) or fs.field ~= curField then
+        fs.field = curField
+        fs.enteredAt = now
+        fs.onField = true
+      end
+      local dwellSec = math.max(0, now - (fs.enteredAt or now))
+      return true, dwellSec, bagPct, minDwell, curField
+    end
+    return false, 0, bagPct, minDwell, fs.field
+  end
+
+  local function shouldDeferRoutineFieldInterrupt(graceSec, nowT)
+    if not (Atlas.Config and Atlas.Config.autoprog and Atlas.Config.autoprog.enabled) then
+      return false
+    end
+    local onFieldNow, dwellSec, bagPct, minDwell = getFieldDwellInfo(nowT)
+    if not onFieldNow then
+      return false
+    end
+    local limit = graceSec or minDwell
+    if minDwell > 45 and graceSec then
+      limit = math.max(graceSec, 45)
+    end
+    return (dwellSec < limit) and (bagPct < 85)
+  end
+
+  Atlas.Features.MarkFieldEntered = markFieldEntered
+  Atlas.Features.RecordFieldExit = recordFieldExit
+  Atlas.Features.GetFieldDwellInfo = getFieldDwellInfo
+  Atlas.Features.ShouldDeferRoutineFieldInterrupt = shouldDeferRoutineFieldInterrupt
+  ensureFieldSession()
   Atlas.Features.SetTaskContext = function(p1, p2)
     local _ctxTbl = Atlas.TaskManager.context
     local _savedCtx = {}
@@ -3456,10 +3608,14 @@ function M.initRunner(Atlas)
                       and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) == curField
                     local onFieldNow = (not isConverting) and inCurField and (curStatus == "farm" or (Atlas.State.IsRunning and v13.enabled))
                     if isConverting then
+                      if Atlas.State.FieldSession and Atlas.State.FieldSession.onField then
+                        recordFieldExit("convert", nowT)
+                      end
                       ft.convertTime = ft.convertTime + dt
                       ft.smoothFieldStreak = 0
                       resetStallDiag()
                     elseif onFieldNow then
+                      markFieldEntered(curField, nowT)
                       ft.fieldTime = ft.fieldTime + dt
                       ft.smoothFieldStreak = (ft.smoothFieldStreak or 0) + dt
                       if ft.smoothFieldStreak >= 20 then
@@ -3468,6 +3624,9 @@ function M.initRunner(Atlas)
                       end
                       checkStallDiag()
                     else
+                      if Atlas.State.FieldSession and Atlas.State.FieldSession.onField then
+                        recordFieldExit(task1Name or _lastActiveTask, nowT)
+                      end
                       ft.travelTime = ft.travelTime + dt
                       ft.smoothFieldStreak = 0
                     end
@@ -3568,9 +3727,14 @@ function M.initRunner(Atlas)
                     end
                     if v5 and v6 ~= nil and (v and v.name) ~= _lastActiveTask then
                       _lastActiveTask = v and v.name
+                      if v6 ~= "farm" then
+                        ensureFieldSession().lastTask = _lastActiveTask
+                      end
                       if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.fileLog then
                         Atlas.UI.Console.fileLog("Task", "active: " .. tostring(_lastActiveTask) .. " -> " .. tostring(v6))
                       end
+                    elseif v5 and v6 ~= nil and v6 ~= "farm" and v and v.name then
+                      ensureFieldSession().lastTask = v.name
                     end
                   end
                   v9 = v6

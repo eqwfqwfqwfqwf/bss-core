@@ -1227,7 +1227,34 @@ function M.initCore(Atlas)
                       end
                     end
                     if Atlas.Config and Atlas.Config.autoprog and Atlas.Config.autoprog.enabled and Atlas.Features and Atlas.Features.QuestDirector and Atlas.Features.QuestDirector.OrderQuestList then
-                      Atlas.Features.QuestDirector.OrderQuestList(v18, v11)
+                      local qd = Atlas.Features.QuestDirector
+                      local curSnap = qd.GetSnapshot and qd.GetSnapshot() or Atlas.State.QuestDirector
+                      if qd.ScoreFields and qd.Scan and (not curSnap or (p1.lastcheck or 0) == 0 or (os.clock() - (curSnap.updatedAt or 0)) > 2) then
+                        pcall(function()
+                          local okS, stNow = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get)
+                          if okS and type(stNow) == "table" then
+                            local dir = Atlas.State and Atlas.State.ProgDirector
+                            local bc = (Atlas.Player and tonumber(Atlas.Player.BeeCount)) or 0
+                            local col = (Atlas.Config.autoprog and Atlas.Config.autoprog.hive_color) or "Blue"
+                            local scanNow = qd.Scan(stNow)
+                            local snapNew = qd.ScoreFields(scanNow, {
+                              stage = (dir and dir.stage) or 1,
+                              beeCount = bc,
+                              color = col,
+                              mode = (dir and dir.mode) or "QUEST_SYNERGY",
+                              stats = stNow,
+                              progCfg = Atlas.Config.autoprog,
+                            })
+                            if snapNew and qd.ResolveBestColorFields and type(v11) == "table" then
+                              local bF, rF, wF = qd.ResolveBestColorFields(snapNew, bc, col)
+                              if bF then v11.bestbluefield = bF end
+                              if rF then v11.bestredfield = rF end
+                              if wF then v11.bestwhitefield = wF end
+                            end
+                          end
+                        end)
+                      end
+                      qd.OrderQuestList(v18, v11)
                     else
                       table.sort(v18, k)
                     end
@@ -2107,7 +2134,9 @@ function M.registerQuestPriority(Atlas)
                   if _pc <= 110 then
                     v13 = next(item2)
                     i2 = item2[v13]
-                    if Atlas.State.Quests.Current ~= item then
+                    if _c1_3[v13] ~= Atlas.State.CurrentField and Atlas.Features and Atlas.Features.ShouldDeferRoutineFieldInterrupt and Atlas.Features.ShouldDeferRoutineFieldInterrupt(25) then
+                      _pc = 106
+                    elseif Atlas.State.Quests.Current ~= item then
                       _pc = 246
                     else
                       _pc = 200
@@ -2121,15 +2150,19 @@ function M.registerQuestPriority(Atlas)
                 if _pc <= 136 then
                   if _pc <= 132 then
                     if _pc <= 125 then
-                      k = {}
-                      item2 = k
-                      item2[1] = "Night Memory Match"
-                      item2[2] = "Memory Match"
-                      item2[3] = "Mega Memory Match"
-                      item2[4] = "Winter Memory Match"
-                      item2[5] = "Extreme Memory Match"
-                      do local _i, _s, _c = ipairs(k); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                      _pc = 424
+                      if Atlas.Features and Atlas.Features.ShouldDeferRoutineFieldInterrupt and Atlas.Features.ShouldDeferRoutineFieldInterrupt(25) then
+                        _pc = 106
+                      else
+                        k = {}
+                        item2 = k
+                        item2[1] = "Night Memory Match"
+                        item2[2] = "Memory Match"
+                        item2[3] = "Mega Memory Match"
+                        item2[4] = "Winter Memory Match"
+                        item2[5] = "Extreme Memory Match"
+                        do local _i, _s, _c = ipairs(k); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
+                        _pc = 424
+                      end
                     else
                       ctx.ignoremask = true
                       ctx.ignoremats = true
@@ -2551,8 +2584,12 @@ function M.registerQuestPriority(Atlas)
                   end
                 else
                   if _pc <= 584 then
-                    do local _i, _s, _c = ipairs(Atlas.TaskManager.queue); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                    _pc = 257
+                    if Atlas.Features and Atlas.Features.ShouldDeferRoutineFieldInterrupt and Atlas.Features.ShouldDeferRoutineFieldInterrupt(25) then
+                      _pc = 106
+                    else
+                      do local _i, _s, _c = ipairs(Atlas.TaskManager.queue); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
+                      _pc = 257
+                    end
                   else
                     v = nil
                     if k then
@@ -2684,11 +2721,21 @@ function M.registerQuestFarming(Atlas)
   Atlas.TaskManager:Add("planterfield", v147, _R[5], "planterfield")
   Atlas.State.Timers.quests = function()
     local v9, v12
-    Atlas.State.Quests.Current = v12
-    Atlas.State.Quests.lastcheck = 0
     v9 = Atlas.Config.autoquest.enabled
-    Atlas.TaskManager:Cancel("questspriority", v9, Atlas.TaskManager.task1, "cancelled", true)
-    Atlas.TaskManager:Cancel("quests", v9, Atlas.TaskManager.task1, "cancelled", true)
+    local keepOnField = (Atlas.State and Atlas.State.AutoProgSuppressCancel == true)
+      and (v9 == true)
+      and (Atlas.State.FieldSession and Atlas.State.FieldSession.onField == true)
+    if not keepOnField then
+      Atlas.State.Quests.Current = v12
+    end
+    Atlas.State.Quests.lastcheck = 0
+    if keepOnField then
+      Atlas.TaskManager.tasks.questspriority = true
+      Atlas.TaskManager.tasks.quests = true
+    else
+      Atlas.TaskManager:Cancel("questspriority", v9, Atlas.TaskManager.task1, "cancelled", true)
+      Atlas.TaskManager:Cancel("quests", v9, Atlas.TaskManager.task1, "cancelled", true)
+    end
     Atlas.ConnectionManager.duped(Atlas.Config.autoquest.dupedtokens)
     Atlas.ConnectionManager.alerts(Atlas.Config.autoquest.dupedtokens)
     Atlas.ConnectionManager.flowers(Atlas.Config.autoquest.ants)

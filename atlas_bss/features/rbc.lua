@@ -1641,6 +1641,10 @@ function M.initCore(Atlas)
           Atlas.State.Quests.lastcheck = 0
           v18 = Atlas.State.Quests.Dialog(ctx, _c1_12)
           task.wait(0.25)
+          pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
+          if Atlas.Features and Atlas.Features.AutoProg and Atlas.Features.AutoProg.OnQuestStateChanged then
+            pcall(Atlas.Features.AutoProg.OnQuestStateChanged)
+          end
           if v18 then
             return true
           end
