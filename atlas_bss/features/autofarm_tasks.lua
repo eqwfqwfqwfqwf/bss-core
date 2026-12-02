@@ -10176,6 +10176,7 @@ return function(Atlas)
   _R[80] = {}
   _R[6] = Instance.new("ImageLabel")
   _R[6].Active = true
+  _R[6].Visible = false
   _R[6].BackgroundColor3 = Color3.new(0.08235294371843338, 0.08627451211214066, 0.09019608050584793)
   _R[6].BorderSizePixel = 0
   _R[6].ClipsDescendants = true
@@ -10187,16 +10188,31 @@ return function(Atlas)
   _R[7].CornerRadius = UDim.new(0, 5)
   _R[7].Parent = _R[6]
   Atlas.UI.Elements.fields = {}
-  _R[7] = Atlas.UI.ScreenGui.AbsoluteSize.X >= 850
-  if _R[7] then
-    _R[7] = Atlas.UI.ScreenGui.AbsoluteSize.Y >= 500
+  local _screenW = (Atlas.UI.ScreenGui.AbsoluteSize and Atlas.UI.ScreenGui.AbsoluteSize.X) or 0
+  local _screenH = (Atlas.UI.ScreenGui.AbsoluteSize and Atlas.UI.ScreenGui.AbsoluteSize.Y) or 0
+  if _screenW <= 0 or _screenH <= 0 then
+    local okVp, vp = pcall(function()
+      local cam = workspace and workspace.CurrentCamera
+      return cam and cam.ViewportSize
+    end)
+    if okVp and vp and vp.X > 0 and vp.Y > 0 then
+      _screenW, _screenH = vp.X, vp.Y
+    end
   end
+  _R[7] = (_screenW >= 850) and (_screenH >= 500)
   _R[81] = Color3.new(0.16078431904315948, 0.29019609093666077, 0.47843137383461)
   if _G.desktop then
     _R[82] = _G.desktop
-    return
   else
     _R[82] = _R[7]
-    return
   end
+  if not _R[82] and _screenW > 0 and _screenH > 0 then
+    local _mw = math.min(vec2.X, math.max(300, math.floor(_screenW * 0.92)))
+    local _mh = math.min(vec2.Y, math.max(200, math.floor(_screenH * 0.72)))
+    local _mx = math.clamp(5, 4, math.max(4, math.floor(_screenW - _mw - 4)))
+    local _my = math.clamp(100, 36, math.max(36, math.floor(_screenH - _mh - 8)))
+    _R[6].Size = UDim2.fromOffset(_mw, _mh)
+    _R[6].Position = UDim2.fromOffset(_mx, _my)
+  end
+  return
 end

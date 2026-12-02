@@ -32,19 +32,26 @@ return function(Atlas, ...)
   Atlas.Services.Lighting = Atlas.Services.GetService("Lighting")
   Atlas.Services.Players = Atlas.Services.GetService("Players")
   Atlas.Player.LocalPlayer = Atlas.Services.Players.LocalPlayer
-  while true do
-    loadingScreenGui = Atlas.Player.LocalPlayer.PlayerGui:FindFirstChild("LoadingScreenGui")
-    _R[6] = not loadingScreenGui
-    if loadingScreenGui then
-      if Atlas.Player.LocalPlayer.PlayerGui.LoadingScreenGui.LoadingMessage.Visible then
+  do
+    local pg = Atlas.Player.LocalPlayer:FindFirstChildOfClass("PlayerGui") or Atlas.Player.LocalPlayer:WaitForChild("PlayerGui", 15)
+    local loadStart = os.clock()
+    while pg and (os.clock() - loadStart) < 20 do
+      loadingScreenGui = pg:FindFirstChild("LoadingScreenGui")
+      if loadingScreenGui then
+        local loadMsg = loadingScreenGui:FindFirstChild("LoadingMessage")
+        if loadMsg and loadMsg.Visible then
+          Atlas.Services.RunService.Heartbeat:Wait()
+          continue
+        end
+        break
+      else
+        local sgReady = pg:FindFirstChild("ScreenGui")
+        if sgReady and (sgReady:FindFirstChild("MeterHUD") or sgReady:FindFirstChild("NPC")) then
+          break
+        end
         Atlas.Services.RunService.Heartbeat:Wait()
-        continue
       end
-    elseif _R[6] then
-      Atlas.Services.RunService.Heartbeat:Wait()
-      continue
     end
-    break
   end
   Atlas.Runtime.GetUrl = function(p1, p2)
     local v1
@@ -166,7 +173,13 @@ return function(Atlas, ...)
           end
         end,
       }
-      Atlas.State.GuiRefs = { MinigameLayer = Atlas.Player.LocalPlayer.PlayerGui.ScreenGui.MinigameLayer, Dialog = Atlas.Player.LocalPlayer.PlayerGui.ScreenGui.NPC }
+      do
+        local pg = Atlas.Player.LocalPlayer:FindFirstChildOfClass("PlayerGui") or Atlas.Player.LocalPlayer:WaitForChild("PlayerGui", 15)
+        local sg = pg and (pg:FindFirstChild("ScreenGui") or pg:WaitForChild("ScreenGui", 15))
+        local mgLayer = sg and (sg:FindFirstChild("MinigameLayer") or sg:WaitForChild("MinigameLayer", 10))
+        local npcDlg = sg and (sg:FindFirstChild("NPC") or sg:WaitForChild("NPC", 10))
+        Atlas.State.GuiRefs = { MinigameLayer = mgLayer, Dialog = npcDlg }
+      end
       Atlas.State.Gates = {}
       Atlas.State.Timers = {}
       Atlas.State.Session = {}

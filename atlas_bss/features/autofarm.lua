@@ -3805,13 +3805,19 @@ function M.initRunner(Atlas)
     end
   end
   Atlas.TaskManager:Add("graphstatus1", antField, nil, "graphstatus1")
-  _R[11] = Atlas.Player.LocalPlayer.PlayerGui.ScreenGui.RoboBearPrompt
-  _R[12] = _R[11].MainFrame.Box
-  _R[13] = _R[12].StartRoundButton
-  _R[14] = _R[12].QuestSelectScreen
-  _R[15] = _R[12].BeeSelectScreen
-  _R[16] = _R[12].UpgradeSelectScreen
-  _R[17] = _R[12].EndScreen
+  do
+    local pg = Atlas.Player.LocalPlayer:FindFirstChildOfClass("PlayerGui") or Atlas.Player.LocalPlayer:WaitForChild("PlayerGui", 15)
+    local sg = pg and (pg:FindFirstChild("ScreenGui") or pg:WaitForChild("ScreenGui", 15))
+    local rbp = sg and (sg:FindFirstChild("RoboBearPrompt") or sg:WaitForChild("RoboBearPrompt", 10))
+    _R[11] = rbp
+    local mf = rbp and (rbp:FindFirstChild("MainFrame") or rbp:WaitForChild("MainFrame", 5))
+    _R[12] = mf and (mf:FindFirstChild("Box") or mf:WaitForChild("Box", 5))
+    _R[13] = _R[12] and _R[12]:FindFirstChild("StartRoundButton")
+    _R[14] = _R[12] and _R[12]:FindFirstChild("QuestSelectScreen")
+    _R[15] = _R[12] and _R[12]:FindFirstChild("BeeSelectScreen")
+    _R[16] = _R[12] and _R[12]:FindFirstChild("UpgradeSelectScreen")
+    _R[17] = _R[12] and _R[12]:FindFirstChild("EndScreen")
+  end
   Atlas.ConnectionManager.rbc = function(p1)
     local _cv1 = _newCell(nil)
     local _cv4 = _newCell(nil)

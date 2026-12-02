@@ -228,6 +228,16 @@ return function(Atlas)
             else
               _u1_4[1][_u1_4[2]] = nil
             end
+            if type(task) == "table" and type(task.defer) == "function" then
+              task.defer(function()
+                if Atlas.UI and Atlas.UI.Controls and Atlas.UI.Controls.RefreshAllOpenFolders then
+                  Atlas.UI.Controls.RefreshAllOpenFolders(v3)
+                  if v4 then
+                    Atlas.UI.Controls.RefreshAllOpenFolders(v4)
+                  end
+                end
+              end)
+            end
             return
           else
             return
@@ -255,6 +265,28 @@ return function(Atlas)
       return v3, 243088035, v4
     end
   end)(_R[82], _openUpv(_uv, _R, 79), _openUpv(_uv, _R, 77), _openUpv(_uv, _R, 78), _R[6], _R[87])
+  Atlas.UI.Sections = Atlas.UI.Sections or {}
+  local function measureSectionHeight(section)
+    local total = 37
+    if not (section and section.Box) then
+      return total
+    end
+    for _, v in ipairs(section.Box:GetChildren()) do
+      local cn = v.ClassName
+      if cn ~= "UIPadding" and cn ~= "UIListLayout" and cn ~= "UICorner" and cn ~= "UIStroke" and v.Visible then
+        local h = (v.AbsoluteSize and type(v.AbsoluteSize.Y) == "number") and v.AbsoluteSize.Y or 0
+        if h <= 0 and v.Size and v.Size.Y then
+          h = tonumber(v.Size.Y.Offset) or 0
+        end
+        if h <= 0 then
+          h = 20
+        end
+        total = total + (h + 4)
+      end
+    end
+    return total
+  end
+
   Atlas.UI.AddSection = (function(_c1_1)
     return function(p1, p2, p3)
       local v3, v6, v9, v10, folder, v17, v2
@@ -289,13 +321,15 @@ return function(Atlas)
       v10.Indicator = v9.ImageLabel
       v10.Frame = v3
       v10.Box = v17
+      v10.ParentFrame = p3
+      table.insert(Atlas.UI.Sections, v10)
       return v10
     end
   end)(_R[82])
   Atlas.UI.Controls.RefreshFolder = (function(_c1_1)
-    return function(section)
-      local k, udim, k2, v, v6, v9, v19, v20, v22
-      if section.StartSize then
+    return function(section, instant)
+      local k, udim, v9, v19, v20, v22
+      if section and (section.StartSize or section.Open) then
         for k in pairs(section.Dropdowns) do
           k.Open = false
           k.Box.Size = UDim2.new(1, 0, 1, -20)
@@ -303,32 +337,21 @@ return function(Atlas)
           k.Instance.Size = UDim2.fromOffset(k.Instance.Size.X.Offset, 20)
           k.Indicator.Rotation = -90
         end
-        k2, v, v6 = ipairs(section.Box:GetChildren())
-        v9 = 37
-        for k2, v in k2, v, v6 do
-          k = v.ClassName
-          if k ~= "UIPadding" then
-            if k ~= "UIListLayout" then
-              if k ~= "UICorner" then
-                if v.Visible then
-                  v9 = v9 + (v.AbsoluteSize.Y + 4)
-                end
-              end
-            end
-          end
-        end
+        v9 = measureSectionHeight(section)
         section.StartSize = v9
-        udim = Atlas.Services.TweenService
-        v19 = udim
-        k = udim.Create
-        v20 = section.Instance
-        v22 = {}
         if section.Open then
           udim = UDim2.new(1, 0, 0, v9)
         else
           udim = UDim2.new(1, 0, 0, 23)
         end
-        v22.Size = udim
+        if instant then
+          section.Instance.Size = udim
+          return
+        end
+        v19 = Atlas.Services.TweenService
+        k = v19.Create
+        v20 = section.Instance
+        v22 = { Size = udim }
         k(v19, v20, _c1_1, v22):Play()
         return
       else
@@ -336,56 +359,25 @@ return function(Atlas)
       end
     end
   end)(_R[10])
+  Atlas.UI.Controls.RefreshAllOpenFolders = function(onlyParentFrame)
+    if type(Atlas.UI.Sections) ~= "table" then
+      return
+    end
+    for _, sec in ipairs(Atlas.UI.Sections) do
+      if sec and sec.Open and not sec.IgnoreTween then
+        if (not onlyParentFrame) or sec.ParentFrame == onlyParentFrame then
+          pcall(Atlas.UI.Controls.RefreshFolder, sec, true)
+        end
+      end
+    end
+  end
   Atlas.UI.Controls.ToggleFolder = (function(_c1_1)
     return function(section, p2, p3)
-      local v2, k, v, v11, v12, udim, v17, v20, v21, v23
+      local v2, k, v, v12, udim, v17, v20, v21, v23
       if p2 and section.OnFirstOpen then
         v2 = section.OnFirstOpen
         section.OnFirstOpen = v23
         v2[1](v2[2], v2[3], v2[4], v2[5])
-      end
-      if section.StartSize then
-        v17 = 37
-        if p2 then
-          v17 = 37
-          if not section.IgnoreTween then
-            k, v, v11 = ipairs(section.Box:GetChildren())
-            v17 = 37
-            for k, v in k, v, v11 do
-              v2 = v.ClassName
-              if v2 ~= "UIPadding" then
-                if v2 ~= "UIListLayout" then
-                  if v2 ~= "UICorner" then
-                    if v.Visible then
-                      v17 = v17 + (v.AbsoluteSize.Y + 4)
-                    end
-                  end
-                end
-              end
-            end
-            if not section.StartSize then
-              section.StartSize = v17
-            end
-          end
-        end
-      else
-        k, v, v11 = ipairs(section.Box:GetChildren())
-        v17 = 37
-        for k, v in k, v, v11 do
-          v2 = v.ClassName
-          if v2 ~= "UIPadding" then
-            if v2 ~= "UIListLayout" then
-              if v2 ~= "UICorner" then
-                if v.Visible then
-                  v17 = v17 + (v.AbsoluteSize.Y + 4)
-                end
-              end
-            end
-          end
-        end
-        if not section.StartSize then
-          section.StartSize = v17
-        end
       end
       section.Open = p2
       section.Frame.Visible = p2
@@ -397,6 +389,7 @@ return function(Atlas)
       end
       v2.BackgroundTransparency = v
       section.Box.ClipsDescendants = not p2
+      -- Parent Box & Frame BEFORE measuring so Roblox resolves AbsoluteSize cleanly (with Offset fallback if layout deferred)
       v2 = section.Box
       if p2 then
         v = section.Instance
@@ -417,6 +410,14 @@ return function(Atlas)
         v = nil
       end
       v2.Parent = v
+      v17 = 37
+      if p2 and not section.IgnoreTween then
+        v17 = measureSectionHeight(section)
+        section.StartSize = v17
+      elseif not section.StartSize then
+        v17 = measureSectionHeight(section)
+        section.StartSize = v17
+      end
       if p3 then
         v = Atlas.Services.TweenService
         k = v

@@ -12,12 +12,14 @@ return function(Atlas)
       p2 = Atlas.State.IsRunning
     end
     Atlas.State.SuppressConfigSave = true
-    Atlas.UI.Controls.ToggleSwitch(p1.home.stop_everything, true)
+    if p1 and p1.home and p1.home.stop_everything then
+      Atlas.UI.Controls.ToggleSwitch(p1.home.stop_everything, true)
+    end
     if Atlas.UI.ActiveBeeSelect then
       Atlas.UI.ActiveBeeSelect[1]:Destroy()
       Atlas.UI.ActiveBeeSelect = nil
     end
-    if not (keepSession and Atlas.ThreadManager:Get("stats")) then
+    if p1 and p1.home and not (keepSession and Atlas.ThreadManager:Get("stats")) then
       Atlas.State.SessionStartTime = os.clock()
       Atlas.State.SessionStartHoney = Atlas.Player.LocalPlayer.CoreStats.Honey.Value
       Atlas.UI.Console.clear()
@@ -561,11 +563,20 @@ return function(Atlas)
     Atlas.UI.Controls.SetSlider(v18.walkspeed2, v20.walkspeed2)
     Atlas.UI.Controls.SetSlider(v18.tweenspeed, v20.tweenspeed)
     Atlas.UI.Controls.RemoveAllDropdownItems(v18.config)
-    v5 = table.pack(listfiles("atlas1"))
-    for i2, v8 in ipairs(table.unpack(v5, 1, v5.n)) do
-      v10 = string.gsub(v8, "\\", "/")
-      if v10 ~= "atlas1/default.json" and v10 ~= "atlas1/autoprog.json" and v10 ~= "atlas1/manual_backup.json" then
-        if string.find(v10, ".json", 1, true) then
+    local _okList, _cfgFiles = pcall(function()
+      if type(isfolder) == "function" and not isfolder("atlas1") then
+        return {}
+      end
+      if type(listfiles) == "function" then
+        return listfiles("atlas1")
+      end
+      return {}
+    end)
+    if _okList and type(_cfgFiles) == "table" then
+      for i2, v8 in ipairs(_cfgFiles) do
+        v10 = string.gsub(tostring(v8), "\\", "/")
+        if v10 ~= "atlas1/default.json" and v10 ~= "atlas1/autoprog.json" and v10 ~= "atlas1/manual_backup.json" then
+          if string.find(v10, ".json", 1, true) then
             v6 = Atlas.UI.Controls.AddDropdownItem
             v15 = v18.config
             v16 = v18.settingsfolder
@@ -574,6 +585,7 @@ return function(Atlas)
             v12 = ".json"
             v13 = ""
             v6(v15, v16, v5(v11, v12, v13))
+          end
         end
       end
     end
@@ -643,7 +655,9 @@ return function(Atlas)
       end
     end
     Atlas.Utils.SaveConfig()
-    Atlas.UI.Controls.ToggleSwitch(p1.home.stop_everything, not p2, true)
+    if p1 and p1.home and p1.home.stop_everything then
+      Atlas.UI.Controls.ToggleSwitch(p1.home.stop_everything, not p2, true)
+    end
     Atlas.State.IsRunning = p2
     if Atlas.Features and Atlas.Features.SyncProgressionTabControls then
       pcall(Atlas.Features.SyncProgressionTabControls, false)
@@ -653,8 +667,27 @@ return function(Atlas)
     elseif Atlas.Features and Atlas.Features.RefreshProgressionUI then
       pcall(Atlas.Features.RefreshProgressionUI)
     end
+    if Atlas.UI and Atlas.UI.Controls and Atlas.UI.Controls.RefreshAllOpenFolders then
+      pcall(Atlas.UI.Controls.RefreshAllOpenFolders)
+    end
     return
   end
   Atlas.ConfigApply(Atlas.UI.Elements, true)
+  if Atlas.UI and Atlas.UI.MainFrame then
+    Atlas.UI.MainFrame.Visible = true
+  end
+  if Atlas.UI and Atlas.UI.Controls and Atlas.UI.Controls.RefreshAllOpenFolders then
+    pcall(Atlas.UI.Controls.RefreshAllOpenFolders)
+    if type(task) == "table" and type(task.defer) == "function" then
+      task.defer(function()
+        if Atlas.Services and Atlas.Services.RunService and Atlas.Services.RunService.Heartbeat then
+          pcall(function() Atlas.Services.RunService.Heartbeat:Wait() end)
+        end
+        if Atlas.UI and Atlas.UI.Controls and Atlas.UI.Controls.RefreshAllOpenFolders then
+          pcall(Atlas.UI.Controls.RefreshAllOpenFolders)
+        end
+      end)
+    end
+  end
   return "__ATLAS_STOP__"
 end

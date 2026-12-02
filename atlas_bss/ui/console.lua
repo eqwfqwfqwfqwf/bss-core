@@ -1324,8 +1324,15 @@ return function(Atlas)
     _R[89] = Vector2.new(750, 407)
     return
   else
-    _R[88] = _R[8]
-    _R[89] = v9
+    local _curSz = _R[6] and _R[6].Size
+    if _curSz and _curSz.X and _curSz.Y and _curSz.X.Offset > 0 and _curSz.Y.Offset > 0 then
+      local _clamped = Vector2.new(math.min(_R[8].X, _curSz.X.Offset), math.min(_R[8].Y, _curSz.Y.Offset))
+      _R[88] = _clamped
+      _R[89] = Vector2.new(_curSz.X.Offset, _curSz.Y.Offset)
+    else
+      _R[88] = _R[8]
+      _R[89] = v9
+    end
     return
   end
 end
