@@ -2757,12 +2757,24 @@ function M.registerMobs(Atlas)
           else
             return true
           end
-        elseif not p3 and pos2 and Atlas.Player and Atlas.Player.HRP then
-          local _dxM = pos2.X - Atlas.Player.HRP.Position.X
-          local _dzM = pos2.Z - Atlas.Player.HRP.Position.Z
+        elseif (p4 or not p3) and pos2 and Atlas.Player and Atlas.Player.HRP then
+          local approachPos = pos2
+          local spFolder = workspace and (workspace:FindFirstChild("MonsterSpawners") or workspace.MonsterSpawners)
+          if spFolder and type(target) == "table" then
+            for spName in pairs(target) do
+              local spObj = spFolder:FindFirstChild(spName)
+              local spPos = spObj and spObj.Position
+              if spPos and Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(spPos) == v23 then
+                approachPos = spPos
+                break
+              end
+            end
+          end
+          local _dxM = approachPos.X - Atlas.Player.HRP.Position.X
+          local _dzM = approachPos.Z - Atlas.Player.HRP.Position.Z
           if (_dxM * _dxM + _dzM * _dzM) > 144 then
-            Atlas.Movement.MoveInField(nil, ctx, pos2, 8)
-            if ctx.cancelled then
+            Atlas.Movement.MoveInField(nil, ctx, approachPos, 8)
+            if ctx.cancelled or (p3 and ctx.cancelled2) then
               return true
             end
           end
@@ -2931,7 +2943,19 @@ function M.registerMobs(Atlas)
             end
           end
           _u1_1[1][_u1_1[2]] = v9
+          -- Per-spawner no-aggro backoff so task_Questspriority (IsMonsterReady) NEVER infinite-loops on an empty spawner!
+          if Atlas.State and Atlas.State.Trackers and type(target) == "table" then
+            Atlas.State.Trackers.mobNoAggroUntil = Atlas.State.Trackers.mobNoAggroUntil or {}
+            local untilT = os.clock() + 60
+            for spName in pairs(target) do
+              Atlas.State.Trackers.mobNoAggroUntil[spName] = untilT
+            end
+          end
+          pcall(Atlas.ClientStatCache, Atlas.GameModules and Atlas.GameModules.ClientStatCache and Atlas.GameModules.ClientStatCache.Update)
           Atlas.ThreadManager:Cancel("mobs")
+          if p3 then
+            return
+          end
           return true
         else
           while Atlas.Services.RunService.Heartbeat:Wait() do

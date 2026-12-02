@@ -2928,6 +2928,9 @@ function M.initRunner(Atlas)
       return false
     end
     local t1Name = t1Override or (Atlas.TaskManager and Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name)
+    if not t1Name and Atlas.State and Atlas.State.FieldSession and Atlas.State.FieldSession.lastTask then
+      t1Name = "none(last=" .. tostring(Atlas.State.FieldSession.lastTask) .. ")"
+    end
     local t2Name = t2Override or (Atlas.TaskManager and Atlas.TaskManager.task2 and Atlas.TaskManager.task2.name)
     local st = Atlas.TaskManager and Atlas.TaskManager.status
     if st == "convert" or t1Name == "convert" or t2Name == "convert"

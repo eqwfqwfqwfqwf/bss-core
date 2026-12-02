@@ -523,6 +523,16 @@ return function(Atlas)
   end
   Atlas.Features.IsMonsterReady = function(p1)
     local v2, v20
+    if p1 ~= "CoconutCrab" and p1 ~= "StumpSnail" and Atlas.State and Atlas.State.Trackers and type(Atlas.State.Trackers.mobNoAggroUntil) == "table" then
+      local untilT = Atlas.State.Trackers.mobNoAggroUntil[p1]
+      if type(untilT) == "number" then
+        if os.clock() < untilT then
+          return
+        else
+          Atlas.State.Trackers.mobNoAggroUntil[p1] = nil
+        end
+      end
+    end
     v2 = Atlas.ClientStatCache(Atlas.GameModules.ClientMonsterTools.GetSpawnerCooldown, p1)
     if v2 then
       v20 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, { "MonsterTimes", p1 })
