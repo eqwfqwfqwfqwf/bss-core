@@ -1765,6 +1765,13 @@ return function(Atlas)
       and Atlas.Movement.CanUseCannon("Red Cannon", stats)
       or (((tel.hasDiscoveredBeesData and tel.discoveredBeeCount) or tel.beeCount or 0) >= 25)
 
+    -- Mondo Chick is Lvl 8 with 300k HP & 15m despawn: bees < Lvl 8 miss 50-75% of hits!
+    -- Only hunt Mondo once the hive can actually kill it fast:
+    --   (a) 35+ bees at avg Lvl 9+, OR
+    --   (b) 30+ bees at avg Lvl 8+ with Vicious Bee Lvl 8+ (Impale shreds 300k HP)
+    local canKillMondo = ((tel.beeCount or 0) >= 35 and (tel.avgBeeLevel or 0) >= 9)
+      or ((tel.beeCount or 0) >= 30 and tel.hasVicious and (tel.viciousLevel or 0) >= 8 and (tel.avgBeeLevel or 0) >= 8)
+
     local desired = {
       vars = {
         movement = moveMode,
@@ -1936,8 +1943,8 @@ return function(Atlas)
         crab = (cfg.farm_crab == true and tel.beeCount >= 35 and (tel.avgBeeLevel >= 11 or (tel.viciousLevel or 0) >= 12) and tel.hasVicious),
         crabmethod = (cfg.movement_mode == "Walk") and "Walk" or "Tween",
         craboil = false,
-        mondo = (tel.beeCount >= 25),
-        lootmondo = (tel.beeCount >= 25),
+        mondo = canKillMondo,
+        lootmondo = canKillMondo,
         mondotime = 12,
         mondoprep = false,
         mondopreptime = 20,
