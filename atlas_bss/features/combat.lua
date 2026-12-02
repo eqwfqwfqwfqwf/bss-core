@@ -2507,9 +2507,10 @@ function M.registerMobs(Atlas)
       pos = Atlas.Player.HRP.Position
       v13 = v9
       if Atlas.Config.vars.movement == "Walk" then
-        if Atlas.Config.vars.cannon and Atlas.Config.vars.jumpshortcuts then
+        local _useCannon = Atlas.Config.vars.cannon and (not Atlas.Movement or not Atlas.Movement.CanUseCannon or Atlas.Movement.CanUseCannon("Red Cannon"))
+        if _useCannon and Atlas.Config.vars.jumpshortcuts then
           v13 = _R[117].Both
-        elseif Atlas.Config.vars.cannon then
+        elseif _useCannon then
           v13 = _R[117].Cannon
         elseif Atlas.Config.vars.jumpshortcuts then
           v13 = _R[117].Jump

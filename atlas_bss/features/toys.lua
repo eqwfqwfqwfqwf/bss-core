@@ -1800,7 +1800,7 @@ function M.registerToysAndShrine(Atlas)
         if p1 ~= "Night Memory Match" or not (Atlas.Services.Lighting.ClockTime < 19) or not (5 < Atlas.Services.Lighting.ClockTime) or not (Atlas.Config.vars.movement ~= "Tween" and 50 < Atlas.Player.Humanoid.WalkSpeed) then
           if p1 == "Mythic Meteor Shower" or not (p1 ~= "Free Royal Jelly Dispenser") or not (p1 ~= "Gummy Beacon") then
             if Atlas.Config.vars.movement ~= "Tween" then
-              if not Atlas.Config.vars.cannon then
+              if not (Atlas.Config.vars.cannon and (not Atlas.Movement or not Atlas.Movement.CanUseCannon or Atlas.Movement.CanUseCannon("Red Cannon"))) then
                 return false
               end
             else
@@ -2103,9 +2103,10 @@ function M.registerToysAndShrine(Atlas)
       pos = Atlas.Player.HRP.Position
       v5 = nil
       if Atlas.Config.vars.movement == "Walk" then
-        if Atlas.Config.vars.cannon and Atlas.Config.vars.jumpshortcuts then
+        local _useCannon = Atlas.Config.vars.cannon and (not Atlas.Movement or not Atlas.Movement.CanUseCannon or Atlas.Movement.CanUseCannon("Red Cannon"))
+        if _useCannon and Atlas.Config.vars.jumpshortcuts then
           v5 = _R[116].Both
-        elseif Atlas.Config.vars.cannon then
+        elseif _useCannon then
           v5 = _R[116].Cannon
         elseif Atlas.Config.vars.jumpshortcuts then
           v5 = _R[116].Jump

@@ -1009,11 +1009,126 @@ return function(Atlas)
       end
     end
   end
+  local CANNON_DISCOVER_REQ = {
+    ["Slingshot"] = 8,
+    ["Yellow Cannon"] = 12,
+    ["Blue Cannon"] = 16,
+    ["Red Cannon"] = 25,
+  }
+  local CANNON_EDGE_TO_TOY = {
+    Slingshot = "Slingshot",
+    YellowCannon = "Yellow Cannon",
+    BlueCannon = "Blue Cannon",
+    ["Mountain Top Field"] = "Red Cannon",
+  }
+  local _lockedCannons = {}
+  Atlas.Movement.ClearCannonLocks = function()
+    _lockedCannons = {}
+  end
+  Atlas.Movement.CanUseCannon = function(toyName, statsOpt)
+    if type(toyName) ~= "string" then
+      return true
+    end
+    local reqAmt = CANNON_DISCOVER_REQ[toyName]
+    if not reqAmt then
+      return true
+    end
+    local lockUntil = _lockedCannons[toyName]
+    if lockUntil and os.clock() < lockUntil then
+      return false
+    end
+    local stats = statsOpt
+    if type(stats) ~= "table" and Atlas.GameModules and Atlas.GameModules.ClientStatCache and type(Atlas.GameModules.ClientStatCache.Get) == "function" then
+      local okS, resS = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get)
+      if okS and type(resS) == "table" then
+        stats = resS
+      end
+    end
+    local toysFolder = workspace and (workspace:FindFirstChild("Toys") or workspace.Toys)
+    local toyObj = toysFolder and toysFolder:FindFirstChild(toyName)
+    if toyObj then
+      local reqMod = toyObj:FindFirstChild("Requirements")
+      if reqMod and type(stats) == "table" and Atlas.Modules and type(Atlas.Modules.StatReqs) == "function" then
+        local okReq, reqTbl = pcall(require, reqMod)
+        if okReq and type(reqTbl) == "table" and type(reqTbl[1]) == "table" and type(reqTbl[1].Type) == "string" then
+          local okChk, met = pcall(Atlas.ClientStatCache, Atlas.Modules.StatReqs, stats, reqTbl)
+          if okChk and type(met) == "boolean" then
+            if not met then
+              _lockedCannons[toyName] = os.clock() + 10
+            end
+            return met
+          end
+        end
+      end
+      if Atlas.GameModules and type(Atlas.GameModules.ToyButtonText) == "function" and Atlas.Player and Atlas.Player.LocalPlayer then
+        local okT, bTxt, bCol = pcall(Atlas.ClientStatCache, Atlas.GameModules.ToyButtonText, Atlas.Player.LocalPlayer, toyObj)
+        if okT and bCol == "Red" and type(bTxt) == "string" then
+          local low = string.lower(bTxt)
+          if string.find(low, "discover", 1, true) or string.find(low, "require", 1, true) or string.find(low, "unlock", 1, true) then
+            _lockedCannons[toyName] = os.clock() + 30
+            return false
+          end
+        end
+      end
+    end
+    if reqAmt then
+      if type(stats) == "table" and type(stats.DiscoveredBees) == "table" and next(stats.DiscoveredBees) ~= nil then
+        local discSet = {}
+        for dk, dv in pairs(stats.DiscoveredBees) do
+          if type(dk) == "string" and dv then
+            discSet[dk] = true
+          elseif type(dk) == "number" and type(dv) == "string" then
+            discSet[dv] = true
+          end
+        end
+        if type(stats.Honeycomb) == "table" then
+          for _, col in pairs(stats.Honeycomb) do
+            if type(col) == "table" then
+              for _, cell in pairs(col) do
+                if type(cell) == "table" and type(cell.Type) == "string" then
+                  discSet[cell.Type] = true
+                end
+              end
+            end
+          end
+        end
+        local cnt = 0
+        for _ in pairs(discSet) do cnt = cnt + 1 end
+        return cnt >= reqAmt
+      end
+      return ((Atlas.Player and Atlas.Player.BeeCount) or 0) >= reqAmt
+    end
+    return true
+  end
+
+  local function handleCannonBlocked(toyName, btnText)
+    local low = type(btnText) == "string" and string.lower(btnText) or ""
+    local isLockedText = (string.find(low, "discover", 1, true) ~= nil)
+      or (string.find(low, "require", 1, true) ~= nil)
+      or (string.find(low, "unlock", 1, true) ~= nil)
+    local isLocked = isLockedText or (not Atlas.Movement.CanUseCannon(toyName))
+    if isLocked then
+      _lockedCannons[toyName] = os.clock() + 30
+      if toyName == "Red Cannon" then
+        if Atlas.Config and Atlas.Config.vars then
+          Atlas.Config.vars.cannon = false
+        end
+        if Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.config and Atlas.UI.Elements.config.cannon then
+          pcall(Atlas.UI.Controls.ToggleSwitch, Atlas.UI.Elements.config.cannon, false)
+        end
+      end
+    end
+  end
+
   Atlas.Movement.MoveStep = function(ctx, p2)
     local dist, v3, pos, now, pos2, v13, v32, v33, v35
     local _jumpedStep = false
     local _stepStuckFrames = 0
     if not (Atlas.Player and Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
+      return
+    end
+    if CANNON_DISCOVER_REQ[p2] and not Atlas.Movement.CanUseCannon(p2) then
+      handleCannonBlocked(p2, nil)
       return
     end
     v35 = workspace.Toys and workspace.Toys:FindFirstChild(p2)
@@ -1047,9 +1162,7 @@ return function(Atlas)
               dist(v3)
               return true
             else
-              if p2 == "Red Cannon" and (Atlas.Player.BeeCount or 0) < 25 and Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.config and Atlas.UI.Elements.config.cannon then
-                Atlas.UI.Controls.ToggleSwitch(Atlas.UI.Elements.config.cannon, false)
-              end
+              handleCannonBlocked(p2, v32)
               return
             end
           else
@@ -1097,9 +1210,7 @@ return function(Atlas)
       dist(v3)
       return true
     else
-      if p2 == "Red Cannon" and (Atlas.Player.BeeCount or 0) < 25 and Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.config and Atlas.UI.Elements.config.cannon then
-        Atlas.UI.Controls.ToggleSwitch(Atlas.UI.Elements.config.cannon, false)
-      end
+      handleCannonBlocked(p2, v32)
       return
     end
   end
@@ -1402,6 +1513,18 @@ return function(Atlas)
     return function(ctx, p2, p3, p4, p5, p6, p7)
       local _isNavGraph = (p5 == nil or p5 == Atlas.Data.NavPositions)
       local _bc = (Atlas.Player and Atlas.Player.BeeCount) or 0
+      local _canCannon = nil
+      if _isNavGraph then
+        _canCannon = {
+          ["Red Cannon"] = Atlas.Movement.CanUseCannon("Red Cannon"),
+          ["Blue Cannon"] = Atlas.Movement.CanUseCannon("Blue Cannon"),
+          ["Yellow Cannon"] = Atlas.Movement.CanUseCannon("Yellow Cannon"),
+          ["Slingshot"] = Atlas.Movement.CanUseCannon("Slingshot"),
+        }
+        if p4 and not _canCannon["Red Cannon"] then
+          p4 = false
+        end
+      end
       local _fbNode, _fbDist = nil, math.huge
       local _deadFbNode, _deadFbDist = nil, math.huge
       local k2, v, dist, v4, v5, v6, k3, v2, v10, k4, v3, v13
@@ -1650,7 +1773,9 @@ return function(Atlas)
                       end
                     else
                       k2 = p5[k5]
-                      if v6[k5] or (_isNavGraph and k4 and k2 and Atlas.Movement.IsEdgeGateBlocked(k4, k2, _bc)) then
+                      local _edgeCannonToy = _isNavGraph and (CANNON_EDGE_TO_TOY[v7] or (Atlas.Data and Atlas.Data.Locations and Atlas.Data.Locations[v7] and "Red Cannon")) or nil
+                      local _edgeCannonBlocked = (_edgeCannonToy ~= nil and _canCannon ~= nil) and (not _canCannon[_edgeCannonToy])
+                      if v6[k5] or _edgeCannonBlocked or (_isNavGraph and k4 and k2 and Atlas.Movement.IsEdgeGateBlocked(k4, k2, _bc)) then
                         _pc_1 = 110
                       else
                         _pc_1 = 197
@@ -2732,7 +2857,8 @@ return function(Atlas)
                 end
               else
                 if _pc <= 532 then
-                  p4 = _R[114](ctx, Atlas.Player.HRP.Position, p2, Atlas.Config.vars.cannon)
+                  local _useRedCannon = Atlas.Config.vars.cannon and Atlas.Movement.CanUseCannon("Red Cannon")
+                  p4 = _R[114](ctx, Atlas.Player.HRP.Position, p2, _useRedCannon)
                   if Atlas.Player.Humanoid.Health ~= 0 then
                     _pc = 42
                   else

@@ -2473,7 +2473,7 @@ function M.registerQuestPriority(Atlas)
                   if _pc <= 478 then
                     if _pc <= 473 then
                       k = _c1_5[item.Toy]
-                      if k and Atlas.Player.BeeCount >= k then
+                      if k and Atlas.Player.BeeCount >= k and (not Atlas.Movement or not Atlas.Movement.CanUseCannon or Atlas.Movement.CanUseCannon(item.Toy)) then
                         _pc = 327
                       else
                         _pc = 106

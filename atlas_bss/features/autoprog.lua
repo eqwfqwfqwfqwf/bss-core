@@ -521,6 +521,28 @@ return function(Atlas)
     end
     tel.discoveredGiftedCount = gCount
 
+    -- Count total discovered bee types from live stats.DiscoveredBees (for Red/Blue/Yellow Cannon & Slingshot reqs!)
+    local totalDiscMap = {}
+    local hasDiscBeesTable = (type(stats.DiscoveredBees) == "table" and next(stats.DiscoveredBees) ~= nil)
+    if type(stats.DiscoveredBees) == "table" then
+      for dk, dv in pairs(stats.DiscoveredBees) do
+        if type(dk) == "string" and dv then
+          totalDiscMap[dk] = true
+        elseif type(dk) == "number" and type(dv) == "string" then
+          totalDiscMap[dv] = true
+        end
+      end
+    end
+    for bt in pairs(tel.hiveCounts) do
+      totalDiscMap[bt] = true
+    end
+    local totalDiscCount = 0
+    for _ in pairs(totalDiscMap) do
+      totalDiscCount = totalDiscCount + 1
+    end
+    tel.discoveredBeeCount = totalDiscCount
+    tel.hasDiscoveredBeesData = hasDiscBeesTable
+
     -- Check whether all Common/Rare/Epic/Legendary bee types are currently Gifted in hive (Star Egg safety)
     -- and count discovered Legendary bee types (Honeystorm eligibility)
     local beeTypes = Atlas.Modules and Atlas.Modules.BeeTypes
@@ -1736,10 +1758,15 @@ return function(Atlas)
     -- Planter 100% harvest in Stages 1-6 (full drops/wax/puffshrooms) + Planter Rewards
     local planterHarvestByTime = (st.stage >= 7) and (not hasActivePlanterQuest)
 
+    -- Red Cannon requires 25 DISCOVERED Bee Types (NOT 25 hive bees!) — verify live req / DiscoveredBees!
+    local canRedCannon = (Atlas.Movement and Atlas.Movement.CanUseCannon)
+      and Atlas.Movement.CanUseCannon("Red Cannon", stats)
+      or (((tel.hasDiscoveredBeesData and tel.discoveredBeeCount) or tel.beeCount or 0) >= 25)
+
     local desired = {
       vars = {
         movement = moveMode,
-        cannon = (moveMode == "Walk" and tel.beeCount >= 25),
+        cannon = (moveMode == "Walk" and canRedCannon),
         jumpshortcuts = false,
         tweenspeed = 6,
         wsenabled = true,
@@ -2036,7 +2063,7 @@ return function(Atlas)
         coconut = (tel.beeCount >= 35),
         antpass = (tel.beeCount >= 20),
         robopass = (tel.beeCount >= 30),
-        royaljelly = (moveMode == "Tween" and tel.beeCount >= 15) or (moveMode == "Walk" and tel.beeCount >= 25),
+        royaljelly = (moveMode == "Tween" and tel.beeCount >= 15) or (moveMode == "Walk" and canRedCannon),
         glue = (tel.beeCount >= 20) and (tel.gooBadge >= 2),
       },
       memorymatch = {
@@ -4165,7 +4192,8 @@ return function(Atlas)
               local isStrictTierUpgrade = (tel.currentStarAmuletTier == nil)
                 or ((targetTier.tier ~= "Supreme") and ((tierRank[targetTier.tier] or 0) > (tierRank[tel.currentStarAmuletTier] or 0)))
               local fallbackPassive = (targetTier.tier == "Supreme") and ((tel.color == "Red") and "Scorching Star" or "Pop Star") or nil
-              local needTween = (Atlas.Config.vars.movement ~= "Tween" and not Atlas.Config.vars.cannon)
+              local _canRedCannon = Atlas.Config.vars.cannon and (not Atlas.Movement or not Atlas.Movement.CanUseCannon or Atlas.Movement.CanUseCannon("Red Cannon"))
+              local needTween = (Atlas.Config.vars.movement ~= "Tween" and not _canRedCannon)
               if needTween and cfg.movement_mode == "Walk" then
                 session.starNextWake = os.clock() + 120
               else

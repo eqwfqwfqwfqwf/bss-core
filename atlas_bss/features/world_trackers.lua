@@ -2257,6 +2257,9 @@ return function(Atlas)
           Atlas.Player.BeeCount = v32
           Atlas.Features.RefreshFieldData()
           Atlas.State.Gates.gates = {}
+          if Atlas.Movement and Atlas.Movement.ClearCannonLocks then
+            Atlas.Movement.ClearCannonLocks()
+          end
           Atlas.State.Trackers.giftedbasicnextwake = nil
           Atlas.State.Trackers.mutationsnextwake = nil
           Atlas.State.Trackers.rjnextwake = nil

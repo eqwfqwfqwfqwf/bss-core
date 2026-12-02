@@ -1431,7 +1431,8 @@ return function(Atlas)
   v8 = (function(_c1_1, _c1_2)
     return function(ctx)
       local v2, v4, v5, v7, v9, v11, v13, v18, val
-      if Atlas.Config.vars.movement ~= "Tween" and not Atlas.Config.vars.cannon then
+      local _canRedCannon = Atlas.Config.vars.cannon and (not Atlas.Movement or not Atlas.Movement.CanUseCannon or Atlas.Movement.CanUseCannon("Red Cannon"))
+      if Atlas.Config.vars.movement ~= "Tween" and not _canRedCannon then
         Atlas.UI.Controls.ToggleSwitch(Atlas.UI.Elements.toys.staramulet, false)
         return
       elseif Atlas.Config.amulet.star and (Atlas.Config.amulet.star.P1 and Atlas.Config.amulet.star.Type) then
