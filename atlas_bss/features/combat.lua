@@ -2961,7 +2961,7 @@ function M.registerMobs(Atlas)
                 end
                 v3 = k2.X - Atlas.Player.HRP.Position.X
                 p4 = k2.Z - Atlas.Player.HRP.Position.Z
-                if 64 < v3 * v3 + p4 * p4 then
+                if 9 < v3 * v3 + p4 * p4 then
                   v13 = os.clock()
                   pos = Atlas.Player.HRP.Position
                   v18 = 0
@@ -2977,7 +2977,7 @@ function M.registerMobs(Atlas)
                     else
                       k = k2.X - Atlas.Player.HRP.Position.X
                       v10 = k2.Z - Atlas.Player.HRP.Position.Z
-                      if k * k + v10 * v10 < 64 then
+                      if k * k + v10 * v10 < 9 then
                         break
                       else
                         Atlas.Movement.SafeMove(k, v10)
@@ -3226,25 +3226,55 @@ function M.registerMobs(Atlas)
         now, i, item = _c1_2(v8, v12)
         v8 = i
         if now then
-          if Atlas.Features and Atlas.Features.ShouldDeferRoutineFieldInterrupt and Atlas.Features.ShouldDeferRoutineFieldInterrupt(25) then
-            local hasLocalMob = false
-            local curF = Atlas.State and Atlas.State.CurrentField
-            if curF and type(item) == "table" and Atlas.Movement and Atlas.Movement.RawHelper then
-              local spFolder = workspace and (workspace:FindFirstChild("MonsterSpawners") or workspace.MonsterSpawners)
-              for spName in pairs(item) do
-                local spObj = spFolder and spFolder:FindFirstChild(spName)
-                local spPos = spObj and (spObj.Position or (spObj:FindFirstChild("Territory") and spObj.Territory.Value and spObj.Territory.Value.Position))
-                if spPos then
-                  local okR, rf = pcall(Atlas.Movement.RawHelper, spPos)
-                  if okR and rf == curF then
-                    hasLocalMob = true
-                    break
+          -- Smart AutoProg mob gating & bug-run batching:
+          -- 1. Never defer mobs on the current field.
+          -- 2. Defer all off-field mobs during first 25s on a field (no 0.5s bounce).
+          -- 3. Batch staggered low-tier bugs (Ladybug/Rhino Beetle/Mantis/Scorpion) while farming on-field
+          --    until >= 3 fields are ready (or >= 2 & >= 90s for quest mobs, or Pit-Stop at Hive) so 5-min bug timers stay synced!
+          if Atlas.Config and Atlas.Config.autoprog and Atlas.Config.autoprog.enabled
+            and Atlas.Features and Atlas.Features.GetFieldDwellInfo and type(item) == "table" then
+            local onFieldNow, dwellSec, bagPct, minDwell, curF = Atlas.Features.GetFieldDwellInfo()
+            if onFieldNow and (bagPct or 0) < 85 then
+              local hasLocalMob = (curF ~= nil and item[curF] ~= nil)
+              if not hasLocalMob then
+                local grace = ((minDwell or 45) > 45) and 45 or 25
+                if (dwellSec or 0) < grace then
+                  return
+                end
+                local fieldCount = 0
+                local hasHighValueMob = false
+                local hasQuestMob = false
+                local qdNeeds = Atlas.State and Atlas.State.QuestDirector and Atlas.State.QuestDirector.needs
+                local needMobs = qdNeeds and qdNeeds.needMobs
+                local MOB_CFG_KEY = {
+                  Ladybug = "ladybug",
+                  ["Rhino Beetle"] = "beetle",
+                  Spider = "spider",
+                  Mantis = "mantis",
+                  Scorpion = "scorpion",
+                  Werewolf = "werewolf",
+                }
+                for _, fEntry in pairs(item) do
+                  fieldCount = fieldCount + 1
+                  if type(fEntry) == "table" and type(fEntry.Mobs) == "table" then
+                    for _, mType in pairs(fEntry.Mobs) do
+                      if mType == "Spider" or mType == "Werewolf" then
+                        hasHighValueMob = true
+                      end
+                      local mk = MOB_CFG_KEY[mType]
+                      if mk and needMobs and needMobs[mk] == true then
+                        hasQuestMob = true
+                      end
+                    end
+                  end
+                end
+                if not hasHighValueMob then
+                  local batchReady = (fieldCount >= 3) or (hasQuestMob and (fieldCount >= 2 or (dwellSec or 0) >= 90))
+                  if not batchReady then
+                    return
                   end
                 end
               end
-            end
-            if not hasLocalMob then
-              return
             end
           end
           now = _c1_3(ctx, item)

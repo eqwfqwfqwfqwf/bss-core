@@ -2930,7 +2930,8 @@ function M.initRunner(Atlas)
     local t1Name = t1Override or (Atlas.TaskManager and Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name)
     local t2Name = t2Override or (Atlas.TaskManager and Atlas.TaskManager.task2 and Atlas.TaskManager.task2.name)
     local st = Atlas.TaskManager and Atlas.TaskManager.status
-    if st == "convert" or t1Name == "convert" or t2Name == "convert" then
+    if st == "convert" or t1Name == "convert" or t2Name == "convert"
+      or (t2Name == "avoidmobs" and (not taskDur or taskDur < 15)) then
       resetStallDiag()
       return false
     end
