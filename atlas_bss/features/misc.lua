@@ -815,13 +815,17 @@ function M.registerProgression(Atlas)
     if not Atlas.Movement.WalkTo(ctx, hivePos, "Hive") then
       return false, (ctx and ctx.cancelled) and "cancelled" or "walk_failed"
     end
-    local remCount, ok, newHoneycomb, newDiscovered, newEggUses =
-      Atlas.Events.ConstructHiveCellFromEgg:InvokeServer(x, y, eggType, 1, false)
-    if ok then
-      if stats.Eggs then
+    if Atlas.Movement and Atlas.Movement.SafeMove then
+      pcall(Atlas.Movement.SafeMove, 0, 0)
+    end
+    task.wait(0.15)
+    local okCall, remCount, ok, newHoneycomb, newDiscovered, newEggUses =
+      pcall(Atlas.Events.ConstructHiveCellFromEgg.InvokeServer, Atlas.Events.ConstructHiveCellFromEgg, x, y, eggType, 1, false)
+    if okCall and ok then
+      if stats.Eggs and remCount ~= nil then
         stats.Eggs[eggType] = remCount
       end
-      if newHoneycomb then
+      if type(newHoneycomb) == "table" then
         stats.Honeycomb = newHoneycomb
       end
       if newDiscovered then
@@ -830,6 +834,7 @@ function M.registerProgression(Atlas)
       if stats.Totals and newEggUses then
         stats.Totals.EggUses = newEggUses
       end
+      pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
       Atlas.ClientStatCache(Atlas.Modules.GateManager)
       if Atlas.Features and type(Atlas.Features.SyncBeeCountAndFields) == "function" then
         pcall(Atlas.Features.SyncBeeCountAndFields, stats)
@@ -850,7 +855,7 @@ function M.registerProgression(Atlas)
       return true
     end
     Atlas.UI.Console.error("Auto Progression: Failed to use", eggType, "on cell x" .. x .. " y" .. y)
-    return false
+    return false, "invoke_failed"
   end
 
   local function ensureRoyalJelly(ctx, stats)
