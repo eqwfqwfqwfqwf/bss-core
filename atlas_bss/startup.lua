@@ -142,7 +142,7 @@ return function(Atlas)
     Atlas.UI.Controls.ToggleSwitch(v8.guiding, v10.guiding)
     Atlas.UI.Controls.SetDropdown(v8.guidingfieldsbl, v10.guidingfieldsbl)
     Atlas.UI.Controls.ToggleSwitch(v8.sprouts, v14.enabled)
-    Atlas.UI.Controls.SetDropdown(v8.fieldsbl2, v14.fieldsbl2)
+    Atlas.UI.Controls.SetDropdown(v8.fieldsbl2, v14.fieldsbl)
     Atlas.UI.Controls.SetDropdown(v8.raritybl, v14.raritybl)
     Atlas.UI.Controls.ToggleSwitch(v8.plant, v14.plant)
     Atlas.UI.Controls.ToggleSwitch(v8.collect, v14.collect)
@@ -193,6 +193,7 @@ return function(Atlas)
     Atlas.UI.Controls.ToggleSwitch(i.starsaw, v5.starsaw)
     Atlas.UI.Controls.SetDropdown(i.starsaw2, v5.starsaw2)
     Atlas.UI.Controls.ToggleSwitch(i.babylove, v5.babylove)
+    if i.babylovefarm then Atlas.UI.Controls.ToggleSwitch(i.babylovefarm, v5.babylovefarm) end
     Atlas.UI.Controls.ToggleSwitch(i.tunnelbear, v5.tunnelbear)
     Atlas.UI.Controls.ToggleSwitch(i.kingbeetle, v5.kingbeetle)
     Atlas.UI.Controls.ToggleSwitch(i.kbamulet, v6.kb)
@@ -423,6 +424,12 @@ return function(Atlas)
     Atlas.UI.Controls.ToggleSwitch(v8.printer, v11.printer)
     Atlas.UI.Controls.SetDropdown(v8.printereggs, v11.printereggs)
     Atlas.UI.Controls.ToggleSwitch(v8.hiddenstickers, v11.hiddenstickers, true)
+    if Atlas.ConnectionManager and type(Atlas.ConnectionManager.hiddenstickers) == "function" then
+      Atlas.ConnectionManager.hiddenstickers(v11.hiddenstickers == true)
+    end
+    if Atlas.TaskManager and Atlas.TaskManager.Cancel then
+      Atlas.TaskManager:Cancel("hiddenstickers", v11.hiddenstickers == true, Atlas.TaskManager.task1, "cancelled", true)
+    end
     if v8.nextitem then v8.nextitem.Text = "Next item: ?" end
     if v8.hiveslot then v8.hiveslot.Text = "Next hive slot: 0?" end
     if v8.prog then
@@ -444,6 +451,7 @@ return function(Atlas)
     v12.bee = false
     Atlas.UI.Controls.ToggleSwitch(v8.giftedbasic, false)
     Atlas.UI.Controls.ToggleSwitch(v8.buyeggs, v12.buyeggs)
+    if v8.buyall then Atlas.UI.Controls.ToggleSwitch(v8.buyall, v12.buyall) end
     Atlas.UI.Controls.SetSlider(v8.eggsamount, v12.eggsamount)
     Atlas.UI.Controls.ToggleSwitch(v8.buyrj, v12.buyrj)
     Atlas.UI.Controls.SetSlider(v8.rjamount, v12.rjamount)
@@ -456,6 +464,7 @@ return function(Atlas)
     Atlas.UI.Controls.SetDropdown(v8.feedtype, v12.feedtype)
     Atlas.UI.Controls.SetSlider(v8.feedamount, v12.feedamount)
     Atlas.UI.Controls.SetDropdown(v8.beetypes, v12.beetypes)
+    if v8.buyall2 then Atlas.UI.Controls.ToggleSwitch(v8.buyall2, v12.buyall2) end
     Atlas.UI.Controls.ToggleSwitch(v8.lvlup, v12.lvlup)
     Atlas.UI.Controls.ToggleSwitch(v8.buytreats, v12.buytreats)
     Atlas.UI.Controls.SetSlider(v8.targetlvl, v12.targetlvl)
@@ -553,6 +562,7 @@ return function(Atlas)
     end
     Atlas.UI.Controls.ToggleSwitch(v18.cannon, v20.cannon)
     Atlas.UI.Controls.ToggleSwitch(v18.jumpshortcuts, v20.jumpshortcuts)
+    if v18.outsidefield then Atlas.UI.Controls.ToggleSwitch(v18.outsidefield, v20.outsidefield) end
     Atlas.UI.Controls.SetDropdown(v18.movement, v20.movement)
     Atlas.UI.Controls.ToggleSwitch(v18.wsenabled, v20.wsenabled)
     Atlas.UI.Controls.ToggleSwitch(v18.smartws, v20.smartws)

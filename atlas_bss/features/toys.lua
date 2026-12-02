@@ -226,7 +226,9 @@ function M.registerBoosters(Atlas)
                         k3 = v6
                         _pc = 498
                       else
-                        v = Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffTile, v38.field .. " Boost").Obj.BG.Bar.Size.Y.Scale
+                        local _bt = Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffTile, v38.field .. " Boost")
+                        local _bg = _bt and _bt.Obj and _bt.Obj:FindFirstChild("BG")
+                        v = (_bg and _bg:FindFirstChild("Bar") and _bg.Bar.Size.Y.Scale) or 0
                         if v30 and not (k3 ~= "Field Dice" and (k3 ~= "Smooth Dice" and k3 ~= "Loaded Dice")) and (_c1_4(v13, "Glitter", 905) and _c1_5(v14, "Glitter")) then
                           _pc = 1362
                         else
@@ -684,7 +686,10 @@ function M.registerBoosters(Atlas)
                   else
                     if _pc <= 635 then
                       if _pc <= 630 then
-                        if v34 or not v40 or v30 or not _c1_4(v13, "Field Dice", 1) or not _c1_5(v14, "Field Dice") or v36.wanted ~= 1 and not (v38 and Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffTile, v38.field .. " Boost").Obj.BG.Bar.Size.Y.Scale < 0.3) then
+                        local _bt2 = v38 and Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffTile, v38.field .. " Boost")
+                        local _bg2 = _bt2 and _bt2.Obj and _bt2.Obj:FindFirstChild("BG")
+                        local _scale2 = (_bg2 and _bg2:FindFirstChild("Bar") and _bg2.Bar.Size.Y.Scale) or 0
+                        if v34 or not v40 or v30 or not _c1_4(v13, "Field Dice", 1) or not _c1_5(v14, "Field Dice") or v36.wanted ~= 1 and not (v38 and _scale2 < 0.3) then
                           _pc = 1452
                         else
                           _pc = 1406
@@ -1249,7 +1254,7 @@ function M.registerBoosters(Atlas)
                     if _pc <= 1268 then
                       if _pc <= 1265 then
                         v2 = nil
-                        if 720 < os.time() - v13["Field Dice"] then
+                        if not v13["Field Dice"] or 720 < os.time() - v13["Field Dice"] then
                           _pc = 1512
                         else
                           _pc = 871
@@ -1438,7 +1443,7 @@ function M.registerBoosters(Atlas)
                         _pc = 871
                       end
                     else
-                      if k3 ~= "Field Dice" and (k3 ~= "Smooth Dice" and k3 ~= "Loaded Dice") or 720 < os.time() - v13["Field Dice"] then
+                      if k3 ~= "Field Dice" and (k3 ~= "Smooth Dice" and k3 ~= "Loaded Dice") or not v13["Field Dice"] or 720 < os.time() - v13["Field Dice"] then
                         _pc = 1000
                       else
                         _pc = 1061
@@ -2573,6 +2578,9 @@ function M.registerToysAndShrine(Atlas)
             if not not v10 then
               v31(k.Toys, Atlas.Player.LocalPlayer, v34)
               if name == "Ant Pass Dispenser" or name == "Free Ant Pass Dispenser" then
+                if name == "Free Ant Pass Dispenser" and Atlas.State.Timers and Atlas.State.Timers.antchallenge then
+                  Atlas.State.Timers.antchallenge()
+                end
                 return
               elseif name ~= "Robo Pass Dispenser" and name ~= "Free Robo Pass Dispenser" then
                 if name ~= "Blue Portal" then
@@ -2704,6 +2712,9 @@ function M.registerToysAndShrine(Atlas)
                   return
                 end
               else
+                if name == "Free Robo Pass Dispenser" and Atlas.State.Timers and Atlas.State.Timers.rbcstart then
+                  Atlas.State.Timers.rbcstart()
+                end
                 return
               end
             end
@@ -3871,7 +3882,7 @@ function M.registerToysAndShrine(Atlas)
     return function()
       local v8
       _u1_1[1][_u1_1[2]] = v8
-      Atlas.TaskManager:Cancel("nectarcondenser", Atlas.Config.toys.nectarcondenser, Atlas.TaskManager.task1, "cancelled", true)
+      Atlas.TaskManager:Cancel("nectarcondenser", Atlas.Config.toys.condenser, Atlas.TaskManager.task1, "cancelled", true)
       return
     end
   end)(_openUpv(_uv, _R, 6))
@@ -3953,10 +3964,10 @@ function M.registerToysAndShrine(Atlas)
   v145 = (function(_u1_1, _c1_2)
     return function(p1)
       local v2
-      if Atlas.Config.toys.enabled then
+      if Atlas.Config.toys.enabled and Atlas.Config.toys.condenser then
         if _u1_1[1][_u1_1[2]] and os.clock() < _u1_1[1][_u1_1[2]] then
           return
-        elseif next(Atlas.Config.toys.nectars) then
+        elseif type(Atlas.Config.toys.nectars) == "table" and next(Atlas.Config.toys.nectars) then
           if not _u1_1[1][_u1_1[2]] then
             v2 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, { "SystemTimes", "NectarCondenser" })
             if v2 and os.time() - v2 < 5 then
@@ -3966,7 +3977,9 @@ function M.registerToysAndShrine(Atlas)
           end
           return _c1_2(p1)
         else
-          Atlas.UI.Controls.ToggleSwitch(Atlas.UI.Elements.toys.nectarcondenser, false)
+          if Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.toys and Atlas.UI.Elements.toys.condenser then
+            Atlas.UI.Controls.ToggleSwitch(Atlas.UI.Elements.toys.condenser, false)
+          end
           return
         end
       else

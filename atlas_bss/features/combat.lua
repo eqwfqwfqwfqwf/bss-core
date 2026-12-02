@@ -330,7 +330,7 @@ function M.registerBosses(Atlas)
           end
           if 50 < ((Atlas.Player.HRP.Position - Vector3.new(-258, 106, 483))).magnitude and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= "Coconut Field" then
             if ((Atlas.Player.HRP.Position - Atlas.Data.Shops.GummyBearShop)).magnitude < 500 and not Atlas.Movement.TalkToNPC(ctx) then
-              part:Destroy()
+              if part then pcall(function() part:Destroy() end); part = nil end
               return true
             elseif Atlas.Movement.TweenTo(ctx, Vector3.new(-450, 123, 483)) then
               now3 = os.clock()
@@ -338,19 +338,19 @@ function M.registerBosses(Atlas)
                 Atlas.Services.RunService.Heartbeat:Wait()
               end
               if ((Atlas.Player.HRP.Position - Vector3.new(-450, 123, 483))).magnitude > 9 then
-                part:Destroy()
+                if part then pcall(function() part:Destroy() end); part = nil end
                 return true
               else
                 while not (ctx.cancelled or not (os.clock() - now3 < 8)) do
                   Atlas.Services.RunService.Heartbeat:Wait()
                 end
                 if ctx.cancelled then
-                  part:Destroy()
+                  if part then pcall(function() part:Destroy() end); part = nil end
                   return true
                 end
               end
             else
-              part:Destroy()
+              if part then pcall(function() part:Destroy() end); part = nil end
               return true
             end
           end
@@ -361,11 +361,11 @@ function M.registerBosses(Atlas)
                 Atlas.Services.RunService.Heartbeat:Wait()
               end
               if 9 < ((Atlas.Player.HRP.Position - Vector3.new(-258, 106, 483))).magnitude then
-                part:Destroy()
+                if part then pcall(function() part:Destroy() end); part = nil end
                 return true
               end
             else
-              part:Destroy()
+              if part then pcall(function() part:Destroy() end); part = nil end
               return true
             end
           end
@@ -396,7 +396,7 @@ function M.registerBosses(Atlas)
                         v3 = v12.stingers2["Coconut Crab"]
                         _pc_1 = 931
                       else
-                        part:Destroy()
+                        if part then pcall(function() part:Destroy() end); part = nil end
                         return true
                       end
                     end
@@ -416,7 +416,7 @@ function M.registerBosses(Atlas)
                         end
                       end
                     else
-                      part:Destroy()
+                      if part then pcall(function() part:Destroy() end); part = nil end
                       table.insert(_forStack_1, { kind = "num", cur = 1 - 1, lim = 5, step = 1 })
                       _pc_1 = 613
                     end
@@ -488,7 +488,7 @@ function M.registerBosses(Atlas)
                           _pc_1 = 615
                         end
                       else
-                        part:Destroy()
+                        if part then pcall(function() part:Destroy() end); part = nil end
                         return true
                       end
                     end
@@ -547,7 +547,7 @@ function M.registerBosses(Atlas)
                   else
                     if _pc_1 <= 931 then
                       if _pc_1 <= 880 then
-                        part:Destroy()
+                        if part then pcall(function() part:Destroy() end); part = nil end
                         return true
                       else
                         if v3 then
@@ -705,7 +705,7 @@ function M.registerBosses(Atlas)
                   end
                 else
                   if _pc <= 41 then
-                    part:Destroy()
+                    if part then pcall(function() part:Destroy() end); part = nil end
                     return true
                   else
                     if Atlas.Movement.MoveInField(nil, ctx, Vector3.new(403, 7, -37) + Vector3.new(50, 0, -22), 8) then
@@ -718,7 +718,7 @@ function M.registerBosses(Atlas)
               else
                 if _pc <= 75 then
                   if _pc <= 67 then
-                    part:Destroy()
+                    if part then pcall(function() part:Destroy() end); part = nil end
                     return true
                   else
                     if Atlas.Movement.MoveInField(nil, ctx, Vector3.new(403, 7, -37), 8) then
@@ -798,7 +798,7 @@ function M.registerBosses(Atlas)
                       _pc = 154
                     end
                   else
-                    part:Destroy()
+                    if part then pcall(function() part:Destroy() end); part = nil end
                     return true
                   end
                 end
@@ -813,11 +813,11 @@ function M.registerBosses(Atlas)
                       v11 = 1
                       _pc = 137
                     else
-                      part:Destroy()
+                      if part then pcall(function() part:Destroy() end); part = nil end
                       return true
                     end
                   else
-                    part:Destroy()
+                    if part then pcall(function() part:Destroy() end); part = nil end
                     return true
                   end
                 else
@@ -874,7 +874,7 @@ function M.registerBosses(Atlas)
                         _pc = 197
                       end
                     else
-                      part:Destroy()
+                      if part then pcall(function() part:Destroy() end); part = nil end
                       return true
                     end
                   else
@@ -891,7 +891,7 @@ function M.registerBosses(Atlas)
                     v11 = v11 + 1
                     _pc = 175
                   else
-                    part:Destroy()
+                    if part then pcall(function() part:Destroy() end); part = nil end
                     return true
                   end
                 end
@@ -900,7 +900,7 @@ function M.registerBosses(Atlas)
                   if _pc <= 239 then
                     return true
                   else
-                    part:Destroy()
+                    if part then pcall(function() part:Destroy() end); part = nil end
                     return true
                   end
                 else
@@ -922,7 +922,7 @@ function M.registerBosses(Atlas)
                 if _pc <= 266 then
                   if _pc <= 259 then
                     if _pc <= 253 then
-                      part:Destroy()
+                      if part then pcall(function() part:Destroy() end); part = nil end
                       return true
                     else
                       Atlas.Features.UseBuffs({ Skip = true, Stingers = now })
@@ -1012,7 +1012,7 @@ function M.registerBosses(Atlas)
                       end
                     end
                   else
-                    part:Destroy()
+                    if part then pcall(function() part:Destroy() end); part = nil end
                     return true
                   end
                 else
@@ -1075,12 +1075,12 @@ function M.registerBosses(Atlas)
                       _pc = 367
                     end
                   else
-                    part:Destroy()
+                    if part then pcall(function() part:Destroy() end); part = nil end
                     return true
                   end
                 else
                   if _pc <= 423 then
-                    part:Destroy()
+                    if part then pcall(function() part:Destroy() end); part = nil end
                     _pc = 186
                   else
                     now = v10.stingers
@@ -1104,7 +1104,7 @@ function M.registerBosses(Atlas)
                   end
                 else
                   if _pc <= 448 then
-                    part:Destroy()
+                    if part then pcall(function() part:Destroy() end); part = nil end
                     return true
                   else
                     if Atlas.Movement.MoveInField(nil, ctx, Vector3.new(403, 7, -37) + Vector3.new(50, 0, 0), 8) then
@@ -1133,12 +1133,12 @@ function M.registerBosses(Atlas)
                       end
                     end
                   else
-                    part:Destroy()
+                    if part then pcall(function() part:Destroy() end); part = nil end
                     return true
                   end
                 else
                   if _pc <= 492 then
-                    part:Destroy()
+                    if part then pcall(function() part:Destroy() end); part = nil end
                     return true
                   else
                     if Atlas.Movement.MoveInField(nil, ctx, Vector3.new(403, 7, -37) + Vector3.new(100, 0, -22), 8) then
@@ -1595,7 +1595,7 @@ function M.registerMondoAndVicious(Atlas)
                     if _pc <= 149 then
                       if _pc <= 141 then
                         if _pc <= 131 then
-                          _u1_1[1][_u1_1[2]] = os.clock() + v13 * 15 - v12.mondotime
+                          _u1_1[1][_u1_1[2]] = os.clock() + (v13 * 15 - v12.mondotime) * 60
                           return
                         else
                           v9 = v30
@@ -2054,7 +2054,7 @@ function M.registerMondoAndVicious(Atlas)
       local cached = trk.viciousold
       if cached then
         if cached[1] and cached[1].Parent and cached[2] then
-          if not (cfg and cfg.vicious) or not vu or vu.MatchesLiveTarget(cached[1], cached[2]) then
+          if (cfg and cfg.vicious) and (not vu or vu.MatchesLiveTarget(cached[1], cached[2])) then
             return _c1_1(ctx, cached)
           end
         end
@@ -2430,7 +2430,7 @@ function M.registerMobs(Atlas)
           else
             if _pc <= 96 then
               if _pc <= 84 then
-                p3 = p4[p5][name]
+                p3 = p4[p5] and p4[p5][k]
                 v10 = nil
                 _pc = 117
               else
@@ -2649,7 +2649,7 @@ function M.registerMobs(Atlas)
             end
           end
         else
-          pos2 = target.Position
+          pos2 = (type(target) == "table" and target.Position) or (Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position)
           do
             local _subInit_3 = if p3 then 1 else 26
             local _pc_3 = _subInit_3
@@ -2926,7 +2926,7 @@ function M.registerMobs(Atlas)
       Atlas.ThreadManager:Add("mobs", v29)
       v16 = os.clock()
       local _preAggroCap = p3 and 1.5 or 2.5
-      while not v32 and not ctx.cancelled and not ctx.cancelled2 and os.clock() - v16 < _preAggroCap do
+      while not v32 and not ctx.cancelled and not (p3 and ctx.cancelled2) and os.clock() - v16 < _preAggroCap do
         Atlas.Services.RunService.Heartbeat:Wait()
       end
       if ctx.cancelled or p3 and ctx.cancelled2 then
@@ -3067,6 +3067,7 @@ function M.registerMobs(Atlas)
             ignoremask = true,
             ignoremats = true,
             ignorestatus = true,
+            ignoreavoidmobs = true,
           }
           local _prevTask1 = Atlas.TaskManager.task1
           local _prevTask1Prio = _prevTask1 and _prevTask1.priority
@@ -3263,6 +3264,7 @@ function M.registerMobs(Atlas)
               if not hasLocalMob then
                 local grace = ((minDwell or 45) > 45) and 45 or 25
                 if (dwellSec or 0) < grace then
+                  _u1_1[1][_u1_1[2]] = os.clock() + 2
                   return
                 end
                 local fieldCount = 0
@@ -3295,6 +3297,7 @@ function M.registerMobs(Atlas)
                 if not hasHighValueMob then
                   local batchReady = (fieldCount >= 3) or (hasQuestMob and (fieldCount >= 2 or (dwellSec or 0) >= 90))
                   if not batchReady then
+                    _u1_1[1][_u1_1[2]] = os.clock() + 2
                     return
                   end
                 end
@@ -3393,7 +3396,9 @@ function M.registerAntChallenge(Atlas)
                       _pc = 118
                     end
                   else
-                    Atlas.TaskManager.task1.name = _c1_1
+                    if Atlas.TaskManager and Atlas.TaskManager.task1 then
+                      Atlas.TaskManager.task1.name = "antchallenge"
+                    end
                     Atlas.UI.Console.status(v19, "Doing", "Ant Challenge")
                     Atlas.Movement.GetFieldAtPos("Ant Field")
                     v21 = nil

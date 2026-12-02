@@ -238,7 +238,7 @@ return function(Atlas)
     if p2.Whirligig and not (180 < os.time() - p2.Whirligig) or not (9 < ((Atlas.Player.LocalPlayer.SpawnPos.Value.Position - Atlas.Player.HRP.Position)).magnitude) then
       return true
     elseif not hasInventoryItem("Whirligig") then
-      return
+      return true
     else
       Atlas.Events.PlayerActivesCommand:FireServer({ Name = "Whirligig" })
       p2.Whirligig = os.time()
@@ -1431,7 +1431,7 @@ return function(Atlas)
     if not v10 then
       v10 = v9
     end
-    v7(v8, "mask", v10, Atlas.TaskManager.task2, "cancelled", true)
+    v7(v8, "mask", v10, Atlas.TaskManager.task2, "cancelled2", true)
     return
   end
 
@@ -2573,7 +2573,7 @@ return function(Atlas)
                   v = pos.X - Atlas.Player.HRP.Position.X
                   k3 = pos.Z - Atlas.Player.HRP.Position.Z
                   v13 = v * v + k3 * k3
-                  if v4.End - os.clock() - 0.5 < v13 / (Atlas.Player.Humanoid.WalkSpeed * Atlas.Player.Humanoid.WalkSpeed) then
+                  if v4.End - os.clock() - 0.5 < math.sqrt(v13) / math.max(1, Atlas.Player.Humanoid.WalkSpeed) then
                     _pc = 45
                   else
                     _pc = 49
@@ -3171,7 +3171,9 @@ return function(Atlas)
             v6 = pos.X - ctx.origin.X
             v8 = pos.Z - ctx.origin.Z
             v12 = v6 * v6 + v8 * v8
-            if not (v.End - os.clock() - 0.5 < v12 / (Atlas.Player.Humanoid.WalkSpeed * Atlas.Player.Humanoid.WalkSpeed)) then
+            local _pdx = pos.X - Atlas.Player.HRP.Position.X
+            local _pdz = pos.Z - Atlas.Player.HRP.Position.Z
+            if not (v.End - os.clock() - 0.5 < math.sqrt(_pdx * _pdx + _pdz * _pdz) / math.max(1, Atlas.Player.Humanoid.WalkSpeed)) then
               v6 = not v38
               if v38 then
                 v6 = v12 < v11
@@ -3545,7 +3547,7 @@ return function(Atlas)
                   k = v8.X - Atlas.Player.HRP.Position.X
                   v3 = v8.Z - Atlas.Player.HRP.Position.Z
                   v3 = k * k + v3 * v3
-                  if v.End - os.clock() - 0.5 < v3 / (Atlas.Player.Humanoid.WalkSpeed * Atlas.Player.Humanoid.WalkSpeed) then
+                  if v.End - os.clock() - 0.5 < math.sqrt(v3) / math.max(1, Atlas.Player.Humanoid.WalkSpeed) then
                     _pc_1 = 149
                   else
                     _pc_1 = 250
@@ -4554,7 +4556,7 @@ return function(Atlas)
                         i = v.Position.X - Atlas.Player.HRP.Position.X
                         item = v.Position.Z - Atlas.Player.HRP.Position.Z
                         i = i * i + item * item
-                        if v.End - os.clock() - 0.5 < i / (Atlas.Player.Humanoid.WalkSpeed * Atlas.Player.Humanoid.WalkSpeed) then
+                        if v.End - os.clock() - 0.5 < math.sqrt(i) / math.max(1, Atlas.Player.Humanoid.WalkSpeed) then
                           _pc = 320
                         else
                           _pc = 309

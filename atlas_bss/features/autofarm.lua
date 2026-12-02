@@ -2990,6 +2990,7 @@ function M.initRunner(Atlas)
     rbc = true,
     rbcstart = true,
     antchallenge = true,
+    ["Ant Challenge"] = true,
   }
 
   local function ensureFieldSession()
@@ -3714,11 +3715,13 @@ function M.initRunner(Atlas)
                   v15.context.cancelled = nil
                   v15.task2 = nil
                   local _origPrio1 = v.priority
+                  local _origName1 = v.name
                   local _t1Pos = Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position
                   v15.task1 = v
                   _taskStartedAt = os.clock()
                   v5, v6 = pcall(v.fn, v15.context)
                   v.priority = _origPrio1
+                  v.name = _origName1
                   v15.task1 = nil
                   do
                     local _dt = os.clock() - _taskStartedAt
@@ -4740,6 +4743,9 @@ function M.registerSproutsAndPuffs(Atlas)
                     _u1_2[1][_u1_2[2]] = nil
                     Atlas.State.Trackers.sproutold = { k, v }
                     Atlas.UI.Console.status(nil, "Farming", _c1_3[v.Rarity], "Sprout in", v.Field)
+                    if Atlas.TaskManager and Atlas.TaskManager.task1 then
+                      Atlas.TaskManager.task1.priority = Atlas.TaskManager.priority.sprouts
+                    end
                     return _u1_4[1][_u1_4[2]](ctx, k, v, true)
                   else
                     if 1 < os.clock() - now2 then

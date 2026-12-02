@@ -117,7 +117,7 @@ return function(Atlas)
                             return true
                           elseif Atlas.Movement.WalkTo(ctx, Atlas.Data.Shops.BasicEggShop, "Basic Egg Shop") then
                             if Atlas.Player.LocalPlayer.CoreStats.Honey.Value < Atlas.ClientStatCache(Atlas.Modules.ItemPackages.GetCost, v16, v17).Amount then
-                              if v11 <= i then
+                              if 0 < i then
                                 return true
                               else
                                 Atlas.State.Trackers.giftedbasicnextwake = os.clock() + 300
@@ -128,7 +128,7 @@ return function(Atlas)
                               task.wait(0.25)
                               v17 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Update)
                               if not (i < v11) then
-                                if v11 <= i then
+                                if 0 < i then
                                   return true
                                 else
                                   Atlas.State.Trackers.giftedbasicnextwake = os.clock() + 300
@@ -137,7 +137,7 @@ return function(Atlas)
                               end
                             else
                               Atlas.UI.Console.error("Failed to buy basic eggs")
-                              if v11 <= i then
+                              if 0 < i then
                                 return true
                               else
                                 Atlas.State.Trackers.giftedbasicnextwake = os.clock() + 300
@@ -191,7 +191,7 @@ return function(Atlas)
                           end
                         else
                           Atlas.UI.Console.error("Failed to buy royal jellies")
-                          if v11 <= i then
+                          if 0 < i then
                             Atlas.State.Trackers.rjnextwake = nil
                             return true
                           else
@@ -585,7 +585,7 @@ return function(Atlas)
                     _pc = 567
                   end
                 else
-                  v19.Settings.RollToMutation = false
+                  v19.Settings.RollToMutation = true
                   Atlas.Events.PlayerSettingsEvent:FireServer("RollToMutation", true)
                   _pc = 549
                 end
@@ -623,7 +623,9 @@ return function(Atlas)
                 end
               else
                 if _pc <= 171 then
-                  if Atlas.Config.hive.neonberry and v19.Eggs.Neonberry and v19.Eggs.Neonberry ~= 0 then
+                  if not Atlas.Config.hive.neonberry then
+                    _pc = 213
+                  elseif v19.Eggs.Neonberry and v19.Eggs.Neonberry ~= 0 then
                     _pc = 277
                   else
                     _pc = 339
@@ -1240,7 +1242,9 @@ return function(Atlas)
             return nil, fedAny and "fed" or "noop"
           end
         else
-          Atlas.UI.Controls.ToggleSwitch(Atlas.UI.Elements.toys.lvlup, false)
+          if not p2 and Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.toys and Atlas.UI.Elements.toys.lvlup then
+            Atlas.UI.Controls.ToggleSwitch(Atlas.UI.Elements.toys.lvlup, false)
+          end
           if p2 then
             return 0
           else
@@ -1248,9 +1252,14 @@ return function(Atlas)
           end
         end
       else
-        Atlas.UI.Notify("Auto Level Up", "Invalid target level")
-        Atlas.UI.Controls.ToggleSwitch(Atlas.UI.Elements.toys.lvlup, false)
-        return nil, "invalid"
+        if not p2 then
+          Atlas.UI.Notify("Auto Level Up", "Invalid target level")
+          if Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.toys and Atlas.UI.Elements.toys.lvlup then
+            Atlas.UI.Controls.ToggleSwitch(Atlas.UI.Elements.toys.lvlup, false)
+          end
+          return nil, "invalid"
+        end
+        return 0, "invalid"
       end
     end
   end)(v20, v21, v6)
@@ -1294,7 +1303,9 @@ return function(Atlas)
           return true
         end
       end
-      Atlas.TaskManager.tasks.hive = nil
+      if not (Atlas.Config.hive.giftedbasic or Atlas.Config.hive.rj or Atlas.Config.hive.mutations or Atlas.Config.hive.lvlup) then
+        Atlas.TaskManager.tasks.hive = nil
+      end
       return
     end
   end)(v17, v18, v19)

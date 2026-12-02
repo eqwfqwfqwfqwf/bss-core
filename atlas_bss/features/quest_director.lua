@@ -97,6 +97,20 @@ return function(Atlas)
 
   local function getActivePlanterFields(stats)
     local out = {}
+    if Atlas.Features and type(Atlas.Features.GetActivePlanters) == "function"
+      and Atlas.Movement and type(Atlas.Movement.RawHelper) == "function" then
+      local okP, activeP = pcall(Atlas.Features.GetActivePlanters)
+      if okP and type(activeP) == "table" then
+        for _, p in ipairs(activeP) do
+          if type(p) == "table" and p.IsMine and p.Pos and p.Active ~= false then
+            local okF, z = pcall(Atlas.Movement.RawHelper, p.Pos)
+            if okF and type(z) == "string" and FIELD_META[z] then
+              out[z] = true
+            end
+          end
+        end
+      end
+    end
     if type(stats) ~= "table" then
       return out
     end
@@ -165,25 +179,58 @@ return function(Atlas)
     local active = type(stats) == "table" and type(stats.Quests) == "table" and stats.Quests.Active
 
     if type(active) == "table" and type(qTypes) == "table" then
+      local qMod = Atlas.Modules and Atlas.Modules.Quests
+      local hasQProg = type(qMod) == "table" and type(qMod.Progress) == "function"
       for _, qEntry in ipairs(active) do
         local qName = type(qEntry) == "table" and qEntry.Name
         local qDef = qName and qTypes[qName]
         if type(qDef) == "table" and type(qDef.Tasks) == "table" then
           local npc = qDef.NPC or "Unknown"
           local tProg = type(qEntry.Tasks) == "table" and qEntry.Tasks or {}
+          local liveProg = nil
+          if hasQProg then
+            local okLP, resLP = pcall(Atlas.ClientStatCache, qMod.Progress, nil, qDef.Name or qName, stats)
+            if okLP and type(resLP) == "table" then
+              liveProg = resLP
+            end
+          end
           local hasIncomplete = false
           for i, tDef in ipairs(qDef.Tasks) do
             if type(tDef) == "table" then
-              local rawP = tProg[i]
-              local prog = 0
-              if type(rawP) == "number" then
-                prog = rawP
-              elseif type(rawP) == "table" then
-                prog = tonumber(rawP[1] or rawP.Amount or rawP.Progress) or 0
+              local rawNeeded = tDef.Amount
+              if type(rawNeeded) == "function" then
+                local okA, resA = pcall(Atlas.ClientStatCache, rawNeeded, stats)
+                rawNeeded = okA and resA or nil
               end
-              local needed = tonumber(tDef.Amount) or tonumber(tDef.Count) or 1
+              local needed = tonumber(rawNeeded) or tonumber(tDef.Count) or 1
+              local prog = 0
+              local pctOverride = nil
+              local lpEntry = type(liveProg) == "table" and liveProg[i]
+              if type(lpEntry) == "table" and type(lpEntry[1]) == "number" then
+                pctOverride = math.clamp(lpEntry[1], 0, 1)
+                if type(lpEntry[3]) == "number" and lpEntry[3] > 0 then
+                  needed = lpEntry[3]
+                end
+                if type(lpEntry[2]) == "number" then
+                  prog = lpEntry[2]
+                else
+                  prog = pctOverride * needed
+                end
+              else
+                local rawP = tProg[i]
+                if type(rawP) == "number" then
+                  prog = rawP
+                elseif type(rawP) == "table" then
+                  prog = tonumber(rawP[1] or rawP.Amount or rawP.Progress) or 0
+                end
+              end
               local tType = tostring(tDef.Type or "")
-              local desc = tostring(tDef.Description or "")
+              local rawDesc = tDef.Description
+              if type(rawDesc) == "function" then
+                local okD, resD = pcall(Atlas.ClientStatCache, rawDesc, stats)
+                rawDesc = okD and resD or ""
+              end
+              local desc = tostring(rawDesc or "")
               local isBeeLvl = (tType == "Have Bees" and tonumber(tDef.Level) ~= nil)
                 or tType == "Bees To Level"
                 or tType == "Raise Bees"
@@ -196,10 +243,11 @@ return function(Atlas)
                   end
                 end
               end
-              if prog < needed then
+              local taskDone = (pctOverride ~= nil and pctOverride >= 1) or (prog >= needed)
+              if not taskDone then
                 hasIncomplete = true
                 local rem = math.max(0, needed - prog)
-                local pct = (needed > 0) and math.clamp(prog / needed, 0, 1) or 0
+                local pct = pctOverride or ((needed > 0) and math.clamp(prog / needed, 0, 1) or 0)
                 local zone = (type(tDef.Zone) == "string" and FIELD_META[tDef.Zone]) and tDef.Zone or nil
                 local color = normalizeColor(tDef.Color)
                 local monster = type(tDef.MonsterType) == "string" and tDef.MonsterType or nil
@@ -211,7 +259,7 @@ return function(Atlas)
                 local isBubble = (tType == "Pop Bubbles" or string.find(desc, "Bubble", 1, true) ~= nil)
                 local isFlame = (tType == "Collect Flames" or string.find(desc, "Flame", 1, true) ~= nil)
                 local isMark = (string.find(desc, "Mark", 1, true) ~= nil)
-                local isRage = (tokenType == "Rage" or string.find(desc, "Rage Token", 1, true) ~= nil)
+                local isRage = (tDef.Tag == "Rage" or tokenType == "Rage" or string.find(desc, "Rage Token", 1, true) ~= nil)
 
                 if isGoo then needs.needGoo = true end
                 if isHoneyTok then needs.needHoneyTokens = true end
@@ -367,7 +415,13 @@ return function(Atlas)
     local activeBoosts = type(ctxInfo.activeBoosts) == "table" and ctxInfo.activeBoosts or nil
     local activeWinds = type(ctxInfo.activeWinds) == "table" and ctxInfo.activeWinds or nil
     local snailAlive = ctxInfo.snailAlive
+    if snailAlive == nil and Atlas.Features and type(Atlas.Features.IsMonsterReady) == "function" then
+      snailAlive = Atlas.Features.IsMonsterReady("StumpSnail") == true
+    end
     local crabAlive = ctxInfo.crabAlive
+    if crabAlive == nil and Atlas.Features and type(Atlas.Features.IsMonsterReady) == "function" then
+      crabAlive = Atlas.Features.IsMonsterReady("CoconutCrab") == true
+    end
     local farmSnail = ctxInfo.farmSnail == true
     local weights = QD.GetBearWeights(stage, color, ctxInfo)
 
@@ -379,7 +433,7 @@ return function(Atlas)
       if accessible and fieldName == "Stump Field" and snailAlive and not farmSnail then
         accessible = false
       end
-      if accessible and fieldName == "Coconut Field" and crabAlive and beeCount < 35 then
+      if accessible and fieldName == "Coconut Field" and crabAlive then
         accessible = false
       end
 
@@ -554,16 +608,19 @@ return function(Atlas)
       updatedAt = now,
     }
     state.snapshot = snap
-    Atlas.State.QuestDirector = snap
+    if not ctxInfo.noPublish then
+      Atlas.State.QuestDirector = snap
+    end
     return snap
   end
 
   -- Determine best color fields for autoquest so Color-Pollen tasks land on the synergy field
   function QD.ResolveBestColorFields(snap, beeCount, color)
     local bc = tonumber(beeCount) or 0
+    local crabAlive = (Atlas.Features and type(Atlas.Features.IsMonsterReady) == "function" and Atlas.Features.IsMonsterReady("CoconutCrab") == true) or false
     local blueDef = (bc >= 15 and "Pine Tree Forest") or (bc >= 5 and "Bamboo Field") or "Blue Flower Field"
     local redDef = (bc >= 35 and "Pepper Patch") or (bc >= 15 and "Rose Field") or (bc >= 5 and "Strawberry Field") or "Mushroom Field"
-    local whiteDef = (bc >= 35 and "Coconut Field") or (bc >= 15 and "Pumpkin Patch") or (bc >= 10 and "Pineapple Patch") or (bc >= 5 and "Spider Field") or "Dandelion Field"
+    local whiteDef = (bc >= 35 and not crabAlive and "Coconut Field") or (bc >= 15 and "Pumpkin Patch") or (bc >= 10 and "Pineapple Patch") or (bc >= 5 and "Spider Field") or "Dandelion Field"
 
     local bf = snap and snap.bestField
     local meta = bf and FIELD_META[bf]

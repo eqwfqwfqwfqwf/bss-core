@@ -1328,14 +1328,8 @@ return function(Atlas)
               v9 = {}
               for k, v in pairs(p1.Items) do
                 v5 = v[2]
-                if _c2_1 then
-                  if v5 then
-                    if not (_c2_1 or not v5) then
-                      v9[k] = true
-                    end
-                  else
-                    v9[k] = true
-                  end
+                if (_c2_1 and not v5) or (not _c2_1 and v5) then
+                  v9[k] = true
                 end
               end
               v = nil
@@ -1646,6 +1640,7 @@ return function(Atlas)
     v2 = v20.Connect
     v20 = (function(_c2_1, _c2_2, _c2_3)
       return function(D)
+        if not v5 or not v6 or v6 <= 0 then return end
         local p, f, g, Z, y, A = D
         local D, U = math.clamp(p.X - v5, 0, v6)
         local I = v4.Min + D / v6 * (v4.Max - v4.Min)
@@ -1742,7 +1737,9 @@ return function(Atlas)
   Atlas.UI.Controls.SetSlider = (function(_c1_1, _c1_2)
     return function(p1, p2, p3, p4)
       local v1, v2, v3, v4
-      v1 = math.clamp(p2, p1.Min, p1.Max)
+      local _num = tonumber(p2)
+      if _num == nil then _num = p1.Min end
+      v1 = math.clamp(_num, p1.Min, p1.Max)
       if p4 then
         v2 = p1.Instance.AbsoluteSize.X
         if not v2 then
@@ -1763,7 +1760,9 @@ return function(Atlas)
       else
         v2 = _c1_2.AbsoluteSize.X - 95 - 30
       end
-      p1.Indicator.Size = UDim2.fromOffset((v1 - p1.Min) / (p1.Max - p1.Min) * v2, 20)
+      local _span = p1.Max - p1.Min
+      local _ratio = (_span > 0) and ((v1 - p1.Min) / _span) or 0
+      p1.Indicator.Size = UDim2.fromOffset(_ratio * math.max(0, v2), 20)
       v2 = p1.Options
       if v2 then
         v2 = p1.Options.Res
@@ -1966,13 +1965,13 @@ return function(Atlas)
               do local _t = table.pack(ColorSequenceKeypoint.new(1, Color3.fromHSV(p1, p2, 1))); table.move(_t, 1, _t.n, 2, v9) end
               v22_3.Color = v25(v21)
               if not p4_3 then
-                icon.Position = UDim2.fromOffset(v19 * slider.AbsoluteSize.X - icon.AbsoluteSize.X / 2, slider.AbsoluteSize.Y / 2 - icon.AbsoluteSize.Y / 2)
+                icon.Position = UDim2.fromOffset(p3 * slider.AbsoluteSize.X - icon.AbsoluteSize.X / 2, slider.AbsoluteSize.Y / 2 - icon.AbsoluteSize.Y / 2)
                 v2 = p1 * 2 * 3.141592653589793 - 3.141592653589793
                 v3 = p2 / 2
                 _c3_1.Position = UDim2.fromScale(math.cos(v2) * v3 + 0.5, math.sin(v2) * v3 * -1 + 0.5)
               end
             elseif not p4_3 then
-              icon.Position = UDim2.fromOffset(v19 * slider.AbsoluteSize.X - icon.AbsoluteSize.X / 2, slider.AbsoluteSize.Y / 2 - icon.AbsoluteSize.Y / 2)
+              icon.Position = UDim2.fromOffset(p3 * slider.AbsoluteSize.X - icon.AbsoluteSize.X / 2, slider.AbsoluteSize.Y / 2 - icon.AbsoluteSize.Y / 2)
               v2 = p1 * 2 * 3.141592653589793 - 3.141592653589793
               v3 = p2 / 2
               _c3_1.Position = UDim2.fromScale(math.cos(v2) * v3 + 0.5, math.sin(v2) * v3 * -1 + 0.5)
@@ -2090,7 +2089,7 @@ return function(Atlas)
             end
           end
           v5, v6 = _c1_2(v16, v18, v19)
-          v24.Text = v6
+          v22.Text = v6
           return
         end
         v4(v5, v2)

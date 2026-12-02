@@ -2692,7 +2692,7 @@ function M.registerQuestFarming(Atlas)
       item = Atlas.Config.planters.manual.planter1.planter
       for i2, item2 in ipairs(v10) do
         if item2.IsMine and item2.GrowthPercent < 1 then
-          v4 = Atlas.State.PlanterData[item2.Type]
+          v4 = Atlas.State.PlanterData and Atlas.State.PlanterData.planters and Atlas.State.PlanterData.planters[item2.Type]
           if v4 and not (v4.DisplayName ~= item) then
             i2 = Atlas.Movement.RawHelper(item2.Pos)
             if i2 ~= Atlas.State.CurrentField then
@@ -2765,7 +2765,7 @@ function M.registerQuestFarming(Atlas)
                         _pc = 78
                       end
                     else
-                      v17 = v20.bestwhitefield
+                      v17 = (type(v20.bestwhitefield) == "string" and v20.bestwhitefield) or "Dandelion Field"
                       if v17 ~= "Coconut Field" or not _c1_1("CoconutCrab") then
                         _pc = 298
                       else
@@ -2937,7 +2937,7 @@ function M.registerQuestFarming(Atlas)
                 else
                   if _pc <= 165 then
                     if _pc <= 160 then
-                      v17 = v20.bestbluefield
+                      v17 = (type(v20.bestbluefield) == "string" and v20.bestbluefield) or "Blue Flower Field"
                       if v17 ~= "Stump Field" or not _c1_1("StumpSnail") then
                         _pc = 659
                       else
@@ -3073,8 +3073,9 @@ function M.registerQuestFarming(Atlas)
                 else
                   if _pc <= 276 then
                     if _pc <= 267 then
-                      k(true, "Auto Quest: Collecting", v15, "in", v20.bestredfield, "(" .. item.Title .. ")")
-                      Atlas.Movement.GetFieldAtPos(v20.bestredfield, true)
+                      local _bestRed = (type(v20.bestredfield) == "string" and v20.bestredfield) or "Mushroom Field"
+                      k(true, "Auto Quest: Collecting", v15, "in", _bestRed, "(" .. item.Title .. ")")
+                      Atlas.Movement.GetFieldAtPos(_bestRed, true)
                       Atlas.State.Quests.Current = item
                       _pc = 172
                     else

@@ -768,7 +768,7 @@ return function(Atlas)
                     console.Text = item
                     console.Parent = _c1_1
                     table.insert(_c1_3, console)
-                    i2 = Atlas.State.Gates.disconnect
+                    i2 = Atlas.State and Atlas.State.Gates and Atlas.State.Gates.disconnect
                     item = not i2
                     if i2 then
                       _pc = 59
@@ -780,7 +780,7 @@ return function(Atlas)
                     _pc = 416
                   end
                 else
-                  item = Atlas.Config.webhook.dashboard
+                  item = Atlas.Config and Atlas.Config.webhook and Atlas.Config.webhook.dashboard
                   if item then
                     _pc = 152
                   else
@@ -994,7 +994,7 @@ return function(Atlas)
                 if _pc <= 323 then
                   if _pc <= 321 then
                     i2 = table.remove(_c1_3, 1)
-                    item = Atlas.State.Gates.disconnect
+                    item = Atlas.State and Atlas.State.Gates and Atlas.State.Gates.disconnect
                     v7 = not item
                     if item then
                       _pc = 217
@@ -1204,12 +1204,16 @@ return function(Atlas)
   _R[7] = v9.Connect
   v9 = (function(_u1_1)
     return function(p1)
-      if ((p1 - _u1_1[1][_u1_1[2]])).magnitude < 4 then
+      local _startPos = _u1_1[1][_u1_1[2]]
+      if not _startPos or not (Atlas.UI and Atlas.UI.MainFrame and Atlas.Config) then
+        return
+      end
+      if ((p1 - _startPos)).magnitude < 4 then
         Atlas.UI.MainFrame.Visible = not Atlas.UI.MainFrame.Visible
-        if Atlas.Config.misc.console then
+        if Atlas.Config.misc and Atlas.Config.misc.console and Atlas.UI.Console and Atlas.UI.Console.main then
           Atlas.UI.Console.main.Visible = Atlas.UI.MainFrame.Visible
         end
-        if Atlas.UI.ActiveBeeSelect then
+        if Atlas.UI.ActiveBeeSelect and Atlas.UI.ActiveBeeSelect[1] then
           Atlas.UI.ActiveBeeSelect[1].Visible = Atlas.UI.MainFrame.Visible
           return
         end

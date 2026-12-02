@@ -200,7 +200,7 @@ function M.initData(Atlas)
   v14["Micro-Converter"] = v9
   v14.JellyBeans = {
     { Name = "PlentyPlanter", DisplayName = "The Planter Of Plenty" },
-    { Name = "PetalPlanter", DisplayName = "PetalPlanter" },
+    { Name = "PetalPlanter", DisplayName = "Petal Planter" },
     { Name = "CandyPlanter", DisplayName = "Candy Planter" },
   }
   v14.BlueExtract = {
@@ -1376,20 +1376,22 @@ function M.registerTasks(Atlas)
             else
               if _pc_1 <= 37 then
                 if _pc_1 <= 34 then
-                  v24 = v3.GrowthFields[k]
-                  if v24 then
-                    _pc_1 = 37
-                  else
-                    _pc_1 = 39
+                  local _gScore = v3.GrowthFields[k] or 0
+                  if v24 == nil or _gScore > v24 then
+                    v24 = _gScore
+                    v25 = v18
                   end
+                  _pc_1 = 31
                 else
                   v25 = v18
                   _pc_1 = 31
                 end
               else
                 if _pc_1 <= 39 then
-                  v24 = 0
-                  v25 = v18
+                  if v24 == nil or 0 > v24 then
+                    v24 = 0
+                    v25 = v18
+                  end
                   _pc_1 = 31
                 else
                   k3, v3, v22 = pairs(Atlas.State.PlanterData.planters)
@@ -1510,7 +1512,7 @@ function M.registerTasks(Atlas)
               else
                 if _pc_1 <= 89 then
                   k, v14, v15 = pairs(k2)
-                  i = 0
+                  i = -1
                   item = nil
                   v11 = nil
                   table.insert(_forStack_1, _prepGenIter(k, v14, v15))
@@ -1690,7 +1692,7 @@ function M.registerTasks(Atlas)
                     if _pc_3 <= 83 then
                       if _pc_3 <= 76 then
                         if _pc_3 <= 71 then
-                          if v.GrowthPercent * 100 < v7.harvestat then
+                          if v.IsMine and v.GrowthPercent * 100 < v7.harvestat then
                             _pc_3 = 55
                           else
                             _pc_3 = 69
@@ -2514,11 +2516,15 @@ function M.registerTasks(Atlas)
                             _pc_3 = 800
                           end
                         else
-                          v14 = Atlas.Movement.RawHelper(item.Pos)
-                          if Atlas.State.PlanterData.itemsquest(item.Type, v14, v6.Item) then
-                            _pc_3 = 983
-                          else
+                          if not item.IsMine then
                             _pc_3 = 659
+                          else
+                            v14 = Atlas.Movement.RawHelper(item.Pos)
+                            if Atlas.State.PlanterData.itemsquest(item.Type, v14, v6.Item) then
+                              _pc_3 = 983
+                            else
+                              _pc_3 = 659
+                            end
                           end
                         end
                       else
@@ -2706,11 +2712,15 @@ function M.registerTasks(Atlas)
                           return true
                         end
                       else
-                        name2 = item2.PotModel.Name
-                        if item2.GrowthPercent ~= 1 then
-                          _pc_3 = 1003
+                        if not item2.IsMine then
+                          _pc_3 = 992
                         else
-                          _pc_3 = 1009
+                          name2 = item2.PotModel.Name
+                          if item2.GrowthPercent ~= 1 then
+                            _pc_3 = 1003
+                          else
+                            _pc_3 = 1009
+                          end
                         end
                       end
                     else
@@ -2807,11 +2817,15 @@ function M.registerTasks(Atlas)
                             _pc_3 = 1068
                           end
                         else
-                          v4 = Atlas.Movement.RawHelper(v3.Pos)
-                          if table.find(Atlas.State.PlanterData[v13], v4) then
-                            _pc_3 = 1059
-                          else
+                          if not v3.IsMine then
                             _pc_3 = 1104
+                          else
+                            v4 = Atlas.Movement.RawHelper(v3.Pos)
+                            if table.find(Atlas.State.PlanterData[v13], v4) then
+                              _pc_3 = 1059
+                            else
+                              _pc_3 = 1104
+                            end
                           end
                         end
                       else
@@ -3332,7 +3346,11 @@ function M.registerTasks(Atlas)
                           end
                         end
                       else
-                        if Atlas.Config.planters.method ~= "Cycles" or not (v22 or #p2 < 3) then
+                        local _myPlanterCount = 0
+                        for _, _pl in ipairs(p2) do
+                          if _pl and _pl.IsMine then _myPlanterCount = _myPlanterCount + 1 end
+                        end
+                        if Atlas.Config.planters.method ~= "Cycles" or not (v22 or _myPlanterCount < 3) then
                           _pc_3 = 1287
                         else
                           _pc_3 = 1231

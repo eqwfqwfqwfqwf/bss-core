@@ -385,8 +385,11 @@ function M.registerProgression(Atlas)
     if honeyVal and type(honeyVal.Value) == "number" then
       return honeyVal.Value
     end
-    if lp and lp.CoreStats and lp.CoreStats.Honey and type(lp.CoreStats.Honey.Value) == "number" then
-      return lp.CoreStats.Honey.Value
+    local okH, fallbackVal = pcall(function()
+      return lp and lp.CoreStats and lp.CoreStats.Honey and lp.CoreStats.Honey.Value
+    end)
+    if okH and type(fallbackVal) == "number" then
+      return fallbackVal
     end
     return 0
   end
@@ -1716,11 +1719,24 @@ function M.registerProgression(Atlas)
     local okInv, res = pcall(blenderCmd.InvokeServer, blenderCmd, "SpeedUpOrder")
     if okInv and res ~= false then
       task.wait(0.3)
+      local freshSt = nil
       if Atlas.GameModules and Atlas.GameModules.ClientStatCache and type(Atlas.GameModules.ClientStatCache.Update) == "function" then
-        pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
+        local okU, stU = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
+        if okU and type(stU) == "table" then
+          freshSt = stU
+        end
       end
       closeBlenderGuiSafely()
-      return true
+      if res then
+        return true
+      end
+      -- If server returned nil, only treat as success when fresh stats confirm BlenderState cleared or 100% done
+      if type(freshSt) == "table" then
+        local bsNow, readyNow = computeBlenderReadyCount(freshSt)
+        if bsNow == nil or readyNow >= (bsNow.Count or 1) then
+          return true
+        end
+      end
     end
     return false
   end
@@ -2380,6 +2396,10 @@ function M.registerProgression(Atlas)
             return
           end
         else
+          if not (ctx and ctx.cancelled) then
+            nextWake = os.clock() + 15
+            return
+          end
           return true
         end
       end
@@ -2406,6 +2426,10 @@ function M.registerProgression(Atlas)
             if shopName and canAccessShop(shopName, stats) then
               Atlas.UI.Console.status(nil, "Equiping", bestName)
               if not travelToShop(ctx, shopName) then
+                if not (ctx and ctx.cancelled) then
+                  nextWake = os.clock() + 15
+                  return
+                end
                 return true
               end
               local equipCat
@@ -2452,6 +2476,12 @@ function M.registerProgression(Atlas)
       Atlas.UI.Controls.ToggleSwitch(Atlas.UI.Elements.toys.hiddenstickers, false)
       return
     else
+      local _stickerCooldown = Atlas.State._hiddenStickerCooldown
+      if not _stickerCooldown then
+        _stickerCooldown = setmetatable({}, { __mode = "k" })
+        Atlas.State._hiddenStickerCooldown = _stickerCooldown
+      end
+      local _nowSticker = os.clock()
       k, v, v3 = ipairs(Atlas.Modules.HiddenStickers)
       v6 = nil
       now = nil
@@ -2459,6 +2489,8 @@ function M.registerProgression(Atlas)
       for k, v in k, v, v3 do
         if ctx.cancelled then
           return true
+        elseif _stickerCooldown[v] and _nowSticker < _stickerCooldown[v] then
+          found = true
         elseif v.Type ~= "Seeker" or Atlas.Player.Character:FindFirstChild("Sticker-Seeker") then
           pos = v.Part.Position
           v9 = pos.X - Atlas.Player.HRP.Position.X
@@ -2487,8 +2519,16 @@ function M.registerProgression(Atlas)
           while not (ctx.cancelled or not (v6.Part.Parent and os.clock() - now < 1)) do
             Atlas.Services.RunService.Heartbeat:Wait()
           end
+          if not ctx.cancelled and v6.Part and v6.Part.Parent then
+            _stickerCooldown[v6] = os.clock() + 300
+            return
+          end
           return true
         else
+          if not ctx.cancelled then
+            _stickerCooldown[v6] = os.clock() + 300
+            return
+          end
           return true
         end
       elseif found then

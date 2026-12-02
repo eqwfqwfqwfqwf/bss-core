@@ -26,7 +26,7 @@ function M.initCore(Atlas)
   v9 = function(p1)
     local v2
     if p1.Type ~= "Convert Pollen" then
-      if p1.Color ~= string.lower(Atlas.Config.rbc.preset) then
+      if p1.Color ~= Atlas.Config.rbc.preset then
         if p1.Zone and Atlas.State.Trackers[string.lower(Atlas.Config.rbc.preset) .. "fieldsmap"][p1.Zone] then
           return 2
         elseif p1.Color == "White" or p1.Zone and Atlas.State.Trackers.whitefieldsmap[p1.Zone] then
@@ -153,7 +153,7 @@ function M.initCore(Atlas)
                     do local _i, _s, _c = ipairs(v5.Tasks); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
                     _pc = 292
                   else
-                    v2 = task.Color
+                    v2 = item2.Color
                     v3 = not v2
                     if v2 then
                       _pc = 179
@@ -178,7 +178,7 @@ function M.initCore(Atlas)
                   do local _i, _s, _c = ipairs(v.tasks); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
                   _pc = 291
                 else
-                  v3 = task.Color == string.lower(Atlas.Config.rbc.preset)
+                  v3 = item2.Color == Atlas.Config.rbc.preset
                   if v3 then
                     _pc = 284
                   else
@@ -192,7 +192,7 @@ function M.initCore(Atlas)
               if _pc <= 154 then
                 if _pc <= 146 then
                   if _pc <= 138 then
-                    v3 = task.Type == "Collect Pollen"
+                    v3 = item2.Type == "Collect Pollen"
                     _pc = 392
                   else
                     if v12 and (Atlas.Config.rbc.cogconvert or not (Atlas.Config.rbc.highestcog and not (Atlas.Config.rbc.highestcogmax < p3.Round))) then
@@ -212,10 +212,10 @@ function M.initCore(Atlas)
               else
                 if _pc <= 162 then
                   if _pc <= 158 then
-                    v3 = task.Type == "Make Honey"
+                    v3 = item2.Type == "Make Honey"
                     _pc = 393
                   else
-                    v3 = task.Type == "Collect Goo"
+                    v3 = item2.Type == "Collect Goo"
                     if v3 then
                       _pc = 284
                     else
@@ -223,7 +223,7 @@ function M.initCore(Atlas)
                     end
                   end
                 else
-                  v3 = not task.Zone
+                  v3 = not item2.Zone
                   if v3 then
                     _pc = 162
                   else
@@ -235,7 +235,7 @@ function M.initCore(Atlas)
               if _pc <= 187 then
                 if _pc <= 179 then
                   if _pc <= 175 then
-                    v3 = task.Zone
+                    v3 = item2.Zone
                     if v3 then
                       _pc = 267
                     else
@@ -289,8 +289,8 @@ function M.initCore(Atlas)
               else
                 if _pc <= 250 then
                   if _pc <= 246 then
-                    v3 = task.Zone
-                    if v3 and Atlas.State.Trackers.whitefieldsmap[task.Zone] then
+                    v3 = item2.Zone
+                    if v3 and Atlas.State.Trackers.whitefieldsmap[item2.Zone] then
                       _pc = 284
                     else
                       _pc = 291
@@ -304,7 +304,7 @@ function M.initCore(Atlas)
                     end
                   end
                 else
-                  v3 = task.Color == "White"
+                  v3 = item2.Color == "White"
                   if v3 then
                     _pc = 284
                   else
@@ -316,7 +316,7 @@ function M.initCore(Atlas)
               if _pc <= 284 then
                 if _pc <= 274 then
                   if _pc <= 267 then
-                    v3 = Atlas.State.Trackers[string.lower(Atlas.Config.rbc.preset) .. "fieldsmap"][task.Zone]
+                    v3 = Atlas.State.Trackers[string.lower(Atlas.Config.rbc.preset) .. "fieldsmap"][item2.Zone]
                     _pc = 394
                   else
                     if _c1_1(ctx, "reroll", _c1_2, 0.3) then
@@ -1215,7 +1215,7 @@ function M.initCore(Atlas)
                     end
                   else
                     table.remove(_forStack)
-                    if v24 and Atlas.Config.rbc.rerollupgrades and _c1_3.RerollButton.Visible and not (_c1_3.RerollButton.BackgroundTransparency ~= 0) and (Atlas.Data.RBCData.reroll_upgrades_round ~= _c1_3.TitleBar.Title.Text or Atlas.Data.RBCData.reroll_upgrades < Atlas.Config.rbc.rerollupgradesmax) then
+                    if v24 and Atlas.Config.rbc.rerollupgrades and _c1_3.RerollButton.Visible and not (_c1_3.RerollButton.BackgroundTransparency ~= 0) and (Atlas.Data.RBCData.reroll_upgrades_round ~= p3.Round or Atlas.Data.RBCData.reroll_upgrades < Atlas.Config.rbc.rerollupgradesmax) then
                       _pc = 421
                     else
                       _pc = 13
@@ -1235,7 +1235,7 @@ function M.initCore(Atlas)
                   end
                 else
                   table.remove(_forStack)
-                  if p2.Eggs.Cog < v6[2] then
+                  if (p2.Eggs and p2.Eggs.Cog or 0) < v6[2] then
                     _pc = 221
                   else
                     _pc = 160
@@ -1404,14 +1404,14 @@ function M.initCore(Atlas)
                       _pc = 6
                     end
                   else
-                    if p2.Eggs.Cog < v6[2] and (v2[2] and not v6[3]) then
+                    if (p2.Eggs and p2.Eggs.Cog or 0) < v6[2] and (v2[2] and not v6[3]) then
                       _pc = 177
                     else
                       _pc = 162
                     end
                   end
                 else
-                  if p2.Eggs.Cog >= v6[2] then
+                  if (p2.Eggs and p2.Eggs.Cog or 0) >= v6[2] then
                     _pc = 72
                   else
                     _pc = 6
@@ -1551,33 +1551,36 @@ function M.initCore(Atlas)
   task_Menus = (function(_c1_1, _c1_2, _c1_3, _c1_4, _c1_5, _c1_6, _c1_7, _c1_8, _c1_9, _c1_10, _c1_11, _c1_12, _c1_13, _c1_14)
     return function(ctx)
       local v1, visible, v4, v5, i, item, v18, guiGrid, chancesFrame
+      if not (Atlas.Player and Atlas.Player.HRP) then
+        return
+      end
       v1 = Atlas.Player.HRP.Position
       if _c1_1 and (_c1_2 and _c1_1.X <= v1.X and (v1.X <= _c1_2.X and (_c1_1.Y <= v1.Y and (v1.Y <= _c1_2.Y and v1.Z >= _c1_1.Z and v1.Z <= _c1_2.Z and Atlas.Features.DoAntChallenge(ctx, _c1_1, _c1_2))))) then
         return true
       else
-        if _c1_3.Visible then
+        if _c1_3 and _c1_3.Visible then
           if Atlas.Config.rbc.enabled then
             Atlas.UI.Console.status(true)
-            v4 = _c1_4.Visible
+            v4 = _c1_4 and _c1_4.Visible
             while not (ctx.cancelled or not _c1_3.Visible or not Atlas.Services.RunService.Heartbeat:Wait()) do
               guiGrid = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get)
-              chancesFrame = guiGrid.RoboChallenges.ActiveChallenge
-              if not chancesFrame then
-              end
-              if _c1_5.Visible then
-                _c1_6(ctx, guiGrid, chancesFrame)
-              elseif _c1_7.Visible then
-                _c1_8(ctx, guiGrid, chancesFrame)
-              elseif _c1_9.Visible then
-                if Atlas.Config.rbc.cogupgrades then
-                  if _c1_10(ctx, guiGrid, chancesFrame) then
+              chancesFrame = guiGrid and guiGrid.RoboChallenges and guiGrid.RoboChallenges.ActiveChallenge
+              if chancesFrame then
+                if _c1_5 and _c1_5.Visible then
+                  _c1_6(ctx, guiGrid, chancesFrame)
+                elseif _c1_7 and _c1_7.Visible then
+                  _c1_8(ctx, guiGrid, chancesFrame)
+                elseif _c1_9 and _c1_9.Visible then
+                  if Atlas.Config.rbc.cogupgrades then
+                    if _c1_10(ctx, guiGrid, chancesFrame) then
+                      continue
+                    end
+                  elseif Atlas.Config.rbc.upgrades and _c1_10(ctx, guiGrid, chancesFrame) then
                     continue
                   end
-                elseif Atlas.Config.rbc.upgrades and _c1_10(ctx, guiGrid, chancesFrame) then
-                  continue
                 end
               end
-              if _c1_11.Visible then
+              if _c1_11 and _c1_11.Visible then
                 if Atlas.Data.RBCData.starttime then
                   v1 = os.clock() - Atlas.Data.RBCData.starttime
                   if v1 < 0.25 then
@@ -1636,7 +1639,7 @@ function M.initCore(Atlas)
             return true
           end
         end
-        if _c1_12.Visible then
+        if _c1_12 and _c1_12.Visible then
           Atlas.State.Quests.Current = nil
           Atlas.State.Quests.lastcheck = 0
           v18 = Atlas.State.Quests.Dialog(ctx, _c1_12)
@@ -1649,7 +1652,7 @@ function M.initCore(Atlas)
             return true
           end
         end
-        if _c1_13.Visible then
+        if _c1_13 and _c1_13.Visible then
           v1 = table.pack(_c1_13:GetChildren())
           for v4, v5 in ipairs(table.unpack(v1, 1, v1.n)) do
             guiGrid = v5:FindFirstChild("GuiGrid")
@@ -2256,8 +2259,8 @@ function M.initCore(Atlas)
                       else
                         v71.avoid = v62
                         _c1_4("rbc", v71)
-                        v2.Gumdrops = true
                         if v2 then
+                          v2.Gumdrops = true
                           _pc = 417
                         else
                           _pc = 387
@@ -3257,6 +3260,16 @@ function M.initCore(Atlas)
                   if _pc <= 1377 then
                     if _pc <= 1365 then
                       if _pc <= 1361 then
+                        if not v7 then
+                          local _colorKey = (v58 and v58[1]) or Atlas.Config.rbc.preset or "Blue"
+                          local _lowCol = string.lower(tostring(_colorKey))
+                          local _bestF = Atlas.Config.rbc["best" .. _lowCol .. "field"]
+                          if type(_bestF) ~= "string" then
+                            local _list = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers[_lowCol .. "fields"]
+                            _bestF = (type(_list) == "table" and _list[1]) or "Rose Field"
+                          end
+                          v7 = { _bestF, 4 }
+                        end
                         v71.range = k2
                         if v2 then
                           _pc = 1237
@@ -3794,7 +3807,7 @@ function M.registerStart(Atlas)
                   if _pc_1 <= 218 then
                     return true
                   else
-                    if ctx.cancelled or not (os.clock() - now < 90 and v40 < 10 and Atlas.Services.RunService.Heartbeat:Wait()) then
+                    if ctx.cancelled or not (os.clock() - now < 90 and (v40 or 0) < 10 and Atlas.Services.RunService.Heartbeat:Wait()) then
                       _pc_1 = 244
                     else
                       _pc_1 = 227

@@ -1117,7 +1117,9 @@ return function(Atlas)
     end
   end
   _R[10] = RaycastParams.new()
-  _R[10].FilterDescendantsInstances = { workspace.Map, v11, workspace.Gates }
+  if workspace:FindFirstChild("Map") then table.insert(v11, workspace.Map) end
+  if workspace:FindFirstChild("Gates") then table.insert(v11, workspace.Gates) end
+  _R[10].FilterDescendantsInstances = v11
   _R[10].FilterType = Enum.RaycastFilterType.Include
   local _recentReached = setmetatable({}, { __mode = "k" })
   local _recentHits = setmetatable({}, { __mode = "k" })
@@ -2262,10 +2264,7 @@ return function(Atlas)
       end
       return
     end
-    if Atlas.Player.IsAlive() then
-      if ctx then
-        return not ctx.cancelled
-      end
+    if Atlas.Player.IsAlive() and Atlas.Player.HRP == hrp and (not ctx or not ctx.cancelled) and ((hrp.Position - v7).Magnitude <= 12) then
       return true
     else
       return
@@ -2441,7 +2440,8 @@ return function(Atlas)
               if _pc <= 257 then
                 if _pc <= 255 then
                   if _pc <= 247 then
-                    if Atlas.Movement.SpecialActions[item.Label](ctx, item.Position) then
+                    local _saFn = Atlas.Movement.SpecialActions and Atlas.Movement.SpecialActions[item.Label]
+                    if type(_saFn) == "function" and _saFn(ctx, item.Position) then
                       _pc = 262
                     else
                       _pc = 261
@@ -2882,7 +2882,8 @@ return function(Atlas)
               if not Atlas.Player.IsAlive() then
                 _pc = 75
               else
-                local _wDiff = Atlas.Player.HRP.Position - p2
+                local _wTarget = v38 or p2
+                local _wDiff = Atlas.Player.HRP.Position - _wTarget
                 local _wHorizSq = _wDiff.X * _wDiff.X + _wDiff.Z * _wDiff.Z
                 local _wArrived = (_wHorizSq <= 100 and math.abs(_wDiff.Y) <= 18) or (_wDiff.magnitude <= 12)
                 if not _wArrived then
@@ -3011,8 +3012,11 @@ return function(Atlas)
       v5 = workspace.NPCs["Gummy Bear"]
       if Atlas.Movement.WalkTo(ctx, v5.Platform.Position, "Gummy Bear", nil, true) then
         Atlas.ClientStatCache(Atlas.Modules.NPCsButton, Atlas.Player.LocalPlayer, v5)
-        now = Atlas.State.GuiRefs.Dialog
-        v7 = now.OptionFrame
+        now = Atlas.State and Atlas.State.GuiRefs and Atlas.State.GuiRefs.Dialog
+        v7 = now and now:FindFirstChild("OptionFrame")
+        if not (now and v7) then
+          return
+        end
         now2 = os.clock()
         while not (now.Visible or not (os.clock() - now2 < 2)) do
           Atlas.Services.RunService.Heartbeat:Wait()
@@ -3581,6 +3585,12 @@ return function(Atlas)
     task.wait(0.5)
     Atlas.Movement.DeployGlider(p1)
     return true
+  end
+  Atlas.Movement.SpecialActions.Reset = function()
+    if Atlas.Player and Atlas.Player.ResetCharacter then
+      return Atlas.Player.ResetCharacter(15)
+    end
+    return false
   end
   Atlas.Movement.SpecialActions.Wait = function(ctx, p2)
     local v3, v5, now, v9

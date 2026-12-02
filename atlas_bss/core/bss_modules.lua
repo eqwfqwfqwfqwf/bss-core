@@ -229,18 +229,28 @@ return function(Atlas)
     list = {},
     Add = function(p1, p2, p3)
       local v2, v3
+      if p2 ~= nil and p1.list[p2] then
+        p1:Cancel(p2)
+      end
       v3 = function(...)
+        local selfCo = coroutine.running()
         local varargs = table.pack(...)
         local ok, res
         ok, res = pcall(p3, table.unpack(table.pack(table.unpack(varargs, 1, varargs.n)), 1, (table.pack(table.unpack(varargs, 1, varargs.n))).n))
-        p1.list[p2] = nil
+        if p1.list[p2] == selfCo then
+          p1.list[p2] = nil
+        end
         if p2 == "farm" and Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.fileLog then
           Atlas.UI.Console.fileLog("Farm", "farm thread ended: ok=" .. tostring(ok) .. " err=" .. tostring(res))
         end
         if ok then
           return
         else
-          Atlas.UI.Console.error(res)
+          if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.error then
+            Atlas.UI.Console.error(res)
+          else
+            warn(res)
+          end
           return
         end
       end
@@ -430,8 +440,9 @@ return function(Atlas)
     local function v3(...)
       local innerArgs = table.pack(...)
       if type(getthreadidentity) == "function" and type(setthreadidentity) == "function" then
-        if getthreadidentity() < 7 then
-          setthreadidentity(8)
+        local okId, curId = pcall(getthreadidentity)
+        if okId and type(curId) == "number" and curId < 7 then
+          pcall(setthreadidentity, 8)
         end
       end
       local packed = table.pack(pcall(p1, table.unpack(innerArgs, 1, innerArgs.n)))
@@ -495,7 +506,12 @@ return function(Atlas)
       v8 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Update)
       if v8 then
         v8 = type(getUpv(Atlas.GameModules.CheckNearbyPlanters, 1)) == "table"
-        local okDlg, dlgConns = pcall(getconnections, Atlas.State.GuiRefs.Dialog.ButtonOverlay.MouseButton1Click)
+        local _dlg = Atlas.State and Atlas.State.GuiRefs and Atlas.State.GuiRefs.Dialog
+        local _btnOv = _dlg and _dlg:FindFirstChild("ButtonOverlay")
+        local okDlg, dlgConns = false, nil
+        if _btnOv then
+          okDlg, dlgConns = pcall(getconnections, _btnOv.MouseButton1Click)
+        end
         local hasDlgConn = okDlg and type(dlgConns) == "table" and dlgConns[1] and dlgConns[1].Function ~= nil
         if not (v8 and hasDlgConn) then
           task.wait(0.1)

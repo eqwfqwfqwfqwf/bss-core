@@ -124,15 +124,18 @@ return function(Atlas)
                           if not v1 then
                             v1 = tonumber(v)
                           end
-                          if v7[2] then
-                            v11 = v11 + 1
-                          end
                           if v7[3] <= v1 then
+                            if v7[2] then
+                              v11 = v11 + 1
+                            end
                             v14 = v14 + 1
                           else
                             continue
                           end
                         elseif string.match(item2, "%+Passive: (.+)") then
+                          if v7[2] then
+                            v11 = v11 + 1
+                          end
                           v14 = v14 + 1
                         else
                           continue
@@ -1697,7 +1700,7 @@ return function(Atlas)
             end
             if Atlas.Config.toys.discard then
               if Atlas.Config.toys.stickers2 then
-                _c1_2()
+                _c1_2(true)
               end
               return
             else
@@ -2621,6 +2624,9 @@ return function(Atlas)
   Atlas.ConnectionManager:Add("disconnect", v6:Connect(v143))
   v143 = (function(_c1_1, _c1_2)
     return function()
+      if not (Atlas.Config and Atlas.Config.misc and Atlas.Config.misc.autorejoin) then
+        return
+      end
       task.wait(3)
       pcall(function() Atlas.Services.TeleportService:TeleportCancel() end)
       if _c1_1 then
@@ -3256,7 +3262,7 @@ return function(Atlas)
   end)(v14)
   v15.CogSawProjectile = function(p1, p2)
     Atlas.State.Trackers.cogsaw[{ Start = p1.Pos1, EndPos = p1.Pos2, End = p2 + (p1.EndTime - workspace.ServerTime.Value) }] = true
-    if Atlas.TaskManager.status ~= "farm" or Atlas.TaskManager.task1.name ~= "rbc" then
+    if not Atlas.TaskManager or Atlas.TaskManager.status ~= "farm" or not Atlas.TaskManager.task1 or Atlas.TaskManager.task1.name ~= "rbc" then
       return
     else
       Atlas.TaskManager.context.cancelled2 = true
@@ -3604,6 +3610,13 @@ return function(Atlas)
         return
       end
       local function evaluateThorn()
+        if not (Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.viciousSpikes) then
+          if wtConns[th] then
+            pcall(function() wtConns[th]:Disconnect() end)
+            wtConns[th] = nil
+          end
+          return
+        end
         if not th.Parent or not part.Parent then
           Atlas.State.Trackers.viciousSpikes[th] = nil
           return
@@ -3626,7 +3639,11 @@ return function(Atlas)
       if not wtConns[th] and type(part.GetPropertyChangedSignal) == "function" then
         local okSig, sig = pcall(function() return part:GetPropertyChangedSignal("Transparency") end)
         if okSig and sig and type(sig.Connect) == "function" then
-          wtConns[th] = sig:Connect(evaluateThorn)
+          local conn = sig:Connect(evaluateThorn)
+          wtConns[th] = conn
+          if Atlas.ConnectionManager and Atlas.ConnectionManager.Add then
+            Atlas.ConnectionManager:Add("vicious_wt_" .. tostring(th), conn)
+          end
         end
       end
     end
@@ -3635,6 +3652,9 @@ return function(Atlas)
       if wtConns[th] then
         pcall(function() wtConns[th]:Disconnect() end)
         wtConns[th] = nil
+      end
+      if Atlas.ConnectionManager and Atlas.ConnectionManager.Cancel then
+        Atlas.ConnectionManager:Cancel("vicious_wt_" .. tostring(th))
       end
       if Atlas.State and Atlas.State.Trackers then
         if Atlas.State.Trackers.viciousSpikes then
@@ -3959,7 +3979,8 @@ return function(Atlas)
                       v9 = Atlas.Modules.FlyingEntitiesRaw[p1]
                       if v9 and (v9.TypeName ~= "Bee" or not Atlas.Config.antilag.bees) then
                         v9:MoveTo(p2, p3)
-                        if 1 < os.clock() - v17 and not (v9.TypeName ~= "Cogmower" and v9.TypeName ~= "Cogturret") and not (Atlas.TaskManager.status ~= "farm" or Atlas.TaskManager.task1.name ~= "rbc") then
+                        if 1 < os.clock() - v17 and not (v9.TypeName ~= "Cogmower" and v9.TypeName ~= "Cogturret") and Atlas.TaskManager and Atlas.TaskManager.status == "farm" and Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name == "rbc" then
+                          v17 = os.clock()
                           Atlas.TaskManager.context.cancelled2 = true
                           return
                         end
@@ -3971,7 +3992,8 @@ return function(Atlas)
                       local v2
                       v2 = Atlas.Modules.FlyingEntitiesRaw[p1]
                       if v2 and (v2.TypeName ~= "Bee" or not Atlas.Config.antilag.bees) then
-                        if 1 < os.clock() - v17 and not (v2.TypeName ~= "Cogmower" and v2.TypeName ~= "Cogturret" or (Atlas.TaskManager.status ~= "farm" or Atlas.TaskManager.task1.name ~= "rbc")) then
+                        if 1 < os.clock() - v17 and not (v2.TypeName ~= "Cogmower" and v2.TypeName ~= "Cogturret") and Atlas.TaskManager and Atlas.TaskManager.status == "farm" and Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name == "rbc" then
+                          v17 = os.clock()
                           Atlas.TaskManager.context.cancelled2 = true
                           Atlas.ClientStatCache(Atlas.UI.Console.log, 2, v2.TypeName, p2, p3, p4, p5, p6, p7, p8)
                         end
@@ -5162,20 +5184,30 @@ return function(Atlas)
       return
     end
   end
-  v14 = Atlas.Services.GetService("CoreGui")
-  Atlas.ConnectionManager:Add("scripts", v14.DescendantAdded:Connect(v149))
   _R[7] = {}
-  v13 = _R[7]
-  v13[1] = v14
-  if gethui then
-    v6 = gethui()
-    table.insert(_R[7], v6)
-    Atlas.ConnectionManager:Add("scripts_hui", v6.ChildAdded:Connect(v149))
+  local okCg, cgInst = pcall(Atlas.Services.GetService, "CoreGui")
+  if okCg and cgInst then
+    local okConn, connCg = pcall(function() return cgInst.DescendantAdded:Connect(v149) end)
+    if okConn and connCg then
+      Atlas.ConnectionManager:Add("scripts", connCg)
+      table.insert(_R[7], cgInst)
+    end
+  end
+  if type(gethui) == "function" then
+    local okHui, resHui = pcall(gethui)
+    if okHui and resHui then
+      table.insert(_R[7], resHui)
+      local okHConn, connH = pcall(function() return resHui.ChildAdded:Connect(v149) end)
+      if okHConn and connH then
+        Atlas.ConnectionManager:Add("scripts_hui", connH)
+      end
+    end
   end
   for _f_12, _f_13 in ipairs(_R[7]) do
     v12 = _f_12
     v13 = _f_13
-    if v13:FindFirstChild("Macroware") then
+    local okFc, foundMw = pcall(function() return v13:FindFirstChild("Macroware") end)
+    if okFc and foundMw then
       Atlas.Movement.MoveInField = _R[5]
       Atlas.UI.ScreenGui:Destroy()
     end

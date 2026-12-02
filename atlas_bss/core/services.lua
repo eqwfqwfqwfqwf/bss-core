@@ -214,7 +214,8 @@ return function(Atlas, ...)
         end
       end
       Atlas.UI.ScreenGui = Instance.new("ScreenGui")
-      Atlas.UI.ScreenGui.DisplayOrder = -1
+      Atlas.UI.ScreenGui.ResetOnSpawn = false
+      Atlas.UI.ScreenGui.DisplayOrder = 10
       Atlas.UI.ScreenGui.ScreenInsets = Enum.ScreenInsets.None
       coreGui = nil
       if type(gethui) == "function" then
