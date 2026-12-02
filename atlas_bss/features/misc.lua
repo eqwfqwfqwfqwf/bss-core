@@ -454,8 +454,32 @@ function M.registerProgression(Atlas)
     return count
   end
 
+  local function isHiveCellLocked(x, y)
+    local hive = Atlas.Player and Atlas.Player.Hive
+    if not hive then
+      return false
+    end
+    local okCells, cellsFolder = pcall(function()
+      return hive:FindFirstChild("Cells")
+    end)
+    if not (okCells and cellsFolder) then
+      return false
+    end
+    local okModel, cellModel = pcall(function()
+      return cellsFolder:FindFirstChild("C" .. tostring(x) .. "," .. tostring(y))
+    end)
+    if not (okModel and cellModel) then
+      return false
+    end
+    local okLock, lockVal = pcall(function()
+      return cellModel:FindFirstChild("CellLocked")
+    end)
+    return okLock and lockVal ~= nil and lockVal.Value == true
+  end
+
   local function getUnlockedHiveSlots(stats)
     local unlocked = 25
+    local seenLockFlag = 0
     local hive = Atlas.Player and Atlas.Player.Hive
     if hive then
       local okCells, cellsFolder = pcall(function()
@@ -465,9 +489,33 @@ function M.registerProgression(Atlas)
         local okChildren, children = pcall(function()
           return cellsFolder:GetChildren()
         end)
-        if okChildren and type(children) == "table" and #children >= 25 then
-          unlocked = math.max(unlocked, math.min(#children, 50))
+        if okChildren and type(children) == "table" and #children > 0 then
+          local unlockedFromCells = 0
+          for _, cellObj in ipairs(children) do
+            if cellObj then
+              local okL, lockVal = pcall(function()
+                return cellObj:FindFirstChild("CellLocked")
+              end)
+              if okL and lockVal ~= nil then
+                seenLockFlag = seenLockFlag + 1
+                if lockVal.Value == false then
+                  unlockedFromCells = unlockedFromCells + 1
+                end
+              end
+            end
+          end
+          if seenLockFlag > 0 then
+            unlocked = math.max(unlocked, math.min(unlockedFromCells, 50))
+          elseif #children >= 25 and #children < 50 then
+            unlocked = math.max(unlocked, math.min(#children, 50))
+          end
         end
+      end
+    end
+    if seenLockFlag == 0 then
+      local statUnlocked = stats and tonumber(stats.UnlockedCells)
+      if statUnlocked and statUnlocked >= 25 and statUnlocked <= 50 then
+        unlocked = math.max(unlocked, math.floor(statUnlocked))
       end
     end
     local purchasedSlots = stats and stats.Totals and stats.Totals.Purchases and tonumber(stats.Totals.Purchases.HiveSlot)
@@ -511,7 +559,7 @@ function M.registerProgression(Atlas)
         end
         local col = type(honeycomb) == "table" and honeycomb["x" .. x]
         local cell = type(col) == "table" and col["y" .. y]
-        if not (type(cell) == "table" and cell.Type) then
+        if not (type(cell) == "table" and cell.Type) and not isHiveCellLocked(x, y) then
           return x, y
         end
       end
@@ -808,6 +856,10 @@ function M.registerProgression(Atlas)
   end
 
   local function applyHiveEgg(ctx, stats, x, y, eggType, label, opts)
+    if isHiveCellLocked(x, y) then
+      Atlas.UI.Console.warn("Auto Progression: Skipped locked hive cell x" .. tostring(x) .. " y" .. tostring(y))
+      return false, "cell_locked"
+    end
     local spawnPosVal = Atlas.Player.LocalPlayer and Atlas.Player.LocalPlayer.SpawnPos
     local hivePos = spawnPosVal and spawnPosVal.Value and spawnPosVal.Value.Position
     if not hivePos then
@@ -2104,6 +2156,7 @@ function M.registerProgression(Atlas)
     hasBeeInHive = hasBeeInHive,
     countDiscoveredBees = countDiscoveredBees,
     getUnlockedHiveSlots = getUnlockedHiveSlots,
+    isHiveCellLocked = isHiveCellLocked,
     findEmptyHiveCell = findEmptyHiveCell,
     getEggDisplayName = getEggDisplayName,
     refreshGates = refreshGates,

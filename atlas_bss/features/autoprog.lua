@@ -48,6 +48,7 @@ return function(Atlas)
     rollingHph = 0,
     eventNextWake = 0,
     slotNextWake = 0,
+    slotFailStreak = 0,
     gatesNextRefresh = 0,
     prevIsRunning = nil,
     nextWake = nil,
@@ -102,6 +103,7 @@ return function(Atlas)
     session.rollingHph = 0
     session.eventNextWake = 0
     session.slotNextWake = 0
+    session.slotFailStreak = 0
     session.gatesNextRefresh = 0
     session.completedClaimBears = {}
     session.appliedClaimBears = {}
@@ -2910,7 +2912,7 @@ return function(Atlas)
       for _, tryX in ipairs({ 3, 2, 4, 1, 5 }) do
         local col = stats.Honeycomb["x" .. tryX]
         local cell = type(col) == "table" and col.y1
-        if not (type(cell) == "table" and cell.Type) then
+        if not (type(cell) == "table" and cell.Type) and not (h and h.isHiveCellLocked and h.isHiveCellLocked(tryX, 1)) then
           return tryX, 1
         end
       end
@@ -3317,9 +3319,12 @@ return function(Atlas)
             slotInfo.text = "Next hive slot: Hatching " .. evName .. " Bee"
             local okEv, evReason = h.applyHiveEgg(ctx, stats, tx, ty, evKey, evName)
             if okEv or evReason == "cancelled" then
+              session.slotFailStreak = 0
               return "restart", slotInfo
             end
-            session.slotNextWake = os.clock() + 15
+            session.slotFailStreak = (session.slotFailStreak or 0) + 1
+            pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
+            session.slotNextWake = os.clock() + math.min(300, 15 * (2 ^ math.min(session.slotFailStreak - 1, 4)))
             return nil, slotInfo
           end
         end
@@ -3367,9 +3372,12 @@ return function(Atlas)
         slotInfo.text = "Next hive slot: Hatching Star Egg"
         local okStar, starReason = h.applyHiveEgg(ctx, stats, tx, ty, starKey, "Star Egg")
         if okStar or starReason == "cancelled" then
+          session.slotFailStreak = 0
           return "restart", slotInfo
         end
-        session.slotNextWake = os.clock() + 15
+        session.slotFailStreak = (session.slotFailStreak or 0) + 1
+        pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
+        session.slotNextWake = os.clock() + math.min(300, 15 * (2 ^ math.min(session.slotFailStreak - 1, 4)))
         return nil, slotInfo
       end
     end
@@ -3390,9 +3398,12 @@ return function(Atlas)
           slotInfo.text = "Next hive slot: Hatching " .. label
           local okHatch, hatchReason = h.applyHiveEgg(ctx, stats, tx, ty, chosenKey, label)
           if okHatch or hatchReason == "cancelled" then
+            session.slotFailStreak = 0
             return "restart", slotInfo
           end
-          session.slotNextWake = os.clock() + 15
+          session.slotFailStreak = (session.slotFailStreak or 0) + 1
+          pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
+          session.slotNextWake = os.clock() + math.min(300, 15 * (2 ^ math.min(session.slotFailStreak - 1, 4)))
           return nil, slotInfo
         end
 

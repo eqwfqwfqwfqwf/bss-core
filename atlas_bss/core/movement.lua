@@ -824,7 +824,7 @@ return function(Atlas)
               if _pc <= 127 then
                 if _pc <= 125 then
                   if _pc <= 121 then
-                    v3 = type(k) == "vector"
+                    v3 = (type(k) == "vector") or (typeof and typeof(k) == "Vector3") or (type(k) == "table" and k.Position == nil and k.X ~= nil)
                     if v3 then
                       _pc = 118
                     else

@@ -3682,7 +3682,7 @@ function M.registerAntChallenge(Atlas)
               else
                 if _pc <= 100 then
                   if _pc <= 97 then
-                    i2[Vector3.new(i, 39, 608)] = 12
+                    i2[Vector3.new(i, 39, 612)] = 15
                     _pc = 68
                   else
                     k = v22.starsaw2

@@ -6,11 +6,10 @@
 
 local M = {}
 
-function M.registerBoosters(Atlas)
+function M.registerRare(Atlas)
   local _R, _uv, _RT = Atlas._R, Atlas._uv, Atlas.Runtime
-  local _openUpv, _closeUpv, _prepGenIter = _RT._openUpv, _RT._closeUpv, _RT._prepGenIter
 
-  local v6, v8, v9, v10, v11, v147
+  local v147
 
   -- === Task: rare ===
   v147 = function(ctx)
@@ -54,6 +53,16 @@ function M.registerBoosters(Atlas)
     end
   end
   Atlas.TaskManager:Add("rare", v147, _R[5], "rare")
+end
+
+function M.registerBoosters(Atlas)
+  local _R, _uv, _RT = Atlas._R, Atlas._uv, Atlas.Runtime
+  local _openUpv, _closeUpv, _prepGenIter = _RT._openUpv, _RT._closeUpv, _RT._prepGenIter
+
+  local v6, v8, v9, v10, v11, v147
+  if not (Atlas.TaskManager and Atlas.TaskManager.priority and Atlas.TaskManager.priority.rare) then
+    M.registerRare(Atlas)
+  end
   v6 = {
     ["Field Booster"] = {
       ["Sunflower Field"] = true,
@@ -1713,12 +1722,14 @@ function M.registerBoosters(Atlas)
               v3 = not v2
               if v2 then
                 if os.clock() > _u1_1[1][_u1_1[2]] then
-                  if v5.enabled and (Atlas.State.IsRunning and v8.enabled and (v7.enabled and (v7.allowed and Atlas.TaskManager.task1 and Atlas.TaskManager.priority.boostersmaintain < Atlas.TaskManager.task1.priority))) then
+                  if v5.enabled and (Atlas.State.IsRunning and v8.enabled and (v7.enabled and (v7.allowed and Atlas.TaskManager.task1 and Atlas.TaskManager.priority.boostersmaintain < Atlas.TaskManager.task1.priority)))
+                    and not (Atlas.Features and Atlas.Features.ShouldDeferRoutineFieldInterrupt and Atlas.Features.ShouldDeferRoutineFieldInterrupt(25)) then
                     _c1_2(nil, true)
                   end
                 end
               elseif v3 then
-                if v5.enabled and (Atlas.State.IsRunning and v8.enabled and (v7.enabled and (v7.allowed and Atlas.TaskManager.task1 and Atlas.TaskManager.priority.boostersmaintain < Atlas.TaskManager.task1.priority))) then
+                if v5.enabled and (Atlas.State.IsRunning and v8.enabled and (v7.enabled and (v7.allowed and Atlas.TaskManager.task1 and Atlas.TaskManager.priority.boostersmaintain < Atlas.TaskManager.task1.priority)))
+                  and not (Atlas.Features and Atlas.Features.ShouldDeferRoutineFieldInterrupt and Atlas.Features.ShouldDeferRoutineFieldInterrupt(25)) then
                   _c1_2(nil, true)
                 end
               end

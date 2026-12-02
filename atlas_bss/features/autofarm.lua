@@ -2938,7 +2938,9 @@ function M.initRunner(Atlas)
       resetStallDiag()
       return false
     end
-    local minStallDur = (t1Name == "vicious") and 10.0 or 1.8
+    local isCombatHold = (t1Name == "vicious" or t1Name == "mondo" or t1Name == "crab"
+      or t2Name == "avoidvicious" or t2Name == "avoidmondo" or t2Name == "avoidsnail" or t2Name == "avoidaphid")
+    local minStallDur = (t1Name == "stumpsnail") and 30.0 or (isCombatHold and 10.0 or 1.8)
     local hrp = Atlas.Player.HRP
     if not hrp then
       resetStallDiag()

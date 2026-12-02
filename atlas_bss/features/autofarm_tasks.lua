@@ -9939,6 +9939,21 @@ return function(Atlas)
                   end
                 else
                   if _pc <= 159 then
+                    if not (ctx and (ctx.cancelled or ctx.cancelled2)) and v13 and #v13 > 0 and Atlas.Player and Atlas.Player.HRP then
+                      local _hrpP = Atlas.Player.HRP.Position
+                      local _bestSafe, _bestDSq = nil, math.huge
+                      for _, _np in ipairs(v13) do
+                        local _dx, _dz = _np.X - _hrpP.X, _np.Z - _hrpP.Z
+                        local _dSq = _dx * _dx + _dz * _dz
+                        if _dSq > 16 and _dSq < _bestDSq then
+                          _bestDSq = _dSq
+                          _bestSafe = _np
+                        end
+                      end
+                      if _bestSafe then
+                        return Atlas.Movement.MoveInField(nil, ctx, _bestSafe, 4)
+                      end
+                    end
                     return true
                   else
                     item = _u1_3[1][_u1_3[2]]
