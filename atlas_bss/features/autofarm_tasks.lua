@@ -2298,9 +2298,12 @@ return function(Atlas)
         return true
       elseif ctx.cancelled2 then
         return true
-      elseif Atlas.Movement.MoveInField(nil, ctx, item, 4) then
-        return true
       else
+        local _hrpS = Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position
+        local _alreadyNear = _hrpS and item and (((_hrpS.X - item.X) ^ 2 + (_hrpS.Z - item.Z) ^ 2) <= 20.25)
+        if not _alreadyNear and Atlas.Movement.MoveInField(nil, ctx, item, 4) then
+          return true
+        end
         Atlas.Movement.SafeMove(0, 0)
         if 1 < i then
           task.wait(0.1)
@@ -2331,13 +2334,30 @@ return function(Atlas)
   task_Sprinklers = (function(_c1_1)
     return function(p1)
       local v7, v8, v9, v12
+      if p1.loot and not p1.onesprinkler then
+        return
+      end
       v7 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, v12, "EquippedSprinkler")
+      if not v7 or v7 == "" then
+        return
+      end
       if Atlas.State.Trackers.sprinklers ~= Atlas.State.CurrentField or Atlas.State.Trackers.sprinklerType ~= v7 then
         if Atlas.State.Gates.followfield ~= Atlas.State.CurrentField and Atlas.Config.misc.sprinkleronly then
           return
         else
           if p1.onesprinkler then
-            v8 = { p1.origin }
+            local placePos = p1.origin
+            if Atlas.State.CurrentField == "Ant Field" and Atlas.State.CurrentFieldPos then
+              -- Aim for safe front-center of Ant Field (Z ~ 585.6, clear of Z=612 back barrier & Z=593 middle mower)
+              placePos = Atlas.State.CurrentFieldPos + Vector3.new(0, 0, -9)
+              local hrpPos = Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position
+              if hrpPos and Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(hrpPos) == "Ant Field" then
+                if p1.avoid and Atlas.Movement.MathHelper and Atlas.Movement.MathHelper(placePos, p1.avoid) then
+                  placePos = hrpPos
+                end
+              end
+            end
+            v8 = placePos and { placePos } or nil
             if v8 then
               if _c1_1(p1, v7, v8) then
                 return true
@@ -2429,7 +2449,7 @@ return function(Atlas)
       end
     end
   end)(_R[6])
-  Atlas.TaskManager:Add("sprinklers", task_Sprinklers, true, "sprinklers", { "combofield", "loot", "ignoresprinklers" })
+  Atlas.TaskManager:Add("sprinklers", task_Sprinklers, true, "sprinklers", { "combofield", "ignoresprinklers" })
   Atlas.TaskManager:Add("materials", Atlas.Features.UseBuffs, true, nil, { "ignoremats" })
 
   -- === Task: xflame ===

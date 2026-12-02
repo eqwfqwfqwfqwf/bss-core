@@ -3411,6 +3411,9 @@ function M.registerAntChallenge(Atlas)
                     end
                     Atlas.UI.Console.status(v19, "Doing", "Ant Challenge")
                     Atlas.Movement.GetFieldAtPos("Ant Field")
+                    if Atlas.State and Atlas.State.Trackers then
+                      Atlas.State.Trackers.sprinklers = nil
+                    end
                     v21 = nil
                     v22 = Atlas.Config.combat
                     v24 = BrickColor.new("Really red")
@@ -3466,6 +3469,9 @@ function M.registerAntChallenge(Atlas)
                 if _pc <= 32 then
                   if _pc <= 30 then
                     Atlas.ConnectionManager:Cancel("antchallenge")
+                    if Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.sprinklers == "Ant Field" then
+                      Atlas.State.Trackers.sprinklers = nil
+                    end
                     return true
                   else
                     if ctx.cancelled or not (_c1_2(p2, p3) and Atlas.Services.RunService.Heartbeat:Wait()) then
