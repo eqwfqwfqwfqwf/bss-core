@@ -3536,11 +3536,20 @@ return function(Atlas)
     end
   end
   _R[7] = os.clock() - 10
+  local _wdAvoidKeys = {}
+  local function isViciousWarningDisk(part)
+    if not part or part.Name ~= "WarningDisk" then
+      return false
+    end
+    local sz = part.Size
+    local sx = sz and sz.X
+    return type(sx) == "number" and sx >= 7.5 and sx <= 12.5
+  end
   v149 = (function(_u1_1)
     return function(part)
       local name, plane
       name = part.Name
-      if name ~= "WarningDisk" or part.Size.X ~= 10 then
+      if not isViciousWarningDisk(part) then
         if name ~= "Guiding Star" then
           if not (name ~= "DustBunnyInstance" or not Atlas.Config.autofarm.fuzzbombs) then
             plane = part:WaitForChild("Plane", 2)
@@ -3563,35 +3572,56 @@ return function(Atlas)
           return
         end
       else
-        Atlas.State.Trackers.avoid[part.Position] = 8
-        local wdField = Atlas.Movement.RawHelper(part.Position)
-        if wdField == Atlas.State.CurrentField and 1 < os.clock() - _u1_1[1][_u1_1[2]] and not (Atlas.TaskManager.status ~= "farm") then
-          _u1_1[1][_u1_1[2]] = os.clock()
-          Atlas.TaskManager.context.cancelled2 = true
-          return
-        else
-          return
+        local posKey = part.Position
+        local avoidR = math.max(10.5, (part.Size and part.Size.X or 10) * 0.5 + 5.5)
+        _wdAvoidKeys[part] = posKey
+        Atlas.State.Trackers.avoid[posKey] = avoidR
+        -- Safety TTL in case ChildRemoved is ever missed on StreamingEnabled / network drop
+        task.delay(8, function()
+          if _wdAvoidKeys[part] == posKey then
+            _wdAvoidKeys[part] = nil
+            if Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.avoid then
+              Atlas.State.Trackers.avoid[posKey] = nil
+            end
+          end
+        end)
+        local wdField = Atlas.Movement.RawHelper(posKey)
+        local hrp = Atlas.Player and Atlas.Player.HRP
+        local directDanger = false
+        if hrp and hrp.Position and math.abs(hrp.Position.Y - posKey.Y) < 28 then
+          local dx, dz = hrp.Position.X - posKey.X, hrp.Position.Z - posKey.Z
+          directDanger = (dx * dx + dz * dz) <= ((avoidR + 3.0) * (avoidR + 3.0))
         end
+        local inActiveTask = Atlas.TaskManager and (Atlas.TaskManager.status == "farm" or Atlas.TaskManager.task2 ~= nil)
+        if inActiveTask and Atlas.TaskManager.context then
+          if directDanger then
+            -- ZERO throttle when a spike spawns directly under/next to the player!
+            _u1_1[1][_u1_1[2]] = os.clock()
+            Atlas.TaskManager.context.cancelled2 = true
+            return
+          elseif wdField == Atlas.State.CurrentField and 0.25 < os.clock() - _u1_1[1][_u1_1[2]] then
+            _u1_1[1][_u1_1[2]] = os.clock()
+            Atlas.TaskManager.context.cancelled2 = true
+            return
+          end
+        end
+        return
       end
     end
   end)(_openUpv(_uv, _R, 7))
   Atlas.ConnectionManager:Add("particles", workspace.Particles.ChildAdded:Connect(v149))
   v149 = function(D)
-    local S, B, Q = D
-    D = S.Name
-    local E = D == "WarningDisk"
-    if E then
-      B = D
-      Q = S.Size.X == 10
-    else
-      B, Q = D, E
-    end
-    if Q then
-      task.wait(2)
-      if Atlas.State.Trackers then
-        Atlas.State.Trackers.avoid[S.Position] = nil
+    local S = D
+    local savedKey = _wdAvoidKeys[S]
+    if savedKey or isViciousWarningDisk(S) then
+      local keyToClear = savedKey or S.Position
+      _wdAvoidKeys[S] = nil
+      task.wait(2.2)
+      if Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.avoid then
+        Atlas.State.Trackers.avoid[keyToClear] = nil
       end
     else
+      local B = S.Name
       if B == "Guiding Star" then
         Atlas.State.Trackers.guiding[S] = nil
       else

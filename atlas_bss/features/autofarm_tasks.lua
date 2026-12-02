@@ -1191,6 +1191,9 @@ return function(Atlas)
           ctx.ignoresprinklers = true
           ctx.ignoreavoidmobs = true
           ctx.ignorestatus = true
+          if Atlas.Movement and Atlas.Movement.EvadeAvoidZones and Atlas.Movement.EvadeAvoidZones(ctx, Atlas.State.Trackers.avoid) then
+            return true
+          end
           local wtFolder = workspace.Particles and workspace.Particles:FindFirstChild("WTs")
           v12 = wtFolder and wtFolder:FindFirstChild("WaitingThorn")
           if v12 and v12.Parent then
@@ -1200,7 +1203,7 @@ return function(Atlas)
               if not refPos or (tPart.Position - refPos).Magnitude <= 95 then
                 ctx.loot = true
                 ctx.origin = tPart.Position + Vector3.new(0, 0, 5)
-                ctx.range = 6
+                ctx.range = 18
               end
             end
             return
@@ -9420,20 +9423,27 @@ return function(Atlas)
   _R[6] = _R[5]
   _R[7] = _R[5]
   _R[8] = nil
+  local _lastAvoidField = nil
   _R[9] = (function(_u1_1)
     return function(D)
-      local S = D
-      local B, Q = pairs, 0
-      for E, U in B(S) do
+      if _lastAvoidField ~= (Atlas.State and Atlas.State.CurrentField) then
+        return true
+      end
+      local prev = _u1_1[1][_u1_1[2]]
+      if type(prev) ~= "table" or prev == D then
+        return true
+      end
+      local Q = 0
+      for E, U in pairs(D) do
         Q += 1
-        if type(E) ~= "vector" then
+        if type(E) ~= "vector" and not (typeof and typeof(E) == "Vector3") and not (type(E) == "table" and E.Position == nil and E.X ~= nil) then
           return true
-        elseif _u1_1[1][_u1_1[2]][E] ~= U then
+        elseif prev[E] ~= U then
           return true
         end
       end
-      D, B = _u1_1[1][_u1_1[2]], 0
-      for I in pairs(D) do
+      local B = 0
+      for _ in pairs(prev) do
         B += 1
       end
       if Q ~= B then
@@ -10026,7 +10036,14 @@ return function(Atlas)
                       _pc = 130
                     end
                   else
-                    _u1_1[1][_u1_1[2]] = ctx.avoid
+                    local _avoidSnap = {}
+                    if type(ctx.avoid) == "table" then
+                      for _ak, _av in pairs(ctx.avoid) do
+                        _avoidSnap[_ak] = _av
+                      end
+                    end
+                    _lastAvoidField = Atlas.State and Atlas.State.CurrentField
+                    _u1_1[1][_u1_1[2]] = _avoidSnap
                     k, v = Atlas.Movement.PathGrid(ctx.avoid)
                     _u1_3[1][_u1_3[2]] = k
                     _u1_4[1][_u1_4[2]] = v

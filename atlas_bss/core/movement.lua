@@ -122,30 +122,227 @@ return function(Atlas)
     return true
   end
   Atlas.Movement.MathHelper = function(p1, p2)
-    local k, v, pos, v10, dist, pos2, v39
-    if not (Atlas.Player and Atlas.Player.HRP) then
+    if not (Atlas.Player and Atlas.Player.HRP and p1 and type(p2) == "table") then
       return
     end
-    pos = Atlas.Player.HRP.Position
-    v10 = p1 - pos
-    dist = v10.magnitude
-    local hasSeg = (dist == dist and dist >= 1e-4)
-    v39 = hasSeg and (v10 / dist) or Vector3.new(0, 0, 0)
+    local pos = Atlas.Player.HRP.Position
+    local sx, sy, sz = pos.X, pos.Y, pos.Z
+    local tx, tz = p1.X, p1.Z
+    local vx, vz = tx - sx, tz - sz
+    local segLenSq = vx * vx + vz * vz
+    local hasSeg = (segLenSq == segLenSq and segLenSq >= 1e-4)
     for k, v in pairs(p2) do
-      if type(k) == "vector" or (type(k) == "table" and k.X ~= nil and k.Y ~= nil and k.Z ~= nil) then
+      local pos2
+      if type(k) == "vector" or (typeof and typeof(k) == "Vector3") or (type(k) == "table" and k.Position == nil and k.X ~= nil and k.Z ~= nil) then
         pos2 = k
       else
         pos2 = k and k.Position
       end
-      if pos2 then
-        if ((p1 - pos2)).magnitude < v then
+      if pos2 and type(v) == "number" and math.abs(sy - pos2.Y) < 28 then
+        local ox, oz = pos2.X, pos2.Z
+        local rSq = v * v
+        -- Endpoint check (2D XZ so jumping above a vertical spike never fools the check)
+        local edx, edz = tx - ox, tz - oz
+        if edx * edx + edz * edz < rSq then
           return true
-        elseif hasSeg and v < ((pos - pos2)).magnitude and ((pos2 - (pos + v10 * math.clamp(((pos2 - pos)):Dot(v39) / dist, 0, 1)))).magnitude < v then
-          return true
+        end
+        if hasSeg then
+          local t = math.clamp(((ox - sx) * vx + (oz - sz) * vz) / segLenSq, 0, 1)
+          local cx, cz = sx + vx * t, sz + vz * t
+          local cdx, cdz = cx - ox, cz - oz
+          local sdx, sdz = sx - ox, sz - oz
+          local startDistSq = sdx * sdx + sdz * sdz
+          if cdx * cdx + cdz * cdz < rSq then
+            -- Block if starting outside, OR if starting inside and moving deeper/across (t > 0.05) instead of straight out
+            if startDistSq >= rSq or t > 0.05 then
+              return true
+            end
+          end
         end
       end
     end
     return
+  end
+
+  local _evadeAngles = {}
+  for _ai = 0, 15 do
+    local _a = (_ai / 16) * (math.pi * 2)
+    _evadeAngles[_ai + 1] = { math.cos(_a), math.sin(_a) }
+  end
+
+  Atlas.Movement.EvadeAvoidZones = function(ctx, avoidMap)
+    if not (Atlas.Player and Atlas.Player.IsAlive and Atlas.Player.IsAlive() and Atlas.Player.HRP) then
+      return false
+    end
+    local aMap = avoidMap or (ctx and ctx.avoid) or (Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.avoid)
+    if type(aMap) ~= "table" or next(aMap) == nil then
+      return false
+    end
+
+    local function collectHazards(hrpPos)
+      local list = {}
+      local inDanger = false
+      local hx, hy, hz = hrpPos.X, hrpPos.Y, hrpPos.Z
+      for k, v in pairs(aMap) do
+        local p
+        if type(k) == "vector" or (typeof and typeof(k) == "Vector3") or (type(k) == "table" and k.Position == nil and k.X ~= nil and k.Z ~= nil) then
+          p = k
+        else
+          p = k and k.Position
+        end
+        if p and type(v) == "number" and v > 0 and math.abs(hy - p.Y) < 28 then
+          local dx, dz = hx - p.X, hz - p.Z
+          local dSq = dx * dx + dz * dz
+          local triggerR = v + 1.0
+          if dSq < triggerR * triggerR then
+            inDanger = true
+          end
+          table.insert(list, { x = p.X, z = p.Z, r = v })
+        end
+      end
+      return list, inDanger
+    end
+
+    local hrp0 = Atlas.Player.HRP.Position
+    local hazards, inDanger = collectHazards(hrp0)
+    if not inDanger or #hazards == 0 then
+      return false
+    end
+
+    local fPos = Atlas.State and Atlas.State.CurrentFieldPos
+    local fSize = Atlas.State and Atlas.State.CurrentFieldSize
+    local minX, maxX, minZ, maxZ
+    if fPos and fSize then
+      local hx = math.max((fSize.X or 20) * 0.5 - 2, 2)
+      local hz = math.max((fSize.Z or 20) * 0.5 - 2, 2)
+      minX, maxX = fPos.X - hx, fPos.X + hx
+      minZ, maxZ = fPos.Z - hz, fPos.Z + hz
+    end
+
+    local function clampField(x, z)
+      if minX then
+        return math.clamp(x, minX, maxX), math.clamp(z, minZ, maxZ)
+      end
+      return x, z
+    end
+
+    local function minClearance(tx, tz, hzList)
+      local mc = math.huge
+      for _, h in ipairs(hzList) do
+        local d = math.sqrt((tx - h.x) ^ 2 + (tz - h.z) ^ 2) - h.r
+        if d < mc then mc = d end
+      end
+      return mc
+    end
+
+    local function segHitsHazard(sx, sz, tx, tz, hzList)
+      local vx, vz = tx - sx, tz - sz
+      local lenSq = vx * vx + vz * vz
+      if lenSq < 1e-4 then return false end
+      for _, h in ipairs(hzList) do
+        local t = math.clamp(((h.x - sx) * vx + (h.z - sz) * vz) / lenSq, 0, 1)
+        local cx, cz = sx + vx * t, sz + vz * t
+        local dSq = (cx - h.x) ^ 2 + (cz - h.z) ^ 2
+        if dSq < h.r * h.r then
+          local sDistSq = (sx - h.x) ^ 2 + (sz - h.z) ^ 2
+          if sDistSq >= h.r * h.r or t > 0.1 then
+            return true
+          end
+        end
+      end
+      return false
+    end
+
+    local function pickEscape(curPos, hzList)
+      local sx, sz = curPos.X, curPos.Z
+      local orig = ctx and ctx.origin
+      local bestX, bestZ, bestScore = nil, nil, -math.huge
+
+      local function evalCand(cx, cz)
+        cx, cz = clampField(cx, cz)
+        local clear = minClearance(cx, cz, hzList)
+        local segBad = segHitsHazard(sx, sz, cx, cz, hzList)
+        local moveD = math.sqrt((cx - sx) ^ 2 + (cz - sz) ^ 2)
+        if moveD < 2.0 then return end
+        local origPen = 0
+        if orig then
+          origPen = math.sqrt((cx - orig.X) ^ 2 + (cz - orig.Z) ^ 2) * 0.08
+        end
+        local score
+        if clear >= 1.5 and not segBad then
+          score = 10000 - moveD * 2.0 - origPen + math.min(clear, 6) * 0.5
+        elseif clear >= 0.5 then
+          score = 5000 + math.min(clear, 6) * 20 - moveD - (segBad and 200 or 0) - origPen
+        else
+          score = clear * 100 - moveD * 0.2 - (segBad and 50 or 0)
+        end
+        if score > bestScore then
+          bestScore = score
+          bestX, bestZ = cx, cz
+        end
+      end
+
+      -- Repulsion vector directly away from all nearby hazards
+      local rx, rz = 0, 0
+      for _, h in ipairs(hzList) do
+        local dx, dz = sx - h.x, sz - h.z
+        local d = math.sqrt(dx * dx + dz * dz)
+        if d < h.r + 10 then
+          if d < 0.1 then dx, dz, d = 1, 0, 1 end
+          local w = (h.r + 10 - d) / d
+          rx = rx + dx * w
+          rz = rz + dz * w
+        end
+      end
+      local rMag = math.sqrt(rx * rx + rz * rz)
+      if rMag > 0.01 then
+        rx, rz = rx / rMag, rz / rMag
+        evalCand(sx + rx * 12, sz + rz * 12)
+        evalCand(sx + rx * 16, sz + rz * 16)
+      end
+
+      for _, rad in ipairs({ 10, 14, 19 }) do
+        for _, dir in ipairs(_evadeAngles) do
+          evalCand(sx + dir[1] * rad, sz + dir[2] * rad)
+        end
+      end
+      return bestX, bestZ
+    end
+
+    local tx, tz = pickEscape(hrp0, hazards)
+    if not tx then
+      return false
+    end
+
+    local startT = os.clock()
+    local prevEv = ctx and ctx._evadingAvoid
+    if ctx then ctx._evadingAvoid = true end
+    while os.clock() - startT < 1.1 do
+      if not (Atlas.Player and Atlas.Player.IsAlive and Atlas.Player.IsAlive() and Atlas.Player.HRP) then
+        break
+      end
+      if ctx and ctx.cancelled then
+        break
+      end
+      local cur = Atlas.Player.HRP.Position
+      local liveHz, stillDanger = collectHazards(cur)
+      if not stillDanger then
+        break
+      end
+      -- If a new spike landed on our escape target mid-sprint, immediately re-pick!
+      if minClearance(tx, tz, liveHz) < 0.5 then
+        local ntx, ntz = pickEscape(cur, liveHz)
+        if ntx then tx, tz = ntx, ntz end
+      end
+      local dx, dz = tx - cur.X, tz - cur.Z
+      if dx * dx + dz * dz <= 4.0 and minClearance(cur.X, cur.Z, liveHz) >= 0.5 then
+        break
+      end
+      Atlas.Movement.SafeMove(dx, dz)
+      Atlas.Services.RunService.PreRender:Wait()
+    end
+    if ctx then ctx._evadingAvoid = prevEv end
+    return true
   end
   Atlas.Movement.GetFieldAtPos = function(p1, p2)
     local v2, v4, v29
@@ -3417,6 +3614,13 @@ return function(Atlas)
               if _pc <= 81 then
                 if ctx.cancelled2 then
                   _pc = 35
+                elseif ctx.avoid and next(ctx.avoid) ~= nil and not ctx._evadingAvoid then
+                  local _avTgt = p9 and (p3 and p3.Position) or p3
+                  if _avTgt and Atlas.Movement.MathHelper(_avTgt, ctx.avoid) then
+                    _pc = 35
+                  else
+                    _pc = 135
+                  end
                 else
                   _pc = 135
                 end

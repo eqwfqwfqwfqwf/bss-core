@@ -1984,6 +1984,9 @@ function M.registerMondoAndVicious(Atlas)
         ignorestatus = true,
       }
       local lastKnownPos = (v10.root and v10.root.Position) or fieldCenter
+      if Atlas.TaskManager and Atlas.TaskManager.tasks then
+        Atlas.TaskManager.tasks.avoidvicious = true
+      end
       while not (ctx.cancelled or not (v8 and v8.Parent and Atlas.Services.RunService.Heartbeat:Wait())) do
         local rootPos = (v10.root and v10.root.Position) or lastKnownPos
         if rootPos then
@@ -2002,7 +2005,7 @@ function M.registerMondoAndVicious(Atlas)
               useThorn = true
               v4.loot = true
               v4.origin = tPart.Position + Vector3.new(0, 0, 5)
-              v4.range = 6
+              v4.range = 18
             end
           end
         end
@@ -2011,6 +2014,9 @@ function M.registerMondoAndVicious(Atlas)
           v4.loot = nil
           v4.origin = rootPos
           v4.range = 30
+        end
+        if Atlas.Movement and Atlas.Movement.EvadeAvoidZones and Atlas.Movement.EvadeAvoidZones(ctx, v4.avoid) then
+          continue
         end
         _c1_1("vicious", v4)
       end
@@ -2032,6 +2038,9 @@ function M.registerMondoAndVicious(Atlas)
           range = 38,
         }
         while not ctx.cancelled and (os.clock() - lootStart < 5) and Atlas.Services.RunService.Heartbeat:Wait() do
+          if Atlas.Movement and Atlas.Movement.EvadeAvoidZones and Atlas.Movement.EvadeAvoidZones(ctx, lootCtx.avoid) then
+            continue
+          end
           _c1_1("vicious", lootCtx)
         end
       end
