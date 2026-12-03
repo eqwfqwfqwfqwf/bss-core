@@ -2293,29 +2293,48 @@ return function(Atlas)
   Atlas.ConnectionManager:Add("character", Atlas.Player.LocalPlayer.CharacterAdded:Connect(v155))
   _R[6] = function(ctx, p2, p3)
     local i, item
+    local isAntFast = (ctx and ctx.onesprinkler == true and Atlas.State and Atlas.State.CurrentField == "Ant Field")
     for i, item in ipairs(p3) do
       if ctx.cancelled then
         return true
-      elseif ctx.cancelled2 then
+      elseif not isAntFast and ctx.cancelled2 then
         return true
       else
         local _hrpS = Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position
         local _alreadyNear = _hrpS and item and (((_hrpS.X - item.X) ^ 2 + (_hrpS.Z - item.Z) ^ 2) <= 20.25)
         if not _alreadyNear and Atlas.Movement.MoveInField(nil, ctx, item, 4) then
-          return true
+          if isAntFast and _hrpS and Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(_hrpS) == "Ant Field" then
+            -- Already inside Ant Field; drop in-place rather than stalling on ants/mowers
+          else
+            return true
+          end
         end
         Atlas.Movement.SafeMove(0, 0)
         if 1 < i then
           task.wait(0.1)
           Atlas.Movement.JumpHelper()
           task.wait(0.2)
+        elseif isAntFast then
+          task.wait(0.05)
         else
           task.wait(0.1)
         end
-        Atlas.Movement.DeployGlider(ctx)
+        if isAntFast then
+          local _tLand = os.clock()
+          local _hum = Atlas.Player and Atlas.Player.Humanoid
+          while _hum and _hum.Health ~= 0 and not ctx.cancelled and (os.clock() - _tLand) < 0.5 do
+            local okSt, st = pcall(function() return _hum:GetState() end)
+            if (not okSt or st ~= Enum.HumanoidStateType.Freefall) and not _hum.Jump then
+              break
+            end
+            Atlas.Services.RunService.Heartbeat:Wait()
+          end
+        else
+          Atlas.Movement.DeployGlider(ctx)
+        end
         if ctx.cancelled then
           return true
-        elseif ctx.cancelled2 then
+        elseif not isAntFast and ctx.cancelled2 then
           return true
         elseif Atlas.State.CurrentField and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= Atlas.State.CurrentField then
           return true
@@ -2347,14 +2366,12 @@ return function(Atlas)
         else
           if p1.onesprinkler then
             local placePos = p1.origin
-            if Atlas.State.CurrentField == "Ant Field" and Atlas.State.CurrentFieldPos then
-              -- Aim for safe front-center of Ant Field (Z ~ 585.6, clear of Z=612 back barrier & Z=593 middle mower)
-              placePos = Atlas.State.CurrentFieldPos + Vector3.new(0, 0, -9)
+            if Atlas.State.CurrentField == "Ant Field" then
               local hrpPos = Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position
               if hrpPos and Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(hrpPos) == "Ant Field" then
-                if p1.avoid and Atlas.Movement.MathHelper and Atlas.Movement.MathHelper(placePos, p1.avoid) then
-                  placePos = hrpPos
-                end
+                placePos = hrpPos
+              elseif Atlas.State.CurrentFieldPos then
+                placePos = Atlas.State.CurrentFieldPos + Vector3.new(0, 0, -9)
               end
             end
             v8 = placePos and { placePos } or nil

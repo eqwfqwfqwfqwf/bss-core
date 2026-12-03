@@ -3755,18 +3755,19 @@ function M.initRunner(Atlas)
                   v15.task1 = v
                   _taskStartedAt = os.clock()
                   v5, v6 = pcall(v.fn, v15.context)
+                  local _ranName1 = (v and v.name) or _origName1
                   v.priority = _origPrio1
                   v.name = _origName1
                   v15.task1 = nil
                   do
                     local _dt = os.clock() - _taskStartedAt
-                    if v and v.name == "convert" then
+                    if _ranName1 == "convert" then
                       resetStallDiag()
-                    elseif _dt >= 1.8 and _t1Pos and Atlas.Player and Atlas.Player.HRP and Atlas.State.CurrentField and Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) == Atlas.State.CurrentField then
-                      checkStallDiag(v and v.name, nil, _dt, (Atlas.Player.HRP.Position - _t1Pos).Magnitude)
+                    elseif _ranName1 ~= "antchallenge" and _dt >= 1.8 and _t1Pos and Atlas.Player and Atlas.Player.HRP and Atlas.State.CurrentField and Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) == Atlas.State.CurrentField then
+                      checkStallDiag(_ranName1, nil, _dt, (Atlas.Player.HRP.Position - _t1Pos).Magnitude)
                     end
                     if _dt > 1.5 and Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.fileLog then
-                      Atlas.UI.Console.fileLog("TaskSlow", tostring(v and v.name) .. " took " .. string.format("%.2fs", _dt))
+                      Atlas.UI.Console.fileLog("TaskSlow", tostring(_ranName1) .. " took " .. string.format("%.2fs", _dt))
                     end
                     if v5 and v6 ~= nil and (v and v.name) ~= _lastActiveTask then
                       _lastActiveTask = v and v.name

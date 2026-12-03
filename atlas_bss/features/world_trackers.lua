@@ -1672,7 +1672,9 @@ return function(Atlas)
         if not hasFieldBound(fieldName) then
           table.insert(Atlas.Data.FieldBounds, { name = fieldName, min = zone.Position - half, max = zone.Position + half })
         end
-        Atlas.State.FieldTokens[fieldName] = true
+        if fieldName ~= "Ant Field" then
+          Atlas.State.FieldTokens[fieldName] = true
+        end
         if Atlas.State.Trackers and Atlas.State.Trackers.field and not Atlas.State.Trackers.field[fieldName] then
           Atlas.State.Trackers.field[fieldName] = {
             token = {},
@@ -2911,8 +2913,10 @@ return function(Atlas)
           end
         end
         Atlas.State.Trackers.mob[p1] = true
-        if Atlas.TaskManager.task1 and not (Atlas.TaskManager.task1.name ~= "antchallenge") then
-          Atlas.TaskManager.context.cancelled = true
+        if Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name == "antchallenge"
+          and type(name) == "string" and string.find(name, "Ant", 1, true)
+          and not (Atlas.TaskManager.task2 and Atlas.TaskManager.task2.name == "sprinklers") then
+          Atlas.TaskManager.context.cancelled2 = true
         end
         if Atlas.Config.combat.avoidmobs and (string.find(name, "Ladybug", 1, true) or (string.find(name, "Rhino", 1, true) or not (name ~= "Spider (Lvl 4)" and not string.find(name, "Mantis", 1, true) and not (string.find(name, "Scorpion", 1, true) or not (name ~= "Werewolf (Lvl 7)"))))) then
           local function isMobRelevant(mobObj)
@@ -2956,7 +2960,9 @@ return function(Atlas)
       else
         Atlas.State.Trackers.mondo = p1
         Atlas.TaskManager.tasks.avoidmondo = true
-        if Atlas.TaskManager.task1 and Atlas.TaskManager.tasks.mondo then
+        if Atlas.TaskManager.task1 and Atlas.TaskManager.tasks.mondo
+          and Atlas.TaskManager.task1.name ~= "antchallenge"
+          and (not Atlas.TaskManager.priority or not Atlas.TaskManager.priority.mondo or not Atlas.TaskManager.task1.priority or Atlas.TaskManager.priority.mondo < Atlas.TaskManager.task1.priority) then
           Atlas.TaskManager.context.cancelled = true
         elseif Atlas.TaskManager.task2 and Atlas.TaskManager.tasks.avoidmondo and Atlas.State.CurrentField == "Mountain Top Field" then
           Atlas.TaskManager.context.cancelled2 = true

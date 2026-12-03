@@ -1250,8 +1250,25 @@ function M.registerTasks(Atlas)
       end
     end
   end)(Atlas.Features.SetTaskContext)
+  local NON_PLANTABLE_FIELDS = { ["Ant Field"] = true }
+  local _plantFailCooldown = {}
   v9 = function(ctx, p2, p3, p4)
     local i, v2, v6, now, v40, v46
+    if type(p3) ~= "string" or NON_PLANTABLE_FIELDS[p3] then
+      return
+    end
+    if Atlas.TaskManager and Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name == "antchallenge" then
+      return
+    end
+    local fz = workspace and workspace:FindFirstChild("FlowerZones")
+    local targetZone = fz and fz:FindFirstChild(p3)
+    if not targetZone then
+      return
+    end
+    local failKey = tostring(p2) .. "|" .. p3
+    if _plantFailCooldown[failKey] and os.clock() < _plantFailCooldown[failKey] then
+      return
+    end
     v40 = Atlas.UI.Console.status
     if p4 then
       v46 = "(" .. p4 .. ")"
@@ -1262,17 +1279,26 @@ function M.registerTasks(Atlas)
       v46 = ""
     end
     v40(v6, "Planting", p2, "in", p3, v46)
-    if Atlas.Movement.WalkTo(ctx, workspace.FlowerZones[p3].Position, p3) then
+    if Atlas.Movement.WalkTo(ctx, targetZone.Position, p3) then
       if Atlas.Movement.DeployGlider then
         Atlas.Movement.DeployGlider(ctx)
       end
       if ctx.cancelled then
         return
       end
+      local curFieldNow = Atlas.Player and Atlas.Player.HRP and Atlas.Movement and Atlas.Movement.RawHelper
+        and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position)
+      if curFieldNow and (NON_PLANTABLE_FIELDS[curFieldNow] or curFieldNow ~= p3) then
+        _plantFailCooldown[failKey] = os.clock() + 30
+        return
+      end
       Atlas.Events.PlayerActivesCommand:FireServer({ Name = p2 })
       now = os.clock()
       while true do
-        if ctx.cancelled or not (os.clock() - now < 10) or not Atlas.Services.RunService.Heartbeat:Wait() then
+        if ctx.cancelled then
+          return
+        elseif not (os.clock() - now < 10) or not Atlas.Services.RunService.Heartbeat:Wait() then
+          _plantFailCooldown[failKey] = os.clock() + 120
           return
         else
           local _pl = Atlas.Features.GetActivePlanters()
@@ -1281,6 +1307,7 @@ function M.registerTasks(Atlas)
           end
           for i, v2 in ipairs(_pl) do
             if v2.IsMine and not (v2.PotModel.Name ~= p2) then
+              _plantFailCooldown[failKey] = nil
               return true
             end
           end
@@ -1469,7 +1496,11 @@ function M.registerTasks(Atlas)
                   if _gv0 ~= nil then
                     _lf.ctrl = _gv0
                     k = _gv0
-                    _pc_1 = 58
+                    if NON_PLANTABLE_FIELDS[k] then
+                      _pc_1 = 70
+                    else
+                      _pc_1 = 58
+                    end
                   else
                     _pc_1 = 53
                   end
@@ -1518,7 +1549,7 @@ function M.registerTasks(Atlas)
                   table.insert(_forStack_1, _prepGenIter(k, v14, v15))
                   _pc_1 = 70
                 else
-                  if Atlas.State.FieldTokens[item] then
+                  if Atlas.State.FieldTokens[item] and not NON_PLANTABLE_FIELDS[item] then
                     _pc_1 = 101
                   else
                     _pc_1 = 135
@@ -3609,7 +3640,7 @@ function M.registerTasks(Atlas)
                           end
                         end
                       else
-                        if Atlas.State.FieldTokens[v23] then
+                        if Atlas.State.FieldTokens[v23] and not NON_PLANTABLE_FIELDS[v23] then
                           _pc_3 = 1557
                         else
                           _pc_3 = 1653
@@ -3767,7 +3798,7 @@ function M.registerTasks(Atlas)
                           v2 = true
                           _pc_3 = 1680
                         else
-                          if Atlas.State.FieldTokens[v16] then
+                          if Atlas.State.FieldTokens[v16] and not NON_PLANTABLE_FIELDS[v16] then
                             _pc_3 = 1735
                           else
                             _pc_3 = 1801
@@ -4618,6 +4649,11 @@ function M.registerTasks(Atlas)
   -- === Task: planters ===
   task_Planters = (function(_u1_1, _c1_2)
     return function(p1)
+      local curPos = Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position
+      local curF = curPos and Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(curPos)
+      if NON_PLANTABLE_FIELDS[curF] or (Atlas.TaskManager and Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name == "antchallenge") then
+        return
+      end
       if p1.nointerrupt then
         if Atlas.Config.toys.intwhitelist then
           if not Atlas.Config.toys.intwhitelist.Planters then
