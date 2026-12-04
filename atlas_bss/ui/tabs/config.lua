@@ -303,7 +303,7 @@ return function(Atlas)
     local nextLabel = enabled and "Minimum Walk Speed" or "Walk Speed"
     if configUI.walkspeed then
       if configUI.walkspeed.Text and type(configUI.walkspeed.Text) ~= "string" then
-        pcall(function() configUI.walkspeed.Text.Text = "   " .. nextLabel end)
+        pcall(function() configUI.walkspeed.Text.Text = nextLabel end)
       elseif configUI.walkspeed.Title then
         pcall(function() configUI.walkspeed.Title.Text = nextLabel end)
       end
@@ -775,138 +775,26 @@ return function(Atlas)
     end
   end, varsCfg, "scale", { Size = 200, Number = true, Clear = true })
 
+  local themePresets = (T and type(T.PresetOrder) == "table" and T.PresetOrder)
+    or { "Obsidian Honey", "Midnight Cyan", "Emerald Slate", "Crimson Velvet", "Nordic Mono" }
+  configUI.theme = Atlas.UI.AddDropdown("Studio Theme", uiSec, themePresets, false, function(presetName)
+    if T and type(T.ApplyPreset) == "function" and type(presetName) == "string" then
+      if T.ApplyPreset(presetName) then
+        if Atlas.UI and Atlas.UI.Notify then
+          pcall(Atlas.UI.Notify, "Studio Theme", "Applied " .. presetName)
+        end
+      end
+    end
+  end, varsCfg, "theme")
+
   configUI.color = Atlas.UI.AddColorPicker(0, "Configure Color", uiSec, applyAccentToRegistry, varsCfg, "color")
 
-  -- Obsidian Honey Studio Menu Toggle Keybind Row
-  do
-    local rightInset = -10
-    if uiSec.Box then
-      local okP, off = pcall(function()
-        local pad = uiSec.Box:FindFirstChildOfClass("UIPadding")
-        return pad and pad.PaddingRight and pad.PaddingRight.Offset
-      end)
-      if okP and type(off) == "number" and off > 0 then
-        rightInset = 0
-      end
+  -- Unified Menu Toggle Keybind Row (reuses Atlas.UI.AddKeybind — zero raw Font/Instance duplication)
+  configUI.menukey = Atlas.UI.AddKeybind("Menu Toggle Key", uiSec, varsCfg.menukey or "RightControl", function(newName)
+    if Atlas.UI and Atlas.UI.Notify then
+      pcall(Atlas.UI.Notify, "Menu Toggle Key", "Bound to " .. tostring(newName))
     end
-
-    local mkRow = Instance.new("Frame")
-    mkRow.Name = "MenuKeyRow"
-    mkRow.BackgroundTransparency = 1
-    mkRow.BorderSizePixel = 0
-    mkRow.LayoutOrder = 999
-    mkRow.Size = UDim2.new(1, rightInset, 0, 26)
-    mkRow.Parent = uiSec.Box
-
-    local mkLbl = Instance.new("TextLabel")
-    mkLbl.Name = "Title"
-    mkLbl.BackgroundTransparency = 1
-    mkLbl.Font = Enum.Font.GothamMedium
-    mkLbl.Text = "Menu Toggle Key"
-    mkLbl.TextColor3 = C_TEXT_SEC
-    mkLbl.TextSize = 12
-    mkLbl.TextXAlignment = Enum.TextXAlignment.Left
-    mkLbl.Position = UDim2.new(0, 0, 0, 0)
-    mkLbl.Size = UDim2.new(1, -142, 1, 0)
-    mkLbl.Parent = mkRow
-
-    local mkBtn = Instance.new("TextButton")
-    mkBtn.Name = "MenuKeyButton"
-    mkBtn.AutoButtonColor = false
-    mkBtn.BackgroundColor3 = C_SURFACE
-    mkBtn.BorderSizePixel = 0
-    mkBtn.Font = Enum.Font.RobotoMono
-    mkBtn.TextColor3 = C_TEXT_PRI
-    mkBtn.TextSize = 11
-    mkBtn.Position = UDim2.new(1, -136, 0, 1)
-    mkBtn.Size = UDim2.new(0, 136, 0, 24)
-    mkBtn.Parent = mkRow
-
-    local mkCorner = Instance.new("UICorner")
-    mkCorner.CornerRadius = UDim.new(0, 6)
-    mkCorner.Parent = mkBtn
-
-    local mkStroke = Instance.new("UIStroke")
-    mkStroke.Color = C_BORDER
-    mkStroke.Thickness = 1
-    mkStroke.Transparency = 0.2
-    mkStroke.Parent = mkBtn
-
-    local captureConn = nil
-    local function stopCapture()
-      if Atlas.State then
-        Atlas.State.CapturingMenuKey = false
-      end
-      if captureConn then
-        pcall(function() captureConn:Disconnect() end)
-        captureConn = nil
-      end
-      if Atlas.ConnectionManager and Atlas.ConnectionManager.Cancel then
-        pcall(function() Atlas.ConnectionManager:Cancel("menukey_capture") end)
-      end
-    end
-
-    local function setMenuKeyLabel(keyName)
-      local clean = (type(keyName) == "string" and keyName ~= "") and keyName or "RightControl"
-      mkBtn.Text = "[ " .. clean .. " ]"
-      mkBtn.BackgroundColor3 = C_SURFACE
-      mkBtn.TextColor3 = C_TEXT_PRI
-      mkStroke.Color = C_BORDER
-    end
-
-    setMenuKeyLabel(varsCfg.menukey)
-
-    mkBtn.MouseButton1Click:Connect(function()
-      if Atlas.State and Atlas.State.CapturingMenuKey then
-        stopCapture()
-        setMenuKeyLabel(varsCfg.menukey)
-        return
-      end
-      if Atlas.State then
-        Atlas.State.CapturingMenuKey = true
-      end
-      mkBtn.Text = "[ Press any key... ]"
-      mkBtn.BackgroundColor3 = Color3.fromRGB(48, 36, 18)
-      mkBtn.TextColor3 = C_ACCENT
-      mkStroke.Color = C_ACCENT
-      captureConn = Atlas.Services.UserInputService.InputBegan:Connect(function(input)
-        if not (Atlas.State and Atlas.State.CapturingMenuKey) then
-          stopCapture()
-          return
-        end
-        if input.UserInputType ~= Enum.UserInputType.Keyboard then
-          return
-        end
-        if input.KeyCode == Enum.KeyCode.Escape then
-          stopCapture()
-          setMenuKeyLabel(varsCfg.menukey)
-          return
-        end
-        if input.KeyCode == Enum.KeyCode.Unknown then
-          return
-        end
-        local newName = input.KeyCode.Name
-        varsCfg.menukey = newName
-        stopCapture()
-        setMenuKeyLabel(newName)
-        if Atlas.Utils and Atlas.Utils.SaveConfig then
-          pcall(Atlas.Utils.SaveConfig)
-        end
-        if Atlas.UI and Atlas.UI.Notify then
-          pcall(Atlas.UI.Notify, "Menu Toggle Key", "Bound to " .. newName)
-        end
-      end)
-      if Atlas.ConnectionManager and Atlas.ConnectionManager.Add then
-        Atlas.ConnectionManager:Add("menukey_capture", captureConn)
-      end
-    end)
-
-    configUI.menukey = {
-      Row = mkRow,
-      Button = mkBtn,
-      SetKey = setMenuKeyLabel,
-    }
-  end
+  end, varsCfg, "menukey", { Name = "MenuKeyRow", ButtonName = "MenuKeyButton", LayoutOrder = 999 })
 
   if type(_G.rainbow) == "number" then
     Atlas.ThreadManager:Cancel("rainbow")

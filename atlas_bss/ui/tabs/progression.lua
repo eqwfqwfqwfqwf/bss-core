@@ -164,287 +164,147 @@ return function(Atlas)
     end
   end)
 
-  -- === Right Column: Live Status Dashboard (6-Card Obsidian Honey Studio Layout) ===
+  -- === Right Column: Live Status Dashboard (6-Card Obsidian Honey Studio v2 Layout) ===
   local statusSec = Atlas.UI.AddSection("Live Status", leftCol, rightCol)
   do
-    local ICON_TROPHY   = "rbxassetid://10747363809"
-    local ICON_ACTIVITY = "rbxassetid://10709752035"
-    local ICON_TARGET   = "rbxassetid://10734977012"
-    local ICON_HEXAGON  = "rbxassetid://10723407092"
-    local ICON_COINS    = "rbxassetid://10709811110"
-    local ICON_LAYERS   = "rbxassetid://10723424505"
-    local ICON_GAUGE    = "rbxassetid://10723395708"
-
-    local rightInset = -10
-    if statusSec.Box then
-      local okP, off = pcall(function()
-        local pad = statusSec.Box:FindFirstChildOfClass("UIPadding")
-        return pad and pad.PaddingRight and pad.PaddingRight.Offset
-      end)
-      if okP and type(off) == "number" and off > 0 then
-        rightInset = 0
-      end
-    end
-
-    local function makeCard(name, order, iconId, headerText, baseH, iconTint, badgeWidth)
-      local card = Instance.new("Frame")
-      card.Name = name
-      card.BackgroundColor3 = C_CARD
-      card.BorderSizePixel = 0
-      card.LayoutOrder = order
-      card.Size = UDim2.new(1, rightInset, 0, baseH)
-      card.AutomaticSize = Enum.AutomaticSize.Y
-      card.Parent = statusSec.Box
-
-      local corner = Instance.new("UICorner")
-      corner.CornerRadius = UDim.new(0, 8)
-      corner.Parent = card
-
-      local stroke = Instance.new("UIStroke")
-      stroke.Color = C_BORDER
-      stroke.Thickness = 1
-      stroke.Transparency = 0.15
-      stroke.Parent = card
-
-      local pad = Instance.new("UIPadding")
-      pad.PaddingTop = UDim.new(0, 8)
-      pad.PaddingBottom = UDim.new(0, 8)
-      pad.PaddingLeft = UDim.new(0, 10)
-      pad.PaddingRight = UDim.new(0, 10)
-      pad.Parent = card
-
-      local list = Instance.new("UIListLayout")
-      list.SortOrder = Enum.SortOrder.LayoutOrder
-      list.Padding = UDim.new(0, 5)
-      list.Parent = card
-
-      local hdr = Instance.new("Frame")
-      hdr.Name = "HeaderRow"
-      hdr.BackgroundTransparency = 1
-      hdr.BorderSizePixel = 0
-      hdr.LayoutOrder = 1
-      hdr.Size = UDim2.new(1, 0, 0, 20)
-      hdr.Parent = card
-
-      local icoPill = Instance.new("Frame")
-      icoPill.Name = "IconPill"
-      icoPill.BackgroundColor3 = C_SURFACE
-      icoPill.BorderSizePixel = 0
-      icoPill.Position = UDim2.fromOffset(0, 0)
-      icoPill.Size = UDim2.fromOffset(20, 20)
-      icoPill.Parent = hdr
-      local ipCorner = Instance.new("UICorner")
-      ipCorner.CornerRadius = UDim.new(0, 5)
-      ipCorner.Parent = icoPill
-
-      local ico = Instance.new("ImageLabel")
-      ico.Name = "Icon"
-      ico.BackgroundTransparency = 1
-      ico.Image = iconId
-      ico.ImageColor3 = iconTint or C_CYAN
-      ico.Position = UDim2.fromOffset(3, 3)
-      ico.Size = UDim2.fromOffset(14, 14)
-      ico.Parent = icoPill
-
-      local reservedRight = (badgeWidth and badgeWidth > 0) and (badgeWidth + 6) or 0
-      local title = Instance.new("TextLabel")
-      title.Name = "HeaderTitle"
-      title.BackgroundTransparency = 1
-      title.Font = Enum.Font.GothamBold
-      title.Text = headerText
-      title.TextColor3 = C_TEXT_SEC
-      title.TextSize = 10
-      title.TextXAlignment = Enum.TextXAlignment.Left
-      title.Position = UDim2.fromOffset(26, 0)
-      title.Size = UDim2.new(1, -(26 + reservedRight), 1, 0)
-      title.Parent = hdr
-
-      return card, hdr, ico
-    end
-
-    local function makeBadge(hdr, bgColor, txtColor, text, width, font)
-      local w = width or 84
-      local b = Instance.new("TextLabel")
-      b.Name = "Badge"
-      b.BackgroundColor3 = bgColor
-      b.BorderSizePixel = 0
-      b.Font = font or Enum.Font.GothamBold
-      b.Text = text
-      b.TextColor3 = txtColor
-      b.TextSize = 10
-      b.TextXAlignment = Enum.TextXAlignment.Center
-      b.Position = UDim2.new(1, -w, 0, 1)
-      b.Size = UDim2.fromOffset(w, 18)
-      b.Parent = hdr
-      local c = Instance.new("UICorner")
-      c.CornerRadius = UDim.new(0, 5)
-      c.Parent = b
-      return b
-    end
-
-    local function makeBar(parent, order, fillColor, height)
-      local h = height or 7
-      local track = Instance.new("Frame")
-      track.Name = "ProgressTrack"
-      track.BackgroundColor3 = C_INPUT
-      track.BorderSizePixel = 0
-      track.ClipsDescendants = true
-      track.LayoutOrder = order
-      track.Size = UDim2.new(1, 0, 0, h)
-      track.Parent = parent
-      local tc = Instance.new("UICorner")
-      tc.CornerRadius = UDim.new(0, 4)
-      tc.Parent = track
-
-      local fill = Instance.new("Frame")
-      fill.Name = "Fill"
-      fill.BackgroundColor3 = fillColor
-      fill.BorderSizePixel = 0
-      fill.Size = UDim2.new(0, 0, 1, 0)
-      fill.Parent = track
-      local fc = Instance.new("UICorner")
-      fc.CornerRadius = UDim.new(0, 4)
-      fc.Parent = fill
-      return track, fill
-    end
-
-    local function makeText(parent, order, text, textSize, font, color, rich, minH)
-      local lbl = Instance.new("TextLabel")
-      lbl.BackgroundTransparency = 1
-      lbl.BorderSizePixel = 0
-      lbl.LayoutOrder = order
-      lbl.Size = UDim2.new(1, 0, 0, minH or 15)
-      lbl.AutomaticSize = Enum.AutomaticSize.Y
-      lbl.Font = font or Enum.Font.GothamMedium
-      lbl.TextSize = math.floor((textSize or 12) + 0.5)
-      lbl.TextColor3 = color or C_TEXT_PRI
-      lbl.TextXAlignment = Enum.TextXAlignment.Left
-      lbl.TextYAlignment = Enum.TextYAlignment.Top
-      lbl.TextWrapped = true
-      lbl.RichText = rich == true
-      lbl.Text = text
-      lbl.Parent = parent
-      return lbl
-    end
+    local T = Atlas.UI.Theme
+    local Icons = Atlas.UI.Icons
+    local C = Atlas.UI.Components
 
     -- 1. Progression Stage Card (6-Mode Director badge)
-    local c1, h1 = makeCard("CardStage", 1, ICON_TROPHY, "PROGRESSION STAGE", 76, C_ACCENT, 96)
-    progUI.mode_badge = makeBadge(h1, C_SURFACE, C_TEXT_SEC, "IDLE", 96)
-    progUI.stage = makeText(c1, 2, "Stage: Idle", 13, Enum.Font.GothamBold, C_TEXT_PRI, false, 17)
-    progUI.status = makeText(c1, 3, "Status: Idle", 11, Enum.Font.Gotham, C_TEXT_SEC, false, 15)
-    local _, stageFill = makeBar(c1, 4, C_ACCENT, 7)
+    local c1, _, _, modeBadge = C.CreateCard(statusSec.Box, {
+      Name = "CardStage",
+      Order = 1,
+      Title = "PROGRESSION STAGE",
+      Icon = Icons.Ids.trophy,
+      IconTint = T.Accent,
+      Height = 88,
+      BadgeText = "IDLE",
+      BadgeVariant = "neutral",
+      BadgeWidth = 98,
+    })
+    progUI.mode_badge = modeBadge
+    progUI.stage = C.CreateText(c1, { Order = 2, Text = "Stage: Idle", Size = 14, FontRole = "Heading", Color = T.TextPrimary, Height = 19 })
+    progUI.status = C.CreateText(c1, { Order = 3, Text = "Status: Idle", Size = 12, FontRole = "Body", Color = T.TextSecondary, Height = 17 })
+    local _, stageFill = C.CreateProgressBar(c1, { Order = 4, Color = T.Accent, Height = 8 })
     progUI.stage_fill = stageFill
 
     -- 2. Now & Why Card
-    local c2 = makeCard("CardNow", 2, ICON_ACTIVITY, "NOW & WHY", 76, C_SUCCESS)
-    progUI.action_now = makeText(c2, 2, "Now: Idle", 12, Enum.Font.GothamBold, C_TEXT_PRI, true, 16)
-    progUI.action_why = makeText(c2, 3, "Why: Enable Auto Progression to start", 11, Enum.Font.Gotham, C_TEXT_SEC, true, 15)
-    progUI.action_last = makeText(c2, 4, "Last: —", 11, Enum.Font.RobotoMono, C_TEXT_SEC, true, 14)
+    local c2 = C.CreateCard(statusSec.Box, {
+      Name = "CardNow",
+      Order = 2,
+      Title = "NOW & WHY",
+      Icon = Icons.Ids.activity,
+      IconTint = T.Success,
+      Height = 88,
+    })
+    progUI.action_now = C.CreateText(c2, { Order = 2, Text = "Now: Idle", Size = 13, FontRole = "Heading", Color = T.TextPrimary, RichText = true, Height = 18 })
+    progUI.action_why = C.CreateText(c2, { Order = 3, Text = "Why: Enable Auto Progression to start", Size = 12, FontRole = "Body", Color = T.TextSecondary, RichText = true, Height = 17 })
+    progUI.action_last = C.CreateText(c2, { Order = 4, Text = "Last: -", Size = 11, FontRole = "MonoReg", Color = T.TextMuted, RichText = true, Height = 16 })
 
     -- 3. Saving For / Next Goal Card
-    local c3, h3, gIco = makeCard("CardGoal", 3, ICON_TARGET, "SAVING FOR", 92, C_ACCENT_SFT, 58)
+    local c3, _, gIco, goalBadge = C.CreateCard(statusSec.Box, {
+      Name = "CardGoal",
+      Order = 3,
+      Title = "SAVING FOR",
+      Icon = Icons.Ids.target,
+      IconTint = T.AccentSoft,
+      Height = 104,
+      BadgeText = "0%",
+      BadgeVariant = "info",
+      BadgeWidth = 60,
+      BadgeFontRole = "Mono",
+    })
     progUI.goal_icon = gIco
-    progUI.goal_badge = makeBadge(h3, C_SURFACE, C_CYAN, "0%", 58, Enum.Font.RobotoMono)
-    progUI.nextitem = makeText(c3, 2, "Next item: ?", 13, Enum.Font.GothamBold, C_TEXT_PRI, false, 17)
-    local _, goalFill = makeBar(c3, 3, C_SUCCESS, 7)
+    progUI.goal_badge = goalBadge
+    progUI.nextitem = C.CreateText(c3, { Order = 2, Text = "Next item: ?", Size = 14, FontRole = "Heading", Color = T.TextPrimary, Height = 19 })
+    local _, goalFill = C.CreateProgressBar(c3, { Order = 3, Color = T.Success, Height = 8 })
     progUI.goal_fill = goalFill
-    progUI.goal_bar_lbl = makeText(c3, 4, "Honey: 0 / 0", 11, Enum.Font.RobotoMono, C_CYAN, false, 15)
-    progUI.itemcosts = makeText(c3, 5, "Requirements: ?", 11, Enum.Font.GothamMedium, C_TEXT_SEC, true, 15)
+    progUI.goal_bar_lbl = C.CreateText(c3, { Order = 4, Text = "Honey: 0 / 0", Size = 12, FontRole = "Mono", Color = T.Cyan, Height = 17 })
+    progUI.itemcosts = C.CreateText(c3, { Order = 5, Text = "Requirements: ?", Size = 12, FontRole = "Body", Color = T.TextSecondary, RichText = true, Height = 17 })
 
     -- 4. Hive, Slot & Tickets Card
-    local c4 = makeCard("CardHive", 4, ICON_HEXAGON, "HIVE, SLOT & TICKETS", 88, C_ACCENT)
-    progUI.hive = makeText(c4, 2, "Hive: ? Bees | Avg Lv ? | Gifted ?", 11, Enum.Font.RobotoMono, C_TEXT_PRI, false, 15)
+    local c4 = C.CreateCard(statusSec.Box, {
+      Name = "CardHive",
+      Order = 4,
+      Title = "HIVE, SLOT & TICKETS",
+      Icon = Icons.Ids.hexagon,
+      IconTint = T.Accent,
+      Height = 100,
+    })
+    progUI.hive = C.CreateText(c4, { Order = 2, Text = "Hive: ? Bees | Avg Lv ? | Gifted ?", Size = 12, FontRole = "Mono", Color = T.TextPrimary, Height = 17 })
+
     local slotRow = Instance.new("Frame")
     slotRow.Name = "SlotRow"
     slotRow.BackgroundTransparency = 1
     slotRow.BorderSizePixel = 0
     slotRow.LayoutOrder = 3
-    slotRow.Size = UDim2.new(1, 0, 0, 16)
+    slotRow.Size = UDim2.new(1, 0, 0, 18)
     slotRow.AutomaticSize = Enum.AutomaticSize.Y
     slotRow.Parent = c4
 
-    local coinIco = Instance.new("ImageLabel")
-    coinIco.Name = "CoinIcon"
-    coinIco.BackgroundTransparency = 1
-    coinIco.Image = ICON_COINS
-    coinIco.ImageColor3 = C_ACCENT
-    coinIco.Position = UDim2.fromOffset(0, 2)
-    coinIco.Size = UDim2.fromOffset(12, 12)
-    coinIco.Parent = slotRow
+    Icons.Create(slotRow, Icons.Ids.coins, 13, T.Accent, {
+      Name = "CoinIcon",
+      Position = UDim2.fromOffset(0, 2),
+    })
 
     local slotLbl = Instance.new("TextLabel")
     slotLbl.Name = "SlotLabel"
     slotLbl.BackgroundTransparency = 1
-    slotLbl.Font = Enum.Font.RobotoMono
+    T.ApplyFont(slotLbl, "Mono")
     slotLbl.Text = "Next hive slot: ?"
-    slotLbl.TextColor3 = C_ACCENT_SFT
-    slotLbl.TextSize = 11
+    slotLbl.TextColor3 = T.AccentSoft
+    slotLbl.TextSize = 12
     slotLbl.TextXAlignment = Enum.TextXAlignment.Left
     slotLbl.TextYAlignment = Enum.TextYAlignment.Top
     slotLbl.TextWrapped = true
-    slotLbl.Position = UDim2.fromOffset(17, 0)
-    slotLbl.Size = UDim2.new(1, -17, 0, 15)
+    slotLbl.Position = UDim2.fromOffset(18, 0)
+    slotLbl.Size = UDim2.new(1, -18, 0, 17)
     slotLbl.AutomaticSize = Enum.AutomaticSize.Y
     slotLbl.Parent = slotRow
     progUI.hiveslot = slotLbl
 
-    local _, slotFill = makeBar(c4, 4, C_ACCENT, 6)
+    local _, slotFill = C.CreateProgressBar(c4, { Order = 4, Color = T.Accent, Height = 7 })
     progUI.slot_fill = slotFill
-    progUI.ticket_goal = makeText(c4, 5, "Tickets: —", 11, Enum.Font.RobotoMono, C_CYAN, false, 14)
+    progUI.ticket_goal = C.CreateText(c4, { Order = 5, Text = "Tickets: -", Size = 11, FontRole = "MonoReg", Color = T.Cyan, Height = 16 })
 
     -- 5. Active Loadout Card (Dynamic Real BSS Field Icon)
-    local c5, _, fieldIco = makeCard("CardLoadout", 5, ICON_LAYERS, "ACTIVE LOADOUT", 54, C_CYAN)
+    local c5, _, fieldIco = C.CreateCard(statusSec.Box, {
+      Name = "CardLoadout",
+      Order = 5,
+      Title = "ACTIVE LOADOUT",
+      Icon = Icons.Ids.layers,
+      IconTint = T.Cyan,
+      Height = 64,
+    })
     fieldIco.Size = UDim2.fromOffset(16, 16)
-    fieldIco.Position = UDim2.fromOffset(2, 2)
-    local fiCorner = Instance.new("UICorner")
-    fiCorner.CornerRadius = UDim.new(0, 4)
-    fiCorner.Parent = fieldIco
+    T.ApplyCorner(fieldIco, 4)
     progUI.field_icon = fieldIco
-    progUI.subsystems = makeText(c5, 2, "Active: Autofarm Off", 12, Enum.Font.GothamMedium, C_TEXT_PRI, true, 16)
+    progUI.subsystems = C.CreateText(c5, { Order = 2, Text = "Active: Autofarm Off", Size = 12, FontRole = "Medium", Color = T.TextPrimary, RichText = true, Height = 18 })
 
     -- 6. Farm Efficiency Card (3-Segment Bar + Rolling HPH)
-    local c6, h6 = makeCard("CardEfficiency", 6, ICON_GAUGE, "FARM EFFICIENCY", 68, C_SUCCESS, 84)
-    progUI.eff_badge = makeBadge(h6, Color3.fromRGB(20, 52, 42), C_SUCCESS, "0/s", 84, Enum.Font.RobotoMono)
-    local effTrack = Instance.new("Frame")
-    effTrack.Name = "EffTrack"
-    effTrack.BackgroundColor3 = C_INPUT
-    effTrack.BorderSizePixel = 0
-    effTrack.ClipsDescendants = true
-    effTrack.LayoutOrder = 2
-    effTrack.Size = UDim2.new(1, 0, 0, 7)
-    effTrack.Parent = c6
-    local etCorner = Instance.new("UICorner")
-    etCorner.CornerRadius = UDim.new(0, 4)
-    etCorner.Parent = effTrack
-
-    local effField = Instance.new("Frame")
-    effField.Name = "EffField"
-    effField.BackgroundColor3 = C_SUCCESS
-    effField.BorderSizePixel = 0
-    effField.Position = UDim2.new(0, 0, 0, 0)
-    effField.Size = UDim2.new(0, 0, 1, 0)
-    effField.Parent = effTrack
-
-    local effTravel = Instance.new("Frame")
-    effTravel.Name = "EffTravel"
-    effTravel.BackgroundColor3 = C_ACCENT
-    effTravel.BorderSizePixel = 0
-    effTravel.Position = UDim2.new(0, 0, 0, 0)
-    effTravel.Size = UDim2.new(0, 0, 1, 0)
-    effTravel.Parent = effTrack
-
-    local effConv = Instance.new("Frame")
-    effConv.Name = "EffConvert"
-    effConv.BackgroundColor3 = C_CYAN
-    effConv.BorderSizePixel = 0
-    effConv.Position = UDim2.new(0, 0, 0, 0)
-    effConv.Size = UDim2.new(0, 0, 1, 0)
-    effConv.Parent = effTrack
-
-    progUI.eff_field = effField
-    progUI.eff_travel = effTravel
-    progUI.eff_convert = effConv
-    progUI.telemetry = makeText(c6, 3, "Farm: 0/s | Field 0% | Trav 0% | Conv 0% | Stuck 0", 10, Enum.Font.RobotoMono, C_TEXT_SEC, false, 15)
+    local c6, _, _, effBadge = C.CreateCard(statusSec.Box, {
+      Name = "CardEfficiency",
+      Order = 6,
+      Title = "FARM EFFICIENCY",
+      Icon = Icons.Ids.gauge,
+      IconTint = T.Success,
+      Height = 82,
+      BadgeText = "0/s",
+      BadgeVariant = "success",
+      BadgeWidth = 84,
+      BadgeFontRole = "Mono",
+    })
+    progUI.eff_badge = effBadge
+    local _, pSegs = C.CreateSegmentedBar(c6, {
+      { key = "field",   name = "EffField",   color = T.Success },
+      { key = "travel",  name = "EffTravel",  color = T.Accent },
+      { key = "convert", name = "EffConvert", color = T.Cyan },
+    }, { Order = 2, Height = 8, ShowLegend = false })
+    progUI.eff_field = pSegs.field
+    progUI.eff_travel = pSegs.travel
+    progUI.eff_convert = pSegs.convert
+    progUI.telemetry = C.CreateText(c6, { Order = 3, Text = "Farm: 0/s | Field 0% | Trav 0% | Conv 0% | Stuck 0", Size = 11, FontRole = "MonoReg", Color = T.TextSecondary, Height = 16 })
   end
   progUI.statusfolder = statusSec
   Atlas.UI.Controls.ToggleFolder(statusSec, true)

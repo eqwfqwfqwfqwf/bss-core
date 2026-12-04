@@ -305,7 +305,7 @@ return function(Atlas)
       do
         local MAX_TOASTS = 4
         local TOAST_DURATION = 4.2
-        local TOAST_WIDTH = 312
+        local TOAST_WIDTH = 332
         local toastStack = nil
         local activeToasts = {}
         local toastSeq = 0
@@ -443,15 +443,15 @@ return function(Atlas)
             bodyLines = math.max(bodyLines, math.ceil(#bodyStr / 42))
           end
           local okSz, measured = pcall(function()
-            return Atlas.Services.TextService:GetTextSize(bodyStr, 12, Enum.Font.Gotham, Vector2.new(TOAST_WIDTH - 34, 140))
+            return Atlas.Services.TextService:GetTextSize(bodyStr, 13, (T.Fonts and T.Fonts.Body) or Enum.Font.BuilderSans, Vector2.new(TOAST_WIDTH - 36, 140))
           end)
           local bodyH = (okSz and measured and measured.Y > 0)
-            and math.clamp(measured.Y + 4, 18, 120)
-            or math.clamp(bodyLines * 16 + 4, 18, 120)
+            and math.clamp(measured.Y + 6, 20, 124)
+            or math.clamp(bodyLines * 18 + 4, 20, 124)
           if bodyStr == "" then
             bodyH = 0
           end
-          local cardH = (bodyH > 0) and (36 + bodyH + 10) or 42
+          local cardH = (bodyH > 0) and (40 + bodyH + 10) or 46
 
           toastSeq = toastSeq + 1
           local wrapper = Instance.new("Frame")
@@ -486,11 +486,13 @@ return function(Atlas)
           stroke.Color = T.Border
           stroke.Thickness = 1
           stroke.Transparency = 0.2
+          pcall(function() stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border end)
+          pcall(function() stroke.BorderStrokePosition = Enum.BorderStrokePosition.Inner end)
           stroke.Parent = card
 
           local grad = Instance.new("UIGradient")
           grad.Color = ColorSequence.new({
-            ColorSequenceKeypoint.new(0, Color3.fromRGB(24, 28, 42)),
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(22, 28, 42)),
             ColorSequenceKeypoint.new(1, T.BgCard),
           })
           grad.Rotation = 90
@@ -500,8 +502,8 @@ return function(Atlas)
           strip.Name = "AccentStrip"
           strip.BackgroundColor3 = accentCol
           strip.BorderSizePixel = 0
-          strip.Position = UDim2.fromOffset(7, 8)
-          strip.Size = UDim2.new(0, 3, 1, -18)
+          strip.Position = UDim2.fromOffset(8, 9)
+          strip.Size = UDim2.new(0, 3, 1, -20)
           strip.ZIndex = 203
           strip.Parent = card
           local stripCorner = Instance.new("UICorner")
@@ -511,14 +513,19 @@ return function(Atlas)
           local titleLbl = Instance.new("TextLabel")
           titleLbl.Name = "Title"
           titleLbl.BackgroundTransparency = 1
-          titleLbl.Font = Enum.Font.GothamBold
+          if type(T.ApplyFont) == "function" then
+            T.ApplyFont(titleLbl, "Heading")
+          else
+            pcall(function() titleLbl.Font = Enum.Font.BuilderSansBold end)
+            pcall(function() titleLbl.FontFace = Font.new("rbxasset://fonts/families/BuilderSans.json", Enum.FontWeight.SemiBold) end)
+          end
           titleLbl.TextColor3 = T.TextPrimary
-          titleLbl.TextSize = 13
+          titleLbl.TextSize = 14
           titleLbl.TextXAlignment = Enum.TextXAlignment.Left
           titleLbl.TextTruncate = Enum.TextTruncate.AtEnd
           titleLbl.Text = titleStr
-          titleLbl.Position = UDim2.fromOffset(18, 9)
-          titleLbl.Size = UDim2.new(1, -46, 0, 18)
+          titleLbl.Position = UDim2.fromOffset(19, 10)
+          titleLbl.Size = UDim2.new(1, -50, 0, 20)
           titleLbl.ZIndex = 203
           titleLbl.Parent = card
 
@@ -527,28 +534,45 @@ return function(Atlas)
           closeBtn.AutoButtonColor = false
           closeBtn.BackgroundTransparency = 1
           closeBtn.BorderSizePixel = 0
-          closeBtn.Font = Enum.Font.GothamBold
-          closeBtn.Text = "×"
-          closeBtn.TextColor3 = T.TextSecondary
-          closeBtn.TextSize = 15
-          closeBtn.Position = UDim2.new(1, -26, 0, 6)
-          closeBtn.Size = UDim2.fromOffset(20, 20)
+          if type(T.ApplyFont) == "function" then
+            T.ApplyFont(closeBtn, "Body")
+          else
+            pcall(function() closeBtn.Font = Enum.Font.BuilderSans end)
+          end
+          closeBtn.Text = ""
+          closeBtn.Position = UDim2.new(1, -28, 0, 8)
+          closeBtn.Size = UDim2.fromOffset(22, 22)
           closeBtn.ZIndex = 204
+          local closeIco = Instance.new("ImageLabel")
+          closeIco.Name = "Icon"
+          closeIco.BackgroundTransparency = 1
+          closeIco.Image = "rbxassetid://10747384394"
+          closeIco.ImageColor3 = T.TextSecondary
+          closeIco.AnchorPoint = Vector2.new(0.5, 0.5)
+          closeIco.Position = UDim2.fromScale(0.5, 0.5)
+          closeIco.Size = UDim2.fromOffset(13, 13)
+          closeIco.ZIndex = 205
+          closeIco.Parent = closeBtn
           closeBtn.Parent = card
 
           if bodyH > 0 then
             local bodyLbl = Instance.new("TextLabel")
             bodyLbl.Name = "Body"
             bodyLbl.BackgroundTransparency = 1
-            bodyLbl.Font = Enum.Font.Gotham
+            if type(T.ApplyFont) == "function" then
+              T.ApplyFont(bodyLbl, "Body")
+            else
+              pcall(function() bodyLbl.Font = Enum.Font.BuilderSans end)
+              pcall(function() bodyLbl.FontFace = Font.new("rbxasset://fonts/families/BuilderSans.json", Enum.FontWeight.Regular) end)
+            end
             bodyLbl.TextColor3 = T.TextSecondary
-            bodyLbl.TextSize = 12
+            bodyLbl.TextSize = 13
             bodyLbl.TextWrapped = true
             bodyLbl.TextXAlignment = Enum.TextXAlignment.Left
             bodyLbl.TextYAlignment = Enum.TextYAlignment.Top
             bodyLbl.Text = bodyStr
-            bodyLbl.Position = UDim2.fromOffset(18, 30)
-            bodyLbl.Size = UDim2.new(1, -30, 0, bodyH)
+            bodyLbl.Position = UDim2.fromOffset(19, 34)
+            bodyLbl.Size = UDim2.new(1, -32, 0, bodyH)
             bodyLbl.ZIndex = 203
             bodyLbl.Parent = card
           end
@@ -556,10 +580,10 @@ return function(Atlas)
           local progress = Instance.new("Frame")
           progress.Name = "TimerBar"
           progress.BackgroundColor3 = accentCol
-          progress.BackgroundTransparency = 0.25
+          progress.BackgroundTransparency = 0.2
           progress.BorderSizePixel = 0
-          progress.Position = UDim2.new(0, 0, 1, -2)
-          progress.Size = UDim2.new(1, 0, 0, 2)
+          progress.Position = UDim2.new(0, 10, 1, -3)
+          progress.Size = UDim2.new(1, -20, 0, 2)
           progress.ZIndex = 203
           progress.Parent = card
 

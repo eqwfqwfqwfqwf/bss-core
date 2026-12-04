@@ -8,6 +8,7 @@
 return function(Atlas)
   local _R = Atlas._R
   local T = Atlas.UI.Theme
+  local Icons = Atlas.UI.Icons
   local Build = Atlas.UI._build
   local findChild = T.FindChild
   local modalBuilders = _R[95]
@@ -219,7 +220,7 @@ return function(Atlas)
           lvlPill.BackgroundColor3 = T.BgBase
           lvlPill.BackgroundTransparency = 0.25
           lvlPill.BorderSizePixel = 0
-          lvlPill.Font = T.Fonts.Mono
+          T.ApplyFont(lvlPill, "Mono")
           lvlPill.TextColor3 = mutColor or T.TextPrimary
           lvlPill.TextSize = 11
           lvlPill.Text = tostring(cell.Lvl or "")
@@ -229,33 +230,28 @@ return function(Atlas)
           lvlPill.Parent = btn
 
           if isGifted then
-            local star = Instance.new("TextLabel")
-            star.Name = "GiftedStar"
-            star.BackgroundTransparency = 1
-            star.Font = T.Fonts.Heading
-            star.TextColor3 = Color3.fromRGB(255, 224, 64)
-            star.TextStrokeTransparency = 0.2
-            star.TextSize = 13
-            star.Text = "★"
-            star.Position = UDim2.fromOffset(3, 1)
-            star.Size = UDim2.fromOffset(14, 14)
-            star.Parent = btn
+            Icons.Create(btn, "star", 13, Color3.fromRGB(255, 224, 64), {
+              Name = "GiftedStar",
+              Position = UDim2.fromOffset(3, 3),
+              ZIndex = 3,
+            })
           end
 
-          local chk = Instance.new("TextLabel")
+          local chk = Instance.new("Frame")
           chk.Name = "SelectedBadge"
           chk.AnchorPoint = Vector2.new(1, 1)
           chk.BackgroundColor3 = T.Success
           chk.BorderSizePixel = 0
-          chk.Font = T.Fonts.Heading
-          chk.Text = "✓"
-          chk.TextColor3 = T.TextOnAccent
-          chk.TextSize = 11
           chk.Position = UDim2.new(1, -3, 1, -3)
-          chk.Size = UDim2.fromOffset(17, 17)
+          chk.Size = UDim2.fromOffset(18, 18)
           chk.Visible = selected
           chk.ZIndex = 3
           T.ApplyCorner(chk, 5)
+          Icons.Create(chk, "check", 12, T.TextOnAccent, {
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5),
+            ZIndex = 4,
+          })
           chk.Parent = btn
 
           btn.MouseButton1Click:Connect(function()
@@ -784,7 +780,7 @@ return function(Atlas)
     end
     Atlas.UI.AddDropdown("Load Preset", host, { "Blue", "Red", "White" }, nil, applyPreset, nil, nil, { Width = 150, Clear = true })
 
-    local note = Atlas.UI.AddLabel("Priority 1 is most important • Digital Bee is always prioritized", host, false, {
+    local note = Atlas.UI.AddLabel("Priority 1 is most important | Digital Bee is always prioritized", host, false, {
       Muted = true,
       Size = 11,
       Align = Enum.TextXAlignment.Center,
@@ -825,7 +821,7 @@ return function(Atlas)
 
         local nameLbl = Instance.new("TextLabel")
         nameLbl.BackgroundTransparency = 1
-        nameLbl.Font = T.Fonts.Heading
+        T.ApplyFont(nameLbl, "Heading")
         nameLbl.Text = bName .. " Bee"
         nameLbl.TextColor3 = T.TextPrimary
         nameLbl.TextSize = 13
@@ -1402,7 +1398,7 @@ return function(Atlas)
         tl.BackgroundTransparency = 0.04
         tl.BorderSizePixel = 0
         tl.TextColor3 = T.TextPrimary
-        tl.Font = T.Fonts.Medium
+        T.ApplyFont(tl, "Medium")
         tl.TextSize = 12
         tl.RichText = true
         tl.TextWrapped = true
@@ -1460,20 +1456,21 @@ return function(Atlas)
         icon.Size = UDim2.new(0.82, 0, 0.82, 0)
         icon.Parent = tile
 
-        local chk = Instance.new("TextLabel")
+        local chk = Instance.new("Frame")
         chk.Name = "Check"
         chk.AnchorPoint = Vector2.new(1, 1)
         chk.BackgroundColor3 = T.Success
         chk.BorderSizePixel = 0
-        chk.Font = T.Fonts.Heading
-        chk.Text = "✓"
-        chk.TextColor3 = T.TextOnAccent
-        chk.TextSize = 10
         chk.Position = UDim2.new(1, -3, 1, -3)
-        chk.Size = UDim2.fromOffset(16, 16)
+        chk.Size = UDim2.fromOffset(18, 18)
         chk.Visible = (isEnabled == true)
         chk.ZIndex = 3
-        T.ApplyCorner(chk, 4)
+        T.ApplyCorner(chk, 5)
+        Icons.Create(chk, "check", 12, T.TextOnAccent, {
+          AnchorPoint = Vector2.new(0.5, 0.5),
+          Position = UDim2.fromScale(0.5, 0.5),
+          ZIndex = 4,
+        })
         chk.Parent = tile
 
         local cachedW = nil

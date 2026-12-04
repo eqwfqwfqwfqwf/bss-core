@@ -97,7 +97,7 @@ local function detectBaseDir()
 end
 
 local DEFAULT_REMOTE_BASE = "https://raw.githubusercontent.com/eqwfqwfqwfqwf/bss-core/main/atlas_bss"
-local BUILD_TAG = "20261204-studio-fast1"
+local BUILD_TAG = "20261204-studio-v2"
 local BASE_DIR = detectBaseDir()
 local REMOTE_BASE = nil
 if isSafeHttpUrl(CUSTOM_BASE) then
@@ -247,24 +247,26 @@ local function createBootSplash()
 
     local title = Instance.new("TextLabel")
     title.BackgroundTransparency = 1
-    title.Font = Enum.Font.GothamBold
+    pcall(function() title.Font = Enum.Font.BuilderSansBold end)
+    pcall(function() title.FontFace = Font.new("rbxasset://fonts/families/BuilderSans.json", Enum.FontWeight.Bold) end)
     title.Text = "Atlas Honey Studio"
-    title.TextColor3 = Color3.fromRGB(243, 245, 249)
-    title.TextSize = 12
+    title.TextColor3 = Color3.fromRGB(244, 246, 250)
+    title.TextSize = 14
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.Position = UDim2.fromOffset(14, 7)
-    title.Size = UDim2.fromOffset(170, 18)
+    title.Size = UDim2.fromOffset(174, 20)
     title.Parent = pill
 
     local cnt = Instance.new("TextLabel")
     cnt.BackgroundTransparency = 1
-    cnt.Font = Enum.Font.RobotoMono
+    pcall(function() cnt.Font = Enum.Font.RobotoMono end)
+    pcall(function() cnt.FontFace = Font.new("rbxasset://fonts/families/RobotoMono.json", Enum.FontWeight.Medium) end)
     cnt.Text = "Loading 0/" .. tostring(bootTotalCount)
     cnt.TextColor3 = Color3.fromRGB(245, 166, 35)
     cnt.TextSize = 11
     cnt.TextXAlignment = Enum.TextXAlignment.Right
-    cnt.Position = UDim2.new(1, -104, 0, 7)
-    cnt.Size = UDim2.fromOffset(90, 18)
+    cnt.Position = UDim2.new(1, -106, 0, 7)
+    cnt.Size = UDim2.fromOffset(92, 20)
     cnt.Parent = pill
 
     local track = Instance.new("Frame")

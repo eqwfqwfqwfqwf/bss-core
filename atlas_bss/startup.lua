@@ -20,7 +20,7 @@ local function formatClockHMS(totalSec)
   return string.format("%02i:%02i:%02i", math.floor(sec / 3600), math.floor(sec / 60 % 60), math.floor(sec % 60))
 end
 
-local function setKpiLabelText(lbl, prefix, rawText)
+local function setKpiLabelText(lbl, prefix, rawText, rawPrefix)
   if not lbl then
     return
   end
@@ -34,7 +34,7 @@ local function setKpiLabelText(lbl, prefix, rawText)
     end
   end
   pcall(function()
-    lbl.Text = useRaw and rawText or (prefix .. rawText)
+    lbl.Text = useRaw and ((rawPrefix or "") .. rawText) or (prefix .. rawText)
   end)
 end
 
@@ -108,7 +108,7 @@ return function(Atlas)
           local hphStr = fmtNum(hph)
 
           setKpiLabelText(homeUi.uptime, "Uptime: ", uptimeStr)
-          setKpiLabelText(homeUi.server_uptime, "Server Uptime: ", srvUptimeStr)
+          setKpiLabelText(homeUi.server_uptime, "Server Uptime: ", srvUptimeStr, "Srv ")
           setKpiLabelText(homeUi.session_honey, "Session Honey: ", sessHoneyStr)
           setKpiLabelText(homeUi.honey_per_hour, "Honey Per Hour: ", hphStr)
 
@@ -756,6 +756,13 @@ return function(Atlas)
         end
         Controls.SetTextBox(ui.background, varsCfg.background)
         Controls.SetTextBox(ui.scale, varsCfg.scale)
+        if ui.theme then
+          local themeName = (type(varsCfg.theme) == "string" and varsCfg.theme ~= "") and varsCfg.theme or "Obsidian Honey"
+          Controls.SetDropdown(ui.theme, themeName, true)
+          if Atlas.UI and Atlas.UI.Theme and type(Atlas.UI.Theme.ApplyPreset) == "function" then
+            pcall(Atlas.UI.Theme.ApplyPreset, themeName)
+          end
+        end
         if type(ui.color) == "function" then
           local cVal = false
           if type(varsCfg.color) == "table"
@@ -767,8 +774,10 @@ return function(Atlas)
               math.clamp(varsCfg.color[2], 0, 1),
               math.clamp(varsCfg.color[3], 0, 1)
             )
+            ui.color(cVal)
+          elseif not (type(varsCfg.theme) == "string" and varsCfg.theme ~= "" and varsCfg.theme ~= "Obsidian Honey") then
+            ui.color(false)
           end
-          ui.color(cVal)
         end
         if ui.menukey and ui.menukey.SetKey then
           ui.menukey.SetKey(varsCfg.menukey or "RightControl")
