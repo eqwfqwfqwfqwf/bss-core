@@ -119,7 +119,7 @@ return function(Atlas)
   end
 
   -- Safely extracts a Vector3/position from a Vector3, plain coordinate table, or live Roblox Instance.
-  local function resolvePosSafe(obj, requireParentOnTableInstance)
+  local function resolvePosSafe(obj, requireAlive)
     if obj == nil then
       return nil
     end
@@ -131,11 +131,11 @@ return function(Atlas)
       return obj
     end
     if t == "table" then
+      if requireAlive and rawget(obj, "_destroyed") == true then
+        return nil
+      end
       local pos = obj.Position
       if pos ~= nil then
-        if requireParentOnTableInstance and rawget(obj, "_props") ~= nil and obj.Parent == nil then
-          return nil
-        end
         return pos
       end
       if obj.X ~= nil and obj.Z ~= nil then
@@ -152,6 +152,22 @@ return function(Atlas)
       end)
       if ok then
         return pos
+      end
+    end
+    return nil
+  end
+
+  local function getHumanoidStateSafe(hum)
+    if not hum then
+      return nil
+    end
+    local okFn, fn = pcall(function()
+      return hum.GetState
+    end)
+    if okFn and type(fn) == "function" then
+      local okSt, st = pcall(fn, hum)
+      if okSt then
+        return st
       end
     end
     return nil
@@ -496,11 +512,13 @@ return function(Atlas)
       end
       local hum = Atlas.Player.Humanoid
       local char = Atlas.Player.Character
-      local st = hum:GetState()
       local airborne = hum.Jump
-        or st == Enum.HumanoidStateType.Freefall
-        or st == Enum.HumanoidStateType.Landed
-        or (char and char:FindFirstChild("Glider") ~= nil)
+      if not airborne then
+        local st = getHumanoidStateSafe(hum)
+        airborne = (st == Enum.HumanoidStateType.Freefall)
+          or (st == Enum.HumanoidStateType.Landed)
+          or (char and char:FindFirstChild("Glider") ~= nil)
+      end
       if not airborne then
         return
       end
@@ -1826,11 +1844,13 @@ return function(Atlas)
             end
             local hum = Atlas.Player.Humanoid
             local char = Atlas.Player.Character
-            local st = hum:GetState()
             local airborne = hum.Jump
-              or st == Enum.HumanoidStateType.Freefall
-              or st == Enum.HumanoidStateType.Landed
-              or (char and char:FindFirstChild("Glider") ~= nil)
+            if not airborne then
+              local st = getHumanoidStateSafe(hum)
+              airborne = (st == Enum.HumanoidStateType.Freefall)
+                or (st == Enum.HumanoidStateType.Landed)
+                or (char and char:FindFirstChild("Glider") ~= nil)
+            end
             if not airborne or (os.clock() - waitStart) >= 4 then
               Atlas.Movement.JumpHelper()
               break
@@ -2091,7 +2111,12 @@ return function(Atlas)
         return true
       end
 
-      local targetPos = p9 and resolvePosSafe(p3, true) or p3
+      local targetPos
+      if p9 then
+        targetPos = resolvePosSafe(p3, true)
+      else
+        targetPos = p3
+      end
       if not targetPos then
         return true
       end
@@ -2547,7 +2572,7 @@ return function(Atlas)
         return
       end
       local curPos = Atlas.Player.HRP.Position
-      if Atlas.Player.Humanoid:GetState() == Enum.HumanoidStateType.Landed and math.abs(curPos.Y - target.Y) < 2 then
+      if getHumanoidStateSafe(Atlas.Player.Humanoid) == Enum.HumanoidStateType.Landed and math.abs(curPos.Y - target.Y) < 2 then
         return true
       end
       Atlas.Movement.JumpHelper()

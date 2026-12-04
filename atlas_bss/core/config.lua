@@ -758,8 +758,11 @@ return function(Atlas)
         elseif dstType == "number" then
           if isFiniteNumber(srcVal) then
             dst[k] = srcVal
-          elseif srcType == "string" and isFiniteNumber(tonumber(srcVal)) then
-            dst[k] = srcVal
+          elseif srcType == "string" then
+            local parsed = tonumber(srcVal)
+            if isFiniteNumber(parsed) then
+              dst[k] = parsed
+            end
           end
         elseif dstType == "string" then
           if srcType == "string" then
