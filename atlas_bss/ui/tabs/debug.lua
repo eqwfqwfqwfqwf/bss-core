@@ -1,33 +1,33 @@
 -- ============================================================================
 -- Atlas BSS :: ui/tabs/debug.lua
--- UI Tab 10: Debug, Auto Rejoin & Detected Features
--- Source: Atlas BSS (exact decompiled logic from Stage 3 IR, zero invented code)
+-- UI Tab 11: Debug, Anti-Lag, Auto Rejoin, Detected Features & Boost Assist
 -- ============================================================================
 
 return function(Atlas)
-  local _R, _uv, _RT = Atlas._R, Atlas._uv, Atlas.Runtime
-  local _toU32, _openUpv, _closeUpv, _prepGenIter = _RT._toU32, _RT._openUpv, _RT._closeUpv, _RT._prepGenIter
+  local _RT = Atlas.Runtime
   local hookfunction = _RT.hookFunction
-  local newcclosure = _RT.newCClosure
-  local function isfunctionhooked(fn) return _RT.isFunctionHooked(Atlas, fn) end
+  local function isfunctionhooked(fn)
+    return _RT.isFunctionHooked(Atlas, fn)
+  end
 
-  local tab, tabBtn, v14, section, v18, onFarmMultipleFields, autofarmCfg, antilagCfg, detectedCfg, v31, onRaresList, assistCfg
-  local debugUI
-  debugUI = {}
+  local debugUI = {}
   Atlas.UI.Elements.debug = debugUI
-  tab, tabBtn, v14 = Atlas.UI.AddTab("Debug", _toU32(0 --[[vm_key_m]] + 3288245511), "rbxassetid://10709782845", true)
-  autofarmCfg = Atlas.Config.autofarm
-  _R[19] = Atlas.Config.misc
-  assistCfg = Atlas.Config.assist
-  antilagCfg = Atlas.Config.antilag
-  detectedCfg = Atlas.Config.detected
 
-  -- Section: Debug
-  _R[7] = Atlas.UI.AddSection("Debug", tab)
-  _R[8] = Atlas.UI.Elements.farming
+  local leftCol, _, rightCol = Atlas.UI.AddTab("Debug", 11, "rbxassetid://10709782845", true)
+  local isDesktop = (rightCol ~= nil) or (Atlas._R and Atlas._R[82])
+
+  local autofarmCfg = Atlas.Config.autofarm
+  local miscCfg = Atlas.Config.misc
+  local assistCfg = Atlas.Config.assist
+  local antilagCfg = Atlas.Config.antilag
+  local detectedCfg = Atlas.Config.detected
+
+  -- === Left Column: Debug ===
+  local debugSec = Atlas.UI.AddSection("Debug", leftCol)
+
   do
     local anonApplied = false
-    v18 = function(p1)
+    debugUI.anonymous = Atlas.UI.AddToggle("Anonymous Mode", debugSec, function(enabled)
       local myHive = Atlas.Player and Atlas.Player.Hive
       local disp = myHive and myHive:FindFirstChild("Display")
       local gui = disp and disp:FindFirstChild("Gui")
@@ -37,7 +37,8 @@ return function(Atlas)
       local isCurrentlyAnon = anonApplied or (string.sub(curText, 1, 5) == "Atlas")
       local honeycombs = workspace:FindFirstChild("Honeycombs")
       local platforms = workspace:FindFirstChild("HivePlatforms")
-      if p1 then
+
+      if enabled then
         if isCurrentlyAnon then
           return
         end
@@ -69,6 +70,7 @@ return function(Atlas)
         end
         return
       end
+
       if not isCurrentlyAnon then
         return
       end
@@ -97,80 +99,81 @@ return function(Atlas)
           end
         end
       end
-    end
+    end, miscCfg, "anonymous", { Tooltip = "This hides names at hives and\nalerts (client side)" })
   end
-  debugUI.anonymous = Atlas.UI.AddToggle("Anonymous Mode", _R[7], v18, _R[19], "anonymous", { Tooltip = "This hides names at hives and\nalerts (client side)" })
-  onFarmMultipleFields = (function(_c1_1)
-    return function(p1)
-      if Atlas.TaskManager and Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name == "setfield" then
-        if Atlas.TaskManager.context then
-          Atlas.TaskManager.context.cancelled = true
-        end
+
+  debugUI.multiplefields = Atlas.UI.AddToggle("Farm Multiple Fields", debugSec, function(enabled)
+    if Atlas.TaskManager and Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name == "setfield" then
+      if Atlas.TaskManager.context then
+        Atlas.TaskManager.context.cancelled = true
       end
-      if not (_c1_1 and _c1_1.field1 and _c1_1.field2 and _c1_1.field3 and _c1_1.fieldinterval) then
+    end
+    local farmingUI = Atlas.UI.Elements and Atlas.UI.Elements.farming
+    if not (farmingUI and farmingUI.field1 and farmingUI.field2 and farmingUI.field3 and farmingUI.fieldinterval) then
+      return
+    end
+    local isVisible = farmingUI.field2.Instance and farmingUI.field2.Instance.Visible
+    local field1Name = tostring((Atlas.Config and Atlas.Config.autofarm and Atlas.Config.autofarm.field1) or "")
+    if enabled then
+      if isVisible then
         return
       end
-      local isVisible = _c1_1.field2.Instance.Visible
-      local field1Name = tostring((Atlas.Config and Atlas.Config.autofarm and Atlas.Config.autofarm.field1) or "")
-      if p1 then
-        if isVisible then
-          return
-        end
-        _c1_1.field1.Button.Text = "   Field 1: " .. field1Name
-        _c1_1.field1.Text = "Field 1"
-        _c1_1.field2.Instance.Visible = true
-        _c1_1.field3.Instance.Visible = true
-        _c1_1.fieldinterval.Instance.Visible = true
-        Atlas.UI.Controls.RefreshFolder(_c1_1.farmingfolder)
-      elseif isVisible then
-        _c1_1.field1.Button.Text = "   Field: " .. field1Name
-        _c1_1.field1.Text = "Field"
-        _c1_1.field2.Instance.Visible = false
-        _c1_1.field3.Instance.Visible = false
-        _c1_1.fieldinterval.Instance.Visible = false
-        Atlas.UI.Controls.RefreshFolder(_c1_1.farmingfolder)
+      if farmingUI.field1.Button then
+        pcall(function() farmingUI.field1.Button.Text = "   Field 1: " .. field1Name end)
       end
-    end
-  end)(_R[8])
-  debugUI.multiplefields = Atlas.UI.AddToggle("Farm Multiple Fields", _R[7], onFarmMultipleFields, autofarmCfg, "multiplefields")
-  v18 = function(p1)
-    local btn = Atlas.UI.ScreenGui and Atlas.UI.ScreenGui:FindFirstChild("ImageButton")
-    if btn then
-      btn.Visible = (p1 == true)
-    end
-  end
-  debugUI.mobiletoggle = Atlas.UI.AddToggle("Mobile Toggle Button", _R[7], v18, _R[19], "mobiletoggle")
-  v18 = function(p1)
-    if Atlas.UI.Console and Atlas.UI.Console.main then
-      Atlas.UI.Console.main.Visible = (p1 == true)
-    end
-  end
-  debugUI.console = Atlas.UI.AddToggle("Show Atlas Console", _R[7], v18, _R[19], "console")
-  _R[9] = nil
-  v18 = (function(_u1_1, _c1_2)
-    return function(p1)
-      if p1 then
-        local ts = _u1_1[1][_u1_1[2]]
-        if not (ts and (os.clock() - ts) <= 5) then
-          _u1_1[1][_u1_1[2]] = os.clock()
-          Atlas.UI.Controls.ToggleSwitch(_c1_2.autorejoin, false, true)
-          Atlas.UI.Notify("Auto Rejoin", "If you join a vip from a link you will rejoin a\npublic server.\nAre you sure you want to enable it?")
-          return
-        end
-        _u1_1[1][_u1_1[2]] = nil
+      farmingUI.field1.Text = "Field 1"
+      if farmingUI.field2.Instance then farmingUI.field2.Instance.Visible = true end
+      if farmingUI.field3.Instance then farmingUI.field3.Instance.Visible = true end
+      if farmingUI.fieldinterval.Instance then farmingUI.fieldinterval.Instance.Visible = true end
+      Atlas.UI.Controls.RefreshFolder(farmingUI.farmingfolder)
+    elseif isVisible then
+      if farmingUI.field1.Button then
+        pcall(function() farmingUI.field1.Button.Text = "   Field: " .. field1Name end)
       end
+      farmingUI.field1.Text = "Field"
+      if farmingUI.field2.Instance then farmingUI.field2.Instance.Visible = false end
+      if farmingUI.field3.Instance then farmingUI.field3.Instance.Visible = false end
+      if farmingUI.fieldinterval.Instance then farmingUI.fieldinterval.Instance.Visible = false end
+      Atlas.UI.Controls.RefreshFolder(farmingUI.farmingfolder)
     end
-  end)(_openUpv(_uv, _R, 9), debugUI)
-  debugUI.autorejoin = Atlas.UI.AddToggle("Auto Rejoin", _R[7], v18, _R[19], "autorejoin")
-  Atlas.UI.Controls.ToggleFolder(_R[7], true)
-  _closeUpv(_uv, _R, 9)
+  end, autofarmCfg, "multiplefields")
 
-  -- Section: Anti Lag
-  section = Atlas.UI.AddSection("Anti Lag", tab, v14)
-  debugUI.tokens = Atlas.UI.AddToggle("Hide Tokens", section, nil, antilagCfg, "tokens")
-  debugUI.honeytokens = Atlas.UI.AddToggle("Only Hide Honey Tokens", section, nil, antilagCfg, "honeytokens", { Icon = "rbxassetid://10709812485" })
-  debugUI.particles = Atlas.UI.AddToggle("Hide Particles", section, nil, antilagCfg, "particles")
-  debugUI.particlesbl = Atlas.UI.AddDropdown("Hidden Particles", section, {
+  debugUI.mobiletoggle = Atlas.UI.AddToggle("Mobile Toggle Button", debugSec, function(enabled)
+    local btn = (Atlas.UI and Atlas.UI.MobileToggleButton)
+      or (Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.mobileToggle)
+      or (Atlas.UI and Atlas.UI.ScreenGui and (Atlas.UI.ScreenGui:FindFirstChild("MobileToggle") or Atlas.UI.ScreenGui:FindFirstChild("ImageButton")))
+    if btn then
+      btn.Visible = (enabled == true)
+    end
+  end, miscCfg, "mobiletoggle")
+
+  debugUI.console = Atlas.UI.AddToggle("Show Atlas Console", debugSec, function(enabled)
+    if Atlas.UI.Console and Atlas.UI.Console.main then
+      Atlas.UI.Console.main.Visible = (enabled == true)
+    end
+  end, miscCfg, "console")
+
+  local autorejoinConfirmTs = nil
+  debugUI.autorejoin = Atlas.UI.AddToggle("Auto Rejoin", debugSec, function(enabled)
+    if enabled then
+      if not (autorejoinConfirmTs and (os.clock() - autorejoinConfirmTs) <= 5) then
+        autorejoinConfirmTs = os.clock()
+        Atlas.UI.Controls.ToggleSwitch(debugUI.autorejoin, false, true)
+        Atlas.UI.Notify("Auto Rejoin", "If you join a vip from a link you will rejoin a\npublic server.\nAre you sure you want to enable it?")
+        return
+      end
+      autorejoinConfirmTs = nil
+    end
+  end, miscCfg, "autorejoin")
+
+  Atlas.UI.Controls.ToggleFolder(debugSec, true)
+
+  -- === Right Column: Anti Lag ===
+  local antilagSec = Atlas.UI.AddSection("Anti Lag", leftCol, rightCol)
+  debugUI.tokens = Atlas.UI.AddToggle("Hide Tokens", antilagSec, nil, antilagCfg, "tokens")
+  debugUI.honeytokens = Atlas.UI.AddToggle("Only Hide Honey Tokens", antilagSec, nil, antilagCfg, "honeytokens", { Icon = "rbxassetid://10709812485" })
+  debugUI.particles = Atlas.UI.AddToggle("Hide Particles", antilagSec, nil, antilagCfg, "particles")
+  debugUI.particlesbl = Atlas.UI.AddDropdown("Hidden Particles", antilagSec, {
     "Precise Targets",
     "Combo Coconuts",
     "Coconuts",
@@ -178,14 +181,28 @@ return function(Atlas)
     "Showers",
     "Star Saw",
   }, nil, nil, antilagCfg, "particlesbl", { Multiple = true, Blacklist = true, Width = 250 })
-  debugUI.dupedtokens = Atlas.UI.AddToggle("Hide Duped Tokens", section, Atlas.ConnectionManager.duped, antilagCfg, "dupedtokens")
-  debugUI.blooms = Atlas.UI.AddToggle("Hide Blooms", section, Atlas.ConnectionManager.blooms, antilagCfg, "blooms")
-  debugUI.marks = Atlas.UI.AddToggle("Hide Marks", section, Atlas.ConnectionManager.marks, antilagCfg, "marks")
-  _R[16] = function(p1)
-    if Atlas.ConnectionManager and Atlas.ConnectionManager.rbcmobs then
-      Atlas.ConnectionManager.rbcmobs(p1)
+
+  debugUI.dupedtokens = Atlas.UI.AddToggle("Hide Duped Tokens", antilagSec, function(enabled)
+    if Atlas.ConnectionManager and Atlas.ConnectionManager.duped then
+      Atlas.ConnectionManager.duped(enabled)
     end
-    if not p1 then
+  end, antilagCfg, "dupedtokens")
+  debugUI.blooms = Atlas.UI.AddToggle("Hide Blooms", antilagSec, function(enabled)
+    if Atlas.ConnectionManager and Atlas.ConnectionManager.blooms then
+      Atlas.ConnectionManager.blooms(enabled)
+    end
+  end, antilagCfg, "blooms")
+  debugUI.marks = Atlas.UI.AddToggle("Hide Marks", antilagSec, function(enabled)
+    if Atlas.ConnectionManager and Atlas.ConnectionManager.marks then
+      Atlas.ConnectionManager.marks(enabled)
+    end
+  end, antilagCfg, "marks")
+
+  debugUI.bees = Atlas.UI.AddToggle("Hide Bees", antilagSec, function(enabled)
+    if Atlas.ConnectionManager and Atlas.ConnectionManager.rbcmobs then
+      Atlas.ConnectionManager.rbcmobs(enabled)
+    end
+    if not enabled then
       Atlas.ConnectionManager:Cancel("bees")
       return
     end
@@ -197,7 +214,7 @@ return function(Atlas)
       beesFolder:ClearAllChildren()
       Atlas.ConnectionManager:Add("bees", beesFolder.ChildAdded:Connect(function(child)
         Atlas.Services.RunService.Heartbeat:Wait()
-        if child and child.Parent then
+        if antilagCfg.bees and child and child.Parent then
           pcall(function() child:Destroy() end)
         end
       end))
@@ -208,33 +225,35 @@ return function(Atlas)
         hookfunction(mod.UpdateAppearance, function() end)
       end
     end)
-  end
-  debugUI.bees = Atlas.UI.AddToggle("Hide Bees", section, _R[16], antilagCfg, "bees")
-  _R[16] = function(p1)
-    if p1 then
-      local flowers = workspace:FindFirstChild("Flowers")
-      if flowers then
-        flowers:Destroy()
-      end
-      pcall(function()
-        local mod = require(Atlas.Services.ReplicatedStorage.LocalFlowerTools)
-        if type(mod) == "table" and type(mod.UpdateFieldBoostParticles) == "function" and not isfunctionhooked(mod.UpdateFieldBoostParticles) then
-          hookfunction(mod.UpdateFieldBoostParticles, function() end)
-        end
-      end)
+  end, antilagCfg, "bees")
+
+  debugUI.flowers = Atlas.UI.AddToggle("Hide Flowers", antilagSec, function(enabled)
+    if not enabled then
+      return
     end
-  end
-  debugUI.flowers = Atlas.UI.AddToggle("Hide Flowers", section, _R[16], antilagCfg, "flowers")
-  _R[16] = function(p1)
-    if p1 then
-      local balloons = workspace:FindFirstChild("Balloons")
-      local fieldBalloons = balloons and balloons:FindFirstChild("FieldBalloons")
-      if fieldBalloons then
-        fieldBalloons:Destroy()
-      end
+    local flowers = workspace:FindFirstChild("Flowers")
+    if flowers then
+      flowers:Destroy()
     end
-  end
-  debugUI.balloons = Atlas.UI.AddToggle("Destroy Balloons", section, _R[16], antilagCfg, "balloons")
+    pcall(function()
+      local mod = require(Atlas.Services.ReplicatedStorage.LocalFlowerTools)
+      if type(mod) == "table" and type(mod.UpdateFieldBoostParticles) == "function" and not isfunctionhooked(mod.UpdateFieldBoostParticles) then
+        hookfunction(mod.UpdateFieldBoostParticles, function() end)
+      end
+    end)
+  end, antilagCfg, "flowers")
+
+  debugUI.balloons = Atlas.UI.AddToggle("Destroy Balloons", antilagSec, function(enabled)
+    if not enabled then
+      return
+    end
+    local balloons = workspace:FindFirstChild("Balloons")
+    local fieldBalloons = balloons and balloons:FindFirstChild("FieldBalloons")
+    if fieldBalloons then
+      fieldBalloons:Destroy()
+    end
+  end, antilagCfg, "balloons")
+
   do
     local PART_CLASSES = {
       BasePart = true,
@@ -244,8 +263,8 @@ return function(Atlas)
       UnionOperation = true,
       SpawnLocation = true,
     }
-    _R[16] = function(p1)
-      if p1 then
+    debugUI.textures = Atlas.UI.AddToggle("Destroy Textures", antilagSec, function(enabled)
+      if enabled then
         local collectibles = workspace:FindFirstChild("Collectibles")
         local particles = workspace:FindFirstChild("Particles")
         local planters = workspace:FindFirstChild("Planters")
@@ -281,13 +300,13 @@ return function(Atlas)
           end
         end
       end
-      antilagCfg.textures = p1
+      antilagCfg.textures = enabled
       if Atlas.Utils and Atlas.Utils.SaveConfig then
         Atlas.Utils.SaveConfig()
       end
-    end
+    end)
   end
-  debugUI.textures = Atlas.UI.AddToggle("Destroy Textures", section, _R[16])
+
   do
     local DESTROY_WS_NAMES = {
       "Amulets", "Shell Amulets", "Stickbug Amulets", "BallArrowFolder",
@@ -302,8 +321,8 @@ return function(Atlas)
       "Pepper Patch", "Pine Tree", "SpiderCave", "Petal Shop",
       "JumpGames", "PEggMaze",
     }
-    _R[16] = function(p1)
-      if not p1 then
+    debugUI.decorations = Atlas.UI.AddToggle("Destroy Decorations", antilagSec, function(enabled)
+      if not enabled then
         return
       end
       if type(getconnections) == "function" and Atlas.Events and Atlas.Events.LocalAmuletEvent then
@@ -390,38 +409,37 @@ return function(Atlas)
           end
         end
       end
-    end
+    end, antilagCfg, "decorations")
   end
-  debugUI.decorations = Atlas.UI.AddToggle("Destroy Decorations", section, _R[16], antilagCfg, "decorations")
-  _R[7] = nil
-  _R[16] = (function(_u1_1)
-    return function(p1)
-      pcall(function()
-        Atlas.Services.RunService:Set3dRenderingEnabled(not p1)
-      end)
-      if p1 and not _u1_1[1][_u1_1[2]] then
-        local cover = Instance.new("Frame")
-        cover.Size = UDim2.new(1, 0, 1, 0)
-        cover.BackgroundColor3 = Color3.new(0, 0, 0)
-        cover.BorderSizePixel = 0
-        cover.ZIndex = 0
-        cover.Parent = Atlas.UI.ScreenGui
-        _u1_1[1][_u1_1[2]] = cover
-      elseif not p1 and _u1_1[1][_u1_1[2]] then
-        _u1_1[1][_u1_1[2]]:Destroy()
-        _u1_1[1][_u1_1[2]] = nil
-      end
+
+  local renderCover = nil
+  debugUI.rendering = Atlas.UI.AddToggle("Disable 3D Rendering", antilagSec, function(enabled)
+    pcall(function()
+      Atlas.Services.RunService:Set3dRenderingEnabled(not enabled)
+    end)
+    if enabled and not renderCover then
+      local cover = Instance.new("Frame")
+      cover.Name = "NoRenderCover"
+      cover.Size = UDim2.new(1, 0, 1, 0)
+      cover.BackgroundColor3 = Color3.new(0, 0, 0)
+      cover.BorderSizePixel = 0
+      cover.ZIndex = 0
+      cover.Parent = Atlas.UI.ScreenGui
+      renderCover = cover
+    elseif not enabled and renderCover then
+      pcall(function() renderCover:Destroy() end)
+      renderCover = nil
     end
-  end)(_openUpv(_uv, _R, 7))
-  debugUI.rendering = Atlas.UI.AddToggle("Disable 3D Rendering", section, _R[16], antilagCfg, "norender")
-  local _hidePlayerConns = {}
-  _R[16] = function(p1)
-    if not p1 then
+  end, antilagCfg, "norender")
+
+  local hidePlayerConns = {}
+  debugUI.players = Atlas.UI.AddToggle("Hide Other Players", antilagSec, function(enabled)
+    if not enabled then
       Atlas.ConnectionManager:Cancel("antilagplayers")
       Atlas.ConnectionManager:Cancel("antilagplayers_rem")
-      for plr, key in pairs(_hidePlayerConns) do
+      for plr, key in pairs(hidePlayerConns) do
         Atlas.ConnectionManager:Cancel(key)
-        _hidePlayerConns[plr] = nil
+        hidePlayerConns[plr] = nil
       end
       return
     end
@@ -429,10 +447,10 @@ return function(Atlas)
       return
     end
     local function unhookOtherPlayer(plr)
-      local key = _hidePlayerConns[plr]
+      local key = hidePlayerConns[plr]
       if key then
         Atlas.ConnectionManager:Cancel(key)
-        _hidePlayerConns[plr] = nil
+        hidePlayerConns[plr] = nil
       end
     end
     local function hookOtherPlayer(plr)
@@ -445,32 +463,32 @@ return function(Atlas)
       end
       Atlas.State.SyncCounter = (Atlas.State.SyncCounter or 0) + 1
       local cKey = "hideplr_" .. tostring(Atlas.State.SyncCounter)
-      _hidePlayerConns[plr] = cKey
+      hidePlayerConns[plr] = cKey
       Atlas.ConnectionManager:Add(cKey, plr.CharacterAdded:Connect(function(ch)
         if ch then
           pcall(function() ch:Destroy() end)
         end
       end))
     end
-    for _, item in ipairs(Atlas.Services.Players:GetPlayers()) do
-      hookOtherPlayer(item)
+    for _, plr in ipairs(Atlas.Services.Players:GetPlayers()) do
+      hookOtherPlayer(plr)
     end
     Atlas.ConnectionManager:Add("antilagplayers", Atlas.Services.Players.PlayerAdded:Connect(hookOtherPlayer))
     if Atlas.Services.Players.PlayerRemoving then
       Atlas.ConnectionManager:Add("antilagplayers_rem", Atlas.Services.Players.PlayerRemoving:Connect(unhookOtherPlayer))
     end
-  end
-  debugUI.players = Atlas.UI.AddToggle("Hide Other Players", section, _R[16], antilagCfg, "players")
-  _R[16] = function(p1)
+  end, antilagCfg, "players")
+
+  debugUI.bssui = Atlas.UI.AddToggle("Hide BSS UI", antilagSec, function(enabled)
     local pgui = Atlas.Player and Atlas.Player.LocalPlayer and Atlas.Player.LocalPlayer:FindFirstChild("PlayerGui")
     local sg = pgui and pgui:FindFirstChild("ScreenGui")
     if sg then
-      sg.Enabled = not p1
+      sg.Enabled = not enabled
     end
-  end
-  debugUI.bssui = Atlas.UI.AddToggle("Hide BSS UI", section, _R[16], antilagCfg, "bssui")
-  _R[16] = function(p1)
-    if p1 and not Atlas.ConnectionManager:Get("antilag") then
+  end, antilagCfg, "bssui")
+
+  debugUI.main = Atlas.UI.AddToggle("Anti Lag", antilagSec, function(enabled)
+    if enabled and not Atlas.ConnectionManager:Get("antilag") then
       pcall(function()
         settings().Rendering.QualityLevel = "Level01"
       end)
@@ -506,24 +524,23 @@ return function(Atlas)
         applyLowLighting()
         Atlas.ConnectionManager:Add("antilag", lighting.Changed:Connect(applyLowLighting))
       end
-    elseif not p1 and Atlas.ConnectionManager:Get("antilag") then
+    elseif not enabled and Atlas.ConnectionManager:Get("antilag") then
       Atlas.ConnectionManager:Cancel("antilag")
     end
-  end
-  debugUI.main = Atlas.UI.AddToggle("Anti Lag", section, _R[16], antilagCfg, "main")
-  if _R[82] then
-    Atlas.UI.Controls.ToggleFolder(section, true)
-  end
-  _closeUpv(_uv, _R, 7)
+  end, antilagCfg, "main")
 
-  -- Section: Detected Features
-  _R[7] = Atlas.UI.AddSection("Detected Features", tab)
-  Atlas.UI.AddLabel("Use this at your own risk", _R[7])
-  _R[21] = nil
+  if isDesktop then
+    Atlas.UI.Controls.ToggleFolder(antilagSec, true)
+  end
+
+  -- === Left Column: Detected Features ===
+  local detectedSec = Atlas.UI.AddSection("Detected Features", leftCol)
+  Atlas.UI.AddLabel("Use this at your own risk", detectedSec)
+
   local function makeDetectedConfirm(title, getToggleRef, onDisable)
     local confirmTs = nil
-    return function(p1)
-      if p1 then
+    return function(enabled)
+      if enabled then
         if confirmTs and (os.clock() - confirmTs) <= 4 then
           confirmTs = nil
           return
@@ -538,23 +555,23 @@ return function(Atlas)
       end
     end
   end
-  _R[8] = nil
-  _R[8] = Atlas.UI.AddToggle("Fast Shower Tween", _R[7], makeDetectedConfirm("Fast Shower Tween", function() return _R[8] end), detectedCfg, "fastshower")
-  _R[9] = nil
-  _R[9] = Atlas.UI.AddToggle("Fast Coconut Tween", _R[7], makeDetectedConfirm("Fast Coconut Tween", function() return _R[9] end), detectedCfg, "fastcoconut")
-  _R[19] = nil
-  _R[19] = Atlas.UI.AddToggle("Fast Combo Coconut Tween", _R[7], makeDetectedConfirm("Fast Combo Coconut Tween", function() return _R[19] end), detectedCfg, "fastcombococonut")
-  _R[20] = nil
-  _R[20] = Atlas.UI.AddToggle("Teleport To Rares", _R[7], makeDetectedConfirm("Teleport To Rares", function() return _R[20] end, function()
+
+  local fastShowerToggle, fastCoconutToggle, fastComboToggle, tpRareToggle
+  fastShowerToggle = Atlas.UI.AddToggle("Fast Shower Tween", detectedSec, makeDetectedConfirm("Fast Shower Tween", function() return fastShowerToggle end), detectedCfg, "fastshower")
+  fastCoconutToggle = Atlas.UI.AddToggle("Fast Coconut Tween", detectedSec, makeDetectedConfirm("Fast Coconut Tween", function() return fastCoconutToggle end), detectedCfg, "fastcoconut")
+  fastComboToggle = Atlas.UI.AddToggle("Fast Combo Coconut Tween", detectedSec, makeDetectedConfirm("Fast Combo Coconut Tween", function() return fastComboToggle end), detectedCfg, "fastcombococonut")
+  tpRareToggle = Atlas.UI.AddToggle("Teleport To Rares", detectedSec, makeDetectedConfirm("Teleport To Rares", function() return tpRareToggle end, function()
     if Atlas.TaskManager and Atlas.TaskManager.tasks then
       Atlas.TaskManager.tasks.rare = nil
     end
   end), detectedCfg, "tprare")
-  debugUI.fastshower = _R[8]
-  debugUI.fastcoconut = _R[9]
-  debugUI.fastcombococonut = _R[19]
-  debugUI.tprare = _R[20]
-  v31 = {
+
+  debugUI.fastshower = fastShowerToggle
+  debugUI.fastcoconut = fastCoconutToggle
+  debugUI.fastcombococonut = fastComboToggle
+  debugUI.tprare = tpRareToggle
+
+  local RARE_TOKENS = {
     Sticker = "Sticker",
     ["Gold Egg"] = "1471849394",
     ["Diamond Egg"] = "1471850677",
@@ -584,94 +601,83 @@ return function(Atlas)
     Glue = "2504978518",
     Oil = "2545746569",
   }
-  onRaresList = (function(_c1_1)
-    return function(p1)
-      local rares = Atlas.State and Atlas.State.WorldObjects and Atlas.State.WorldObjects.rares
-      if type(rares) ~= "table" then
+
+  debugUI.rares = Atlas.UI.AddDropdown("Rares List", detectedSec, RARE_TOKENS, true, function(selected)
+    local rares = Atlas.State and Atlas.State.WorldObjects and Atlas.State.WorldObjects.rares
+    if type(rares) ~= "table" then
+      return
+    end
+    local tbl = type(selected) == "table" and selected or nil
+    for rareName, assetId in pairs(RARE_TOKENS) do
+      rares[assetId] = (tbl and tbl[rareName]) and true or nil
+    end
+  end, detectedCfg, "rares", { Multiple = true })
+
+  -- === Left Column: Boost Assist ===
+  local boostSec = Atlas.UI.AddSection("Boost Assist", leftCol)
+  debugUI.enabled = Atlas.UI.AddToggle("Enabled", boostSec, function(enabled)
+    if enabled then
+      if Atlas.ThreadManager:Get("boostassist") then
         return
       end
-      local tbl = type(p1) == "table" and p1 or nil
-      for k, v in pairs(_c1_1) do
-        rares[v] = (tbl and tbl[k]) and true or nil
-      end
-    end
-  end)(v31)
-  debugUI.rares = Atlas.UI.AddDropdown("Rares List", _R[7], v31, true, onRaresList, detectedCfg, "rares", { Multiple = true })
-
-  -- Section: Boost Assist
-  _R[7] = Atlas.UI.AddSection("Boost Assist", tab)
-  section = (function(_c1_1, _c1_2)
-    return function(p1)
-      if p1 then
-        if Atlas.ThreadManager:Get("boostassist") then
-          return
-        end
-        Atlas.ThreadManager:Add("boostassist", function()
-          local v11 = Atlas.Config.autofarm
-          local v13 = { name = "boostassist", priority = 100 }
-          local v15, v16 = nil, nil
-          for _, v in ipairs((Atlas.TaskManager and Atlas.TaskManager.fallback) or {}) do
-            if v.name == "combococonut" then
-              v15 = v
-            elseif v.name == "showers" then
-              v16 = v
-            end
+      Atlas.ThreadManager:Add("boostassist", function()
+        local afCfg = Atlas.Config.autofarm
+        local assistTaskStub = { name = "boostassist", priority = 100 }
+        local comboTask, showerTask = nil, nil
+        for _, fbTask in ipairs((Atlas.TaskManager and Atlas.TaskManager.fallback) or {}) do
+          if fbTask.name == "combococonut" then
+            comboTask = fbTask
+          elseif fbTask.name == "showers" then
+            showerTask = fbTask
           end
-          while Atlas.State and Atlas.State.SyncCounter ~= nil and Atlas.Services.RunService.Heartbeat:Wait() do
-            if not Atlas.State.IsRunning or (v11 and v11.enabled) then
-              continue
-            end
-            if Atlas.Player and Atlas.Player.IsAlive and Atlas.Player.IsAlive() and Atlas.Player.HRP then
-              Atlas.State.CurrentFieldPos = Atlas.Player.HRP.Position
-              Atlas.State.CurrentField = Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position)
-              if Atlas.State.CurrentField then
-                local tasks = {}
-                if _c1_1.combococonuts and v15 then
-                  table.insert(tasks, v15)
-                end
-                if _c1_1.showers and v16 then
-                  table.insert(tasks, v16)
-                end
-                if #tasks == 0 then
-                  Atlas.UI.Controls.ToggleSwitch(_c1_2.enabled, false)
+        end
+        while Atlas.State and Atlas.State.SyncCounter ~= nil and Atlas.Services.RunService.Heartbeat:Wait() do
+          if not Atlas.State.IsRunning or (afCfg and afCfg.enabled) then
+            continue
+          end
+          if Atlas.Player and Atlas.Player.IsAlive and Atlas.Player.IsAlive() and Atlas.Player.HRP then
+            Atlas.State.CurrentFieldPos = Atlas.Player.HRP.Position
+            Atlas.State.CurrentField = Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position)
+            if Atlas.State.CurrentField then
+              local tasks = {}
+              if assistCfg.combococonuts and comboTask then
+                table.insert(tasks, comboTask)
+              end
+              if assistCfg.showers and showerTask then
+                table.insert(tasks, showerTask)
+              end
+              if #tasks == 0 then
+                Atlas.UI.Controls.ToggleSwitch(debugUI.enabled, false)
+                return
+              end
+              for _, item in ipairs(tasks) do
+                if not Atlas.Config or not Atlas.TaskManager or not Atlas.TaskManager.context then
                   return
                 end
-                for _, item in ipairs(tasks) do
-                  if not Atlas.Config then
-                    return
-                  end
-                  Atlas.TaskManager.task1 = v13
-                  Atlas.TaskManager.task2 = v13
-                  Atlas.TaskManager.context.cancelled = nil
-                  Atlas.TaskManager.context.cancelled2 = nil
-                  if item.fn and item.fn(Atlas.TaskManager.context, true) then
-                    break
-                  end
+                Atlas.TaskManager.task1 = assistTaskStub
+                Atlas.TaskManager.task2 = assistTaskStub
+                Atlas.TaskManager.context.cancelled = nil
+                Atlas.TaskManager.context.cancelled2 = nil
+                if item.fn and item.fn(Atlas.TaskManager.context, true) then
+                  break
                 end
               end
-            else
-              if Atlas.Player and Atlas.Player.WaitForAliveCharacter then
-                Atlas.Player.WaitForAliveCharacter(15)
-              end
-              task.wait(0.25)
             end
+          else
+            if Atlas.Player and Atlas.Player.WaitForAliveCharacter then
+              Atlas.Player.WaitForAliveCharacter(15)
+            end
+            task.wait(0.25)
           end
-        end)
-        return
-      end
-      Atlas.ThreadManager:Cancel("boostassist")
+        end
+      end)
+      return
     end
-  end)(assistCfg, debugUI)
-  debugUI.enabled = Atlas.UI.AddToggle("Enabled", _R[7], section, assistCfg, "enabled")
-  debugUI.combococonuts = Atlas.UI.AddToggle("Farm Combo Coconuts", _R[7], nil, assistCfg, "combococonuts")
-  _R[16] = assistCfg
-  debugUI.showers = Atlas.UI.AddToggle("Farm Showers", _R[7], nil, _R[16], "showers")
-  _closeUpv(_uv, _R, 89)
-  _closeUpv(_uv, _R, 76)
-  _closeUpv(_uv, _R, 77)
-  _closeUpv(_uv, _R, 78)
-  _closeUpv(_uv, _R, 79)
+    Atlas.ThreadManager:Cancel("boostassist")
+  end, assistCfg, "enabled")
+
+  debugUI.combococonuts = Atlas.UI.AddToggle("Farm Combo Coconuts", boostSec, nil, assistCfg, "combococonuts")
+  debugUI.showers = Atlas.UI.AddToggle("Farm Showers", boostSec, nil, assistCfg, "showers")
+
   _G.loading = nil
-  _R[6] = built
-  return
 end

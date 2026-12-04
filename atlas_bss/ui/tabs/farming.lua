@@ -1,246 +1,227 @@
 -- ============================================================================
 -- Atlas BSS :: ui/tabs/farming.lua
--- UI Tab 2: Farming (Fields, Conversion, Sprinklers, Sprouts, Guiding Star, Face Settings, Badges)
--- Source: Atlas BSS (exact decompiled logic from Stage 3 IR, zero invented code)
+-- UI Tab 3: Farming (Fields, Farm Settings, Conversion, Sprouts, Puffshrooms, Face, Follow, Badges)
 -- ============================================================================
 
 return function(Atlas)
-  local _R, _RT = Atlas._R, Atlas.Runtime
-  local _toU32 = _RT._toU32
-
-  local section, v9, tab, v13, v14, section2, k, v, v20, k2, v2, onAllowedFields
-  local v25, convertCfg, beesmasCfg, sproutsCfg, faceCfg, puffshroomsCfg, miscCfg, farmingUI
-  farmingUI = {}
+  local farmingUI = {}
   Atlas.UI.Elements.farming = farmingUI
-  tab, v13, v14 = Atlas.UI.AddTab("Farming", _toU32(0 --[[vm_key_m]] + 2068660139), "rbxassetid://10723407389", true)
-  puffshroomsCfg = Atlas.Config.puffshrooms
-  v13 = Atlas.Config.autofarm
-  convertCfg = Atlas.Config.convert
-  sproutsCfg = Atlas.Config.sprouts
-  beesmasCfg = Atlas.Config.beesmas
-  faceCfg = Atlas.Config.face
-  miscCfg = Atlas.Config.misc
 
-  -- Section: Farming
-  section = Atlas.UI.AddSection("Farming", tab)
-  farmingUI.farmingfolder = section
-  v20 = function(p1, p2)
-    if p2 ~= p1 then
-      if Atlas.TaskManager.task1 and not (Atlas.TaskManager.task1.name ~= "setfield") then
+  local leftCol, _, rightCol = Atlas.UI.AddTab("Farming", 3, "rbxassetid://10723407389", true)
+  local isDesktop = (rightCol ~= nil) or (Atlas._R and Atlas._R[82])
+
+  local autofarmCfg = Atlas.Config.autofarm
+  local convertCfg = Atlas.Config.convert
+  local sproutsCfg = Atlas.Config.sprouts
+  local beesmasCfg = Atlas.Config.beesmas
+  local faceCfg = Atlas.Config.face
+  local puffshroomsCfg = Atlas.Config.puffshrooms
+  local miscCfg = Atlas.Config.misc
+
+  local function openModalButton(btnText, modalTitle, sec, cfgTbl, cfgKey)
+    local addModal = (Atlas.UI and Atlas.UI.AddModal) or (Atlas._R and Atlas._R[65])
+    if type(addModal) == "function" then
+      return addModal(btnText, modalTitle, sec, cfgTbl, cfgKey)
+    end
+    return nil
+  end
+
+  local function callTimer(name, ...)
+    local fn = Atlas.State and Atlas.State.Timers and Atlas.State.Timers[name]
+    if type(fn) == "function" then
+      return fn(...)
+    end
+  end
+
+  local function callConn(name, ...)
+    local fn = Atlas.ConnectionManager and Atlas.ConnectionManager[name]
+    if type(fn) == "function" then
+      return fn(...)
+    end
+  end
+
+  local function callOverlapTask(enabled)
+    local overlap = Atlas._R and Atlas._R[144]
+    if type(overlap) == "table" and type(overlap.task) == "function" then
+      overlap:task(enabled)
+    end
+  end
+
+  local function callFaceRunner(enabled)
+    local faceFn = Atlas._R and Atlas._R[110]
+    if type(faceFn) == "function" then
+      faceFn(enabled)
+    end
+  end
+
+  -- === Left Column: Farming ===
+  local farmSec = Atlas.UI.AddSection("Farming", leftCol)
+  farmingUI.farmingfolder = farmSec
+
+  local function onFieldSelected(newVal, oldVal)
+    if oldVal ~= newVal and Atlas.TaskManager and Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name == "setfield" then
+      if Atlas.TaskManager.context then
         Atlas.TaskManager.context.cancelled = true
-        return
-      else
+      end
+    end
+  end
+
+  farmingUI.field1 = Atlas.UI.AddDropdown("Field 1", farmSec, Atlas.State.FieldTokens, true, onFieldSelected, autofarmCfg, "field1", { Field = true })
+  farmingUI.field2 = Atlas.UI.AddDropdown("Field 2", farmSec, Atlas.State.FieldTokens, true, onFieldSelected, autofarmCfg, "field2", { Field = true, Start = "None" })
+  farmingUI.field3 = Atlas.UI.AddDropdown("Field 3", farmSec, Atlas.State.FieldTokens, true, onFieldSelected, autofarmCfg, "field3", { Field = true, Start = "None" })
+  farmingUI.fieldinterval = Atlas.UI.AddSlider("Field Interval (minutes)", farmSec, nil, 1, 60, autofarmCfg, "fieldinterval", { Left = true })
+
+  farmingUI.autofarm = Atlas.UI.AddToggle("Autofarm", farmSec, function(enabled)
+    if not enabled and Atlas.TaskManager and Atlas.TaskManager.context then
+      Atlas.TaskManager.context.cancelled = true
+    end
+  end, autofarmCfg, "enabled")
+
+  farmingUI.sprinklers = Atlas.UI.AddToggle("Auto Sprinkler", farmSec, function(enabled)
+    if Atlas.TaskManager and Atlas.TaskManager.Cancel then
+      Atlas.TaskManager:Cancel("sprinklers", enabled, Atlas.TaskManager.task2, "cancelled2", true)
+    end
+  end, autofarmCfg, "sprinklers")
+
+  local COMBAT_DIG_TASKS = {
+    ant = true, antchallenge = true, rbc = true, puffshrooms = true, sprouts = true,
+    mondo = true, vicious = true, snail = true, stumpsnail = true, crab = true,
+    windy = true, tunnelbear = true, kingbeetle = true, mob = true, mobs = true,
+    snowbear = true, roboparty = true, stickbug = true,
+  }
+
+  farmingUI.autodig = Atlas.UI.AddToggle("Auto Dig", farmSec, function(enabled)
+    if enabled then
+      if Atlas.ThreadManager:Get("autodig") then
         return
       end
-    else
-      return
-    end
-  end
-  farmingUI.field1 = Atlas.UI.AddDropdown("Field 1", section, Atlas.State.FieldTokens, true, v20, v13, "field1", { Field = true })
-  farmingUI.field2 = Atlas.UI.AddDropdown("Field 2", section, Atlas.State.FieldTokens, true, v20, v13, "field2", { Field = true, Start = "None" })
-  farmingUI.field3 = Atlas.UI.AddDropdown("Field 3", section, Atlas.State.FieldTokens, true, v20, v13, "field3", { Field = true, Start = "None" })
-  farmingUI.fieldinterval = Atlas.UI.AddSlider("Field Interval (minutes)", section, nil, 1, 60, v13, "fieldinterval", { Left = true })
-  k = function(p1)
-    if p1 then
-      return
-    else
-      Atlas.TaskManager.context.cancelled = true
-      return
-    end
-  end
-  farmingUI.autofarm = Atlas.UI.AddToggle("Autofarm", section, k, v13, "enabled")
-  k = function(p1)
-    Atlas.TaskManager:Cancel("sprinklers", p1, Atlas.TaskManager.task2, "cancelled2", true)
-    return
-  end
-  farmingUI.sprinklers = Atlas.UI.AddToggle("Auto Sprinkler", section, k, v13, "sprinklers")
-  k = function(p1)
-    local v27
-    if p1 then
-      if Atlas.ThreadManager:Get("autodig") then
-        if p1 then
-          return
-        end
-      else
-        v27 = function()
-          local v5
-          local COMBAT_DIG_TASKS = {
-            ant = true, antchallenge = true, rbc = true, puffshrooms = true, sprouts = true,
-            mondo = true, vicious = true, snail = true, stumpsnail = true, crab = true,
-            windy = true, tunnelbear = true, kingbeetle = true, mob = true, mobs = true,
-            snowbear = true, roboparty = true, stickbug = true,
-          }
-          v5 = Atlas.Modules.LocalCollect
-          while Atlas.State and Atlas.State.SyncCounter ~= nil and Atlas.Services.RunService.Heartbeat:Wait() do
-            if Atlas.State.IsRunning and not Atlas.State.DigPaused then
-              local inField = Atlas.Player and Atlas.Player.HRP and Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= nil
-              local tName = Atlas.TaskManager and Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name
-              if inField or (tName and COMBAT_DIG_TASKS[tName]) then
-                pcall(Atlas.ClientStatCache, v5)
-                task.wait(0.1)
+      Atlas.ThreadManager:Add("autodig", function()
+        while Atlas.State and Atlas.State.SyncCounter ~= nil and Atlas.Services.RunService.Heartbeat:Wait() do
+          if Atlas.State.IsRunning and not Atlas.State.DigPaused then
+            local inField = Atlas.Player and Atlas.Player.HRP and Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= nil
+            local tName = Atlas.TaskManager and Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name
+            if inField or (tName and COMBAT_DIG_TASKS[tName]) then
+              local collectFn = Atlas.Modules and Atlas.Modules.LocalCollect
+              if collectFn then
+                pcall(Atlas.ClientStatCache, collectFn)
               end
+              task.wait(0.1)
             end
           end
-          return
         end
-        Atlas.ThreadManager:Add("autodig", v27)
-        return
-      end
+      end)
+      return
     end
     Atlas.ThreadManager:Cancel("autodig")
-    return
-  end
-  farmingUI.autodig = Atlas.UI.AddToggle("Auto Dig", section, k, v13, "autodig")
-  Atlas.UI.Controls.ToggleFolder(section, true)
+  end, autofarmCfg, "autodig")
 
-  -- Section: Farm Settings
-  section = Atlas.UI.AddSection("Farm Settings", tab)
-  k = (function(_c1_1)
-    return function(p1)
-      if p1 or _c1_1.flames then
-        return
-      else
-        Atlas.TaskManager.tasks.flames = nil
-        return
-      end
+  Atlas.UI.Controls.ToggleFolder(farmSec, true)
+
+  -- === Left Column: Farm Settings ===
+  local farmSettingsSec = Atlas.UI.AddSection("Farm Settings", leftCol)
+
+  farmingUI.scorching = Atlas.UI.AddToggle("Auto Scorching Star", farmSettingsSec, function(enabled)
+    if not (enabled or autofarmCfg.flames) and Atlas.TaskManager and Atlas.TaskManager.tasks then
+      Atlas.TaskManager.tasks.flames = nil
     end
-  end)(v13)
-  farmingUI.scorching = Atlas.UI.AddToggle("Auto Scorching Star", section, k, v13, "scorching")
-  farmingUI.scorchingscore = Atlas.UI.AddSlider("Maximum Scorching Score", section, nil, 0, 250, v13, "scorchingscore", { Left = true })
-  k = function(p1)
-    local v2, v4
-    v2 = Atlas.TaskManager.tasks
-    if p1 then
-      v4 = p1
+  end, autofarmCfg, "scorching")
+  farmingUI.scorchingscore = Atlas.UI.AddSlider("Maximum Scorching Score", farmSettingsSec, nil, 0, 250, autofarmCfg, "scorchingscore", { Left = true })
+
+  farmingUI.xflame = Atlas.UI.AddToggle("Auto Line Up X-Flame (When >= 18)", farmSettingsSec, function(enabled)
+    if Atlas.TaskManager and Atlas.TaskManager.tasks then
+      Atlas.TaskManager.tasks.xflamelineup = enabled and true or nil
     end
-    v2.xflamelineup = v4
-    Atlas.ConnectionManager.passives(p1)
-    return
-  end
-  farmingUI.xflame = Atlas.UI.AddToggle("Auto Line Up X-Flame (When >= 18)", section, k, v13, "xflame")
-  farmingUI.xflametokens = Atlas.UI.AddSlider("Minimum Scorching Tokens To Line Up", section, nil, 0, 29, v13, "xflametokens", { Left = true })
-  k = (function(_c1_1)
-    return function(p1)
-      if p1 or _c1_1.bubbles then
-        return
-      else
-        Atlas.TaskManager.tasks.bubbles = nil
-        return
-      end
+    callConn("passives", enabled)
+  end, autofarmCfg, "xflame")
+  farmingUI.xflametokens = Atlas.UI.AddSlider("Minimum Scorching Tokens To Line Up", farmSettingsSec, nil, 0, 29, autofarmCfg, "xflametokens", { Left = true })
+
+  farmingUI.pop = Atlas.UI.AddToggle("Auto Pop Star", farmSettingsSec, function(enabled)
+    if not (enabled or autofarmCfg.bubbles) and Atlas.TaskManager and Atlas.TaskManager.tasks then
+      Atlas.TaskManager.tasks.bubbles = nil
     end
-  end)(v13)
-  farmingUI.pop = Atlas.UI.AddToggle("Auto Pop Star", section, k, v13, "pop")
-  farmingUI.gummy = Atlas.UI.AddToggle("Auto Gummy Star", section, nil, v13, "gummy")
-  k = function(p1)
-    Atlas.ConnectionManager.blooms(p1)
-    Atlas.State.Timers.petals()
-    return
-  end
-  farmingUI.blooms = Atlas.UI.AddToggle("Farm Blooms", section, k, v13, "blooms")
-  farmingUI.petals = Atlas.UI.AddToggle("Farm Petals", section, Atlas.State.Timers.petals, v13, "petals")
-  k = (function(_c1_1)
-    return function(p1)
-      if p1 or _c1_1.pop then
-        return
-      else
-        Atlas.TaskManager.tasks.bubbles = nil
-        return
-      end
+  end, autofarmCfg, "pop")
+  farmingUI.gummy = Atlas.UI.AddToggle("Auto Gummy Star", farmSettingsSec, nil, autofarmCfg, "gummy")
+
+  farmingUI.blooms = Atlas.UI.AddToggle("Farm Blooms", farmSettingsSec, function(enabled)
+    callConn("blooms", enabled)
+    callTimer("petals")
+  end, autofarmCfg, "blooms")
+  farmingUI.petals = Atlas.UI.AddToggle("Farm Petals", farmSettingsSec, function()
+    callTimer("petals")
+  end, autofarmCfg, "petals")
+
+  farmingUI.bubbles = Atlas.UI.AddToggle("Farm Bubbles", farmSettingsSec, function(enabled)
+    if not (enabled or autofarmCfg.pop) and Atlas.TaskManager and Atlas.TaskManager.tasks then
+      Atlas.TaskManager.tasks.bubbles = nil
     end
-  end)(v13)
-  farmingUI.bubbles = Atlas.UI.AddToggle("Farm Bubbles", section, k, v13, "bubbles")
-  k = function(p1)
-    if p1 then
-      return
-    else
+  end, autofarmCfg, "bubbles")
+
+  farmingUI.coconuts = Atlas.UI.AddToggle("Farm Coconuts", farmSettingsSec, function(enabled)
+    if not enabled and Atlas.TaskManager and Atlas.TaskManager.tasks then
       Atlas.TaskManager.tasks.coconuts = nil
-      return
     end
-  end
-  farmingUI.coconuts = Atlas.UI.AddToggle("Farm Coconuts", section, k, v13, "coconuts")
-  k = function(p1)
-    if p1 then
-      return
-    else
+  end, autofarmCfg, "coconuts")
+
+  farmingUI.combococonuts = Atlas.UI.AddToggle("Farm Combo Coconuts", farmSettingsSec, function(enabled)
+    if not enabled and Atlas.TaskManager and Atlas.TaskManager.tasks then
       Atlas.TaskManager.tasks.combococonut = nil
-      return
     end
-  end
-  farmingUI.combococonuts = Atlas.UI.AddToggle("Farm Combo Coconuts", section, k, v13, "combococonuts")
-  farmingUI.combofield = Atlas.UI.AddToggle("Change Field (Alt)", section, nil, v13, "combofield", { Icon = "rbxassetid://10709812485" })
-  farmingUI.comboamount = Atlas.UI.AddSlider("Maximum Combo Amount", section, nil, 1, 100, v13, "comboamount", { Left = true })
-  Atlas.UI.AddLabel("Set this to 100 to always farm", section)
-  k = function(p1)
-    Atlas.ConnectionManager.duped(p1)
-    Atlas.ConnectionManager.marks(p1)
-    return
-  end
-  farmingUI.dupedtokens = Atlas.UI.AddToggle("Farm Duped Tokens", section, k, v13, "dupedtokens")
-  farmingUI.smileyboosts = Atlas.UI.AddToggle("Require Boosts For Smiley", section, nil, v13, "smileyboosts")
-  _R[65]("Configure Boosts", "Boosts Required For Smiley", section, v13, "smileyboosts2", _toU32(0 --[[vm_key_m]] + 3164256197))
-  k = (function(_c1_1)
-    return function(p1)
-      if p1 or _c1_1.scorching then
-        return
-      else
-        Atlas.TaskManager.tasks.flames = nil
-        return
-      end
+  end, autofarmCfg, "combococonuts")
+  farmingUI.combofield = Atlas.UI.AddToggle("Change Field (Alt)", farmSettingsSec, nil, autofarmCfg, "combofield", { Icon = "rbxassetid://10709812485" })
+  farmingUI.comboamount = Atlas.UI.AddSlider("Maximum Combo Amount", farmSettingsSec, nil, 1, 100, autofarmCfg, "comboamount", { Left = true })
+  Atlas.UI.AddLabel("Set this to 100 to always farm", farmSettingsSec)
+
+  farmingUI.dupedtokens = Atlas.UI.AddToggle("Farm Duped Tokens", farmSettingsSec, function(enabled)
+    callConn("duped", enabled)
+    callConn("marks", enabled)
+  end, autofarmCfg, "dupedtokens")
+  farmingUI.smileyboosts = Atlas.UI.AddToggle("Require Boosts For Smiley", farmSettingsSec, nil, autofarmCfg, "smileyboosts")
+  openModalButton("Configure Boosts", "Boosts Required For Smiley", farmSettingsSec, autofarmCfg, "smileyboosts2")
+
+  farmingUI.flames = Atlas.UI.AddToggle("Farm Fires", farmSettingsSec, function(enabled)
+    if not (enabled or autofarmCfg.scorching) and Atlas.TaskManager and Atlas.TaskManager.tasks then
+      Atlas.TaskManager.tasks.flames = nil
     end
-  end)(v13)
-  farmingUI.flames = Atlas.UI.AddToggle("Farm Fires", section, k, v13, "flames")
-  farmingUI.fuzzbombs = Atlas.UI.AddToggle("Farm Fuzz Bombs", section, nil, v13, "fuzzbombs")
-  farmingUI.leaves = Atlas.UI.AddToggle("Farm Leaves", section, Atlas.ConnectionManager.flowers, v13, "leaves")
-  k = (function(_c1_1)
-    return function(p1)
-      _c1_1:task(p1)
-      Atlas.ConnectionManager.marks(p1)
-      return
+  end, autofarmCfg, "flames")
+  farmingUI.fuzzbombs = Atlas.UI.AddToggle("Farm Fuzz Bombs", farmSettingsSec, nil, autofarmCfg, "fuzzbombs")
+  farmingUI.leaves = Atlas.UI.AddToggle("Farm Leaves", farmSettingsSec, function(enabled)
+    callConn("flowers", enabled)
+  end, autofarmCfg, "leaves")
+
+  farmingUI.marks = Atlas.UI.AddToggle("Farm Marks", farmSettingsSec, function(enabled)
+    callOverlapTask(enabled)
+    callConn("marks", enabled)
+  end, autofarmCfg, "marks")
+
+  farmingUI.precise = Atlas.UI.AddToggle("Farm Precise", farmSettingsSec, function(enabled)
+    if not (enabled or autofarmCfg.precisemark or convertCfg.precisestand) and Atlas.TaskManager and Atlas.TaskManager.tasks then
+      Atlas.TaskManager.tasks.precise = nil
     end
-  end)(_R[144])
-  farmingUI.marks = Atlas.UI.AddToggle("Farm Marks", section, k, v13, "marks")
-  k = (function(_c1_1, _c1_2)
-    return function(p1)
-      if p1 or (_c1_1.precisemark or _c1_2.precisestand) then
-        return
-      else
-        Atlas.TaskManager.tasks.precise = nil
-        return
-      end
+  end, autofarmCfg, "precise")
+
+  farmingUI.precisemark = Atlas.UI.AddToggle("Farm Precise Mark", farmSettingsSec, function(enabled)
+    if not (enabled or autofarmCfg.precise or convertCfg.precisestand) and Atlas.TaskManager and Atlas.TaskManager.tasks then
+      Atlas.TaskManager.tasks.precise = nil
     end
-  end)(v13, convertCfg)
-  farmingUI.precise = Atlas.UI.AddToggle("Farm Precise", section, k, v13, "precise")
-  k = (function(_c1_1, _c1_2)
-    return function(p1)
-      if not (p1 or (_c1_1.precise or _c1_2.precisestand)) then
-        Atlas.TaskManager.tasks.precise = nil
-      end
-      Atlas.ConnectionManager.marks(p1)
-      return
-    end
-  end)(v13, convertCfg)
-  farmingUI.precisemark = Atlas.UI.AddToggle("Farm Precise Mark", section, k, v13, "precisemark")
-  farmingUI.precisemarkstand = Atlas.UI.AddToggle("Stand In Mark To Build Scorching Boost Tokens", section, nil, v13, "precisemarkstand", { Icon = "rbxassetid://10709812485" })
-  k = function(p1)
-    if p1 then
-      return
-    else
+    callConn("marks", enabled)
+  end, autofarmCfg, "precisemark")
+  farmingUI.precisemarkstand = Atlas.UI.AddToggle("Stand In Mark To Build Scorching Boost Tokens", farmSettingsSec, nil, autofarmCfg, "precisemarkstand", { Icon = "rbxassetid://10709812485" })
+
+  farmingUI.showers = Atlas.UI.AddToggle("Farm Showers", farmSettingsSec, function(enabled)
+    if not enabled and Atlas.TaskManager and Atlas.TaskManager.tasks then
       Atlas.TaskManager.tasks.showers = nil
-      return
     end
-  end
-  farmingUI.showers = Atlas.UI.AddToggle("Farm Showers", section, k, v13, "showers")
-  farmingUI.clouds = Atlas.UI.AddToggle("Farm Under Clouds", section, Atlas.ConnectionManager.clouds, v13, "clouds")
-  k = (function(_c1_1)
-    return function(p1)
-      Atlas.ConnectionManager.balloons(p1)
-      _c1_1:task(p1)
-      return
-    end
-  end)(_R[144])
-  farmingUI.balloons = Atlas.UI.AddToggle("Farm Under Balloons", section, k, v13, "balloons")
-  farmingUI.ignorehoney = Atlas.UI.AddToggle("Ignore Honey Tokens", section, nil, v13, "ignorehoney")
-  v9 = {
+  end, autofarmCfg, "showers")
+  farmingUI.clouds = Atlas.UI.AddToggle("Farm Under Clouds", farmSettingsSec, function(enabled)
+    callConn("clouds", enabled)
+  end, autofarmCfg, "clouds")
+  farmingUI.balloons = Atlas.UI.AddToggle("Farm Under Balloons", farmSettingsSec, function(enabled)
+    callConn("balloons", enabled)
+    callOverlapTask(enabled)
+  end, autofarmCfg, "balloons")
+  farmingUI.ignorehoney = Atlas.UI.AddToggle("Ignore Honey Tokens", farmSettingsSec, nil, autofarmCfg, "ignorehoney")
+
+  local ABILITY_TOKENS = {
     ["Blue Boost"] = "1442863423",
     ["Red Boost"] = "1442859163",
     Haste = "65867881",
@@ -262,7 +243,8 @@ return function(Atlas)
     ["Festive Gift"] = "1874564120",
     Tornado = "3582519526",
   }
-  section2 = {
+
+  local COLLECTIBLE_TOKENS = {
     Snowflake = "6087969886",
     ["Gingerbread Bear"] = "6077173317",
     ["Sunflower Seed"] = "1952682401",
@@ -274,285 +256,282 @@ return function(Atlas)
     Bitterberry = "6087985073",
     Honey = "1952683491",
   }
-  v25 = {}
-  for _f_18, _f_19 in pairs(v9) do
-    k = _f_18
-    v = _f_19
-    v25[k] = v
+
+  local allPriorityTokens = {}
+  for k, v in pairs(ABILITY_TOKENS) do
+    allPriorityTokens[k] = v
   end
-  for _f_21, _f_22 in pairs(section2) do
-    k2 = _f_21
-    v2 = _f_22
-    v25[k2] = v2
-  end
-  Atlas.UI.AddLabel("Some tokens like inspire are enabled by default", section)
-  k2 = (function(_c1_1, _c1_2)
-    return function(p1)
-      local tbl = type(p1) == "table" and p1 or nil
-      local woAutofarm = Atlas.State and Atlas.State.WorldObjects and Atlas.State.WorldObjects.autofarm
-      local woSprout = Atlas.State and Atlas.State.WorldObjects and Atlas.State.WorldObjects.sprout
-      if type(woAutofarm) ~= "table" then
-        return
-      end
-      for k, v in pairs(_c1_1) do
-        woAutofarm[v] = (tbl and tbl[k]) and true or nil
-      end
-      for k2, v2 in pairs(_c1_2) do
-        local on = (tbl and tbl[k2]) and true or nil
-        if k2 == "Neonberry" or k2 == "Bitterberry" then
-          woAutofarm[v2] = on
-        else
-          woAutofarm[v2] = on
-          if type(woSprout) == "table" then
-            woSprout[v2] = on
-          end
-        end
-      end
-    end
-  end)(v9, section2)
-  farmingUI.priority = Atlas.UI.AddDropdown("Priority Tokens", section, v25, true, k2, v13, "priority", { Multiple = true })
-  k2 = (function(_c1_1)
-    return function(p1)
-      local tbl = type(p1) == "table" and p1 or nil
-      local woDuped = Atlas.State and Atlas.State.WorldObjects and Atlas.State.WorldObjects.duped
-      if type(woDuped) ~= "table" then
-        return
-      end
-      for k, v in pairs(_c1_1) do
-        woDuped[v] = (tbl and tbl[k]) and true or nil
-      end
-    end
-  end)(v9)
-  farmingUI.dupedtokens2 = Atlas.UI.AddDropdown("Allowed Duped Tokens", section, v9, true, k2, v13, "dupedtokens2", { Multiple = true })
-  farmingUI.sprinklerpos = Atlas.UI.AddDropdown("Sprinkler Position", section, { "Top", "Center", "Bottom" }, nil, nil, v13, "sprinklerpos")
-  k = function()
-    Atlas.TaskManager:Cancel("convert", true, Atlas.TaskManager.task2, "cancelled")
-    return
+  for k, v in pairs(COLLECTIBLE_TOKENS) do
+    allPriorityTokens[k] = v
   end
 
-  -- Section: Convert Settings
-  section = Atlas.UI.AddSection("Convert Settings", tab)
-  farmingUI.honey = Atlas.UI.AddToggle("Convert Honey", section, k, convertCfg, "honey")
-  farmingUI.honeyat = Atlas.UI.AddSlider("Convert Honey At", section, k, 1, 100, convertCfg, "honeyat", { Left = true })
-  farmingUI.balloon = Atlas.UI.AddToggle("Convert Hive Balloon", section, k, convertCfg, "balloon")
-  farmingUI.balloonat = Atlas.UI.AddSlider("Convert Balloon At (blessing minutes)", section, k, 5, 55, convertCfg, "balloonat", { Left = true })
-  farmingUI.wait = Atlas.UI.AddToggle("Wait Before Converting", section, nil, convertCfg, "wait")
-  farmingUI.waittime = Atlas.UI.AddSlider("Time To Wait (seconds)", section, nil, 1, 60, convertCfg, "waittime", { Left = true })
-  k = (function(_c1_1)
-    return function(p1)
-      if p1 or (_c1_1.precise or _c1_1.precisemark) then
-        return
-      else
-        Atlas.TaskManager:Cancel("precise", nil, Atlas.TaskManager.task2, "cancelled2", true)
-        return
+  Atlas.UI.AddLabel("Some tokens like inspire are enabled by default", farmSettingsSec)
+
+  farmingUI.priority = Atlas.UI.AddDropdown("Priority Tokens", farmSettingsSec, allPriorityTokens, true, function(selected)
+    local tbl = type(selected) == "table" and selected or nil
+    local woAutofarm = Atlas.State and Atlas.State.WorldObjects and Atlas.State.WorldObjects.autofarm
+    local woSprout = Atlas.State and Atlas.State.WorldObjects and Atlas.State.WorldObjects.sprout
+    if type(woAutofarm) ~= "table" then
+      return
+    end
+    for tokName, assetId in pairs(ABILITY_TOKENS) do
+      woAutofarm[assetId] = (tbl and tbl[tokName]) and true or nil
+    end
+    for tokName, assetId in pairs(COLLECTIBLE_TOKENS) do
+      local on = (tbl and tbl[tokName]) and true or nil
+      woAutofarm[assetId] = on
+      if tokName ~= "Neonberry" and tokName ~= "Bitterberry" and type(woSprout) == "table" then
+        woSprout[assetId] = on
       end
     end
-  end)(v13)
-  farmingUI.precisestand = Atlas.UI.AddToggle("Stand In Precise Crosshair", section, k, convertCfg, "precisestand")
-  farmingUI.precisestandat = Atlas.UI.AddSlider("Stand In Precise Crosshair At", section, nil, 1, 100, convertCfg, "precisestandat", { Left = true })
-  farmingUI.coconut = Atlas.UI.AddToggle("Use Coconut To Convert", section, nil, convertCfg, "coconut")
-  farmingUI.coconutat = Atlas.UI.AddSlider("Use Coconut At Percentage", section, nil, 1, 100, convertCfg, "coconutat", { Left = true })
-  if Atlas.State.IsBeesmas then
-    farmingUI.snowflake = Atlas.UI.AddToggle("Use Snowflake To Convert", section, nil, beesmasCfg, "snowflake")
-    farmingUI.snowflakeat = Atlas.UI.AddSlider("Use Snowflake At Percentage", section, nil, 1, 100, beesmasCfg, "snowflakeat", { Left = true })
+  end, autofarmCfg, "priority", { Multiple = true })
+
+  farmingUI.dupedtokens2 = Atlas.UI.AddDropdown("Allowed Duped Tokens", farmSettingsSec, ABILITY_TOKENS, true, function(selected)
+    local tbl = type(selected) == "table" and selected or nil
+    local woDuped = Atlas.State and Atlas.State.WorldObjects and Atlas.State.WorldObjects.duped
+    if type(woDuped) ~= "table" then
+      return
+    end
+    for tokName, assetId in pairs(ABILITY_TOKENS) do
+      woDuped[assetId] = (tbl and tbl[tokName]) and true or nil
+    end
+  end, autofarmCfg, "dupedtokens2", { Multiple = true })
+
+  farmingUI.sprinklerpos = Atlas.UI.AddDropdown("Sprinkler Position", farmSettingsSec, { "Top", "Center", "Bottom" }, nil, nil, autofarmCfg, "sprinklerpos")
+
+  -- === Left Column: Convert Settings ===
+  local convertSec = Atlas.UI.AddSection("Convert Settings", leftCol)
+  local function onConvertOptionChanged()
+    if Atlas.TaskManager and Atlas.TaskManager.Cancel then
+      Atlas.TaskManager:Cancel("convert", true, Atlas.TaskManager.task2, "cancelled")
+    end
   end
-  farmingUI.instant = Atlas.UI.AddToggle("Instant Convert", section, nil, convertCfg, "instant")
-  section2 = { "Honey Wreath", "Micro Converter", "Ticket Converters", "Whirligig" }
-  if _R[74] then
+
+  farmingUI.honey = Atlas.UI.AddToggle("Convert Honey", convertSec, onConvertOptionChanged, convertCfg, "honey")
+  farmingUI.honeyat = Atlas.UI.AddSlider("Convert Honey At", convertSec, onConvertOptionChanged, 1, 100, convertCfg, "honeyat", { Left = true })
+  farmingUI.balloon = Atlas.UI.AddToggle("Convert Hive Balloon", convertSec, onConvertOptionChanged, convertCfg, "balloon")
+  farmingUI.balloonat = Atlas.UI.AddSlider("Convert Balloon At (blessing minutes)", convertSec, onConvertOptionChanged, 5, 55, convertCfg, "balloonat", { Left = true })
+  farmingUI.wait = Atlas.UI.AddToggle("Wait Before Converting", convertSec, nil, convertCfg, "wait")
+  farmingUI.waittime = Atlas.UI.AddSlider("Time To Wait (seconds)", convertSec, nil, 1, 60, convertCfg, "waittime", { Left = true })
+
+  farmingUI.precisestand = Atlas.UI.AddToggle("Stand In Precise Crosshair", convertSec, function(enabled)
+    if not (enabled or autofarmCfg.precise or autofarmCfg.precisemark) and Atlas.TaskManager and Atlas.TaskManager.Cancel then
+      Atlas.TaskManager:Cancel("precise", nil, Atlas.TaskManager.task2, "cancelled2", true)
+    end
+  end, convertCfg, "precisestand")
+  farmingUI.precisestandat = Atlas.UI.AddSlider("Stand In Precise Crosshair At", convertSec, nil, 1, 100, convertCfg, "precisestandat", { Left = true })
+  farmingUI.coconut = Atlas.UI.AddToggle("Use Coconut To Convert", convertSec, nil, convertCfg, "coconut")
+  farmingUI.coconutat = Atlas.UI.AddSlider("Use Coconut At Percentage", convertSec, nil, 1, 100, convertCfg, "coconutat", { Left = true })
+
+  if Atlas.State.IsBeesmas then
+    farmingUI.snowflake = Atlas.UI.AddToggle("Use Snowflake To Convert", convertSec, nil, beesmasCfg, "snowflake")
+    farmingUI.snowflakeat = Atlas.UI.AddSlider("Use Snowflake At Percentage", convertSec, nil, 1, 100, beesmasCfg, "snowflakeat", { Left = true })
+  end
+
+  farmingUI.instant = Atlas.UI.AddToggle("Instant Convert", convertSec, nil, convertCfg, "instant")
+  local instantConvertOptions = { "Honey Wreath", "Micro Converter", "Ticket Converters", "Whirligig" }
+  if not Atlas.State.IsBeesmas then
     if type(convertCfg.instants) == "table" then
       convertCfg.instants["Honey Wreath"] = nil
     end
-    table.remove(section2, 1)
+    table.remove(instantConvertOptions, 1)
   end
-  farmingUI.instants = Atlas.UI.AddDropdown("Instant Convert Type", section, section2, nil, nil, convertCfg, "instants", { Multiple = true, Width = 250 })
-  farmingUI.honeymask = Atlas.UI.AddToggle("Auto Honey Mask For Balloon", section, Atlas.State.Timers.mask, convertCfg, "honeymask")
+  farmingUI.instants = Atlas.UI.AddDropdown("Instant Convert Type", convertSec, instantConvertOptions, nil, nil, convertCfg, "instants", { Multiple = true, Width = 250 })
+
+  farmingUI.honeymask = Atlas.UI.AddToggle("Auto Honey Mask For Balloon", convertSec, function()
+    callTimer("mask")
+  end, convertCfg, "honeymask")
   if Atlas.State.IsBeesmas then
-    farmingUI.honeymaskwreath = Atlas.UI.AddToggle("Auto Honey Mask For Honey Wreath", section, Atlas.State.Timers.mask, beesmasCfg, "honeymaskwreath")
+    farmingUI.honeymaskwreath = Atlas.UI.AddToggle("Auto Honey Mask For Honey Wreath", convertSec, function()
+      callTimer("mask")
+    end, beesmasCfg, "honeymaskwreath")
   end
-  k2 = (function(_c1_1, _c1_2)
-    return function(p1)
-      local ch = Atlas.Player and Atlas.Player.Character
-      if type(p1) == "string" and ch and ch:FindFirstChild(p1) then
-        return
-      end
-      local wantMask = _c1_1.honeymask or _c1_2.honeymaskwreath
-      Atlas.TaskManager:Cancel("mask", wantMask, Atlas.TaskManager.task2, "cancelled")
-    end
-  end)(convertCfg, beesmasCfg)
-  farmingUI.defaultmask = Atlas.UI.AddDropdown("Default Mask", section, {
+
+  farmingUI.defaultmask = Atlas.UI.AddDropdown("Default Mask", convertSec, {
     "Demon Mask",
     "Diamond Mask",
     "Gummy Mask",
     "Bubble Mask",
     "Fire Mask",
-  }, nil, k2, convertCfg, "defaultmask", { Width = 250 })
-  farmingUI.balloonbag = Atlas.UI.AddToggle("Convert Balloon When Bag Full", section, nil, convertCfg, "balloonbag")
-  farmingUI.balloonbloat = Atlas.UI.AddToggle("Require Max Bubble Bloat", section, nil, convertCfg, "balloonbloat", { Icon = "rbxassetid://10709812485" })
-  farmingUI.festivegift = Atlas.UI.AddToggle("Collect Festive Blessing", section, nil, convertCfg, "festivegift")
-  farmingUI.convertfield = Atlas.UI.AddToggle("Convert Only When In Field", section, nil, convertCfg, "convertfield")
-  if Atlas.State.IsBeesmas then
-    farmingUI.coolbreeze = Atlas.UI.AddToggle("Maintain Cool Breeze When Converting", section, nil, beesmasCfg, "coolbreeze")
-  end
-  farmingUI.enzymes = Atlas.UI.AddToggle("Use Enzymes For Converting Balloon", section, nil, convertCfg, "enzymes")
-  farmingUI.resetconvert = Atlas.UI.AddToggle("Reset When Converting", section, nil, convertCfg, "resetconvert")
-  onAllowedFields = (function(_c1_1)
-    return function()
-      local v6, v7, v9
-      v9 = Atlas.TaskManager
-      v7 = v9
-      v6 = v9.Cancel
-      v9 = _c1_1.guiding
-      if v9 then
-        v9 = next(Atlas.State.Trackers.guiding)
-        if v9 then
-          v9 = true
-        end
-      end
-      v6(v7, "guiding", v9, Atlas.TaskManager.task1, "cancelled", true)
+  }, nil, function(maskName)
+    local ch = Atlas.Player and Atlas.Player.Character
+    if type(maskName) == "string" and ch and ch:FindFirstChild(maskName) then
       return
     end
-  end)(v13)
+    local wantMask = convertCfg.honeymask or beesmasCfg.honeymaskwreath
+    if Atlas.TaskManager and Atlas.TaskManager.Cancel then
+      Atlas.TaskManager:Cancel("mask", wantMask, Atlas.TaskManager.task2, "cancelled")
+    end
+  end, convertCfg, "defaultmask", { Width = 250 })
 
-  -- Section: Guiding Star Settings
-  section = Atlas.UI.AddSection("Guiding Star Settings", tab)
-  k = (function(_c1_1)
-    return function(I)
-      if I then
-        local particles = workspace:FindFirstChild("Particles")
-        if particles then
-          for _, E in ipairs(particles:GetChildren()) do
-            if E.Name == "Guiding Star" then
-              Atlas.State.Trackers.guiding[E] = {}
-            end
+  farmingUI.balloonbag = Atlas.UI.AddToggle("Convert Balloon When Bag Full", convertSec, nil, convertCfg, "balloonbag")
+  farmingUI.balloonbloat = Atlas.UI.AddToggle("Require Max Bubble Bloat", convertSec, nil, convertCfg, "balloonbloat", { Icon = "rbxassetid://10709812485" })
+  farmingUI.festivegift = Atlas.UI.AddToggle("Collect Festive Blessing", convertSec, nil, convertCfg, "festivegift")
+  farmingUI.convertfield = Atlas.UI.AddToggle("Convert Only When In Field", convertSec, nil, convertCfg, "convertfield")
+  if Atlas.State.IsBeesmas then
+    farmingUI.coolbreeze = Atlas.UI.AddToggle("Maintain Cool Breeze When Converting", convertSec, nil, beesmasCfg, "coolbreeze")
+  end
+  farmingUI.enzymes = Atlas.UI.AddToggle("Use Enzymes For Converting Balloon", convertSec, nil, convertCfg, "enzymes")
+  farmingUI.resetconvert = Atlas.UI.AddToggle("Reset When Converting", convertSec, nil, convertCfg, "resetconvert")
+
+  -- === Left Column: Guiding Star Settings ===
+  local guidingSec = Atlas.UI.AddSection("Guiding Star Settings", leftCol)
+  local function onGuidingAllowedFields()
+    local hasActive = (autofarmCfg.guiding and Atlas.State.Trackers and Atlas.State.Trackers.guiding and next(Atlas.State.Trackers.guiding) ~= nil) and true or nil
+    if Atlas.TaskManager and Atlas.TaskManager.Cancel then
+      Atlas.TaskManager:Cancel("guiding", hasActive, Atlas.TaskManager.task1, "cancelled", true)
+    end
+  end
+
+  farmingUI.guiding = Atlas.UI.AddToggle("Farm Guiding Star", guidingSec, function(enabled)
+    if enabled then
+      local particles = workspace:FindFirstChild("Particles")
+      if particles and Atlas.State.Trackers and Atlas.State.Trackers.guiding then
+        for _, child in ipairs(particles:GetChildren()) do
+          if child.Name == "Guiding Star" then
+            Atlas.State.Trackers.guiding[child] = {}
           end
         end
       end
-      _c1_1()
     end
-  end)(onAllowedFields)
-  farmingUI.guiding = Atlas.UI.AddToggle("Farm Guiding Star", section, k, v13, "guiding")
-  farmingUI.guidingfieldsbl = Atlas.UI.AddDropdown("Allowed Fields", section, Atlas.State.FieldTokens, true, onAllowedFields, v13, "guidingfieldsbl", { Field = true, Multiple = true, Blacklist = true })
+    onGuidingAllowedFields()
+  end, autofarmCfg, "guiding")
+  farmingUI.guidingfieldsbl = Atlas.UI.AddDropdown("Allowed Fields", guidingSec, Atlas.State.FieldTokens, true, onGuidingAllowedFields, autofarmCfg, "guidingfieldsbl", { Field = true, Multiple = true, Blacklist = true })
 
-  -- Section: Sprout Settings
-  section2 = Atlas.UI.AddSection("Sprout Settings", tab, v14)
-  farmingUI.sprouts = Atlas.UI.AddToggle("Farm Sprouts", section2, Atlas.State.Timers.sprouts, sproutsCfg, "enabled")
-  farmingUI.fieldsbl2 = Atlas.UI.AddDropdown("Allowed Fields", section2, Atlas.State.FieldTokens, true, Atlas.State.Timers.sprouts, sproutsCfg, "fieldsbl", { Field = true, Multiple = true, Blacklist = true })
-  farmingUI.raritybl = Atlas.UI.AddDropdown("Sprout Rarity", section2, {
+  -- === Right Column: Sprout Settings ===
+  local sproutSec = Atlas.UI.AddSection("Sprout Settings", leftCol, rightCol)
+  local function onSproutsChanged()
+    callTimer("sprouts")
+  end
+
+  farmingUI.sprouts = Atlas.UI.AddToggle("Farm Sprouts", sproutSec, onSproutsChanged, sproutsCfg, "enabled")
+  farmingUI.fieldsbl2 = Atlas.UI.AddDropdown("Allowed Fields", sproutSec, Atlas.State.FieldTokens, true, onSproutsChanged, sproutsCfg, "fieldsbl", { Field = true, Multiple = true, Blacklist = true })
+  farmingUI.raritybl = Atlas.UI.AddDropdown("Sprout Rarity", sproutSec, {
     "Basic",
     "Rare",
     "Moon",
     "Gummy",
     "Epic+",
-  }, nil, Atlas.State.Timers.sprouts, sproutsCfg, "raritybl", { Multiple = true, Blacklist = true })
-  farmingUI.plant = Atlas.UI.AddToggle("Auto Plant Sprouts", section2, Atlas.State.Timers.sprouts, sproutsCfg, "plant")
-  farmingUI.plantday = Atlas.UI.AddToggle("Day Only", section2, Atlas.State.Timers.sprouts, sproutsCfg, "plantday", { Icon = "rbxassetid://10709812485" })
-  farmingUI.plantnight = Atlas.UI.AddToggle("Night Only", section2, Atlas.State.Timers.sprouts, sproutsCfg, "plantnight", { Icon = "rbxassetid://10709812485" })
-  farmingUI.collect = Atlas.UI.AddToggle("Collect Tokens", section2, nil, sproutsCfg, "collect")
-  v20 = (function(_c1_1, _c1_2)
-    return function(p1)
-      local v1 = tonumber(p1)
-      if v1 and v1 == v1 and math.abs(v1) ~= math.huge and v1 >= 1 then
-        v1 = math.floor(v1)
-        _c1_1.sproutsleft.Text = "Amount Left: " .. tostring(v1)
-        _c1_2.amount = v1
-        _c1_2.left = v1
+  }, nil, onSproutsChanged, sproutsCfg, "raritybl", { Multiple = true, Blacklist = true })
+  farmingUI.plant = Atlas.UI.AddToggle("Auto Plant Sprouts", sproutSec, onSproutsChanged, sproutsCfg, "plant")
+  farmingUI.plantday = Atlas.UI.AddToggle("Day Only", sproutSec, onSproutsChanged, sproutsCfg, "plantday", { Icon = "rbxassetid://10709812485" })
+  farmingUI.plantnight = Atlas.UI.AddToggle("Night Only", sproutSec, onSproutsChanged, sproutsCfg, "plantnight", { Icon = "rbxassetid://10709812485" })
+  farmingUI.collect = Atlas.UI.AddToggle("Collect Tokens", sproutSec, nil, sproutsCfg, "collect")
+
+  farmingUI.amount = Atlas.UI.AddTextBox("Amount To Plant", 0, sproutSec, function(rawVal)
+    local num = tonumber(rawVal)
+    if num and num == num and math.abs(num) ~= math.huge and num >= 1 then
+      num = math.floor(num)
+      if farmingUI.sproutsleft then
+        farmingUI.sproutsleft.Text = "Amount Left: " .. tostring(num)
+      end
+      sproutsCfg.amount = num
+      sproutsCfg.left = num
+      if Atlas.Utils and Atlas.Utils.SaveConfig then
         Atlas.Utils.SaveConfig()
-        Atlas.State.Timers.sprouts()
-      else
-        _c1_1.sproutsleft.Text = "Amount Left: ?"
-        _c1_2.amount = false
-        _c1_2.left = 0
+      end
+      callTimer("sprouts")
+    else
+      if farmingUI.sproutsleft then
+        farmingUI.sproutsleft.Text = "Amount Left: ?"
+      end
+      sproutsCfg.amount = false
+      sproutsCfg.left = 0
+      if Atlas.Utils and Atlas.Utils.SaveConfig then
         Atlas.Utils.SaveConfig()
       end
     end
-  end)(farmingUI, sproutsCfg)
-  farmingUI.amount = Atlas.UI.AddTextBox("Amount To Plant", bit32.bxor(_R[5], 30383050), section2, v20, sproutsCfg, "amount")
-  farmingUI.sproutsleft = Atlas.UI.AddLabel("Amount Left: 0?", section2)
-  if _R[82] then
-    Atlas.UI.Controls.ToggleFolder(section2, true)
+  end, sproutsCfg, "amount")
+  farmingUI.sproutsleft = Atlas.UI.AddLabel("Amount Left: ?", sproutSec)
+  if isDesktop then
+    Atlas.UI.Controls.ToggleFolder(sproutSec, true)
   end
 
-  -- Section: Face Settings
-  section = Atlas.UI.AddSection("Face Settings", tab)
-  k = (function(_c1_1)
-    return function(p1)
-      Atlas.ConnectionManager.balloons(p1)
-      _c1_1(p1)
-      return
-    end
-  end)(_R[110])
-  farmingUI.balloons2 = Atlas.UI.AddToggle("Face Balloons During Tidal Surge", section, k, faceCfg, "balloons")
-  k = (function(_c1_1)
-    return function(p1)
-      Atlas.ConnectionManager.balloons(p1)
-      _c1_1(p1)
-      return
-    end
-  end)(_R[110])
-  farmingUI.gballoons = Atlas.UI.AddToggle("Face Golden Balloons During Tidal Surge", section, k, faceCfg, "gballoons")
-  farmingUI.bubbles2 = Atlas.UI.AddToggle("Face Bubbles", section, _R[110], faceCfg, "bubbles")
-  farmingUI.gbubbles = Atlas.UI.AddToggle("Face Golden Bubbles", section, _R[110], faceCfg, "gbubbles")
-  k = (function(_c1_1)
-    return function(p1)
-      Atlas.ConnectionManager.blooms(p1)
-      _c1_1(p1)
-      return
-    end
-  end)(_R[110])
-  farmingUI.blooms2 = Atlas.UI.AddToggle("Face Blooms", section, k, faceCfg, "blooms")
-  farmingUI.center = Atlas.UI.AddToggle("Face Center", section, _R[110], faceCfg, "center")
-  farmingUI.fires = Atlas.UI.AddToggle("Face Fires", section, _R[110], faceCfg, "fires")
-  farmingUI.refresh = Atlas.UI.AddToggle("Refresh Flames", section, nil, faceCfg, "refresh", { FaceFires = true, Icon = "rbxassetid://10709812485" })
-  farmingUI.shiftlock = Atlas.UI.AddToggle("Farm With Shift Lock", section, nil, faceCfg, "shiftlock")
-  farmingUI.method = Atlas.UI.AddDropdown("Face Method", section, { "Shift Lock", "BodyGyro" }, nil, nil, faceCfg, "method")
-  farmingUI.direction = Atlas.UI.AddDropdown("Shift Lock Direction", section, { "North", "East", "South", "West" }, nil, nil, faceCfg, "direction")
+  -- === Right Column: Puffshrooms ===
+  local puffSec = Atlas.UI.AddSection("Puffshrooms", leftCol, rightCol)
+  local function onPuffChanged()
+    callTimer("puffshrooms")
+  end
 
-  -- Section: Puffshrooms
-  section2 = Atlas.UI.AddSection("Puffshrooms", tab, v14)
-  farmingUI.puffshrooms = Atlas.UI.AddToggle("Farm Puffshrooms", section2, Atlas.State.Timers.puffshrooms, puffshroomsCfg, "enabled")
-  farmingUI.highlvlpriority = Atlas.UI.AddToggle("High Level Priority", section2, Atlas.State.Timers.puffshrooms, puffshroomsCfg, "highlvlpriority")
-  farmingUI.maintain = Atlas.UI.AddToggle("Maintain 100x Blessing", section2, Atlas.State.Timers.puffshrooms, puffshroomsCfg, "maintain")
-  farmingUI.min = Atlas.UI.AddSlider("Minimum Level", section2, Atlas.State.Timers.puffshrooms, 1, 30, puffshroomsCfg, "min", { Left = true })
-  farmingUI.max = Atlas.UI.AddSlider("Maximum Level", section2, Atlas.State.Timers.puffshrooms, 1, 30, puffshroomsCfg, "max", { Left = true })
-  farmingUI.mintime = Atlas.UI.AddSlider("Minimum Time (seconds)", section2, Atlas.State.Timers.puffshrooms, 1, 60, puffshroomsCfg, "mintime", { Left = true })
-  farmingUI.rarity = Atlas.UI.AddDropdown("Minimum Rarity", section2, { "Common", "Rare", "Epic" }, nil, Atlas.State.Timers.puffshrooms, puffshroomsCfg, "rarity")
-  farmingUI.fieldsbl = Atlas.UI.AddDropdown("Allowed Fields", section2, Atlas.State.FieldTokens, true, Atlas.State.Timers.puffshrooms, puffshroomsCfg, "fieldsbl", { Field = true, Multiple = true, Blacklist = true })
-  farmingUI.priorityfields = Atlas.UI.AddDropdown("Priority Fields", section2, Atlas.State.FieldTokens, true, Atlas.State.Timers.puffshrooms, puffshroomsCfg, "priorityfields", { Field = true, Multiple = true })
+  farmingUI.puffshrooms = Atlas.UI.AddToggle("Farm Puffshrooms", puffSec, onPuffChanged, puffshroomsCfg, "enabled")
+  farmingUI.highlvlpriority = Atlas.UI.AddToggle("High Level Priority", puffSec, onPuffChanged, puffshroomsCfg, "highlvlpriority")
+  farmingUI.maintain = Atlas.UI.AddToggle("Maintain 100x Blessing", puffSec, onPuffChanged, puffshroomsCfg, "maintain")
+  farmingUI.min = Atlas.UI.AddSlider("Minimum Level", puffSec, onPuffChanged, 1, 30, puffshroomsCfg, "min", { Left = true })
+  farmingUI.max = Atlas.UI.AddSlider("Maximum Level", puffSec, onPuffChanged, 1, 30, puffshroomsCfg, "max", { Left = true })
+  farmingUI.mintime = Atlas.UI.AddSlider("Minimum Time (seconds)", puffSec, onPuffChanged, 1, 60, puffshroomsCfg, "mintime", { Left = true })
+  farmingUI.rarity = Atlas.UI.AddDropdown("Minimum Rarity", puffSec, { "Common", "Rare", "Epic" }, nil, onPuffChanged, puffshroomsCfg, "rarity")
+  farmingUI.fieldsbl = Atlas.UI.AddDropdown("Allowed Fields", puffSec, Atlas.State.FieldTokens, true, onPuffChanged, puffshroomsCfg, "fieldsbl", { Field = true, Multiple = true, Blacklist = true })
+  farmingUI.priorityfields = Atlas.UI.AddDropdown("Priority Fields", puffSec, Atlas.State.FieldTokens, true, onPuffChanged, puffshroomsCfg, "priorityfields", { Field = true, Multiple = true })
 
-  -- Section: Follow Player
-  section2 = Atlas.UI.AddSection("Follow Player", tab, v14)
-  Atlas.UI.AddLabel("This will not work if hide other players is enabled", section2)
-  k2 = function(p1)
-    Atlas.State.Gates.followfield = nil
-    Atlas.State.Gates.following = nil
-    Atlas.State.Gates.followed = nil
-    local hasTarget = (type(p1) == "string" and p1 ~= "" and p1 ~= "None")
-    Atlas.TaskManager.tasks.follow = hasTarget or nil
+  -- === Right Column: Face Settings ===
+  local faceSec = Atlas.UI.AddSection("Face Settings", leftCol, rightCol)
+  local function onFaceBalloon(enabled)
+    callConn("balloons", enabled)
+    callFaceRunner(enabled)
+  end
+
+  farmingUI.balloons2 = Atlas.UI.AddToggle("Face Balloons During Tidal Surge", faceSec, onFaceBalloon, faceCfg, "balloons")
+  farmingUI.gballoons = Atlas.UI.AddToggle("Face Golden Balloons During Tidal Surge", faceSec, onFaceBalloon, faceCfg, "gballoons")
+  farmingUI.bubbles2 = Atlas.UI.AddToggle("Face Bubbles", faceSec, callFaceRunner, faceCfg, "bubbles")
+  farmingUI.gbubbles = Atlas.UI.AddToggle("Face Golden Bubbles", faceSec, callFaceRunner, faceCfg, "gbubbles")
+  farmingUI.blooms2 = Atlas.UI.AddToggle("Face Blooms", faceSec, function(enabled)
+    callConn("blooms", enabled)
+    callFaceRunner(enabled)
+  end, faceCfg, "blooms")
+  farmingUI.center = Atlas.UI.AddToggle("Face Center", faceSec, callFaceRunner, faceCfg, "center")
+  farmingUI.fires = Atlas.UI.AddToggle("Face Fires", faceSec, callFaceRunner, faceCfg, "fires")
+  farmingUI.refresh = Atlas.UI.AddToggle("Refresh Flames", faceSec, nil, faceCfg, "refresh", { FaceFires = true, Icon = "rbxassetid://10709812485" })
+  farmingUI.shiftlock = Atlas.UI.AddToggle("Farm With Shift Lock", faceSec, nil, faceCfg, "shiftlock")
+  farmingUI.method = Atlas.UI.AddDropdown("Face Method", faceSec, { "Shift Lock", "BodyGyro" }, nil, nil, faceCfg, "method")
+  farmingUI.direction = Atlas.UI.AddDropdown("Shift Lock Direction", faceSec, { "North", "East", "South", "West" }, nil, nil, faceCfg, "direction")
+
+  -- === Right Column: Follow Player ===
+  local followSec = Atlas.UI.AddSection("Follow Player", leftCol, rightCol)
+  Atlas.UI.AddLabel("This will not work if hide other players is enabled", followSec)
+
+  farmingUI.follow = Atlas.UI.AddDropdown("Follow Player", followSec, "Players", nil, function(plrName)
+    if Atlas.State and Atlas.State.Gates then
+      Atlas.State.Gates.followfield = nil
+      Atlas.State.Gates.following = nil
+      Atlas.State.Gates.followed = nil
+    end
+    local hasTarget = (type(plrName) == "string" and plrName ~= "" and plrName ~= "None")
+    if Atlas.TaskManager and Atlas.TaskManager.tasks then
+      Atlas.TaskManager.tasks.follow = hasTarget or nil
+    end
     if Atlas.Net and Atlas.Net.MainSocket then
-      local targetPlr = hasTarget and Atlas.Services.Players:FindFirstChild(p1) or nil
+      local targetPlr = hasTarget and Atlas.Services.Players:FindFirstChild(plrName) or nil
       local payload = { type = "follow", data = targetPlr and targetPlr.UserId or nil }
       local okEnc, encoded = pcall(Atlas.Services.HttpService.JSONEncode, Atlas.Services.HttpService, payload)
       if okEnc and type(encoded) == "string" then
         pcall(function() Atlas.Net.MainSocket:Send(encoded) end)
       end
     end
-  end
-  farmingUI.follow = Atlas.UI.AddDropdown("Follow Player", section2, "Players", nil, k2, miscCfg, "follow", { Start = "None" })
-  k2 = (function(_c1_1)
-    return function()
+  end, miscCfg, "follow", { Start = "None" })
+
+  local function onFollowFilterChanged()
+    if Atlas.State and Atlas.State.Gates then
       Atlas.State.Gates.followfield = nil
-      local isFollowing = (type(_c1_1.follow) == "string" and _c1_1.follow ~= "" and _c1_1.follow ~= "None")
+    end
+    local isFollowing = (type(miscCfg.follow) == "string" and miscCfg.follow ~= "" and miscCfg.follow ~= "None")
+    if Atlas.TaskManager and Atlas.TaskManager.Cancel then
       Atlas.TaskManager:Cancel("follow", isFollowing, Atlas.TaskManager.task1, "cancelled")
     end
-  end)(miscCfg)
-  farmingUI.followfieldsbl = Atlas.UI.AddDropdown("Allowed Fields", section2, Atlas.State.FieldTokens, true, k2, miscCfg, "followfieldsbl", { Field = true, Multiple = true, Blacklist = true })
-  farmingUI.sprinkleronly = Atlas.UI.AddToggle("Place Sprinkler Only", section2, k2, miscCfg, "sprinkleronly")
+  end
 
-  -- Section: Badges
-  section2 = Atlas.UI.AddSection("Badges", tab, v14)
-  farmingUI.badges = Atlas.UI.AddToggle("Farm Badges", section2, Atlas.State.Timers.badges, v13, "badges")
-  farmingUI.badgesbl = Atlas.UI.AddDropdown("Allowed Badges", section2, Atlas.State.FieldTokens, true, Atlas.State.Timers.badges, v13, "badgesbl", { Field = true, Multiple = true, Blacklist = true })
-  farmingUI.badgesp = Atlas.UI.AddDropdown("Priority", section2, { "Highest Level", "Lowest Level", "Lowest Pollen Needed" }, nil, Atlas.State.Timers.badges, v13, "badgesp")
-  farmingUI.badgesclaim = Atlas.UI.AddToggle("Auto Claim Badges", section2, Atlas.State.Timers.badgesclaim, v13, "badgesclaim")
-  return
+  farmingUI.followfieldsbl = Atlas.UI.AddDropdown("Allowed Fields", followSec, Atlas.State.FieldTokens, true, onFollowFilterChanged, miscCfg, "followfieldsbl", { Field = true, Multiple = true, Blacklist = true })
+  farmingUI.sprinkleronly = Atlas.UI.AddToggle("Place Sprinkler Only", followSec, onFollowFilterChanged, miscCfg, "sprinkleronly")
+
+  -- === Right Column: Badges ===
+  local badgesSec = Atlas.UI.AddSection("Badges", leftCol, rightCol)
+  local function onBadgesChanged()
+    callTimer("badges")
+  end
+
+  farmingUI.badges = Atlas.UI.AddToggle("Farm Badges", badgesSec, onBadgesChanged, autofarmCfg, "badges")
+  farmingUI.badgesbl = Atlas.UI.AddDropdown("Allowed Badges", badgesSec, Atlas.State.FieldTokens, true, onBadgesChanged, autofarmCfg, "badgesbl", { Field = true, Multiple = true, Blacklist = true })
+  farmingUI.badgesp = Atlas.UI.AddDropdown("Priority", badgesSec, { "Highest Level", "Lowest Level", "Lowest Pollen Needed" }, nil, onBadgesChanged, autofarmCfg, "badgesp")
+  farmingUI.badgesclaim = Atlas.UI.AddToggle("Auto Claim Badges", badgesSec, function()
+    callTimer("badgesclaim")
+  end, autofarmCfg, "badgesclaim")
 end

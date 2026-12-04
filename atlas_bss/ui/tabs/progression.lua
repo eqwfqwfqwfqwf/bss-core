@@ -1,14 +1,33 @@
 -- ============================================================================
 -- Atlas BSS :: ui/tabs/progression.lua
--- Dedicated Progression Tab: Full Autonomous 0->50 Settings & Live Dashboard
+-- UI Tab 2: Progression — Autonomous 0->50 Settings & Obsidian Honey Studio Dashboard
 -- ============================================================================
 
 return function(Atlas)
   local progUI = {}
   Atlas.UI.Elements.progression = progUI
 
-  local tab, _, rightCol = Atlas.UI.AddTab("Progression", 0, "rbxassetid://10747363465", true)
+  local leftCol, _, rightCol = Atlas.UI.AddTab("Progression", 2, "rbxassetid://10747363465", true)
+  local isDesktop = (rightCol ~= nil) or (Atlas._R and Atlas._R[82])
   local cfg = Atlas.Config.autoprog
+
+  local T = (Atlas.UI and Atlas.UI.Theme) or {}
+  local TC = (type(T.Colors) == "table") and T.Colors or {}
+  local function th(flatKey, fallback, colorsKey)
+    return T[flatKey] or (colorsKey and TC[colorsKey]) or fallback
+  end
+
+  local C_CARD       = th("BgCard",        Color3.fromRGB(19, 22, 32),    "CardBg")
+  local C_SURFACE    = th("BgSurface",     Color3.fromRGB(26, 31, 46),    "SurfaceBg")
+  local C_INPUT      = th("BgInput",       Color3.fromRGB(11, 13, 19),    "InputBg")
+  local C_BORDER     = th("Border",        Color3.fromRGB(38, 45, 66),    "Border")
+  local C_ACCENT     = th("Accent",        Color3.fromRGB(245, 166, 35),  "Accent")
+  local C_ACCENT_SFT = th("AccentSoft",    Color3.fromRGB(255, 184, 77),  "AccentBright")
+  local C_CYAN       = th("Cyan",          Color3.fromRGB(56, 189, 248),  "Info")
+  local C_SUCCESS    = th("Success",       Color3.fromRGB(52, 211, 153),  "Success")
+  local C_TEXT_PRI   = th("TextPrimary",   Color3.fromRGB(243, 245, 249), "TextPrimary")
+  local C_TEXT_SEC   = th("TextSecondary", Color3.fromRGB(139, 149, 167), "TextSecondary")
+  local C_TEXT_MUTED = th("TextMuted",     Color3.fromRGB(92, 102, 122),  "TextMuted")
 
   local function onOptionChanged()
     if Atlas.State.AutoProgApplying then
@@ -60,7 +79,7 @@ return function(Atlas)
   Atlas.Features.SyncProgressionTabControls = syncProgressionControls
 
   -- === Left Column: Core Progression Settings ===
-  local coreSec = Atlas.UI.AddSection("Autonomous Progression", tab)
+  local coreSec = Atlas.UI.AddSection("Autonomous Progression", leftCol)
   Atlas.UI.AddLabel("Ignores manual tabs while enabled (backs up & restores manual preset).", coreSec, true)
   progUI.enabled = Atlas.UI.AddToggle("Enable Auto Progression", coreSec, function(val)
     if Atlas.State.AutoProgApplying then
@@ -87,283 +106,17 @@ return function(Atlas)
   Atlas.UI.Controls.ToggleFolder(coreSec, true)
 
   -- === Left Column: Movement & AFK ===
-  local moveSec = Atlas.UI.AddSection("Movement & AFK", tab)
+  local moveSec = Atlas.UI.AddSection("Movement & AFK", leftCol)
   progUI.movement_mode = Atlas.UI.AddDropdown("Movement Mode", moveSec, { "Hybrid", "Tween", "Walk" }, nil, onOptionChanged, cfg, "movement_mode", { Width = 200 })
   progUI.walkspeed = Atlas.UI.AddSlider("WalkSpeed", moveSec, onOptionChanged, 30, 70, cfg, "walkspeed", { Left = true })
   progUI.autorejoin = Atlas.UI.AddToggle("Auto Rejoin", moveSec, onOptionChanged, cfg, "autorejoin")
   progUI.antilag = Atlas.UI.AddToggle("Basic Anti-Lag", moveSec, onOptionChanged, cfg, "antilag")
-  if Atlas._R[82] then
+  if isDesktop then
     Atlas.UI.Controls.ToggleFolder(moveSec, true)
   end
 
-  -- === Right Column: Live Status Dashboard (6-Card Visual Layout) ===
-  local statusSec = Atlas.UI.AddSection("Live Status", tab, rightCol)
-  do
-    local ICON_TROPHY   = "rbxassetid://10747363809"
-    local ICON_ACTIVITY = "rbxassetid://10709752035"
-    local ICON_TARGET   = "rbxassetid://10734977012"
-    local ICON_HEXAGON  = "rbxassetid://10723407092"
-    local ICON_COINS    = "rbxassetid://10709811110"
-    local ICON_LAYERS   = "rbxassetid://10723424505"
-    local ICON_GAUGE    = "rbxassetid://10723395708"
-
-    local function makeCard(name, order, iconId, headerText, baseH, iconTint)
-      local card = Instance.new("Frame")
-      card.Name = name
-      card.BackgroundColor3 = Color3.fromRGB(24, 27, 34)
-      card.BorderSizePixel = 0
-      card.LayoutOrder = order
-      card.Size = UDim2.new(1, -10, 0, baseH)
-      card.AutomaticSize = Enum.AutomaticSize.Y
-      card.Parent = statusSec.Box
-
-      local corner = Instance.new("UICorner")
-      corner.CornerRadius = UDim.new(0, 6)
-      corner.Parent = card
-
-      local stroke = Instance.new("UIStroke")
-      stroke.Color = Color3.fromRGB(60, 68, 84)
-      stroke.Thickness = 1
-      stroke.Transparency = 0.55
-      stroke.Parent = card
-
-      local pad = Instance.new("UIPadding")
-      pad.PaddingTop = UDim.new(0, 6)
-      pad.PaddingBottom = UDim.new(0, 6)
-      pad.PaddingLeft = UDim.new(0, 8)
-      pad.PaddingRight = UDim.new(0, 8)
-      pad.Parent = card
-
-      local list = Instance.new("UIListLayout")
-      list.SortOrder = Enum.SortOrder.LayoutOrder
-      list.Padding = UDim.new(0, 4)
-      list.Parent = card
-
-      local hdr = Instance.new("Frame")
-      hdr.Name = "HeaderRow"
-      hdr.BackgroundTransparency = 1
-      hdr.BorderSizePixel = 0
-      hdr.LayoutOrder = 1
-      hdr.Size = UDim2.new(1, 0, 0, 16)
-      hdr.Parent = card
-
-      local ico = Instance.new("ImageLabel")
-      ico.Name = "Icon"
-      ico.BackgroundTransparency = 1
-      ico.Image = iconId
-      ico.ImageColor3 = iconTint or Color3.fromRGB(130, 185, 255)
-      ico.Position = UDim2.fromOffset(0, 1)
-      ico.Size = UDim2.fromOffset(14, 14)
-      ico.Parent = hdr
-
-      local title = Instance.new("TextLabel")
-      title.Name = "HeaderTitle"
-      title.BackgroundTransparency = 1
-      title.Font = Enum.Font.GothamBold
-      title.Text = headerText
-      title.TextColor3 = Color3.fromRGB(152, 172, 204)
-      title.TextSize = 10.5
-      title.TextXAlignment = Enum.TextXAlignment.Left
-      title.Position = UDim2.fromOffset(19, 0)
-      title.Size = UDim2.new(1, -126, 1, 0)
-      title.Parent = hdr
-
-      return card, hdr, ico
-    end
-
-    local function makeBadge(hdr, bgColor, txtColor, text, width)
-      local w = width or 88
-      local b = Instance.new("TextLabel")
-      b.Name = "Badge"
-      b.BackgroundColor3 = bgColor
-      b.BorderSizePixel = 0
-      b.Font = Enum.Font.GothamBold
-      b.Text = text
-      b.TextColor3 = txtColor
-      b.TextSize = 9.5
-      b.TextXAlignment = Enum.TextXAlignment.Center
-      b.Position = UDim2.new(1, -w, 0, 0)
-      b.Size = UDim2.fromOffset(w, 16)
-      b.Parent = hdr
-      local c = Instance.new("UICorner")
-      c.CornerRadius = UDim.new(0, 4)
-      c.Parent = b
-      return b
-    end
-
-    local function makeBar(parent, order, fillColor, height)
-      local h = height or 6
-      local track = Instance.new("Frame")
-      track.Name = "ProgressTrack"
-      track.BackgroundColor3 = Color3.fromRGB(15, 17, 23)
-      track.BorderSizePixel = 0
-      track.ClipsDescendants = true
-      track.LayoutOrder = order
-      track.Size = UDim2.new(1, 0, 0, h)
-      track.Parent = parent
-      local tc = Instance.new("UICorner")
-      tc.CornerRadius = UDim.new(0, 3)
-      tc.Parent = track
-
-      local fill = Instance.new("Frame")
-      fill.Name = "Fill"
-      fill.BackgroundColor3 = fillColor
-      fill.BorderSizePixel = 0
-      fill.Size = UDim2.new(0, 0, 1, 0)
-      fill.Parent = track
-      local fc = Instance.new("UICorner")
-      fc.CornerRadius = UDim.new(0, 3)
-      fc.Parent = fill
-      return track, fill
-    end
-
-    local function makeText(parent, order, text, textSize, font, color, rich)
-      local lbl = Instance.new("TextLabel")
-      lbl.BackgroundTransparency = 1
-      lbl.BorderSizePixel = 0
-      lbl.LayoutOrder = order
-      lbl.Size = UDim2.new(1, 0, 0, 14)
-      lbl.AutomaticSize = Enum.AutomaticSize.Y
-      lbl.Font = font or Enum.Font.GothamSemibold
-      lbl.TextSize = textSize or 11.5
-      lbl.TextColor3 = color or Color3.fromRGB(235, 240, 248)
-      lbl.TextXAlignment = Enum.TextXAlignment.Left
-      lbl.TextYAlignment = Enum.TextYAlignment.Top
-      lbl.TextWrapped = true
-      lbl.RichText = rich == true
-      lbl.Text = text
-      lbl.Parent = parent
-      return lbl
-    end
-
-    -- 1. Header / Stage Card (Live Status v2: 6-Mode Director badge)
-    local c1, h1 = makeCard("CardStage", 1, ICON_TROPHY, "PROGRESSION STAGE", 56, Color3.fromRGB(245, 198, 76))
-    progUI.mode_badge = makeBadge(h1, Color3.fromRGB(52, 58, 72), Color3.fromRGB(205, 214, 230), "IDLE", 106)
-    progUI.stage = makeText(c1, 2, "Stage: Idle", 12.5, Enum.Font.GothamBold, Color3.fromRGB(242, 246, 255))
-    progUI.status = makeText(c1, 3, "Status: Idle", 10.5, Enum.Font.Gotham, Color3.fromRGB(154, 168, 192))
-    local _, stageFill = makeBar(c1, 4, Color3.fromRGB(74, 154, 255), 6)
-    progUI.stage_fill = stageFill
-
-    -- 2. Now & Why Card
-    local c2 = makeCard("CardNow", 2, ICON_ACTIVITY, "NOW & WHY", 56, Color3.fromRGB(92, 214, 148))
-    progUI.action_now = makeText(c2, 2, "Now: Idle", 12, Enum.Font.GothamBold, Color3.fromRGB(232, 242, 255), true)
-    progUI.action_why = makeText(c2, 3, "Why: Enable Auto Progression to start", 11, Enum.Font.Gotham, Color3.fromRGB(184, 198, 222), true)
-    progUI.action_last = makeText(c2, 4, "Last: —", 10, Enum.Font.Gotham, Color3.fromRGB(134, 148, 172), true)
-
-    -- 3. Saving For / Next Goal Card
-    local c3, h3, gIco = makeCard("CardGoal", 3, ICON_TARGET, "SAVING FOR", 72, Color3.fromRGB(255, 168, 76))
-    progUI.goal_icon = gIco
-    progUI.goal_badge = makeBadge(h3, Color3.fromRGB(42, 74, 126), Color3.fromRGB(224, 238, 255), "0%", 62)
-    progUI.nextitem = makeText(c3, 2, "Next item: ?", 12.5, Enum.Font.GothamBold, Color3.fromRGB(242, 246, 255))
-    local _, goalFill = makeBar(c3, 3, Color3.fromRGB(66, 206, 120), 6)
-    progUI.goal_fill = goalFill
-    progUI.goal_bar_lbl = makeText(c3, 4, "Honey: 0 / 0", 10.5, Enum.Font.Gotham, Color3.fromRGB(156, 200, 255))
-    progUI.itemcosts = makeText(c3, 5, "Requirements: ?", 11.5, Enum.Font.GothamSemibold, Color3.fromRGB(220, 228, 242), true)
-
-    -- 4. Hive, Slot & Tickets Card
-    local c4 = makeCard("CardHive", 4, ICON_HEXAGON, "HIVE, SLOT & TICKETS", 68, Color3.fromRGB(246, 204, 82))
-    progUI.hive = makeText(c4, 2, "Hive: ? Bees | Avg Lv ? | Gifted ?", 11.5, Enum.Font.GothamSemibold, Color3.fromRGB(238, 242, 252))
-    local slotRow = Instance.new("Frame")
-    slotRow.Name = "SlotRow"
-    slotRow.BackgroundTransparency = 1
-    slotRow.BorderSizePixel = 0
-    slotRow.LayoutOrder = 3
-    slotRow.Size = UDim2.new(1, 0, 0, 15)
-    slotRow.AutomaticSize = Enum.AutomaticSize.Y
-    slotRow.Parent = c4
-    local coinIco = Instance.new("ImageLabel")
-    coinIco.Name = "CoinIcon"
-    coinIco.BackgroundTransparency = 1
-    coinIco.Image = ICON_COINS
-    coinIco.ImageColor3 = Color3.fromRGB(245, 198, 76)
-    coinIco.Position = UDim2.fromOffset(0, 1)
-    coinIco.Size = UDim2.fromOffset(12, 12)
-    coinIco.Parent = slotRow
-    local slotLbl = Instance.new("TextLabel")
-    slotLbl.Name = "SlotLabel"
-    slotLbl.BackgroundTransparency = 1
-    slotLbl.Font = Enum.Font.GothamSemibold
-    slotLbl.Text = "Next hive slot: ?"
-    slotLbl.TextColor3 = Color3.fromRGB(247, 216, 130)
-    slotLbl.TextSize = 11
-    slotLbl.TextXAlignment = Enum.TextXAlignment.Left
-    slotLbl.TextYAlignment = Enum.TextYAlignment.Top
-    slotLbl.TextWrapped = true
-    slotLbl.Position = UDim2.fromOffset(16, 0)
-    slotLbl.Size = UDim2.new(1, -16, 0, 14)
-    slotLbl.AutomaticSize = Enum.AutomaticSize.Y
-    slotLbl.Parent = slotRow
-    progUI.hiveslot = slotLbl
-    local _, slotFill = makeBar(c4, 4, Color3.fromRGB(245, 194, 66), 5)
-    progUI.slot_fill = slotFill
-    progUI.ticket_goal = makeText(c4, 5, "Tickets: —", 10.5, Enum.Font.Gotham, Color3.fromRGB(168, 196, 236))
-
-    -- 5. Active Loadout Card (Dynamic Real BSS Field Icon)
-    local c5, _, fieldIco = makeCard("CardLoadout", 5, ICON_LAYERS, "ACTIVE LOADOUT", 42, Color3.fromRGB(130, 185, 255))
-    fieldIco.Size = UDim2.fromOffset(16, 16)
-    fieldIco.Position = UDim2.fromOffset(0, 0)
-    local fiCorner = Instance.new("UICorner")
-    fiCorner.CornerRadius = UDim.new(0, 3)
-    fiCorner.Parent = fieldIco
-    progUI.field_icon = fieldIco
-    progUI.subsystems = makeText(c5, 2, "Active: Autofarm Off", 11.5, Enum.Font.GothamSemibold, Color3.fromRGB(220, 230, 245), true)
-
-    -- 6. Farm Efficiency Card (3-Segment Bar + Rolling HPH)
-    local c6, h6 = makeCard("CardEfficiency", 6, ICON_GAUGE, "FARM EFFICIENCY", 52, Color3.fromRGB(82, 206, 138))
-    progUI.eff_badge = makeBadge(h6, Color3.fromRGB(32, 48, 66), Color3.fromRGB(165, 235, 195), "0/s", 88)
-    local effTrack = Instance.new("Frame")
-    effTrack.Name = "EffTrack"
-    effTrack.BackgroundColor3 = Color3.fromRGB(15, 17, 23)
-    effTrack.BorderSizePixel = 0
-    effTrack.ClipsDescendants = true
-    effTrack.LayoutOrder = 2
-    effTrack.Size = UDim2.new(1, 0, 0, 7)
-    effTrack.Parent = c6
-    local etCorner = Instance.new("UICorner")
-    etCorner.CornerRadius = UDim.new(0, 3)
-    etCorner.Parent = effTrack
-
-    local effField = Instance.new("Frame")
-    effField.Name = "EffField"
-    effField.BackgroundColor3 = Color3.fromRGB(65, 207, 119)
-    effField.BorderSizePixel = 0
-    effField.Position = UDim2.new(0, 0, 0, 0)
-    effField.Size = UDim2.new(0, 0, 1, 0)
-    effField.Parent = effTrack
-
-    local effTravel = Instance.new("Frame")
-    effTravel.Name = "EffTravel"
-    effTravel.BackgroundColor3 = Color3.fromRGB(242, 167, 64)
-    effTravel.BorderSizePixel = 0
-    effTravel.Position = UDim2.new(0, 0, 0, 0)
-    effTravel.Size = UDim2.new(0, 0, 1, 0)
-    effTravel.Parent = effTrack
-
-    local effConv = Instance.new("Frame")
-    effConv.Name = "EffConvert"
-    effConv.BackgroundColor3 = Color3.fromRGB(77, 163, 255)
-    effConv.BorderSizePixel = 0
-    effConv.Position = UDim2.new(0, 0, 0, 0)
-    effConv.Size = UDim2.new(0, 0, 1, 0)
-    effConv.Parent = effTrack
-
-    progUI.eff_field = effField
-    progUI.eff_travel = effTravel
-    progUI.eff_convert = effConv
-    progUI.telemetry = makeText(c6, 3, "Farm: 0/s | Field 0% | Trav 0% | Conv 0% | Stuck 0", 10.5, Enum.Font.Gotham, Color3.fromRGB(196, 210, 230))
-  end
-  progUI.statusfolder = statusSec
-  Atlas.UI.Controls.ToggleFolder(statusSec, true)
-  if task and task.defer then
-    task.defer(function()
-      if Atlas.UI.Controls and Atlas.UI.Controls.RefreshFolder then
-        pcall(Atlas.UI.Controls.RefreshFolder, statusSec)
-      end
-    end)
-  end
-
-  -- === Right Column: Resources, Quests & Bosses ===
-  local resSec = Atlas.UI.AddSection("Resources, Quests & Bosses", tab, rightCol)
+  -- === Left Column: Resources, Quests & Bosses ===
+  local resSec = Atlas.UI.AddSection("Resources, Quests & Bosses", leftCol)
   progUI.buy_ticket_shop_items = Atlas.UI.AddToggle("Buy Ticket Diamond Eggs / Star Treats", resSec, onOptionChanged, cfg, "buy_ticket_shop_items")
   progUI.use_star_treats = Atlas.UI.AddToggle("Auto Feed Star Treats", resSec, onOptionChanged, cfg, "use_star_treats")
   progUI.auto_star_egg = Atlas.UI.AddToggle("Auto Hatch Star Egg (Safe Only)", resSec, onOptionChanged, cfg, "auto_star_egg", { Tooltip = "Only hatches Star Egg when all non-mythic Gifted bees are in hive" })
@@ -376,6 +129,9 @@ return function(Atlas)
   progUI.do_beesmas = Atlas.UI.AddToggle("Do Beesmas Quests", resSec, onOptionChanged, cfg, "do_beesmas")
   Atlas.UI.AddDivider(resSec, 6)
   Atlas.UI.AddButton("Reset Progression Defaults", resSec, function()
+    if not (Atlas.Config and Atlas.Config.autoprog) then
+      return
+    end
     local wasEnabled = Atlas.Config.autoprog.enabled
     local defaults = {
       enabled = wasEnabled,
@@ -404,9 +160,300 @@ return function(Atlas)
     end
     syncProgressionControls(true)
     onOptionChanged()
-    Atlas.UI.Notify("Auto Progression", "Progression settings reset to defaults")
+    if Atlas.UI and Atlas.UI.Notify then
+      Atlas.UI.Notify("Auto Progression", "Progression settings reset to defaults")
+    end
   end)
-  if Atlas._R[82] then
-    Atlas.UI.Controls.ToggleFolder(resSec, true)
+
+  -- === Right Column: Live Status Dashboard (6-Card Obsidian Honey Studio Layout) ===
+  local statusSec = Atlas.UI.AddSection("Live Status", leftCol, rightCol)
+  do
+    local ICON_TROPHY   = "rbxassetid://10747363809"
+    local ICON_ACTIVITY = "rbxassetid://10709752035"
+    local ICON_TARGET   = "rbxassetid://10734977012"
+    local ICON_HEXAGON  = "rbxassetid://10723407092"
+    local ICON_COINS    = "rbxassetid://10709811110"
+    local ICON_LAYERS   = "rbxassetid://10723424505"
+    local ICON_GAUGE    = "rbxassetid://10723395708"
+
+    local rightInset = -10
+    if statusSec.Box then
+      local okP, off = pcall(function()
+        local pad = statusSec.Box:FindFirstChildOfClass("UIPadding")
+        return pad and pad.PaddingRight and pad.PaddingRight.Offset
+      end)
+      if okP and type(off) == "number" and off > 0 then
+        rightInset = 0
+      end
+    end
+
+    local function makeCard(name, order, iconId, headerText, baseH, iconTint, badgeWidth)
+      local card = Instance.new("Frame")
+      card.Name = name
+      card.BackgroundColor3 = C_CARD
+      card.BorderSizePixel = 0
+      card.LayoutOrder = order
+      card.Size = UDim2.new(1, rightInset, 0, baseH)
+      card.AutomaticSize = Enum.AutomaticSize.Y
+      card.Parent = statusSec.Box
+
+      local corner = Instance.new("UICorner")
+      corner.CornerRadius = UDim.new(0, 8)
+      corner.Parent = card
+
+      local stroke = Instance.new("UIStroke")
+      stroke.Color = C_BORDER
+      stroke.Thickness = 1
+      stroke.Transparency = 0.15
+      stroke.Parent = card
+
+      local pad = Instance.new("UIPadding")
+      pad.PaddingTop = UDim.new(0, 8)
+      pad.PaddingBottom = UDim.new(0, 8)
+      pad.PaddingLeft = UDim.new(0, 10)
+      pad.PaddingRight = UDim.new(0, 10)
+      pad.Parent = card
+
+      local list = Instance.new("UIListLayout")
+      list.SortOrder = Enum.SortOrder.LayoutOrder
+      list.Padding = UDim.new(0, 5)
+      list.Parent = card
+
+      local hdr = Instance.new("Frame")
+      hdr.Name = "HeaderRow"
+      hdr.BackgroundTransparency = 1
+      hdr.BorderSizePixel = 0
+      hdr.LayoutOrder = 1
+      hdr.Size = UDim2.new(1, 0, 0, 20)
+      hdr.Parent = card
+
+      local icoPill = Instance.new("Frame")
+      icoPill.Name = "IconPill"
+      icoPill.BackgroundColor3 = C_SURFACE
+      icoPill.BorderSizePixel = 0
+      icoPill.Position = UDim2.fromOffset(0, 0)
+      icoPill.Size = UDim2.fromOffset(20, 20)
+      icoPill.Parent = hdr
+      local ipCorner = Instance.new("UICorner")
+      ipCorner.CornerRadius = UDim.new(0, 5)
+      ipCorner.Parent = icoPill
+
+      local ico = Instance.new("ImageLabel")
+      ico.Name = "Icon"
+      ico.BackgroundTransparency = 1
+      ico.Image = iconId
+      ico.ImageColor3 = iconTint or C_CYAN
+      ico.Position = UDim2.fromOffset(3, 3)
+      ico.Size = UDim2.fromOffset(14, 14)
+      ico.Parent = icoPill
+
+      local reservedRight = (badgeWidth and badgeWidth > 0) and (badgeWidth + 6) or 0
+      local title = Instance.new("TextLabel")
+      title.Name = "HeaderTitle"
+      title.BackgroundTransparency = 1
+      title.Font = Enum.Font.GothamBold
+      title.Text = headerText
+      title.TextColor3 = C_TEXT_SEC
+      title.TextSize = 10
+      title.TextXAlignment = Enum.TextXAlignment.Left
+      title.Position = UDim2.fromOffset(26, 0)
+      title.Size = UDim2.new(1, -(26 + reservedRight), 1, 0)
+      title.Parent = hdr
+
+      return card, hdr, ico
+    end
+
+    local function makeBadge(hdr, bgColor, txtColor, text, width, font)
+      local w = width or 84
+      local b = Instance.new("TextLabel")
+      b.Name = "Badge"
+      b.BackgroundColor3 = bgColor
+      b.BorderSizePixel = 0
+      b.Font = font or Enum.Font.GothamBold
+      b.Text = text
+      b.TextColor3 = txtColor
+      b.TextSize = 9.5
+      b.TextXAlignment = Enum.TextXAlignment.Center
+      b.Position = UDim2.new(1, -w, 0, 1)
+      b.Size = UDim2.fromOffset(w, 18)
+      b.Parent = hdr
+      local c = Instance.new("UICorner")
+      c.CornerRadius = UDim.new(0, 5)
+      c.Parent = b
+      return b
+    end
+
+    local function makeBar(parent, order, fillColor, height)
+      local h = height or 7
+      local track = Instance.new("Frame")
+      track.Name = "ProgressTrack"
+      track.BackgroundColor3 = C_INPUT
+      track.BorderSizePixel = 0
+      track.ClipsDescendants = true
+      track.LayoutOrder = order
+      track.Size = UDim2.new(1, 0, 0, h)
+      track.Parent = parent
+      local tc = Instance.new("UICorner")
+      tc.CornerRadius = UDim.new(0, 4)
+      tc.Parent = track
+
+      local fill = Instance.new("Frame")
+      fill.Name = "Fill"
+      fill.BackgroundColor3 = fillColor
+      fill.BorderSizePixel = 0
+      fill.Size = UDim2.new(0, 0, 1, 0)
+      fill.Parent = track
+      local fc = Instance.new("UICorner")
+      fc.CornerRadius = UDim.new(0, 4)
+      fc.Parent = fill
+      return track, fill
+    end
+
+    local function makeText(parent, order, text, textSize, font, color, rich, minH)
+      local lbl = Instance.new("TextLabel")
+      lbl.BackgroundTransparency = 1
+      lbl.BorderSizePixel = 0
+      lbl.LayoutOrder = order
+      lbl.Size = UDim2.new(1, 0, 0, minH or 15)
+      lbl.AutomaticSize = Enum.AutomaticSize.Y
+      lbl.Font = font or Enum.Font.GothamMedium
+      lbl.TextSize = textSize or 11.5
+      lbl.TextColor3 = color or C_TEXT_PRI
+      lbl.TextXAlignment = Enum.TextXAlignment.Left
+      lbl.TextYAlignment = Enum.TextYAlignment.Top
+      lbl.TextWrapped = true
+      lbl.RichText = rich == true
+      lbl.Text = text
+      lbl.Parent = parent
+      return lbl
+    end
+
+    -- 1. Progression Stage Card (6-Mode Director badge)
+    local c1, h1 = makeCard("CardStage", 1, ICON_TROPHY, "PROGRESSION STAGE", 76, C_ACCENT, 96)
+    progUI.mode_badge = makeBadge(h1, C_SURFACE, C_TEXT_SEC, "IDLE", 96)
+    progUI.stage = makeText(c1, 2, "Stage: Idle", 13, Enum.Font.GothamBold, C_TEXT_PRI, false, 17)
+    progUI.status = makeText(c1, 3, "Status: Idle", 11, Enum.Font.Gotham, C_TEXT_SEC, false, 15)
+    local _, stageFill = makeBar(c1, 4, C_ACCENT, 7)
+    progUI.stage_fill = stageFill
+
+    -- 2. Now & Why Card
+    local c2 = makeCard("CardNow", 2, ICON_ACTIVITY, "NOW & WHY", 76, C_SUCCESS)
+    progUI.action_now = makeText(c2, 2, "Now: Idle", 12, Enum.Font.GothamBold, C_TEXT_PRI, true, 16)
+    progUI.action_why = makeText(c2, 3, "Why: Enable Auto Progression to start", 11, Enum.Font.Gotham, C_TEXT_SEC, true, 15)
+    progUI.action_last = makeText(c2, 4, "Last: —", 10.5, Enum.Font.RobotoMono, C_TEXT_MUTED, true, 14)
+
+    -- 3. Saving For / Next Goal Card
+    local c3, h3, gIco = makeCard("CardGoal", 3, ICON_TARGET, "SAVING FOR", 92, C_ACCENT_SFT, 58)
+    progUI.goal_icon = gIco
+    progUI.goal_badge = makeBadge(h3, C_SURFACE, C_CYAN, "0%", 58, Enum.Font.RobotoMono)
+    progUI.nextitem = makeText(c3, 2, "Next item: ?", 13, Enum.Font.GothamBold, C_TEXT_PRI, false, 17)
+    local _, goalFill = makeBar(c3, 3, C_SUCCESS, 7)
+    progUI.goal_fill = goalFill
+    progUI.goal_bar_lbl = makeText(c3, 4, "Honey: 0 / 0", 11, Enum.Font.RobotoMono, C_CYAN, false, 15)
+    progUI.itemcosts = makeText(c3, 5, "Requirements: ?", 11, Enum.Font.GothamMedium, C_TEXT_SEC, true, 15)
+
+    -- 4. Hive, Slot & Tickets Card
+    local c4 = makeCard("CardHive", 4, ICON_HEXAGON, "HIVE, SLOT & TICKETS", 88, C_ACCENT)
+    progUI.hive = makeText(c4, 2, "Hive: ? Bees | Avg Lv ? | Gifted ?", 11.5, Enum.Font.RobotoMono, C_TEXT_PRI, false, 15)
+    local slotRow = Instance.new("Frame")
+    slotRow.Name = "SlotRow"
+    slotRow.BackgroundTransparency = 1
+    slotRow.BorderSizePixel = 0
+    slotRow.LayoutOrder = 3
+    slotRow.Size = UDim2.new(1, 0, 0, 16)
+    slotRow.AutomaticSize = Enum.AutomaticSize.Y
+    slotRow.Parent = c4
+
+    local coinIco = Instance.new("ImageLabel")
+    coinIco.Name = "CoinIcon"
+    coinIco.BackgroundTransparency = 1
+    coinIco.Image = ICON_COINS
+    coinIco.ImageColor3 = C_ACCENT
+    coinIco.Position = UDim2.fromOffset(0, 2)
+    coinIco.Size = UDim2.fromOffset(12, 12)
+    coinIco.Parent = slotRow
+
+    local slotLbl = Instance.new("TextLabel")
+    slotLbl.Name = "SlotLabel"
+    slotLbl.BackgroundTransparency = 1
+    slotLbl.Font = Enum.Font.RobotoMono
+    slotLbl.Text = "Next hive slot: ?"
+    slotLbl.TextColor3 = C_ACCENT_SFT
+    slotLbl.TextSize = 11
+    slotLbl.TextXAlignment = Enum.TextXAlignment.Left
+    slotLbl.TextYAlignment = Enum.TextYAlignment.Top
+    slotLbl.TextWrapped = true
+    slotLbl.Position = UDim2.fromOffset(17, 0)
+    slotLbl.Size = UDim2.new(1, -17, 0, 15)
+    slotLbl.AutomaticSize = Enum.AutomaticSize.Y
+    slotLbl.Parent = slotRow
+    progUI.hiveslot = slotLbl
+
+    local _, slotFill = makeBar(c4, 4, C_ACCENT, 6)
+    progUI.slot_fill = slotFill
+    progUI.ticket_goal = makeText(c4, 5, "Tickets: —", 10.5, Enum.Font.RobotoMono, C_CYAN, false, 14)
+
+    -- 5. Active Loadout Card (Dynamic Real BSS Field Icon)
+    local c5, _, fieldIco = makeCard("CardLoadout", 5, ICON_LAYERS, "ACTIVE LOADOUT", 54, C_CYAN)
+    fieldIco.Size = UDim2.fromOffset(16, 16)
+    fieldIco.Position = UDim2.fromOffset(2, 2)
+    local fiCorner = Instance.new("UICorner")
+    fiCorner.CornerRadius = UDim.new(0, 4)
+    fiCorner.Parent = fieldIco
+    progUI.field_icon = fieldIco
+    progUI.subsystems = makeText(c5, 2, "Active: Autofarm Off", 11.5, Enum.Font.GothamMedium, C_TEXT_PRI, true, 16)
+
+    -- 6. Farm Efficiency Card (3-Segment Bar + Rolling HPH)
+    local c6, h6 = makeCard("CardEfficiency", 6, ICON_GAUGE, "FARM EFFICIENCY", 68, C_SUCCESS, 84)
+    progUI.eff_badge = makeBadge(h6, Color3.fromRGB(20, 52, 42), C_SUCCESS, "0/s", 84, Enum.Font.RobotoMono)
+    local effTrack = Instance.new("Frame")
+    effTrack.Name = "EffTrack"
+    effTrack.BackgroundColor3 = C_INPUT
+    effTrack.BorderSizePixel = 0
+    effTrack.ClipsDescendants = true
+    effTrack.LayoutOrder = 2
+    effTrack.Size = UDim2.new(1, 0, 0, 7)
+    effTrack.Parent = c6
+    local etCorner = Instance.new("UICorner")
+    etCorner.CornerRadius = UDim.new(0, 4)
+    etCorner.Parent = effTrack
+
+    local effField = Instance.new("Frame")
+    effField.Name = "EffField"
+    effField.BackgroundColor3 = C_SUCCESS
+    effField.BorderSizePixel = 0
+    effField.Position = UDim2.new(0, 0, 0, 0)
+    effField.Size = UDim2.new(0, 0, 1, 0)
+    effField.Parent = effTrack
+
+    local effTravel = Instance.new("Frame")
+    effTravel.Name = "EffTravel"
+    effTravel.BackgroundColor3 = C_ACCENT
+    effTravel.BorderSizePixel = 0
+    effTravel.Position = UDim2.new(0, 0, 0, 0)
+    effTravel.Size = UDim2.new(0, 0, 1, 0)
+    effTravel.Parent = effTrack
+
+    local effConv = Instance.new("Frame")
+    effConv.Name = "EffConvert"
+    effConv.BackgroundColor3 = C_CYAN
+    effConv.BorderSizePixel = 0
+    effConv.Position = UDim2.new(0, 0, 0, 0)
+    effConv.Size = UDim2.new(0, 0, 1, 0)
+    effConv.Parent = effTrack
+
+    progUI.eff_field = effField
+    progUI.eff_travel = effTravel
+    progUI.eff_convert = effConv
+    progUI.telemetry = makeText(c6, 3, "Farm: 0/s | Field 0% | Trav 0% | Conv 0% | Stuck 0", 10.5, Enum.Font.RobotoMono, C_TEXT_SEC, false, 15)
+  end
+  progUI.statusfolder = statusSec
+  Atlas.UI.Controls.ToggleFolder(statusSec, true)
+  if type(task) == "table" and type(task.defer) == "function" then
+    task.defer(function()
+      if Atlas.UI and Atlas.UI.Controls and Atlas.UI.Controls.RefreshFolder then
+        pcall(Atlas.UI.Controls.RefreshFolder, statusSec, true)
+      end
+    end)
   end
 end
