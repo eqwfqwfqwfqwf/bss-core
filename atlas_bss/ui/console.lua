@@ -654,7 +654,7 @@ return function(Atlas)
     btn.TextColor3 = T.TextSecondary
     btn.TextSize = T.Sizes.NavItem
     btn.TextXAlignment = Enum.TextXAlignment.Left
-    btn.Size = UDim2.new(1, 0, 0, 34)
+    btn.Size = UDim2.new(1, 0, 0, 30)
     T.ApplyCorner(btn, T.Radius.Control)
 
     local stroke = Instance.new("UIStroke")
@@ -669,8 +669,8 @@ return function(Atlas)
     activeBar.Name = "ActiveBar"
     activeBar.BackgroundColor3 = T.Accent
     activeBar.BorderSizePixel = 0
-    activeBar.Position = UDim2.new(0, 2, 0.5, -10)
-    activeBar.Size = UDim2.fromOffset(3, 20)
+    activeBar.Position = UDim2.new(0, 2, 0.5, -9)
+    activeBar.Size = UDim2.fromOffset(3, 18)
     activeBar.Visible = false
     T.ApplyCorner(activeBar, 2)
     activeBar.Parent = btn
@@ -679,7 +679,7 @@ return function(Atlas)
     ico.Name = "ImageLabel"
     ico.BackgroundTransparency = 1
     ico.ImageColor3 = T.TextSecondary
-    ico.Position = UDim2.fromOffset(12, 9)
+    ico.Position = UDim2.fromOffset(10, 7)
     ico.Size = UDim2.fromOffset(16, 16)
     ico.Parent = btn
 
@@ -692,8 +692,8 @@ return function(Atlas)
     lbl.TextSize = T.Sizes.NavItem
     lbl.TextXAlignment = Enum.TextXAlignment.Left
     lbl.TextTruncate = Enum.TextTruncate.AtEnd
-    lbl.Position = UDim2.fromOffset(35, 0)
-    lbl.Size = UDim2.new(1, -43, 1, 0)
+    lbl.Position = UDim2.fromOffset(31, 0)
+    lbl.Size = UDim2.new(1, -35, 1, 0)
     lbl.Parent = btn
 
     return btn, activeBar, stroke, ico, lbl
@@ -2043,7 +2043,7 @@ return function(Atlas)
     mobileBtn.BackgroundTransparency = 0.06
     mobileBtn.BorderSizePixel = 0
     mobileBtn.Image = ""
-    mobileBtn.Position = UDim2.new(0.5, -24, 0, 14)
+    mobileBtn.Position = UDim2.new(0, 12, 1, -60)
     mobileBtn.Size = UDim2.fromOffset(48, 48)
     mobileBtn.ZIndex = 120
     mobileBtn.Visible = (Atlas.Config and Atlas.Config.misc and Atlas.Config.misc.mobiletoggle == true) or false
@@ -2510,8 +2510,8 @@ return function(Atlas)
     toggleMenuVisibility()
   end)
 
-  -- 172px Left Categorized Nav Rail (124px on narrow mobile screens)
-  local railWidth = isDesktop and 172 or 124
+  -- 172px Left Categorized Nav Rail (136px on narrow mobile screens)
+  local railWidth = isDesktop and 172 or 136
   local navRail = Instance.new("Frame")
   navRail.Name = "NavRail"
   navRail.BackgroundColor3 = T.BgRail
@@ -2549,15 +2549,15 @@ return function(Atlas)
   _R[87] = navScroll
 
   local navPad = Instance.new("UIPadding")
-  navPad.PaddingTop = UDim.new(0, 10)
-  navPad.PaddingBottom = UDim.new(0, 14)
-  navPad.PaddingLeft = UDim.new(0, 10)
-  navPad.PaddingRight = UDim.new(0, 10)
+  navPad.PaddingTop = UDim.new(0, 6)
+  navPad.PaddingBottom = UDim.new(0, 6)
+  navPad.PaddingLeft = UDim.new(0, isDesktop and 8 or 6)
+  navPad.PaddingRight = UDim.new(0, isDesktop and 8 or 6)
   navPad.Parent = navScroll
 
   local navList = Instance.new("UIListLayout")
   navList.SortOrder = Enum.SortOrder.LayoutOrder
-  navList.Padding = UDim.new(0, 3)
+  navList.Padding = UDim.new(0, 2)
   navList.Parent = navScroll
 
   -- Responsive Bento Content Canvas Host
@@ -2580,6 +2580,7 @@ return function(Atlas)
   Atlas.UI._statusPillLabel = statusPillLbl
   Atlas.UI._navRail = navRail
   Atlas.UI._navScroll = navScroll
+  Atlas.UI._navPad = navPad
   Atlas.UI._contentHost = contentHost
   Atlas.UI._searchBox = searchBox
   Atlas.UI._searchInput = searchInput

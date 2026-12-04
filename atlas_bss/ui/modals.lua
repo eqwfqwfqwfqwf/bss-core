@@ -44,13 +44,25 @@ return function(Atlas)
     return (ok and type(tex) == "string") and tex or ""
   end
 
-  local function addModalSpacer(parent, hideFirst)
-    local sep = Build.Divider()
-    sep.Size = UDim2.new(1, 0, 0, 10)
-    if hideFirst then
+  local function nextModalOrder(hostOrSection)
+    if type(hostOrSection) ~= "table" then return 0 end
+    local n = (hostOrSection._nextOrder or 0) + 1
+    hostOrSection._nextOrder = n
+    return n
+  end
+
+  local function addModalSpacer(hostOrSection, hideFirst)
+    local sep
+    if type(hostOrSection) == "table" and hostOrSection.Box and Atlas.UI and Atlas.UI.AddDivider then
+      sep = Atlas.UI.AddDivider(hostOrSection, 10)
+    else
+      sep = Build.Divider()
+      sep.Size = UDim2.new(1, 0, 0, 10)
+      sep.Parent = hostOrSection
+    end
+    if sep and hideFirst then
       sep.Visible = false
     end
-    sep.Parent = parent
     return sep
   end
 
@@ -86,7 +98,7 @@ return function(Atlas)
     for i, bearName in ipairs(bearList or {}) do
       local row = { bearName }
       table.insert(searchRows, row)
-      local sep = addModalSpacer(scroll, i == 1)
+      local sep = addModalSpacer(host, i == 1)
       table.insert(row, sep)
 
       local entry = cfgMap[bearName]
@@ -130,7 +142,8 @@ return function(Atlas)
     else
       local tb = findChild(scrollOrModal, "TextBox", "TextBox")
       if tb then tb:Destroy() end
-      local hdr = Atlas.UI.AddLabel("Tap hive slots to toggle selection", { Box = scrollOrModal }, false, {
+      local host = { Box = scrollOrModal }
+      local hdr = Atlas.UI.AddLabel("Tap hive slots to toggle selection", host, false, {
         Muted = true,
         Size = 11,
         Align = Enum.TextXAlignment.Center,
@@ -139,6 +152,7 @@ return function(Atlas)
 
       gridFrame = Instance.new("Frame")
       gridFrame.Name = "Frame"
+      gridFrame.LayoutOrder = nextModalOrder(host)
       gridFrame.AutomaticSize = Enum.AutomaticSize.XY
       gridFrame.BackgroundTransparency = 1
       gridFrame.BorderSizePixel = 0
@@ -313,7 +327,7 @@ return function(Atlas)
     for idx, bqName in ipairs(DAPPER_BEEQUIPS) do
       local row = { bqName }
       table.insert(searchRows, row)
-      local sep = addModalSpacer(scroll, idx == 1)
+      local sep = addModalSpacer(host, idx == 1)
       table.insert(row, sep)
 
       local cfgRow = cfgMap[bqName]
@@ -390,6 +404,7 @@ return function(Atlas)
 
     local tb = findChild(scroll, "TextBox", "TextBox")
     if tb then
+      tb.LayoutOrder = -100
       tb.Changed:Connect(function(prop)
         if prop ~= nil and prop ~= "Text" then return end
         applyFilter()
@@ -412,7 +427,7 @@ return function(Atlas)
       end
       local row = { bqName, cfgRow }
       table.insert(entries, row)
-      local sep = addModalSpacer(scroll, idx == 1)
+      local sep = addModalSpacer(host, idx == 1)
       table.insert(row, sep)
 
       local tgl1 = Atlas.UI.AddToggle(bqName, host, refreshBqDel, cfgRow, 1, {
@@ -454,7 +469,7 @@ return function(Atlas)
         visibleIdx = visibleIdx + 1
         local row = { item }
         table.insert(searchRows, row)
-        local sep = addModalSpacer(scroll, visibleIdx == 1)
+        local sep = addModalSpacer(host, visibleIdx == 1)
         table.insert(row, sep)
 
         local cfgRow = cfgMap[item]
@@ -530,7 +545,7 @@ return function(Atlas)
       if type(mDef) == "table" and type(mDef.MinValue) == "table" and type(mDef.MaxValue) == "table" then
         local row = { mName }
         table.insert(searchRows, row)
-        local sep = addModalSpacer(scroll, idx == 1)
+        local sep = addModalSpacer(host, idx == 1)
         table.insert(row, sep)
 
         local minV = mDef.MinValue[1] or 0
@@ -616,7 +631,7 @@ return function(Atlas)
       local rewardName = item[1]
       local row = { rewardName .. table.concat(item) }
       table.insert(rowList, row)
-      local sep = addModalSpacer(section.Box, idx == 1)
+      local sep = addModalSpacer(section, idx == 1)
       table.insert(row, sep)
 
       local tgl = Atlas.UI.AddToggle(rewardName, section, nil, cfgMap, rewardName, {
@@ -628,6 +643,7 @@ return function(Atlas)
 
       local descFrame = Instance.new("Frame")
       descFrame.Name = "RewardDesc"
+      descFrame.LayoutOrder = nextModalOrder(section)
       descFrame.AutomaticSize = Enum.AutomaticSize.Y
       descFrame.BackgroundTransparency = 1
       descFrame.BorderSizePixel = 0
@@ -646,6 +662,7 @@ return function(Atlas)
         local fIcon = fieldIcons and fieldIcons[token]
         if fIcon then
           local holder = Instance.new("Frame")
+          holder.LayoutOrder = j
           holder.BackgroundTransparency = 1
           holder.BorderSizePixel = 0
           holder.Size = UDim2.fromOffset(18, 18)
@@ -658,6 +675,7 @@ return function(Atlas)
           ico.Parent = holder
         else
           local lbl = Build.Label()
+          lbl.LayoutOrder = j
           lbl.AutomaticSize = Enum.AutomaticSize.X
           lbl.TextSize = 11.5
           lbl.TextColor3 = T.TextSecondary
@@ -684,9 +702,10 @@ return function(Atlas)
     if lay then lay.Padding = UDim.new(0, 8) end
     bindSectionSearch(sectionMap, scroll)
 
-    for _, planterDef in ipairs(PLANTER_REWARDS) do
+    for idx, planterDef in ipairs(PLANTER_REWARDS) do
       local rows = {}
       local sec = Atlas.UI.AddSection(planterDef[1], scroll)
+      if sec and sec.Instance then sec.Instance.LayoutOrder = idx end
       sectionMap[sec] = rows
       sec.OnFirstOpen = { buildPlanterRewardRows, rows, sec, cfgMap, planterDef[2] }
     end
@@ -743,8 +762,9 @@ return function(Atlas)
           local entry = cfgMap[row[1]]
           order = (type(entry) == "table" and tonumber(entry[1])) or (maxPrio + idx)
         end
+        local baseOrder = 100 + order * 10
         for j = 2, #row do
-          row[j].LayoutOrder = order
+          row[j].LayoutOrder = baseOrder + j
         end
       end
     end
@@ -779,11 +799,12 @@ return function(Atlas)
         local ctrlRow = { bName }
         table.insert(sliderRows, ctrlRow)
 
-        local sep = addModalSpacer(scroll, idx == 1)
+        local sep = addModalSpacer(host, idx == 1)
         table.insert(row, sep)
 
         local headerRow = Instance.new("Frame")
         headerRow.Name = "BeeHeader_" .. bName
+        headerRow.LayoutOrder = nextModalOrder(host)
         headerRow.BackgroundTransparency = 1
         headerRow.BorderSizePixel = 0
         headerRow.Size = UDim2.new(1, 0, 0, 24)
@@ -821,8 +842,9 @@ return function(Atlas)
 
         local function onPrioChange(newVal)
           if sortMode[1] ~= "Priority" then return end
+          local baseOrder = 100 + (tonumber(newVal) or maxPrio) * 10
           for j = 2, #row do
-            row[j].LayoutOrder = newVal
+            row[j].LayoutOrder = baseOrder + j
           end
         end
 
@@ -837,6 +859,7 @@ return function(Atlas)
         table.insert(ctrlRow, rndSld)
       end
     end
+    applySort("Name")
   end
 
   -- --------------------------------------------------------------------------
@@ -855,7 +878,7 @@ return function(Atlas)
     for idx, item in ipairs(materialsList or {}) do
       local row = { item }
       table.insert(rowList, row)
-      local sep = addModalSpacer(section.Box, idx == 1)
+      local sep = addModalSpacer(section, idx == 1)
       table.insert(row, sep)
 
       local isDrive = string.find(item, "Drive", 1, true) ~= nil
@@ -924,7 +947,7 @@ return function(Atlas)
     end
   end
 
-  local function addRBCRoundGroup(scroll, sectionMap, cfgMap, groupTitle, roundNums, groupDd, availRounds)
+  local function addRBCRoundGroup(host, scroll, sectionMap, cfgMap, groupTitle, roundNums, groupDd, availRounds)
     local groupKey = string.gsub(string.gsub(groupTitle, "Rounds ", ""), "Round ", "")
     local groupCfg = cfgMap[groupKey]
     if type(groupCfg) ~= "table" then
@@ -933,6 +956,7 @@ return function(Atlas)
     end
     local rows = {}
     local sec = Atlas.UI.AddSection(groupTitle, scroll)
+    if sec and sec.Instance then sec.Instance.LayoutOrder = nextModalOrder(host) end
     Atlas.UI.AddButton("Delete Group", sec, function()
       if not sec then return end
       local target = sec
@@ -1003,7 +1027,7 @@ return function(Atlas)
       end
       if not minR then return end
       if minR == maxR then
-        addRBCRoundGroup(scroll, sectionMap, cfgMap, "Round " .. minR, { minR }, groupDd, availRounds)
+        addRBCRoundGroup(host, scroll, sectionMap, cfgMap, "Round " .. minR, { minR }, groupDd, availRounds)
         return
       end
       local contiguous = true
@@ -1022,7 +1046,7 @@ return function(Atlas)
         for _, r in ipairs(rounds) do table.insert(parts, tostring(r)) end
         title = "Rounds " .. table.concat(parts, ", ")
       end
-      addRBCRoundGroup(scroll, sectionMap, cfgMap, title, rounds, groupDd, availRounds)
+      addRBCRoundGroup(host, scroll, sectionMap, cfgMap, title, rounds, groupDd, availRounds)
     end
 
     groupDd = Atlas.UI.AddDropdown("Create Group", host, nil, nil, onCreateGroup, nil, nil, {
@@ -1038,7 +1062,7 @@ return function(Atlas)
           local r = tonumber(string.match(k, "%d+"))
           if r and r >= 1 and r <= 25 then
             availRounds[r] = nil
-            addRBCRoundGroup(scroll, sectionMap, cfgMap, "Round " .. r, { r }, groupDd, availRounds)
+            addRBCRoundGroup(host, scroll, sectionMap, cfgMap, "Round " .. r, { r }, groupDd, availRounds)
           end
         else
           local dashPos = string.find(k, "-", 1, true)
@@ -1051,7 +1075,7 @@ return function(Atlas)
                 availRounds[r] = nil
                 table.insert(rounds, r)
               end
-              addRBCRoundGroup(scroll, sectionMap, cfgMap, "Rounds " .. k, rounds, groupDd, availRounds)
+              addRBCRoundGroup(host, scroll, sectionMap, cfgMap, "Rounds " .. k, rounds, groupDd, availRounds)
             end
           else
             local rounds = {}
@@ -1063,9 +1087,9 @@ return function(Atlas)
               end
             end
             if #rounds == 1 then
-              addRBCRoundGroup(scroll, sectionMap, cfgMap, "Round " .. k, rounds, groupDd, availRounds)
+              addRBCRoundGroup(host, scroll, sectionMap, cfgMap, "Round " .. k, rounds, groupDd, availRounds)
             elseif #rounds > 1 then
-              addRBCRoundGroup(scroll, sectionMap, cfgMap, "Rounds " .. k, rounds, groupDd, availRounds)
+              addRBCRoundGroup(host, scroll, sectionMap, cfgMap, "Rounds " .. k, rounds, groupDd, availRounds)
             end
           end
         end
@@ -1104,7 +1128,7 @@ return function(Atlas)
       if type(item) == "table" and item.Name then
         local row = { tostring(item.Name) .. tostring(item.Description or "") }
         table.insert(rowList, row)
-        local sep = addModalSpacer(section.Box, idx == 1)
+        local sep = addModalSpacer(section, idx == 1)
         table.insert(row, sep)
 
         local maxStacks = tonumber(item.MaxStacks) or 1
@@ -1150,6 +1174,7 @@ return function(Atlas)
 
         if next(zones) then
           local zFrame = Instance.new("Frame")
+          zFrame.LayoutOrder = nextModalOrder(section)
           zFrame.AutomaticSize = Enum.AutomaticSize.Y
           zFrame.BackgroundTransparency = 1
           zFrame.BorderSizePixel = 0
@@ -1163,11 +1188,14 @@ return function(Atlas)
           zLay.Wraps = true
           zLay.Parent = zFrame
 
+          local zOrder = 0
           for i2, descItem in ipairs(descArr) do
             local rawDesc = tostring(descItem[1] or "")
             local zoneName = zones[i2]
             local cleanDesc = zoneName and string.gsub(rawDesc, zoneName .. " Pollen", "") or rawDesc
             local lbl = Build.Label()
+            zOrder = zOrder + 1
+            lbl.LayoutOrder = zOrder
             lbl.AutomaticSize = Enum.AutomaticSize.X
             lbl.RichText = true
             lbl.TextSize = 11.5
@@ -1179,6 +1207,8 @@ return function(Atlas)
             lbl.Parent = zFrame
             if zoneName then
               local holder = Instance.new("Frame")
+              zOrder = zOrder + 1
+              holder.LayoutOrder = zOrder
               holder.BackgroundTransparency = 1
               holder.Size = UDim2.fromOffset(18, 18)
               holder.Parent = zFrame
@@ -1197,6 +1227,7 @@ return function(Atlas)
             table.insert(parts, "<font color=" .. hexCol .. "> " .. escapeRichText(tostring(descItem[1] or "")) .. "</font>")
           end
           local lbl = Build.Label()
+          lbl.LayoutOrder = nextModalOrder(section)
           lbl.AutomaticSize = Enum.AutomaticSize.XY
           lbl.RichText = true
           lbl.TextSize = 11.5
@@ -1228,6 +1259,7 @@ return function(Atlas)
       local rows = {}
       local tierName = UPGRADE_TIERS[idx] or ("Tier " .. tostring(idx))
       local sec = Atlas.UI.AddSection(tierName .. " Upgrades", scroll)
+      if sec and sec.Instance then sec.Instance.LayoutOrder = idx end
       sectionMap[sec] = rows
       sec.OnFirstOpen = { buildRBCUpgradeRows, rows, sec, cfgMap, tierList }
       sec.IgnoreTween = true
@@ -1270,7 +1302,7 @@ return function(Atlas)
       local row = { labelName }
       table.insert(searchRows, row)
       if labelName ~= "Baby Love" then
-        local sep = addModalSpacer(scroll, idx == 1)
+        local sep = addModalSpacer(host, idx == 1)
         table.insert(row, sep)
       else
         table.insert(row, false)
@@ -1319,6 +1351,7 @@ return function(Atlas)
 
     local tb = findChild(scroll, "TextBox", "TextBox")
     if tb then
+      tb.LayoutOrder = -100
       tb.Changed:Connect(function(prop)
         if prop ~= nil and prop ~= "Text" then return end
         if not scroll.Parent then return end
@@ -1331,7 +1364,8 @@ return function(Atlas)
       end)
     end
 
-    Atlas.UI.AddDropdown("Filter", { Box = scroll }, { "All", "Enabled", "Disabled" }, nil, function(mode)
+    local host = { Box = scroll }
+    Atlas.UI.AddDropdown("Filter", host, { "All", "Enabled", "Disabled" }, nil, function(mode)
       for _, item in ipairs(entries) do
         item[2].Visible = matchesFilter(item, mode)
       end
@@ -1339,6 +1373,7 @@ return function(Atlas)
 
     local gridFrame = Instance.new("Frame")
     gridFrame.Name = "StickerGrid"
+    gridFrame.LayoutOrder = nextModalOrder(host)
     gridFrame.AutomaticSize = Enum.AutomaticSize.XY
     gridFrame.BackgroundTransparency = 1
     gridFrame.BorderSizePixel = 0

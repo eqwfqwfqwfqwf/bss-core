@@ -150,11 +150,23 @@ return function(Atlas)
     if Atlas.UI._searchBox then
       Atlas.UI._searchBox.Visible = (w >= 520)
     end
-    local targetRail = (w >= 620 and isDesktop) and 172 or 124
+    local targetRail = (w >= 620 and isDesktop) and 172 or 136
     if Atlas.UI._railWidth ~= targetRail then
       Atlas.UI._railWidth = targetRail
+      local isNarrow = (targetRail <= 140)
       if Atlas.UI._navRail then
         Atlas.UI._navRail.Size = UDim2.new(0, targetRail, 1, -48)
+      end
+      if Atlas.UI._navPad then
+        Atlas.UI._navPad.PaddingLeft = UDim.new(0, isNarrow and 6 or 8)
+        Atlas.UI._navPad.PaddingRight = UDim.new(0, isNarrow and 6 or 8)
+      end
+      if Atlas.UI._tabs then
+        for _, tabRec in pairs(Atlas.UI._tabs) do
+          if tabRec and tabRec.label then
+            tabRec.label.TextSize = isNarrow and 11 or T.Sizes.NavItem
+          end
+        end
       end
       if Atlas.UI._contentHost then
         Atlas.UI._contentHost.Position = UDim2.new(0, targetRail, 0, 48)
@@ -224,10 +236,10 @@ return function(Atlas)
     hdr.TextSize = 9.5
     hdr.TextXAlignment = Enum.TextXAlignment.Left
     hdr.LayoutOrder = catOrder
-    hdr.Size = UDim2.new(1, 0, 0, (catOrder == 100) and 18 or 24)
+    hdr.Size = UDim2.new(1, 0, 0, (catOrder == 100) and 15 or 19)
     local pad = Instance.new("UIPadding")
     pad.PaddingLeft = UDim.new(0, 6)
-    pad.PaddingTop = UDim.new(0, (catOrder == 100) and 2 or 8)
+    pad.PaddingTop = UDim.new(0, (catOrder == 100) and 1 or 5)
     pad.Parent = hdr
     hdr.Parent = navScroll
     createdCategories[catName] = hdr
@@ -391,6 +403,7 @@ return function(Atlas)
     tabBtn.LayoutOrder = itemOrder
     tabBtn.ClipsDescendants = true
     lbl.Text = nameStr
+    lbl.TextSize = ((Atlas.UI._railWidth or 172) <= 140) and 11 or T.Sizes.NavItem
     ico.Image = Icons.Get(icon or defaultIcon, defaultIcon or "")
 
     if Atlas.UI.Elements and Atlas.UI.Elements.uicolor then
@@ -512,12 +525,26 @@ return function(Atlas)
     if not (section and section.Box) then
       return total
     end
+    local dropdownInsts = nil
+    if section.Dropdowns then
+      for dd in pairs(section.Dropdowns) do
+        if dd and dd.Instance then
+          dropdownInsts = dropdownInsts or {}
+          dropdownInsts[dd.Instance] = true
+        end
+      end
+    end
     for _, v in ipairs(section.Box:GetChildren()) do
       local cn = v.ClassName
       if cn ~= "UIPadding" and cn ~= "UIListLayout" and cn ~= "UICorner" and cn ~= "UIStroke" and cn ~= "UIGradient" and v.Visible then
-        local h = (v.AbsoluteSize and type(v.AbsoluteSize.Y) == "number") and v.AbsoluteSize.Y or 0
-        if h <= 0 and v.Size and v.Size.Y then
-          h = tonumber(v.Size.Y.Offset) or 0
+        local h = 0
+        if v.Name == "Dropdown" or (dropdownInsts and dropdownInsts[v]) then
+          h = (v.Size and v.Size.Y and tonumber(v.Size.Y.Offset)) or 30
+        else
+          h = (v.AbsoluteSize and type(v.AbsoluteSize.Y) == "number") and v.AbsoluteSize.Y or 0
+          if h <= 0 and v.Size and v.Size.Y then
+            h = tonumber(v.Size.Y.Offset) or 0
+          end
         end
         if h <= 0 then
           h = 20
@@ -594,6 +621,13 @@ return function(Atlas)
           dd.Box.Size = UDim2.new(1, 0, 1, -34)
         end
         if dd.Objects then dd.Objects.CanvasSize = UDim2.new(0, 0, 0, 0) end
+        if dd.SearchInput and dd.SearchInput.Text ~= "" then
+          dd.SearchInput.Text = ""
+        end
+        if dd.TriggerStroke then
+          dd.TriggerStroke.Color = T.Border
+          dd.TriggerStroke.Transparency = 0.22
+        end
         if dd.Instance then
           local isCompact = (dd._isCompactWidth == true)
           dd.Instance.Size = isCompact and UDim2.fromOffset(dd.Options.Width, 30) or UDim2.new(1, 0, 0, 30)
@@ -1228,9 +1262,9 @@ return function(Atlas)
         entry[1].BackgroundColor3 = isChecked and T.AccentDim or T.BgHover
         entry[1].BackgroundTransparency = isChecked and 0.45 or 1
       end
-      return (hasIcon and "       " or "   ") .. label, hasIcon and 8 or nil
+      return (hasIcon and "         " or "   ") .. label, hasIcon and 6 or nil
     end
-    return (hasIcon and "       " or "   ") .. label, hasIcon and 8 or nil
+    return (hasIcon and "         " or "   ") .. label, hasIcon and 6 or nil
   end
 
   local function computeDropdownDrawerHeight(dd)
@@ -1514,7 +1548,7 @@ return function(Atlas)
       icon.BackgroundTransparency = 1
       local img = (opts.Field and _R[84][itemKey]) or (opts.Planter and _R[85][itemKey]) or (opts.Drives and _R[86][itemKey]) or ""
       icon.Image = img
-      icon.Position = UDim2.new(0, 8, 0.5, -7.5)
+      icon.Position = UDim2.new(0, 6, 0.5, -7.5)
       icon.Size = UDim2.fromOffset(15, 15)
       icon.ZIndex = 3
       icon.Parent = itemBtn
@@ -1981,6 +2015,7 @@ return function(Atlas)
       previewCard.Name = "ColorPreview"
       previewCard.BackgroundColor3 = T.BgCard
       previewCard.BorderSizePixel = 0
+      previewCard.LayoutOrder = 1
       previewCard.Size = UDim2.new(1, 0, 0, 32)
       T.ApplyCorner(previewCard, 8)
       T.ApplyStroke(previewCard, T.Border, 1, 0.25)
@@ -2008,6 +2043,7 @@ return function(Atlas)
       local swRow = Instance.new("Frame")
       swRow.Name = "PresetsRow"
       swRow.BackgroundTransparency = 1
+      swRow.LayoutOrder = 2
       swRow.Size = UDim2.new(1, 0, 0, 26)
       swRow.Parent = scroll
       local swLay = Instance.new("UIListLayout")
@@ -2017,11 +2053,13 @@ return function(Atlas)
       swLay.Parent = swRow
 
       local hexRow, hexInput = Build.TextBox()
+      hexRow.LayoutOrder = 3
       hexInput.Font = T.Fonts.Mono
       hexInput.PlaceholderText = "Hex (#F5A623)"
       hexRow.Parent = scroll
 
       local rgbRow, rgbInput = Build.TextBox()
+      rgbRow.LayoutOrder = 4
       rgbInput.Font = T.Fonts.Mono
       rgbInput.PlaceholderText = "RGB (245, 166, 35)"
       rgbRow.Parent = scroll
@@ -2030,6 +2068,7 @@ return function(Atlas)
       valSlider.Name = "BrightnessSlider"
       valSlider.BackgroundColor3 = Color3.new(1, 1, 1)
       valSlider.BorderSizePixel = 0
+      valSlider.LayoutOrder = 5
       valSlider.Size = UDim2.new(1, 0, 0, 18)
       T.ApplyCorner(valSlider, 9)
       T.ApplyStroke(valSlider, T.Border, 1, 0.25)
@@ -2058,6 +2097,7 @@ return function(Atlas)
       valKnob.Parent = valSlider
 
       local wheel, wheelDrag, _, wheelCursor = Build.ColorWheel()
+      wheel.LayoutOrder = 6
       wheel.Parent = scroll
 
       local function applyColor(h, s, v, fromDrag)
@@ -2194,6 +2234,7 @@ return function(Atlas)
   _R[96] = function(rows, scroll)
     local tb = findChild(scroll, "TextBox", "TextBox")
     if not tb then return end
+    tb.LayoutOrder = -100
     tb.Changed:Connect(function(prop)
       if prop ~= nil and prop ~= "Text" then return end
       if not scroll.Parent then return end
@@ -2226,6 +2267,7 @@ return function(Atlas)
   _R[97] = function(sectionRowsMap, scroll)
     local tb = findChild(scroll, "TextBox", "TextBox")
     if not tb then return end
+    tb.LayoutOrder = -100
     tb.Changed:Connect(function(prop)
       if prop ~= nil and prop ~= "Text" then return end
       if not scroll.Parent then return end
@@ -2584,6 +2626,7 @@ return function(Atlas)
 
     local infoCard = Instance.new("Frame")
     infoCard.Name = "AmuletHintCard"
+    infoCard.LayoutOrder = nextSectionOrder(host)
     infoCard.Size = UDim2.new(1, 0, 0, 0)
     infoCard.AutomaticSize = Enum.AutomaticSize.Y
     T.ApplyCardStyle(infoCard, { Bg = T.BgCard, Border = T.Border, Radius = 8, Padding = 8, LayoutPadding = 4 })
