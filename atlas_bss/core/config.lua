@@ -796,6 +796,10 @@ return function(Atlas)
         mergeSection(v, incoming, 1)
       end
     end
+    -- Never let legacy hidden toys.prog from old presets silently arm Auto Progression when AutoProg is OFF
+    if type(Atlas.Config.toys) == "table" and not (Atlas.Config.autoprog and Atlas.Config.autoprog.enabled == true) then
+      Atlas.Config.toys.prog = false
+    end
   end
   Atlas.Utils.SaveConfig = function()
     if Atlas.State.SuppressConfigSave or Atlas.State.AutoProgLocked or not Atlas.Config then
@@ -804,6 +808,9 @@ return function(Atlas)
     local safeName = sanitizeConfigName(Atlas.State.ConfigName, false)
     if not safeName then
       return
+    end
+    if type(Atlas.Config.toys) == "table" and not (Atlas.Config.autoprog and Atlas.Config.autoprog.enabled == true) then
+      Atlas.Config.toys.prog = false
     end
     local okEnc, encoded = pcall(Atlas.Services.HttpService.JSONEncode, Atlas.Services.HttpService, Atlas.Config)
     if okEnc and type(encoded) == "string" then

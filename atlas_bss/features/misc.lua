@@ -616,8 +616,13 @@ function M.registerProgression(Atlas)
     if Atlas.State then
       Atlas.State._suppressBlenderGui = nil
     end
-    local active = (Atlas.Config.autoprog and Atlas.Config.autoprog.enabled) or (Atlas.Config.toys and Atlas.Config.toys.prog)
-    Atlas.TaskManager:Cancel("progression", active, Atlas.TaskManager.task1, "cancelled", true)
+    local hasLegacyToggle = Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.toys and Atlas.UI.Elements.toys.prog ~= nil
+    local active = (Atlas.Config.autoprog and Atlas.Config.autoprog.enabled == true)
+      or (hasLegacyToggle and Atlas.Config.toys and Atlas.Config.toys.prog == true)
+    if not active and not hasLegacyToggle and type(Atlas.Config.toys) == "table" then
+      Atlas.Config.toys.prog = false
+    end
+    Atlas.TaskManager:Cancel("progression", active or nil, Atlas.TaskManager.task1, "cancelled", true)
     return
   end
 

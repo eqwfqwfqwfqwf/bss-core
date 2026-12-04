@@ -491,8 +491,14 @@ return function(Atlas)
     if v8.hiveslot then v8.hiveslot.Text = "Next hive slot: 0?" end
     if v8.prog then
       Atlas.UI.Controls.ToggleSwitch(v8.prog, v11.prog)
-    elseif Atlas.TaskManager and Atlas.TaskManager.tasks then
-      Atlas.TaskManager.tasks.progression = (v11.prog == true) and true or nil
+    else
+      local apOn = Atlas.Config.autoprog and Atlas.Config.autoprog.enabled == true
+      if not apOn then
+        v11.prog = false
+      end
+      if Atlas.TaskManager and Atlas.TaskManager.tasks then
+        Atlas.TaskManager.tasks.progression = apOn and true or nil
+      end
     end
     Atlas.UI.Controls.ToggleSwitch(v8.bqbuy, v10.bqbuy)
     Atlas.UI.Controls.SetSlider(v8.dapperslots, v10.dapperslots)

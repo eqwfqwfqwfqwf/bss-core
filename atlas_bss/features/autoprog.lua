@@ -235,6 +235,9 @@ return function(Atlas)
         end
       end
     end
+    if type(backup.toys) == "table" then
+      backup.toys.prog = false
+    end
     Atlas.State.ManualConfigBackup = backup
     pcall(function()
       if type(writefile) == "function" then
@@ -278,6 +281,9 @@ return function(Atlas)
           end
         end
       end
+    end
+    if type(Atlas.Config.toys) == "table" then
+      Atlas.Config.toys.prog = false
     end
     Atlas.State.ManualConfigBackup = nil
     pcall(function()
@@ -2880,8 +2886,11 @@ return function(Atlas)
       else
         AutoProg.RestoreManualBackup()
       end
+      if type(Atlas.Config.toys) == "table" then
+        Atlas.Config.toys.prog = false
+      end
       if Atlas.TaskManager and Atlas.TaskManager.Cancel then
-        Atlas.TaskManager:Cancel("progression", Atlas.Config.toys and Atlas.Config.toys.prog, Atlas.TaskManager.task1, "cancelled", true)
+        Atlas.TaskManager:Cancel("progression", nil, Atlas.TaskManager.task1, "cancelled", true)
       end
       local restoreRun
       if session.prevIsRunning ~= nil then
@@ -7135,6 +7144,12 @@ return function(Atlas)
         Atlas.State.SuppressConfigSave = true
         AutoProg.RestoreManualBackup()
         Atlas.Config.autoprog.enabled = false
+        if type(Atlas.Config.toys) == "table" then
+          Atlas.Config.toys.prog = false
+        end
+        if Atlas.TaskManager and Atlas.TaskManager.Cancel then
+          Atlas.TaskManager:Cancel("progression", nil, Atlas.TaskManager.task1, "cancelled", true)
+        end
         if Atlas.Utils and Atlas.Utils.SaveAutoProgConfig then
           Atlas.Utils.SaveAutoProgConfig()
         end
