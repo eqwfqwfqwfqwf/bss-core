@@ -25,185 +25,139 @@ return function(Atlas)
   -- Section: Debug
   _R[7] = Atlas.UI.AddSection("Debug", tab)
   _R[8] = Atlas.UI.Elements.farming
-  v18 = (function(_c1_1)
-    return function(p1)
-      local v1, item, v4, v5, i, v8, v9, i2, item2, circle
-      if _c1_1 then
-        v8 = _c1_1.Display.Gui.Frame.OwnerName.Text
-        if p1 then
-          if v8 ~= "Atlas" then
-            v5 = table.pack(workspace.Honeycombs:GetChildren())
-            for v1, item in ipairs(table.unpack(v5, 1, v5.n)) do
-              v9 = item.Display.Gui.Frame.OwnerName
-              v4 = table.pack(string.sub(item.Name, 5))
-              v9.Text = "Atlas" .. 7 - tonumber(table.unpack(v4, 1, v4.n))
-            end
-            v1 = table.pack(workspace.HivePlatforms:GetChildren())
-            for v4, v5 in ipairs(table.unpack(v1, 1, v1.n)) do
-              circle = v5:FindFirstChild("Circle")
-              if circle then
-                v9 = circle.SurfaceGui.TextLabel
-                v1 = table.pack(string.sub(v5.Hive.Value.Name, 5))
-                v9.Text = "Atlas" .. 7 - tonumber(table.unpack(v1, 1, v1.n))
-              end
-            end
-            return
-          elseif p1 then
-            return
-          end
-        end
-        if v8 ~= "Atlas" then
-          return
-        else
-          v1 = table.pack(workspace.Honeycombs:GetChildren())
-          for i, v8 in ipairs(table.unpack(v1, 1, v1.n)) do
-            v1 = v8.Owner.Value
-            item = v8.Display.Gui.Frame.OwnerName
-            if v1 then
-              v1 = v1.Name
-              if not v1 then
-                v1 = ""
-              end
-            else
-              v1 = ""
-            end
-            item.Text = v1
-          end
-          v1 = table.pack(workspace.HivePlatforms:GetChildren())
-          for i2, item2 in ipairs(table.unpack(v1, 1, v1.n)) do
-            circle = item2:FindFirstChild("Circle")
-            v1 = item2.PlayerRef.Value
-            if circle then
-              item = circle.SurfaceGui.TextLabel
-              if v1 then
-                v1 = v1.Name
-                if not v1 then
-                  v1 = ""
-                end
-              else
-                v1 = ""
-              end
-              item.Text = v1
-            end
-          end
+  do
+    local anonApplied = false
+    v18 = function(p1)
+      local myHive = Atlas.Player and Atlas.Player.Hive
+      local disp = myHive and myHive:FindFirstChild("Display")
+      local gui = disp and disp:FindFirstChild("Gui")
+      local frm = gui and gui:FindFirstChild("Frame")
+      local ownerLbl = frm and frm:FindFirstChild("OwnerName")
+      local curText = ownerLbl and tostring(ownerLbl.Text or "") or ""
+      local isCurrentlyAnon = anonApplied or (string.sub(curText, 1, 5) == "Atlas")
+      local honeycombs = workspace:FindFirstChild("Honeycombs")
+      local platforms = workspace:FindFirstChild("HivePlatforms")
+      if p1 then
+        if isCurrentlyAnon then
           return
         end
-      else
+        anonApplied = true
+        if honeycombs then
+          for _, item in ipairs(honeycombs:GetChildren()) do
+            local d = item:FindFirstChild("Display")
+            local g = d and d:FindFirstChild("Gui")
+            local f = g and g:FindFirstChild("Frame")
+            local lbl = f and f:FindFirstChild("OwnerName")
+            local hiveNum = tonumber(string.sub(item.Name, 5))
+            if lbl and hiveNum then
+              lbl.Text = "Atlas" .. tostring(7 - hiveNum)
+            end
+          end
+        end
+        if platforms then
+          for _, plat in ipairs(platforms:GetChildren()) do
+            local circle = plat:FindFirstChild("Circle")
+            local sgui = circle and circle:FindFirstChild("SurfaceGui")
+            local lbl = sgui and sgui:FindFirstChild("TextLabel")
+            local hiveRef = plat:FindFirstChild("Hive")
+            local hiveVal = hiveRef and hiveRef.Value
+            local hiveNum = hiveVal and tonumber(string.sub(hiveVal.Name, 5))
+            if lbl and hiveNum then
+              lbl.Text = "Atlas" .. tostring(7 - hiveNum)
+            end
+          end
+        end
         return
       end
+      if not isCurrentlyAnon then
+        return
+      end
+      anonApplied = false
+      if honeycombs then
+        for _, item in ipairs(honeycombs:GetChildren()) do
+          local ownerVal = item:FindFirstChild("Owner") and item.Owner.Value
+          local d = item:FindFirstChild("Display")
+          local g = d and d:FindFirstChild("Gui")
+          local f = g and g:FindFirstChild("Frame")
+          local lbl = f and f:FindFirstChild("OwnerName")
+          if lbl then
+            lbl.Text = (ownerVal and ownerVal.Name) or ""
+          end
+        end
+      end
+      if platforms then
+        for _, plat in ipairs(platforms:GetChildren()) do
+          local circle = plat:FindFirstChild("Circle")
+          local sgui = circle and circle:FindFirstChild("SurfaceGui")
+          local lbl = sgui and sgui:FindFirstChild("TextLabel")
+          local pRef = plat:FindFirstChild("PlayerRef")
+          local plrVal = pRef and pRef.Value
+          if lbl then
+            lbl.Text = (plrVal and plrVal.Name) or ""
+          end
+        end
+      end
     end
-  end)(Atlas.Player.Hive)
+  end
   debugUI.anonymous = Atlas.UI.AddToggle("Anonymous Mode", _R[7], v18, _R[19], "anonymous", { Tooltip = "This hides names at hives and\nalerts (client side)" })
   onFarmMultipleFields = (function(_c1_1)
     return function(p1)
-      if Atlas.TaskManager.task1 then
-        if Atlas.TaskManager.task1.name ~= "setfield" then
-          if p1 then
-            if _c1_1.field2.Instance.Visible then
-              if p1 then
-                return
-              end
-            else
-              _c1_1.field1.Button.Text = "   Field 1: " .. Atlas.Config.autofarm.field1
-              _c1_1.field1.Text = "Field 1"
-              _c1_1.field2.Instance.Visible = true
-              _c1_1.field3.Instance.Visible = true
-              _c1_1.fieldinterval.Instance.Visible = true
-              Atlas.UI.Controls.RefreshFolder(_c1_1.farmingfolder)
-              return
-            end
-          end
-          if _c1_1.field2.Instance.Visible then
-            _c1_1.field1.Button.Text = "   Field: " .. Atlas.Config.autofarm.field1
-            _c1_1.field1.Text = "Field"
-            _c1_1.field2.Instance.Visible = false
-            _c1_1.field3.Instance.Visible = false
-            _c1_1.fieldinterval.Instance.Visible = false
-            Atlas.UI.Controls.RefreshFolder(_c1_1.farmingfolder)
-            return
-          else
-            return
-          end
-        else
+      if Atlas.TaskManager and Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name == "setfield" then
+        if Atlas.TaskManager.context then
           Atlas.TaskManager.context.cancelled = true
-          if p1 then
-            if _c1_1.field2.Instance.Visible then
-              if p1 then
-                return
-              end
-            else
-              _c1_1.field1.Button.Text = "   Field 1: " .. Atlas.Config.autofarm.field1
-              _c1_1.field1.Text = "Field 1"
-              _c1_1.field2.Instance.Visible = true
-              _c1_1.field3.Instance.Visible = true
-              _c1_1.fieldinterval.Instance.Visible = true
-              Atlas.UI.Controls.RefreshFolder(_c1_1.farmingfolder)
-              return
-            end
-          end
-          if _c1_1.field2.Instance.Visible then
-            _c1_1.field1.Button.Text = "   Field: " .. Atlas.Config.autofarm.field1
-            _c1_1.field1.Text = "Field"
-            _c1_1.field2.Instance.Visible = false
-            _c1_1.field3.Instance.Visible = false
-            _c1_1.fieldinterval.Instance.Visible = false
-            Atlas.UI.Controls.RefreshFolder(_c1_1.farmingfolder)
-            return
-          else
-            return
-          end
         end
-      else
-        if p1 then
-          if _c1_1.field2.Instance.Visible then
-            if p1 then
-              return
-            end
-          else
-            _c1_1.field1.Button.Text = "   Field 1: " .. Atlas.Config.autofarm.field1
-            _c1_1.field1.Text = "Field 1"
-            _c1_1.field2.Instance.Visible = true
-            _c1_1.field3.Instance.Visible = true
-            _c1_1.fieldinterval.Instance.Visible = true
-            Atlas.UI.Controls.RefreshFolder(_c1_1.farmingfolder)
-            return
-          end
-        end
-        if _c1_1.field2.Instance.Visible then
-          _c1_1.field1.Button.Text = "   Field: " .. Atlas.Config.autofarm.field1
-          _c1_1.field1.Text = "Field"
-          _c1_1.field2.Instance.Visible = false
-          _c1_1.field3.Instance.Visible = false
-          _c1_1.fieldinterval.Instance.Visible = false
-          Atlas.UI.Controls.RefreshFolder(_c1_1.farmingfolder)
-          return
-        else
+      end
+      if not (_c1_1 and _c1_1.field1 and _c1_1.field2 and _c1_1.field3 and _c1_1.fieldinterval) then
+        return
+      end
+      local isVisible = _c1_1.field2.Instance.Visible
+      local field1Name = tostring((Atlas.Config and Atlas.Config.autofarm and Atlas.Config.autofarm.field1) or "")
+      if p1 then
+        if isVisible then
           return
         end
+        _c1_1.field1.Button.Text = "   Field 1: " .. field1Name
+        _c1_1.field1.Text = "Field 1"
+        _c1_1.field2.Instance.Visible = true
+        _c1_1.field3.Instance.Visible = true
+        _c1_1.fieldinterval.Instance.Visible = true
+        Atlas.UI.Controls.RefreshFolder(_c1_1.farmingfolder)
+      elseif isVisible then
+        _c1_1.field1.Button.Text = "   Field: " .. field1Name
+        _c1_1.field1.Text = "Field"
+        _c1_1.field2.Instance.Visible = false
+        _c1_1.field3.Instance.Visible = false
+        _c1_1.fieldinterval.Instance.Visible = false
+        Atlas.UI.Controls.RefreshFolder(_c1_1.farmingfolder)
       end
     end
   end)(_R[8])
   debugUI.multiplefields = Atlas.UI.AddToggle("Farm Multiple Fields", _R[7], onFarmMultipleFields, autofarmCfg, "multiplefields")
   v18 = function(p1)
-    Atlas.UI.ScreenGui.ImageButton.Visible = p1
-    return
+    local btn = Atlas.UI.ScreenGui and Atlas.UI.ScreenGui:FindFirstChild("ImageButton")
+    if btn then
+      btn.Visible = (p1 == true)
+    end
   end
   debugUI.mobiletoggle = Atlas.UI.AddToggle("Mobile Toggle Button", _R[7], v18, _R[19], "mobiletoggle")
   v18 = function(p1)
-    Atlas.UI.Console.main.Visible = p1
-    return
+    if Atlas.UI.Console and Atlas.UI.Console.main then
+      Atlas.UI.Console.main.Visible = (p1 == true)
+    end
   end
   debugUI.console = Atlas.UI.AddToggle("Show Atlas Console", _R[7], v18, _R[19], "console")
   _R[9] = nil
   v18 = (function(_u1_1, _c1_2)
     return function(p1)
-      if p1 and not (_u1_1[1][_u1_1[2]] and not (5 < os.clock() - _u1_1[1][_u1_1[2]])) then
-        _u1_1[1][_u1_1[2]] = os.clock()
-        Atlas.UI.Controls.ToggleSwitch(_c1_2.autorejoin, false, true)
-        Atlas.UI.Notify("Auto Rejoin", "If you join a vip from a link you will rejoin a\npublic server.\nAre you sure you want to enable it?")
-        return
-      else
-        return
+      if p1 then
+        local ts = _u1_1[1][_u1_1[2]]
+        if not (ts and (os.clock() - ts) <= 5) then
+          _u1_1[1][_u1_1[2]] = os.clock()
+          Atlas.UI.Controls.ToggleSwitch(_c1_2.autorejoin, false, true)
+          Atlas.UI.Notify("Auto Rejoin", "If you join a vip from a link you will rejoin a\npublic server.\nAre you sure you want to enable it?")
+          return
+        end
+        _u1_1[1][_u1_1[2]] = nil
       end
     end
   end)(_openUpv(_uv, _R, 9), debugUI)
@@ -228,600 +182,234 @@ return function(Atlas)
   debugUI.blooms = Atlas.UI.AddToggle("Hide Blooms", section, Atlas.ConnectionManager.blooms, antilagCfg, "blooms")
   debugUI.marks = Atlas.UI.AddToggle("Hide Marks", section, Atlas.ConnectionManager.marks, antilagCfg, "marks")
   _R[16] = function(p1)
-    local v1, v4
-    Atlas.ConnectionManager.rbcmobs(p1)
-    if p1 and not Atlas.ConnectionManager:Get("bees") then
-      workspace.Bees:ClearAllChildren()
-      p1 = function(D)
-        local S = D
-        Atlas.Services.RunService.Heartbeat:Wait()
-        S:Destroy()
-      end
-      Atlas.ConnectionManager:Add("bees", workspace.Bees.ChildAdded:Connect(p1))
-      v1 = require(Atlas.Services.ReplicatedStorage.LocalAnimation.LocalBees).UpdateAppearance
-      if not isfunctionhooked(v1) then
-        v4 = function() end
-        hookfunction(v1, v4)
-        return
-      end
+    if Atlas.ConnectionManager and Atlas.ConnectionManager.rbcmobs then
+      Atlas.ConnectionManager.rbcmobs(p1)
     end
-    return
+    if not p1 then
+      Atlas.ConnectionManager:Cancel("bees")
+      return
+    end
+    if Atlas.ConnectionManager:Get("bees") then
+      return
+    end
+    local beesFolder = workspace:FindFirstChild("Bees")
+    if beesFolder then
+      beesFolder:ClearAllChildren()
+      Atlas.ConnectionManager:Add("bees", beesFolder.ChildAdded:Connect(function(child)
+        Atlas.Services.RunService.Heartbeat:Wait()
+        if child and child.Parent then
+          pcall(function() child:Destroy() end)
+        end
+      end))
+    end
+    pcall(function()
+      local mod = require(Atlas.Services.ReplicatedStorage.LocalAnimation.LocalBees)
+      if type(mod) == "table" and type(mod.UpdateAppearance) == "function" and not isfunctionhooked(mod.UpdateAppearance) then
+        hookfunction(mod.UpdateAppearance, function() end)
+      end
+    end)
   end
   debugUI.bees = Atlas.UI.AddToggle("Hide Bees", section, _R[16], antilagCfg, "bees")
   _R[16] = function(p1)
-    local v5, flowers, v8
     if p1 then
-      flowers = workspace:FindFirstChild("Flowers")
+      local flowers = workspace:FindFirstChild("Flowers")
       if flowers then
         flowers:Destroy()
       end
-      v5 = require(Atlas.Services.ReplicatedStorage.LocalFlowerTools).UpdateFieldBoostParticles
-      if not isfunctionhooked(v5) then
-        v8 = function() end
-        hookfunction(v5, v8)
-        return
-      end
+      pcall(function()
+        local mod = require(Atlas.Services.ReplicatedStorage.LocalFlowerTools)
+        if type(mod) == "table" and type(mod.UpdateFieldBoostParticles) == "function" and not isfunctionhooked(mod.UpdateFieldBoostParticles) then
+          hookfunction(mod.UpdateFieldBoostParticles, function() end)
+        end
+      end)
     end
-    return
   end
   debugUI.flowers = Atlas.UI.AddToggle("Hide Flowers", section, _R[16], antilagCfg, "flowers")
   _R[16] = function(p1)
-    local fieldBalloons
     if p1 then
-      fieldBalloons = workspace.Balloons:FindFirstChild("FieldBalloons")
+      local balloons = workspace:FindFirstChild("Balloons")
+      local fieldBalloons = balloons and balloons:FindFirstChild("FieldBalloons")
       if fieldBalloons then
         fieldBalloons:Destroy()
-        return
       end
     end
-    return
   end
   debugUI.balloons = Atlas.UI.AddToggle("Destroy Balloons", section, _R[16], antilagCfg, "balloons")
-  _R[16] = (function(_c1_1, _c1_2)
-    return function(p1)
-      local i, item, v5, packed, collectibles, v12, v13, v19, v24, v28, v32
-      local _forStack = {}
-      local _pc = 5
-      while _pc do
-        if _pc <= 73 then
-          if _pc <= 39 then
-            if _pc <= 13 then
-              if _pc <= 5 then
-                if _pc <= 2 then
-                  if _pc <= 1 then
-                    if v13 then
-                      _pc = 73
-                    else
-                      _pc = 65
-                    end
-                  else
-                    item.Material = Enum.Material.Plastic
-                    item.Reflectance = 0
-                    _pc = 52
-                  end
-                else
-                  if p1 then
-                    _pc = 69
-                  else
-                    _pc = 34
-                  end
-                end
-              else
-                if _pc <= 7 then
-                  v13 = v12 == "Texture"
-                  _pc = 99
-                else
-                  if item.CollisionGroup ~= "BoostBallBarrier" then
-                    _pc = 2
-                  else
-                    _pc = 39
-                  end
-                end
-              end
+  do
+    local PART_CLASSES = {
+      BasePart = true,
+      Part = true,
+      WedgePart = true,
+      TrussPart = true,
+      UnionOperation = true,
+      SpawnLocation = true,
+    }
+    _R[16] = function(p1)
+      if p1 then
+        local collectibles = workspace:FindFirstChild("Collectibles")
+        local particles = workspace:FindFirstChild("Particles")
+        local planters = workspace:FindFirstChild("Planters")
+        local sprouts = workspace:FindFirstChild("Sprouts")
+        local toys = workspace:FindFirstChild("Toys")
+        local myHive = Atlas.Player and Atlas.Player.Hive
+        for _, item in ipairs(workspace:GetDescendants()) do
+          local cls = item.ClassName
+          if PART_CLASSES[cls] then
+            if item.CollisionGroup == "BoostBallBarrier" then
+              pcall(function() item:Destroy() end)
             else
-              if _pc <= 31 then
-                if _pc <= 16 then
-                  v13 = v12 == "Decal"
-                  if v13 then
-                    _pc = 76
-                  else
-                    _pc = 7
-                  end
-                else
-                  table.remove(_forStack)
-                  _c1_1.textures = p1
-                  Atlas.Utils.SaveConfig()
-                  return
-                end
-              else
-                if _pc <= 34 then
-                  _c1_1.textures = p1
-                  Atlas.Utils.SaveConfig()
-                  return
-                else
-                  item:Destroy()
-                  _pc = 52
-                end
-              end
+              item.Material = Enum.Material.Plastic
+              item.Reflectance = 0
             end
-          else
-            if _pc <= 61 then
-              if _pc <= 52 then
-                if _pc <= 49 then
-                  v5 = v12 == "UnionOperation"
-                  if v5 or v12 == "SpawnLocation" then
-                    _pc = 13
-                  else
-                    _pc = 16
-                  end
-                else
-                  local _lf = _forStack[#_forStack]
-                  local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                  if _gv0 ~= nil then
-                    _lf.ctrl = _gv0
-                    i = _gv0
-                    item = _gv1
-                    _pc = 98
-                  else
-                    _pc = 31
-                  end
-                end
-              else
-                if _pc <= 57 then
-                  if item.Name ~= "PuffshroomSpores" then
-                    _pc = 63
-                  else
-                    _pc = 52
-                  end
-                else
-                  item:Destroy()
-                  _pc = 52
-                end
-              end
-            else
-              if _pc <= 65 then
-                if _pc <= 63 then
-                  if item:IsDescendantOf(v24) or (item:IsDescendantOf(v28) or item:IsDescendantOf(v32)) then
-                    _pc = 52
-                  else
-                    _pc = 61
-                  end
-                else
-                  if v12 ~= "ParticleEmitter" then
-                    _pc = 52
-                  else
-                    _pc = 57
-                  end
-                end
-              else
-                if _pc <= 69 then
-                  collectibles = workspace:FindFirstChild("Collectibles")
-                  v24 = workspace.Particles
-                  v28 = workspace.Planters
-                  v32 = workspace.Sprouts
-                  v19 = workspace.Toys
-                  packed = table.pack(workspace:GetDescendants())
-                  do local _i, _s, _c = ipairs(table.unpack(packed, 1, packed.n)); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                  _pc = 52
-                else
-                  if not item:IsDescendantOf(v24) then
-                    _pc = 95
-                  else
-                    _pc = 65
-                  end
-                end
-              end
+          elseif cls == "Decal" or cls == "Texture" then
+            if item.Texture ~= "rbxassetid://3581259086"
+              and not (toys and item:IsDescendantOf(toys))
+              and not (myHive and item:IsDescendantOf(myHive))
+              and not (collectibles and item:IsDescendantOf(collectibles))
+              and not (particles and item:IsDescendantOf(particles))
+            then
+              pcall(function() item:Destroy() end)
             end
-          end
-        else
-          if _pc <= 92 then
-            if _pc <= 83 then
-              if _pc <= 79 then
-                if _pc <= 76 then
-                  v13 = item.Texture ~= "rbxassetid://3581259086"
-                  if v13 then
-                    _pc = 79
-                  else
-                    _pc = 65
-                  end
-                else
-                  v13 = not item:IsDescendantOf(v19)
-                  if v13 then
-                    _pc = 81
-                  else
-                    _pc = 65
-                  end
-                end
-              else
-                if _pc <= 81 then
-                  v5 = _c1_2
-                  v13 = not v5
-                  if v5 then
-                    _pc = 83
-                  else
-                    _pc = 97
-                  end
-                else
-                  v13 = not item:IsDescendantOf(_c1_2)
-                  if v13 then
-                    _pc = 88
-                  else
-                    _pc = 65
-                  end
-                end
-              end
-            else
-              if _pc <= 88 then
-                if _pc <= 87 then
-                  v5 = v12 == "Part"
-                  _pc = 102
-                else
-                  v13 = not collectibles
-                  if collectibles then
-                    _pc = 90
-                  else
-                    _pc = 1
-                  end
-                end
-              else
-                if _pc <= 90 then
-                  v13 = not item:IsDescendantOf(collectibles)
-                  if v13 then
-                    _pc = 73
-                  else
-                    _pc = 65
-                  end
-                else
-                  v5 = v12 == "TrussPart"
-                  _pc = 100
-                end
-              end
-            end
-          else
-            if _pc <= 98 then
-              if _pc <= 95 then
-                if _pc <= 93 then
-                  v5 = v12 == "WedgePart"
-                  _pc = 101
-                else
-                  item:Destroy()
-                  _pc = 52
-                end
-              else
-                if _pc <= 97 then
-                  if v13 then
-                    _pc = 88
-                  else
-                    _pc = 65
-                  end
-                else
-                  v12 = item.ClassName
-                  v5 = v12 == "BasePart"
-                  if v5 then
-                    _pc = 13
-                  else
-                    _pc = 87
-                  end
-                end
-              end
-            else
-              if _pc <= 100 then
-                if _pc <= 99 then
-                  if v13 then
-                    _pc = 76
-                  else
-                    _pc = 65
-                  end
-                else
-                  if v5 then
-                    _pc = 13
-                  else
-                    _pc = 49
-                  end
-                end
-              else
-                if _pc <= 101 then
-                  if v5 then
-                    _pc = 13
-                  else
-                    _pc = 92
-                  end
-                else
-                  if v5 then
-                    _pc = 13
-                  else
-                    _pc = 93
-                  end
-                end
-              end
+          elseif cls == "ParticleEmitter" then
+            if item.Name ~= "PuffshroomSpores"
+              and not (particles and item:IsDescendantOf(particles))
+              and not (planters and item:IsDescendantOf(planters))
+              and not (sprouts and item:IsDescendantOf(sprouts))
+            then
+              pcall(function() item:Destroy() end)
             end
           end
         end
+      end
+      antilagCfg.textures = p1
+      if Atlas.Utils and Atlas.Utils.SaveConfig then
+        Atlas.Utils.SaveConfig()
       end
     end
-  end)(antilagCfg, Atlas.Player.Hive)
+  end
   debugUI.textures = Atlas.UI.AddToggle("Destroy Textures", section, _R[16])
-  _R[16] = function(p1)
-    local v3, item, v5, i, v7, i2, v10, i3, item2, i4, item3, i5
-    local item4, k, v, k2, v35, hiveDeco, v38
-    if p1 then
-      local okConn, conns = pcall(getconnections, Atlas.Events.LocalAmuletEvent.OnClientEvent)
-      v3 = okConn and type(conns) == "table" and conns[1] and conns[1].Function or nil
-      if type(v3) == "function" and not isfunctionhooked(v3) then
-        v5 = function() end
-        hookfunction(v3, v5)
+  do
+    local DESTROY_WS_NAMES = {
+      "Amulets", "Shell Amulets", "Stickbug Amulets", "BallArrowFolder",
+      "BoostBalls", "Campsite", "ClassicMinigame", "Cubs", "Faces",
+      "FieldDecos", "Frame", "Frogs", "Goo", "Paths", "Invisible Walls",
+      "Leaderboards", "Territories", "TheGamesEvent", "TheGames_WideBanners",
+      "Bee Bear Hive", "Noob Bear", "OnettNPC", "Pro Bear", "Top Bear",
+      "BuckoAtHQ", "RileyAtHQ", "Honey", "Lion",
+    }
+    local DESTROY_DECO_NAMES = {
+      "35ZoneCave", "BubbleWandChimney", "TreatBooth", "Coconut Field",
+      "Pepper Patch", "Pine Tree", "SpiderCave", "Petal Shop",
+      "JumpGames", "PEggMaze",
+    }
+    _R[16] = function(p1)
+      if not p1 then
+        return
       end
-      v35 = workspace:FindFirstChild("Amulets")
-      if v35 then
-        v35:Destroy()
-      end
-      v35 = workspace:FindFirstChild("Shell Amulets")
-      if v35 then
-        v35:Destroy()
-      end
-      v35 = workspace:FindFirstChild("Stickbug Amulets")
-      if v35 then
-        v35:Destroy()
-      end
-      v35 = workspace:FindFirstChild("BallArrowFolder")
-      if v35 then
-        v35:Destroy()
-      end
-      v35 = workspace:FindFirstChild("BoostBalls")
-      if v35 then
-        v35:Destroy()
-      end
-      v35 = workspace:FindFirstChild("Campsite")
-      if v35 then
-        v35:Destroy()
-      end
-      v35 = workspace:FindFirstChild("ClassicMinigame")
-      if v35 then
-        v35:Destroy()
-      end
-      v35 = workspace:FindFirstChild("Cubs")
-      if v35 then
-        v35:Destroy()
-      end
-      v35 = workspace:FindFirstChild("Faces")
-      if v35 then
-        v35:Destroy()
-      end
-      v35 = workspace:FindFirstChild("FieldDecos")
-      if v35 then
-        v35:Destroy()
-      end
-      v35 = workspace:FindFirstChild("Frame")
-      if v35 then
-        v35:Destroy()
-      end
-      v35 = workspace:FindFirstChild("Frogs")
-      if v35 then
-        v35:Destroy()
-      end
-      v35 = workspace:FindFirstChild("Goo")
-      if v35 then
-        v35:Destroy()
-      end
-      v35 = workspace:FindFirstChild("Paths")
-      if v35 then
-        v35:Destroy()
-      end
-      v35 = workspace:FindFirstChild("Invisible Walls")
-      if v35 then
-        v35:Destroy()
-      end
-      v35 = workspace:FindFirstChild("Leaderboards")
-      if v35 then
-        v35:Destroy()
-      end
-      v35 = workspace:FindFirstChild("Territories")
-      if v35 then
-        v35:Destroy()
-      end
-      v35 = workspace:FindFirstChild("TheGamesEvent")
-      if v35 then
-        v35:Destroy()
-      end
-      v35 = workspace:FindFirstChild("TheGames_WideBanners")
-      if v35 then
-        v35:Destroy()
-      end
-      v35 = workspace:FindFirstChild("Bee Bear Hive")
-      if v35 then
-        v35:Destroy()
-      end
-      v35 = workspace:FindFirstChild("Noob Bear")
-      if v35 then
-        v35:Destroy()
-      end
-      v35 = workspace:FindFirstChild("OnettNPC")
-      if v35 then
-        v35:Destroy()
-      end
-      v35 = workspace:FindFirstChild("Pro Bear")
-      if v35 then
-        v35:Destroy()
-      end
-      v35 = workspace:FindFirstChild("Top Bear")
-      if v35 then
-        v35:Destroy()
-      end
-      v35 = workspace:FindFirstChild("BuckoAtHQ")
-      if v35 then
-        v35:Destroy()
-      end
-      v35 = workspace:FindFirstChild("RileyAtHQ")
-      if v35 then
-        v35:Destroy()
-      end
-      v35 = workspace:FindFirstChild("Honey")
-      if v35 then
-        v35:Destroy()
-      end
-      v35 = workspace:FindFirstChild("Lion")
-      if v35 then
-        v35:Destroy()
-      end
-      v35 = workspace:FindFirstChild("Map")
-      if v35 and v35:FindFirstChild("Fences") then
-        v35.Fences:Destroy()
-      end
-      hiveDeco = workspace:FindFirstChild("HiveDeco")
-      if hiveDeco then
-        p1 = hiveDeco:FindFirstChild("HiveModels")
-        if p1 then
-          p1:Destroy()
+      if type(getconnections) == "function" and Atlas.Events and Atlas.Events.LocalAmuletEvent then
+        local okConn, conns = pcall(getconnections, Atlas.Events.LocalAmuletEvent.OnClientEvent)
+        local fn = okConn and type(conns) == "table" and conns[1] and conns[1].Function or nil
+        if type(fn) == "function" and not isfunctionhooked(fn) then
+          pcall(hookfunction, fn, function() end)
         end
       end
-      p1 = workspace:FindFirstChild("HivePlatforms")
-      if p1 then
-        v7 = table.pack(p1:GetChildren())
-        for v3, item in ipairs(table.unpack(v7, 1, v7.n)) do
-          v10 = table.pack(item:GetChildren())
-          for i, v7 in ipairs(table.unpack(v10, 1, v10.n)) do
-            if v7.Name ~= "Platform" then
-              if v7.Name ~= "Hive" then
-                if v7.Name ~= "PlayerRef" then
-                  v7:Destroy()
-                end
-              end
-            else
-              v7.CanCollide = false
+      for _, wsName in ipairs(DESTROY_WS_NAMES) do
+        local obj = workspace:FindFirstChild(wsName)
+        if obj then
+          obj:Destroy()
+        end
+      end
+      local mapObj = workspace:FindFirstChild("Map")
+      local fences = mapObj and mapObj:FindFirstChild("Fences")
+      if fences then
+        fences:Destroy()
+      end
+      local hiveDeco = workspace:FindFirstChild("HiveDeco")
+      local hiveModels = hiveDeco and hiveDeco:FindFirstChild("HiveModels")
+      if hiveModels then
+        hiveModels:Destroy()
+      end
+      local platforms = workspace:FindFirstChild("HivePlatforms")
+      if platforms then
+        for _, item in ipairs(platforms:GetChildren()) do
+          for _, child in ipairs(item:GetChildren()) do
+            if child.Name == "Platform" then
+              child.CanCollide = false
+            elseif child.Name ~= "Hive" and child.Name ~= "PlayerRef" then
+              child:Destroy()
             end
           end
         end
       end
-      p1 = workspace:FindFirstChild("Decorations")
-      if p1 then
-        v38 = p1:FindFirstChild("Misc")
-        if v38 then
-          v3 = table.pack(v38:GetChildren())
-          for i2, v10 in ipairs(table.unpack(v3, 1, v3.n)) do
-            if string.find(v10.Name, "Blue Flower", 1, true) then
-              v10:Destroy()
-            elseif v10.Name ~= "Bamboo" then
-              if v10.Name ~= "Bush" then
-                if v10.Name == "Mushroom" then
-                  v10:Destroy()
-                end
-              else
-                v10:Destroy()
-              end
-            else
-              v10:Destroy()
+      local decos = workspace:FindFirstChild("Decorations")
+      if decos then
+        local misc = decos:FindFirstChild("Misc")
+        if misc then
+          for _, mChild in ipairs(misc:GetChildren()) do
+            local mName = mChild.Name
+            if string.find(mName, "Blue Flower", 1, true) or mName == "Bamboo" or mName == "Bush" or mName == "Mushroom" then
+              mChild:Destroy()
             end
           end
         end
-        v38 = p1:FindFirstChild("35ZoneCave")
-        if v38 then
-          v38:Destroy()
+        for _, dName in ipairs(DESTROY_DECO_NAMES) do
+          local dObj = decos:FindFirstChild(dName)
+          if dObj then
+            dObj:Destroy()
+          end
         end
-        v38 = p1:FindFirstChild("BubbleWandChimney")
-        if v38 then
-          v38:Destroy()
+        for _, child in ipairs(decos:GetChildren()) do
+          local cName = child.Name
+          if cName == "ShopWord"
+            or string.find(cName, "Dandelion", 1, true)
+            or string.find(cName, "Clover", 1, true)
+            or string.find(cName, "Rose", 1, true)
+            or string.find(cName, "Sign", 1, true)
+            or string.find(cName, "Glider", 1, true)
+          then
+            child:Destroy()
+          end
         end
-        v38 = p1:FindFirstChild("TreatBooth")
-        if v38 then
-          v38:Destroy()
+      end
+      for _, wsChild in ipairs(workspace:GetChildren()) do
+        if wsChild.ClassName == "Part" and wsChild.CollisionGroup == "BoostBallBarrier" then
+          wsChild:Destroy()
         end
-        v38 = p1:FindFirstChild("Coconut Field")
-        if v38 then
-          v38:Destroy()
-        end
-        v38 = p1:FindFirstChild("Pepper Patch")
-        if v38 then
-          v38:Destroy()
-        end
-        v38 = p1:FindFirstChild("Pine Tree")
-        if v38 then
-          v38:Destroy()
-        end
-        v38 = p1:FindFirstChild("SpiderCave")
-        if v38 then
-          v38:Destroy()
-        end
-        v38 = p1:FindFirstChild("Petal Shop")
-        if v38 then
-          v38:Destroy()
-        end
-        v38 = p1:FindFirstChild("JumpGames")
-        if v38 then
-          v38:Destroy()
-        end
-        v38 = p1:FindFirstChild("PEggMaze")
-        if v38 then
-          v38:Destroy()
-        end
-        v3 = table.pack(p1:GetChildren())
-        for i3, item2 in ipairs(table.unpack(v3, 1, v3.n)) do
-          p1 = item2.Name
-          v3 = p1 == "ShopWord"
-          if v3 then
-            item2:Destroy()
-          else
-            v3 = string.find(p1, "Dandelion", 1, true)
-            if v3 then
-              item2:Destroy()
-            else
-              v3 = string.find(p1, "Clover", 1, true)
-              if v3 or string.find(p1, "Rose", 1, true) then
-                item2:Destroy()
-              elseif string.find(p1, "Sign", 1, true) then
-                item2:Destroy()
-              elseif string.find(p1, "Glider", 1, true) then
-                item2:Destroy()
+      end
+      if type(removelinks) == "table" and Atlas.Data and Atlas.Data.NavPositions and Atlas.Data.NavNodes then
+        for _, nodeName in ipairs(removelinks) do
+          if Atlas.Data.NavPositions[nodeName] then
+            Atlas.Data.NavPositions[nodeName] = nil
+            for k, v in pairs(Atlas.Data.NavNodes) do
+              if k == nodeName then
+                Atlas.Data.NavNodes[k] = nil
+              elseif type(v) == "table" and v[nodeName] ~= nil then
+                v[nodeName] = nil
               end
             end
           end
         end
       end
-      v3 = table.pack(workspace:GetChildren())
-      for i4, item3 in ipairs(table.unpack(v3, 1, v3.n)) do
-        if not (item3.ClassName ~= "Part" or item3.CollisionGroup ~= "BoostBallBarrier") then
-          item3:Destroy()
-        end
-      end
-      for i5, item4 in ipairs(removelinks) do
-        if Atlas.Data.NavPositions[item4] then
-          Atlas.Data.NavPositions[item4] = nil
-          for k, v in pairs(Atlas.Data.NavNodes) do
-            if k ~= item4 then
-              for k2 in pairs(v) do
-                if k2 == item4 then
-                  Atlas.Data.NavNodes[k][k2] = nil
-                end
-              end
-            else
-              Atlas.Data.NavNodes[k] = nil
-            end
-          end
-        end
-      end
-      return
-    else
-      return
     end
   end
   debugUI.decorations = Atlas.UI.AddToggle("Destroy Decorations", section, _R[16], antilagCfg, "decorations")
   _R[7] = nil
   _R[16] = (function(_u1_1)
     return function(p1)
-      Atlas.Services.RunService:Set3dRenderingEnabled(not p1)
+      pcall(function()
+        Atlas.Services.RunService:Set3dRenderingEnabled(not p1)
+      end)
       if p1 and not _u1_1[1][_u1_1[2]] then
-        _u1_1[1][_u1_1[2]] = Instance.new("Frame")
-        _u1_1[1][_u1_1[2]].Size = UDim2.new(1, 0, 1, 0)
-        _u1_1[1][_u1_1[2]].BackgroundColor3 = Color3.new(0, 0, 0)
-        _u1_1[1][_u1_1[2]].BorderSizePixel = 0
-        _u1_1[1][_u1_1[2]].ZIndex = 0
-        _u1_1[1][_u1_1[2]].Parent = Atlas.UI.ScreenGui
-        return
-      elseif _u1_1[1][_u1_1[2]] then
+        local cover = Instance.new("Frame")
+        cover.Size = UDim2.new(1, 0, 1, 0)
+        cover.BackgroundColor3 = Color3.new(0, 0, 0)
+        cover.BorderSizePixel = 0
+        cover.ZIndex = 0
+        cover.Parent = Atlas.UI.ScreenGui
+        _u1_1[1][_u1_1[2]] = cover
+      elseif not p1 and _u1_1[1][_u1_1[2]] then
         _u1_1[1][_u1_1[2]]:Destroy()
         _u1_1[1][_u1_1[2]] = nil
-        return
-      else
-        return
       end
     end
   end)(_openUpv(_uv, _R, 7))
@@ -830,25 +418,34 @@ return function(Atlas)
   _R[16] = function(p1)
     if not p1 then
       Atlas.ConnectionManager:Cancel("antilagplayers")
-      for _, key in ipairs(_hidePlayerConns) do
+      Atlas.ConnectionManager:Cancel("antilagplayers_rem")
+      for plr, key in pairs(_hidePlayerConns) do
         Atlas.ConnectionManager:Cancel(key)
+        _hidePlayerConns[plr] = nil
       end
-      table.clear(_hidePlayerConns)
       return
     end
     if Atlas.ConnectionManager:Get("antilagplayers") then
       return
     end
+    local function unhookOtherPlayer(plr)
+      local key = _hidePlayerConns[plr]
+      if key then
+        Atlas.ConnectionManager:Cancel(key)
+        _hidePlayerConns[plr] = nil
+      end
+    end
     local function hookOtherPlayer(plr)
       if not plr or plr == Atlas.Player.LocalPlayer then
         return
       end
+      unhookOtherPlayer(plr)
       if plr.Character then
         pcall(function() plr.Character:Destroy() end)
       end
-      Atlas.State.SyncCounter = Atlas.State.SyncCounter + 1
+      Atlas.State.SyncCounter = (Atlas.State.SyncCounter or 0) + 1
       local cKey = "hideplr_" .. tostring(Atlas.State.SyncCounter)
-      table.insert(_hidePlayerConns, cKey)
+      _hidePlayerConns[plr] = cKey
       Atlas.ConnectionManager:Add(cKey, plr.CharacterAdded:Connect(function(ch)
         if ch then
           pcall(function() ch:Destroy() end)
@@ -859,47 +456,58 @@ return function(Atlas)
       hookOtherPlayer(item)
     end
     Atlas.ConnectionManager:Add("antilagplayers", Atlas.Services.Players.PlayerAdded:Connect(hookOtherPlayer))
-    return
+    if Atlas.Services.Players.PlayerRemoving then
+      Atlas.ConnectionManager:Add("antilagplayers_rem", Atlas.Services.Players.PlayerRemoving:Connect(unhookOtherPlayer))
+    end
   end
   debugUI.players = Atlas.UI.AddToggle("Hide Other Players", section, _R[16], antilagCfg, "players")
   _R[16] = function(p1)
-    Atlas.Player.LocalPlayer.PlayerGui.ScreenGui.Enabled = not p1
-    return
+    local pgui = Atlas.Player and Atlas.Player.LocalPlayer and Atlas.Player.LocalPlayer:FindFirstChild("PlayerGui")
+    local sg = pgui and pgui:FindFirstChild("ScreenGui")
+    if sg then
+      sg.Enabled = not p1
+    end
   end
   debugUI.bssui = Atlas.UI.AddToggle("Hide BSS UI", section, _R[16], antilagCfg, "bssui")
   _R[16] = function(p1)
-    local v1, v5, v3
     if p1 and not Atlas.ConnectionManager:Get("antilag") then
-      settings().Rendering.QualityLevel = "Level01"
-      v1 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get)
-      if not v1.Settings then
-        v5 = {}
-        v1.Settings = v5
+      pcall(function()
+        settings().Rendering.QualityLevel = "Level01"
+      end)
+      if Atlas.ClientStatCache and Atlas.GameModules and Atlas.GameModules.ClientStatCache then
+        local okS, stats = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get)
+        if okS and type(stats) == "table" then
+          if type(stats.Settings) ~= "table" then
+            stats.Settings = {}
+          end
+          stats.Settings.PollenPopUps = false
+        end
       end
-      v1.Settings.PollenPopUps = false
-      Atlas.Events.PlayerSettingsEvent:FireServer("PollenPopUps", false)
-      workspace.Terrain.WaterWaveSize = 0
-      workspace.Terrain.WaterWaveSpeed = 0
-      workspace.Terrain.WaterReflectance = 0
-      workspace.Terrain.WaterTransparency = 0
-      Atlas.Services.Lighting.GlobalShadows = false
-      Atlas.Services.Lighting.FogEnd = math.huge
-      Atlas.Services.Lighting.FogStart = math.huge
-      Atlas.Services.Lighting.Brightness = 0
-      p1 = function()
-        Atlas.Services.Lighting.GlobalShadows = false
-        Atlas.Services.Lighting.FogEnd = math.huge
-        Atlas.Services.Lighting.FogStart = math.huge
-        Atlas.Services.Lighting.Brightness = 0
-        return
+      if Atlas.Events and Atlas.Events.PlayerSettingsEvent then
+        pcall(function() Atlas.Events.PlayerSettingsEvent:FireServer("PollenPopUps", false) end)
       end
-      Atlas.ConnectionManager:Add("antilag", Atlas.Services.Lighting.Changed:Connect(p1))
-      return
+      local terrain = workspace:FindFirstChildOfClass("Terrain") or workspace.Terrain
+      if terrain then
+        pcall(function()
+          terrain.WaterWaveSize = 0
+          terrain.WaterWaveSpeed = 0
+          terrain.WaterReflectance = 0
+          terrain.WaterTransparency = 0
+        end)
+      end
+      local lighting = Atlas.Services and Atlas.Services.Lighting
+      if lighting then
+        local function applyLowLighting()
+          if lighting.GlobalShadows ~= false then lighting.GlobalShadows = false end
+          if lighting.FogEnd ~= math.huge then lighting.FogEnd = math.huge end
+          if lighting.FogStart ~= math.huge then lighting.FogStart = math.huge end
+          if lighting.Brightness ~= 0 then lighting.Brightness = 0 end
+        end
+        applyLowLighting()
+        Atlas.ConnectionManager:Add("antilag", lighting.Changed:Connect(applyLowLighting))
+      end
     elseif not p1 and Atlas.ConnectionManager:Get("antilag") then
       Atlas.ConnectionManager:Cancel("antilag")
-      return
-    else
-      return
     end
   end
   debugUI.main = Atlas.UI.AddToggle("Anti Lag", section, _R[16], antilagCfg, "main")
@@ -912,68 +520,36 @@ return function(Atlas)
   _R[7] = Atlas.UI.AddSection("Detected Features", tab)
   Atlas.UI.AddLabel("Use this at your own risk", _R[7])
   _R[21] = nil
-  _R[8] = nil
-  _R[16] = (function(_u1_1, _u1_2)
-    return function(p1)
-      if p1 and not (_u1_1[1][_u1_1[2]] and not (4 < os.clock() - _u1_1[1][_u1_1[2]])) then
-        _u1_1[1][_u1_1[2]] = os.clock()
-        Atlas.UI.Controls.ToggleSwitch(_u1_2[1][_u1_2[2]], false, true)
-        Atlas.UI.Notify("Fast Shower Tween", "This feature is detected and can get you reset.\nAre you sure you want to enable it?")
-        return
-      else
-        return
-      end
-    end
-  end)(_openUpv(_uv, _R, 21), _openUpv(_uv, _R, 8))
-  _R[8] = Atlas.UI.AddToggle("Fast Shower Tween", _R[7], _R[16], detectedCfg, "fastshower")
-  _R[9] = nil
-  _R[16] = (function(_u1_1, _u1_2)
-    return function(p1)
-      if p1 and not (_u1_1[1][_u1_1[2]] and not (4 < os.clock() - _u1_1[1][_u1_1[2]])) then
-        _u1_1[1][_u1_1[2]] = os.clock()
-        Atlas.UI.Controls.ToggleSwitch(_u1_2[1][_u1_2[2]], false, true)
-        Atlas.UI.Notify("Fast Coconut Tween", "This feature is detected and can get you reset.\nAre you sure you want to enable it?")
-        return
-      else
-        return
-      end
-    end
-  end)(_openUpv(_uv, _R, 21), _openUpv(_uv, _R, 9))
-  _R[9] = Atlas.UI.AddToggle("Fast Coconut Tween", _R[7], _R[16], detectedCfg, "fastcoconut")
-  _R[19] = nil
-  _R[16] = (function(_u1_1, _u1_2)
-    return function(p1)
-      if p1 and not (_u1_1[1][_u1_1[2]] and not (4 < os.clock() - _u1_1[1][_u1_1[2]])) then
-        _u1_1[1][_u1_1[2]] = os.clock()
-        Atlas.UI.Controls.ToggleSwitch(_u1_2[1][_u1_2[2]], false, true)
-        Atlas.UI.Notify("Fast Combo Coconut Tween", "This feature is detected and can get you reset.\nAre you sure you want to enable it?")
-        return
-      else
-        return
-      end
-    end
-  end)(_openUpv(_uv, _R, 21), _openUpv(_uv, _R, 19))
-  _R[19] = Atlas.UI.AddToggle("Fast Combo Coconut Tween", _R[7], _R[16], detectedCfg, "fastcombococonut")
-  _R[20] = nil
-  _R[16] = (function(_u1_1, _u1_2)
+  local function makeDetectedConfirm(title, getToggleRef, onDisable)
+    local confirmTs = nil
     return function(p1)
       if p1 then
-        if _u1_1[1][_u1_1[2]] and not (4 < os.clock() - _u1_1[1][_u1_1[2]]) then
-          if p1 then
-            return
-          end
-        else
-          _u1_1[1][_u1_1[2]] = os.clock()
-          Atlas.UI.Controls.ToggleSwitch(_u1_2[1][_u1_2[2]], false)
-          Atlas.UI.Notify("Teleport To Rares", "This feature is detected and can get you reset.\nAre you sure you want to enable it?")
+        if confirmTs and (os.clock() - confirmTs) <= 4 then
+          confirmTs = nil
           return
         end
+        confirmTs = os.clock()
+        Atlas.UI.Controls.ToggleSwitch(getToggleRef(), false, true)
+        Atlas.UI.Notify(title, "This feature is detected and can get you reset.\nAre you sure you want to enable it?")
+        return
       end
-      Atlas.TaskManager.tasks.rare = nil
-      return
+      if onDisable then
+        onDisable()
+      end
     end
-  end)(_openUpv(_uv, _R, 21), _openUpv(_uv, _R, 20))
-  _R[20] = Atlas.UI.AddToggle("Teleport To Rares", _R[7], _R[16], detectedCfg, "tprare")
+  end
+  _R[8] = nil
+  _R[8] = Atlas.UI.AddToggle("Fast Shower Tween", _R[7], makeDetectedConfirm("Fast Shower Tween", function() return _R[8] end), detectedCfg, "fastshower")
+  _R[9] = nil
+  _R[9] = Atlas.UI.AddToggle("Fast Coconut Tween", _R[7], makeDetectedConfirm("Fast Coconut Tween", function() return _R[9] end), detectedCfg, "fastcoconut")
+  _R[19] = nil
+  _R[19] = Atlas.UI.AddToggle("Fast Combo Coconut Tween", _R[7], makeDetectedConfirm("Fast Combo Coconut Tween", function() return _R[19] end), detectedCfg, "fastcombococonut")
+  _R[20] = nil
+  _R[20] = Atlas.UI.AddToggle("Teleport To Rares", _R[7], makeDetectedConfirm("Teleport To Rares", function() return _R[20] end, function()
+    if Atlas.TaskManager and Atlas.TaskManager.tasks then
+      Atlas.TaskManager.tasks.rare = nil
+    end
+  end), detectedCfg, "tprare")
   debugUI.fastshower = _R[8]
   debugUI.fastcoconut = _R[9]
   debugUI.fastcombococonut = _R[19]
@@ -1010,126 +586,80 @@ return function(Atlas)
   }
   onRaresList = (function(_c1_1)
     return function(p1)
-      local k, v, v5, v7
-      v7 = Atlas.State.WorldObjects.rares
-      for k, v in pairs(_c1_1) do
-        if p1 then
-          v5 = p1[k]
-          if v5 then
-            v5 = true
-            if not v5 then
-              v5 = nil
-            end
-          else
-            v5 = nil
-          end
-        else
-          v5 = p1
-          if v5 then
-            v5 = true
-            if not v5 then
-              v5 = nil
-            end
-          else
-            v5 = nil
-          end
-        end
-        v7[v] = v5
+      local rares = Atlas.State and Atlas.State.WorldObjects and Atlas.State.WorldObjects.rares
+      if type(rares) ~= "table" then
+        return
       end
-      return
+      local tbl = type(p1) == "table" and p1 or nil
+      for k, v in pairs(_c1_1) do
+        rares[v] = (tbl and tbl[k]) and true or nil
+      end
     end
   end)(v31)
   debugUI.rares = Atlas.UI.AddDropdown("Rares List", _R[7], v31, true, onRaresList, detectedCfg, "rares", { Multiple = true })
-  _closeUpv(_uv, _R, 21)
-  _closeUpv(_uv, _R, 8)
-  _closeUpv(_uv, _R, 9)
-  _closeUpv(_uv, _R, 19)
-  _closeUpv(_uv, _R, 20)
 
   -- Section: Boost Assist
   _R[7] = Atlas.UI.AddSection("Boost Assist", tab)
   section = (function(_c1_1, _c1_2)
     return function(p1)
-      local v24
       if p1 then
         if Atlas.ThreadManager:Get("boostassist") then
-          if p1 then
-            return
-          end
-        else
-          v24 = function()
-            local k, v, v4, i, item, v11, v13, v15, v16
-            v11 = Atlas.Config.autofarm
-            v13 = { name = "boostassist", priority = 100 }
-            k, v, v4 = ipairs(Atlas.TaskManager.fallback)
-            v15 = nil
-            v16 = nil
-            for k, v in k, v, v4 do
-              if v.name ~= "combococonut" then
-                if v.name == "showers" then
-                  v16 = v
-                end
-              else
-                v15 = v
-              end
-            end
-            while true do
-              if Atlas.Services.RunService.Heartbeat:Wait() then
-                v = Atlas.State.IsRunning
-                if Atlas.State.IsRunning then
-                  if v11.enabled then
-                    continue
-                  end
-                elseif not v then
-                  continue
-                end
-                if Atlas.Player.IsAlive and Atlas.Player.IsAlive() then
-                  Atlas.State.CurrentFieldPos = Atlas.Player.HRP.Position
-                  Atlas.State.CurrentField = Atlas.Movement.RawHelper(Atlas.Player.HRP.Position)
-                  if Atlas.State.CurrentField then
-                    v = {}
-                    if _c1_1.combococonuts then
-                      table.insert(v, v15)
-                    end
-                    if _c1_1.showers then
-                      table.insert(v, v16)
-                    end
-                    if #v ~= 0 then
-                      for i, item in ipairs(v) do
-                        if Atlas.Config then
-                          Atlas.TaskManager.task1 = v13
-                          Atlas.TaskManager.task2 = v13
-                          Atlas.TaskManager.context.cancelled = nil
-                          Atlas.TaskManager.context.cancelled2 = nil
-                          if item.fn(Atlas.TaskManager.context, true) then
-                            break
-                          end
-                        else
-                          return
-                        end
-                      end
-                    else
-                      Atlas.UI.Controls.ToggleSwitch(_c1_2.enabled, false)
-                      return
-                    end
-                  end
-                else
-                  if Atlas.Player.WaitForAliveCharacter then
-                    Atlas.Player.WaitForAliveCharacter(15)
-                  end
-                  task.wait(0.25)
-                end
-              else
-                return
-              end
-            end
-          end
-          Atlas.ThreadManager:Add("boostassist", v24)
           return
         end
+        Atlas.ThreadManager:Add("boostassist", function()
+          local v11 = Atlas.Config.autofarm
+          local v13 = { name = "boostassist", priority = 100 }
+          local v15, v16 = nil, nil
+          for _, v in ipairs((Atlas.TaskManager and Atlas.TaskManager.fallback) or {}) do
+            if v.name == "combococonut" then
+              v15 = v
+            elseif v.name == "showers" then
+              v16 = v
+            end
+          end
+          while Atlas.State and Atlas.State.SyncCounter ~= nil and Atlas.Services.RunService.Heartbeat:Wait() do
+            if not Atlas.State.IsRunning or (v11 and v11.enabled) then
+              continue
+            end
+            if Atlas.Player and Atlas.Player.IsAlive and Atlas.Player.IsAlive() and Atlas.Player.HRP then
+              Atlas.State.CurrentFieldPos = Atlas.Player.HRP.Position
+              Atlas.State.CurrentField = Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position)
+              if Atlas.State.CurrentField then
+                local tasks = {}
+                if _c1_1.combococonuts and v15 then
+                  table.insert(tasks, v15)
+                end
+                if _c1_1.showers and v16 then
+                  table.insert(tasks, v16)
+                end
+                if #tasks == 0 then
+                  Atlas.UI.Controls.ToggleSwitch(_c1_2.enabled, false)
+                  return
+                end
+                for _, item in ipairs(tasks) do
+                  if not Atlas.Config then
+                    return
+                  end
+                  Atlas.TaskManager.task1 = v13
+                  Atlas.TaskManager.task2 = v13
+                  Atlas.TaskManager.context.cancelled = nil
+                  Atlas.TaskManager.context.cancelled2 = nil
+                  if item.fn and item.fn(Atlas.TaskManager.context, true) then
+                    break
+                  end
+                end
+              end
+            else
+              if Atlas.Player and Atlas.Player.WaitForAliveCharacter then
+                Atlas.Player.WaitForAliveCharacter(15)
+              end
+              task.wait(0.25)
+            end
+          end
+        end)
+        return
       end
       Atlas.ThreadManager:Cancel("boostassist")
-      return
     end
   end)(assistCfg, debugUI)
   debugUI.enabled = Atlas.UI.AddToggle("Enabled", _R[7], section, assistCfg, "enabled")

@@ -8,6 +8,126 @@ return function(Atlas)
   local _R, _uv, _RT = Atlas._R, Atlas._uv, Atlas.Runtime
   local _toU32, _openUpv, _closeUpv = _RT._toU32, _RT._openUpv, _RT._closeUpv
 
+  local RESERVED_CONFIG_NAMES = {
+    default = true,
+    autoprog = true,
+    manual_backup = true,
+    session = true,
+  }
+  local WINDOWS_DEVICE_NAMES = {
+    con = true, prn = true, aux = true, nul = true,
+    com1 = true, com2 = true, com3 = true, com4 = true, com5 = true, com6 = true, com7 = true, com8 = true, com9 = true,
+    lpt1 = true, lpt2 = true, lpt3 = true, lpt4 = true, lpt5 = true, lpt6 = true, lpt7 = true, lpt8 = true, lpt9 = true,
+  }
+  local ALLOWED_BG_EXTS = {
+    png = true, jpg = true, jpeg = true, webp = true, bmp = true, gif = true,
+  }
+
+  local function sanitizeConfigName(raw, allowReserved)
+    if type(raw) ~= "string" then
+      return nil, "Invalid config name"
+    end
+    local name = string.match(raw, "^%s*(.-)%s*$")
+    if not name or name == "" then
+      return nil, "Invalid config name"
+    end
+    if #name > 50 then
+      return nil, "Config name too long"
+    end
+    if string.find(name, "..", 1, true)
+      or string.find(name, "[/\\:%*%?\"<>|%z\1-\31\127]")
+      or string.sub(name, 1, 1) == "."
+      or string.sub(name, -1) == "."
+      or not string.match(name, "^[A-Za-z0-9 _%-()%.]+$")
+    then
+      return nil, "Invalid config name"
+    end
+    local lower = string.lower(name)
+    local baseLower = string.match(lower, "^([^%.]+)") or lower
+    if WINDOWS_DEVICE_NAMES[baseLower] then
+      return nil, "Invalid config name"
+    end
+    if not allowReserved then
+      if RESERVED_CONFIG_NAMES[lower] or string.sub(lower, -5) == ".json" then
+        return nil, "Invalid config name"
+      end
+    end
+    return name, nil
+  end
+
+  local function sanitizeUsername(raw)
+    if type(raw) ~= "string" then
+      return nil
+    end
+    local name = string.match(raw, "^%s*(.-)%s*$")
+    if not name or #name < 1 or #name > 32 then
+      return nil
+    end
+    if not string.match(name, "^[A-Za-z0-9_]+$") then
+      return nil
+    end
+    return name
+  end
+
+  local function safeEnsureConfigDir()
+    if type(isfolder) == "function" and type(makefolder) == "function" then
+      local okF, exists = pcall(isfolder, "atlas1")
+      if okF and not exists then
+        pcall(makefolder, "atlas1")
+      end
+    end
+  end
+
+  local function safeIsFile(path)
+    if type(isfile) ~= "function" then
+      return false
+    end
+    local ok, res = pcall(isfile, path)
+    return ok and res == true
+  end
+
+  local function safeReadFile(path)
+    if type(readfile) ~= "function" then
+      return nil, "Filesystem read unavailable"
+    end
+    local ok, data = pcall(readfile, path)
+    if not ok or type(data) ~= "string" then
+      return nil, type(data) == "string" and data or "Failed to read file"
+    end
+    return data, nil
+  end
+
+  local function safeWriteFile(path, content)
+    if type(writefile) ~= "function" then
+      return false, "Filesystem write unavailable"
+    end
+    safeEnsureConfigDir()
+    local ok, err = pcall(writefile, path, content)
+    if not ok then
+      return false, type(err) == "string" and err or "Failed to write file"
+    end
+    return true, nil
+  end
+
+  local function safeDelFile(path)
+    if type(delfile) ~= "function" then
+      return false, "Filesystem delete unavailable"
+    end
+    local ok, err = pcall(delfile, path)
+    if not ok then
+      return false, type(err) == "string" and err or "Failed to delete file"
+    end
+    return true, nil
+  end
+
+  local function nextPresetName()
+    local idx = 1
+    while safeIsFile("atlas1/Preset " .. idx .. ".json") and idx < 10000 do
+      idx = idx + 1
+    end
+    return "Preset " .. idx
+  end
+
   local tab, tabBtn, v14, v17, v19, v20, v21, varsCfg, v27, onCreateConfig, configUI, v171
   configUI = {}
   Atlas.UI.Elements.config = configUI
@@ -17,100 +137,89 @@ return function(Atlas)
   -- Section: Movement
   _R[7] = Atlas.UI.AddSection("Movement", tab)
   v21 = (function(_c1_1, _c1_2)
+    local function setHazardCanTouch(canTouch)
+      pcall(function()
+        local decos = workspace:FindFirstChild("Decorations")
+        local hall = decos and decos:FindFirstChild("Diamond Mask Hall")
+        if hall then
+          for _, item in ipairs(hall:GetChildren()) do
+            if item:FindFirstChild("TouchInterest") then
+              item.CanTouch = canTouch
+            end
+          end
+        end
+        local retro = workspace:FindFirstChild("RetroEvent")
+        local portal = retro and retro:FindFirstChild("RetroChallengePortal")
+        local trig = portal and portal:FindFirstChild("Trigger")
+        if trig then
+          trig.CanTouch = canTouch
+        end
+        local zone30 = decos and decos:FindFirstChild("30BeeZone")
+        local pit = zone30 and zone30:FindFirstChild("Pit")
+        if pit then
+          pit.CanTouch = canTouch
+        end
+      end)
+    end
     return function(p1, p2)
-      local v2, v10, v4
-      if Atlas.State.IsRunning and not Atlas.State.AutoProgSuppressCancel and p2 ~= p1 then
-        Atlas.TaskManager.context.cancelled = true
+      if Atlas.State and Atlas.State.IsRunning and not Atlas.State.AutoProgSuppressCancel and p2 ~= p1 then
+        if Atlas.TaskManager and Atlas.TaskManager.context then
+          Atlas.TaskManager.context.cancelled = true
+        end
       end
-      v2 = p1 == "Walk"
-      _c1_1.cannon.Instance.Visible = v2
-      _c1_1.jumpshortcuts.Instance.Visible = v2
-      _c1_1.tweenspeed.Instance.Visible = not v2
+      local isWalk = (p1 == "Walk")
+      if _c1_1.cannon and _c1_1.cannon.Instance then
+        _c1_1.cannon.Instance.Visible = isWalk
+      end
+      if _c1_1.jumpshortcuts and _c1_1.jumpshortcuts.Instance then
+        _c1_1.jumpshortcuts.Instance.Visible = isWalk
+      end
+      if _c1_1.tweenspeed and _c1_1.tweenspeed.Instance then
+        _c1_1.tweenspeed.Instance.Visible = not isWalk
+      end
       Atlas.UI.Controls.RefreshFolder(_c1_2)
       pcall(function() UserSettings().GameSettings.TouchCameraMovementMode = Enum.TouchCameraMovementMode.Classic end)
-      v10 = workspace.Gates and workspace.Gates:FindFirstChild("15 Bee Gate")
-      if v10 then
-        local _gFrame = v10:FindFirstChild("Frame")
-        if _gFrame then _gFrame.CanCollide = false end
-        if p1 ~= "Tween" then
-          if p2 ~= "Tween" or not (p1 == "Walk") then
-            return
-          else
-            p1 = function()
-              local i, item, packed
-              packed = table.pack(workspace.Decorations["Diamond Mask Hall"]:GetChildren())
-              for i, item in ipairs(table.unpack(packed, 1, packed.n)) do
-                if item:FindFirstChild("TouchInterest") then
-                  item.CanTouch = true
-                end
-              end
-              workspace.RetroEvent.RetroChallengePortal.Trigger.CanTouch = true
-              workspace.Decorations["30BeeZone"].Pit.CanTouch = true
-              return
-            end
-            pcall(p1)
-            return
-          end
-        end
-      elseif p1 ~= "Tween" then
-        if p2 ~= "Tween" or not (p1 == "Walk") then
-          return
-        else
-          p1 = function()
-              local i, item, packed
-              packed = table.pack(workspace.Decorations["Diamond Mask Hall"]:GetChildren())
-              for i, item in ipairs(table.unpack(packed, 1, packed.n)) do
-                if item:FindFirstChild("TouchInterest") then
-                  item.CanTouch = true
-                end
-              end
-              workspace.RetroEvent.RetroChallengePortal.Trigger.CanTouch = true
-              workspace.Decorations["30BeeZone"].Pit.CanTouch = true
-              return
-            end
-          pcall(p1)
-          return
+      local gate15 = workspace:FindFirstChild("Gates") and workspace.Gates:FindFirstChild("15 Bee Gate")
+      if gate15 then
+        local gFrame = gate15:FindFirstChild("Frame")
+        if gFrame then
+          gFrame.CanCollide = false
         end
       end
-      v10 = function()
-        local i, item, packed
-        packed = table.pack(workspace.Decorations["Diamond Mask Hall"]:GetChildren())
-        for i, item in ipairs(table.unpack(packed, 1, packed.n)) do
-          if item:FindFirstChild("TouchInterest") then
-            item.CanTouch = false
-          end
-        end
-        workspace.RetroEvent.RetroChallengePortal.Trigger.CanTouch = false
-        workspace.Decorations["30BeeZone"].Pit.CanTouch = false
-        return
+      if p1 == "Tween" then
+        setHazardCanTouch(false)
+      elseif p2 == "Tween" and p1 == "Walk" then
+        setHazardCanTouch(true)
       end
-      pcall(v10)
-      return
     end
   end)(configUI, _R[7])
   configUI.movement = Atlas.UI.AddDropdown("Movement", _R[7], { "Tween", "Walk" }, nil, v21, varsCfg, "movement", { Width = 250 })
   _R[8] = nil
   v21 = (function(_u1_1)
     return function(p1)
-      local k, v, v5, k2, v2, k3, v3, k4
+      local navPortals = Atlas.Data and Atlas.Data.NavPortals
+      local navNodes = Atlas.Data and Atlas.Data.NavNodes
+      if type(navPortals) ~= "table" or type(navNodes) ~= "table" then
+        return
+      end
       if p1 and not _u1_1[1][_u1_1[2]] then
         _u1_1[1][_u1_1[2]] = true
-        for k, v in pairs(Atlas.Data.NavPortals) do
-          for k3, v3 in pairs(v) do
-            Atlas.Data.NavNodes[k][k3] = v3
+        for k, v in pairs(navPortals) do
+          if type(navNodes[k]) == "table" and type(v) == "table" then
+            for k3, v3 in pairs(v) do
+              navNodes[k][k3] = v3
+            end
           end
         end
-        return
-      elseif p1 or not _u1_1[1][_u1_1[2]] then
-        return
-      else
-        _u1_1[1][_u1_1[2]] = k4
-        for k2, v2 in pairs(Atlas.Data.NavPortals) do
-          for k4 in pairs(v2) do
-            Atlas.Data.NavNodes[k2][k4] = v5
+      elseif not p1 and _u1_1[1][_u1_1[2]] then
+        _u1_1[1][_u1_1[2]] = nil
+        for k2, v2 in pairs(navPortals) do
+          if type(navNodes[k2]) == "table" and type(v2) == "table" then
+            for k4 in pairs(v2) do
+              navNodes[k2][k4] = nil
+            end
           end
         end
-        return
       end
     end
   end)(_openUpv(_uv, _R, 8))
@@ -118,99 +227,85 @@ return function(Atlas)
   _R[9] = nil
   v21 = (function(_u1_1, _c1_2)
     return function(p1)
-      local k, v, k2, v2, k3, v3, k4
+      local navNodes = Atlas.Data and Atlas.Data.NavNodes
+      local jumpMap = _R[115]
       if p1 then
         if _u1_1[1][_u1_1[2]] then
-          if p1 then
-            return
-          end
-        elseif not (Atlas.Player and Atlas.Player.Humanoid) or Atlas.Player.Humanoid.JumpPower < 75 then
+          return
+        end
+        if not (Atlas.Player and Atlas.Player.Humanoid) or Atlas.Player.Humanoid.JumpPower < 75 then
           Atlas.UI.Controls.ToggleSwitch(_c1_2.jumpshortcuts, false)
           Atlas.UI.Notify("Jump Shortcuts", "Your jump power is too low")
           return
-        else
-          _u1_1[1][_u1_1[2]] = true
-          for k, v in pairs(_R[115]) do
-            for k2, v2 in pairs(v) do
-              Atlas.Data.NavNodes[k][k2] = v2
+        end
+        _u1_1[1][_u1_1[2]] = true
+        if type(jumpMap) == "table" and type(navNodes) == "table" then
+          for k, v in pairs(jumpMap) do
+            if type(navNodes[k]) == "table" and type(v) == "table" then
+              for k2, v2 in pairs(v) do
+                navNodes[k][k2] = v2
+              end
             end
           end
-          return
         end
+        return
       end
       if _u1_1[1][_u1_1[2]] then
         _u1_1[1][_u1_1[2]] = nil
-        for k3, v3 in pairs(_R[115]) do
-          for k4 in pairs(v3) do
-            Atlas.Data.NavNodes[k3][k4] = nil
+        if type(jumpMap) == "table" and type(navNodes) == "table" then
+          for k3, v3 in pairs(jumpMap) do
+            if type(navNodes[k3]) == "table" and type(v3) == "table" then
+              for k4 in pairs(v3) do
+                navNodes[k3][k4] = nil
+              end
+            end
           end
         end
-        return
-      else
-        return
       end
     end
   end)(_openUpv(_uv, _R, 9), configUI)
   configUI.jumpshortcuts = Atlas.UI.AddToggle("Use Jump Shortcuts", _R[7], v21, varsCfg, "jumpshortcuts")
   v21 = (function(_c1_1)
     return function(p1)
-      local v21
       if p1 then
         if Atlas.ThreadManager:Get("walkspeed") then
-          if p1 then
-            return
-          end
-        else
-          v21 = function()
-            while task.wait(0.1) do
-              local hum = Atlas.Player and Atlas.Player.Humanoid
-              if Atlas.State.IsRunning and hum then
-                if _c1_1.smartws then
-                  if _c1_1.outsidefield and Atlas.TaskManager.status ~= "farm" then
-                    local targetWs = _c1_1.walkspeed2 or _c1_1.walkspeed
-                    if hum.WalkSpeed < targetWs then
-                      hum.WalkSpeed = targetWs
-                    end
-                  else
-                    if hum.WalkSpeed < _c1_1.walkspeed then
-                      hum.WalkSpeed = _c1_1.walkspeed
-                    end
+          return
+        end
+        Atlas.ThreadManager:Add("walkspeed", function()
+          while Atlas.State and Atlas.State.SyncCounter ~= nil and task.wait(0.1) do
+            local hum = Atlas.Player and Atlas.Player.Humanoid
+            if Atlas.State.IsRunning and hum then
+              local baseWs = tonumber(_c1_1.walkspeed)
+              if baseWs then
+                if _c1_1.smartws and _c1_1.outsidefield and Atlas.TaskManager and Atlas.TaskManager.status ~= "farm" then
+                  local targetWs = tonumber(_c1_1.walkspeed2) or baseWs
+                  if hum.WalkSpeed < targetWs then
+                    hum.WalkSpeed = targetWs
                   end
-                else
-                  if hum.WalkSpeed < _c1_1.walkspeed then
-                    hum.WalkSpeed = _c1_1.walkspeed
-                  end
+                elseif hum.WalkSpeed < baseWs then
+                  hum.WalkSpeed = baseWs
                 end
               end
             end
-            return
           end
-          Atlas.ThreadManager:Add("walkspeed", v21)
-          return
-        end
+        end)
+        return
       end
       Atlas.ThreadManager:Cancel("walkspeed")
-      return
     end
   end)(varsCfg)
   configUI.wsenabled = Atlas.UI.AddToggle("Enable Walk Speed", _R[7], v21, varsCfg, "wsenabled")
   v21 = (function(_c1_1, _c1_2)
     return function(p1)
-      local text, v6
-      text = _c1_1.walkspeed.Text
-      if p1 then
-        v6 = "Minimum Walk Speed"
-      else
-        v6 = "Walk Speed"
+      if _c1_1.walkspeed and _c1_1.walkspeed.Text then
+        _c1_1.walkspeed.Text.Text = "   " .. (p1 and "Minimum Walk Speed" or "Walk Speed")
       end
-      text.Text = "   " .. v6
-      _c1_1.walkspeed2.Instance.Visible = p1
-      _c1_1.outsidefield.Instance.Visible = p1
-      _c1_1.smartcombo.Instance.Visible = p1
-      _c1_1.smartcoconut.Instance.Visible = p1
-      _c1_1.smartshower.Instance.Visible = p1
+      if _c1_1.walkspeed2 and _c1_1.walkspeed2.Instance then _c1_1.walkspeed2.Instance.Visible = p1 end
+      if _c1_1.outsidefield and _c1_1.outsidefield.Instance then _c1_1.outsidefield.Instance.Visible = p1 end
+      if _c1_1.smartcombo and _c1_1.smartcombo.Instance then _c1_1.smartcombo.Instance.Visible = p1 end
+      if _c1_1.smartcoconut and _c1_1.smartcoconut.Instance then _c1_1.smartcoconut.Instance.Visible = p1 end
+      if _c1_1.smartshower and _c1_1.smartshower.Instance then _c1_1.smartshower.Instance.Visible = p1 end
       Atlas.UI.Controls.RefreshFolder(_c1_2)
-      return
     end
   end)(configUI, _R[7])
   configUI.smartws = Atlas.UI.AddToggle("Smart Walk Speed", _R[7], v21, varsCfg, "smartws")
@@ -221,20 +316,16 @@ return function(Atlas)
   configUI.walkspeed = Atlas.UI.AddSlider("Walk Speed", _R[7], nil, 30, 90, varsCfg, "walkspeed", { Left = true })
   configUI.walkspeed2 = Atlas.UI.AddSlider("Maximum Walk Speed", _R[7], nil, 30, 90, varsCfg, "walkspeed2", { Left = true, Decimal = true })
   v19 = function(p1)
-    local alignPosition
-    alignPosition = Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP:FindFirstChild("AlignPosition")
-    if alignPosition then
-      alignPosition.MaxVelocity = p1 * 10
-      return
-    else
+    local speed = tonumber(p1)
+    if not speed then
       return
     end
+    local alignPosition = Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP:FindFirstChild("AlignPosition")
+    if alignPosition then
+      alignPosition.MaxVelocity = speed * 10
+    end
   end
-  if _G.unlocktween then
-    v21 = 40
-  else
-    v21 = 12
-  end
+  v21 = _G.unlocktween and 40 or 12
   configUI.tweenspeed = Atlas.UI.AddSlider("Tween Speed", _R[7], v19, 6, v21, varsCfg, "tweenspeed", { Left = true })
   Atlas.UI.AddLabel("Speeds above 70 and 8 are not recommended", _R[7])
   Atlas.UI.AddLabel("If your character is sliding change it", _R[7])
@@ -249,21 +340,31 @@ return function(Atlas)
   configUI.settingsfolder = _R[15]
   v21 = (function(_u1_1)
     return function(p1)
-      _u1_1[1][_u1_1[2]] = p1
-      return
+      local clean = sanitizeConfigName(p1, true)
+      if clean then
+        _u1_1[1][_u1_1[2]] = clean
+      end
     end
   end)(_openUpv(_uv, _R, 8))
   _R[16] = Atlas.UI.AddDropdown("Selected Config", _R[15], nil, nil, v21)
   configUI.config = _R[16]
   v27 = (function(_u1_1)
     return function(p1)
-      if p1 ~= "" then
-        writefile("atlas1-" .. p1 .. ".json", _u1_1[1][_u1_1[2]] .. ".json")
-        Atlas.UI.Notify("Config", "Set autoload for " .. p1 .. " to " .. _u1_1[1][_u1_1[2]])
-        return
-      else
+      local cleanUser = sanitizeUsername(p1)
+      if not cleanUser then
         Atlas.UI.Notify("Config", "Invalid username")
         return
+      end
+      local selName = sanitizeConfigName(_u1_1[1][_u1_1[2]], true)
+      if not selName or not safeIsFile("atlas1/" .. selName .. ".json") then
+        Atlas.UI.Notify("Config", "Config not found")
+        return
+      end
+      local okW, errW = safeWriteFile("atlas1-" .. cleanUser .. ".json", selName .. ".json")
+      if okW then
+        Atlas.UI.Notify("Config", "Set autoload for " .. cleanUser .. " to " .. selName)
+      else
+        Atlas.UI.Notify("Config Error", errW or "Failed to save autoload")
       end
     end
   end)(_openUpv(_uv, _R, 8))
@@ -272,154 +373,190 @@ return function(Atlas)
   Atlas.UI.AddTextBox("Autoload For Username", _toU32(_toU32(bit32.band(bit32.band(bit32.band(670181040, 4294967295), 65535) * bit32.band(bit32.band(4294967295, 4294967295), 65535) + bit32.lshift(bit32.band(bit32.band(bit32.band(670181040, 4294967295), 65535) * bit32.rshift(bit32.band(4294967295, 4294967295), 16) + bit32.rshift(bit32.band(670181040, 4294967295), 16) * bit32.band(bit32.band(4294967295, 4294967295), 65535), 65535), 16), 4294967295)) + (_toU32(bit32.band(bit32.band(bit32.band(2147483648, 4294967295), 65535) * bit32.band(bit32.band(_R[5], 4294967295), 65535) + bit32.lshift(bit32.band(bit32.band(bit32.band(2147483648, 4294967295), 65535) * bit32.rshift(bit32.band(_R[5], 4294967295), 16) + bit32.rshift(bit32.band(2147483648, 4294967295), 16) * bit32.band(bit32.band(_R[5], 4294967295), 65535), 65535), 16), 4294967295)) + _toU32(bit32.band(bit32.band(bit32.band(2147483648, 4294967295), 65535) * 39882 + bit32.lshift(bit32.band(bit32.band(bit32.band(2147483648, 4294967295), 65535) * 463 + bit32.rshift(bit32.band(2147483648, 4294967295), 16) * 39882, 65535), 16), 4294967295))) + (_toU32(bit32.band(bit32.band(bit32.band(2147483647, 4294967295), 65535) * bit32.band(bit32.band(v17, 4294967295), 65535) + bit32.lshift(bit32.band(bit32.band(bit32.band(2147483647, 4294967295), 65535) * bit32.rshift(bit32.band(v17, 4294967295), 16) + bit32.rshift(bit32.band(2147483647, 4294967295), 16) * bit32.band(bit32.band(v17, 4294967295), 65535), 65535), 16), 4294967295)) + (_toU32(bit32.band(bit32.band(bit32.band(1477302609, 4294967295), 65535) * bit32.band(bit32.band(_R[73], 4294967295), 65535) + bit32.lshift(bit32.band(bit32.band(bit32.band(1477302609, 4294967295), 65535) * bit32.rshift(bit32.band(_R[73], 4294967295), 16) + bit32.rshift(bit32.band(1477302609, 4294967295), 16) * bit32.band(bit32.band(_R[73], 4294967295), 65535), 65535), 16), 4294967295)) + _toU32(bit32.band(bit32.band(bit32.band(1477302609, 4294967295), 65535) * bit32.band(bit32.band(v19, 4294967295), 65535) + bit32.lshift(bit32.band(bit32.band(bit32.band(1477302609, 4294967295), 65535) * bit32.rshift(bit32.band(v19, 4294967295), 16) + bit32.rshift(bit32.band(1477302609, 4294967295), 16) * bit32.band(bit32.band(v19, 4294967295), 65535), 65535), 16), 4294967295))))), _R[15], v27, nil, nil, { Clear = true, Size = 200 })
   v27 = (function(_u1_1, _c1_2, _c1_3)
     return function(p1)
-      if p1 ~= "" then
-        if string.lower(p1) ~= "default" then
-          if 50 < string.len(p1) then
-            Atlas.UI.Notify("Config", "Config name too long")
-            return
-          else
-            if isfile("atlas1/" .. _u1_1[1][_u1_1[2]] .. ".json") then
-              Atlas.UI.Controls.ToggleDropdown(_c1_2, _c1_3, false)
-              Atlas.UI.Controls.RemoveDropdownItem(_c1_2, _u1_1[1][_u1_1[2]])
-              Atlas.UI.Controls.AddDropdownItem(_c1_2, _c1_3, p1)
-              writefile("atlas1/" .. p1 .. ".json", readfile("atlas1/" .. _u1_1[1][_u1_1[2]] .. ".json"))
-              delfile("atlas1/" .. _u1_1[1][_u1_1[2]] .. ".json")
-              if Atlas.State.ConfigName == _u1_1[1][_u1_1[2]] then
-                Atlas.State.ConfigName = p1
-                writefile("atlas1-" .. Atlas.Player.LocalPlayer.Name .. ".json", p1 .. ".json")
-              end
-              _u1_1[1][_u1_1[2]] = p1
-              Atlas.UI.Controls.SetDropdown(_c1_2, p1)
-              Atlas.UI.Notify("Config", "Renamed config to " .. p1)
-            else
-              Atlas.UI.Notify("Config", "Config not found")
-            end
-            return
-          end
-        else
-          Atlas.UI.Notify("Config", "Invalid config name")
-          return
-        end
-      else
-        Atlas.UI.Notify("Config", "Invalid config name")
+      local newName, nameErr = sanitizeConfigName(p1, false)
+      if not newName then
+        Atlas.UI.Notify("Config", nameErr or "Invalid config name")
         return
       end
+      local oldName = sanitizeConfigName(_u1_1[1][_u1_1[2]], false)
+      if not oldName then
+        Atlas.UI.Notify("Config", "Cannot rename this config")
+        return
+      end
+      if string.lower(newName) == string.lower(oldName) then
+        Atlas.UI.Notify("Config", "Config already has that name")
+        return
+      end
+      local oldPath = "atlas1/" .. oldName .. ".json"
+      local newPath = "atlas1/" .. newName .. ".json"
+      if not safeIsFile(oldPath) then
+        Atlas.UI.Notify("Config", "Config not found")
+        return
+      end
+      if safeIsFile(newPath) then
+        Atlas.UI.Notify("Config", "A config with that name already exists")
+        return
+      end
+      local rawData, readErr = safeReadFile(oldPath)
+      if not rawData then
+        Atlas.UI.Notify("Config Error", readErr or "Failed to read config")
+        return
+      end
+      local okW, writeErr = safeWriteFile(newPath, rawData)
+      if not okW then
+        Atlas.UI.Notify("Config Error", writeErr or "Failed to rename config")
+        return
+      end
+      safeDelFile(oldPath)
+      Atlas.UI.Controls.ToggleDropdown(_c1_2, _c1_3, false)
+      Atlas.UI.Controls.RemoveDropdownItem(_c1_2, oldName)
+      Atlas.UI.Controls.AddDropdownItem(_c1_2, _c1_3, newName)
+      if Atlas.State.ConfigName == oldName then
+        Atlas.State.ConfigName = newName
+        local lpName = Atlas.Player and Atlas.Player.LocalPlayer and sanitizeUsername(Atlas.Player.LocalPlayer.Name)
+        if lpName then
+          safeWriteFile("atlas1-" .. lpName .. ".json", newName .. ".json")
+        end
+      end
+      _u1_1[1][_u1_1[2]] = newName
+      Atlas.UI.Controls.SetDropdown(_c1_2, newName)
+      Atlas.UI.Notify("Config", "Renamed config to " .. newName)
     end
   end)(_openUpv(_uv, _R, 8), _R[16], _R[15])
   Atlas.UI.AddTextBox("Rename Config", bit32.bxor(_R[1], 2350035167), _R[15], v27, nil, nil, { Clear = true, Size = 200 })
   v20 = (function(_u1_1)
     return function()
-      local v5, ok, res
-      if isfile("atlas1/" .. _u1_1[1][_u1_1[2]] .. ".json") then
-        ok, res = pcall(Atlas.Services.HttpService.JSONDecode, Atlas.Services.HttpService, readfile("atlas1/" .. _u1_1[1][_u1_1[2]] .. ".json"))
-        if ok then
-          if res.webhook then
-            table.clear(res.webhook)
-          end
-          if res.detected then
-            table.clear(res.detected)
-          end
-          res.toys.stickers1 = false
-          res.toys.stickers2 = false
-          setclipboard(Atlas.Services.HttpService:JSONEncode(res))
-          Atlas.UI.Notify("Config", "Exported config " .. _u1_1[1][_u1_1[2]] .. " to clipboard")
-          return
-        else
-          v5 = Atlas.UI.Notify
-          if type(res) ~= "string" or not res then
-            res = "Failed to load config"
-          end
-          v5("Config Error", res)
-          return
-        end
-      else
+      local selName = sanitizeConfigName(_u1_1[1][_u1_1[2]], true)
+      if not selName or not safeIsFile("atlas1/" .. selName .. ".json") then
         Atlas.UI.Notify("Config", "Config not found")
         return
+      end
+      local rawData, readErr = safeReadFile("atlas1/" .. selName .. ".json")
+      if not rawData then
+        Atlas.UI.Notify("Config Error", readErr or "Failed to read config")
+        return
+      end
+      local ok, res = pcall(Atlas.Services.HttpService.JSONDecode, Atlas.Services.HttpService, rawData)
+      if not ok or type(res) ~= "table" then
+        Atlas.UI.Notify("Config Error", (not ok and type(res) == "string") and res or "Failed to load config")
+        return
+      end
+      if type(res.webhook) == "table" then
+        table.clear(res.webhook)
+      end
+      if type(res.detected) == "table" then
+        table.clear(res.detected)
+      end
+      if type(res.toys) == "table" then
+        res.toys.stickers1 = false
+        res.toys.stickers2 = false
+      end
+      local okEnc, encoded = pcall(Atlas.Services.HttpService.JSONEncode, Atlas.Services.HttpService, res)
+      if not okEnc or type(encoded) ~= "string" then
+        Atlas.UI.Notify("Config Error", "Failed to encode config")
+        return
+      end
+      if type(setclipboard) ~= "function" then
+        Atlas.UI.Notify("Config Error", "Clipboard is not available")
+        return
+      end
+      local okClip = pcall(setclipboard, encoded)
+      if okClip then
+        Atlas.UI.Notify("Config", "Exported config " .. selName .. " to clipboard")
+      else
+        Atlas.UI.Notify("Config Error", "Failed to copy config to clipboard")
       end
     end
   end)(_openUpv(_uv, _R, 8))
   Atlas.UI.AddButton("Export Config To Clipboard", _R[15], v20)
   v20 = (function(_u1_1, _u1_2, _c1_3, _c1_4)
     return function()
-      if isfile("atlas1/" .. _u1_1[1][_u1_1[2]] .. ".json") then
-        if Atlas.State.ConfigName ~= _u1_1[1][_u1_1[2]] then
-          if _u1_2[1][_u1_2[2]] and not (5 < os.clock() - _u1_2[1][_u1_2[2]]) then
-            Atlas.UI.Controls.ToggleDropdown(_c1_3, _c1_4, false)
-            Atlas.UI.Controls.RemoveDropdownItem(_c1_3, _u1_1[1][_u1_1[2]])
-            delfile("atlas1/" .. _u1_1[1][_u1_1[2]] .. ".json")
-            Atlas.UI.Notify("Config", "Deleted config " .. _u1_1[1][_u1_1[2]])
-            Atlas.UI.Controls.SetDropdown(_c1_3, Atlas.State.ConfigName)
-          else
-            _u1_2[1][_u1_2[2]] = os.clock()
-            Atlas.UI.Notify("Config Warning", "Are you sure you want to delete\nconfig " .. _u1_1[1][_u1_1[2]] .. "?")
-          end
-          return
-        else
-          Atlas.UI.Notify("Config", "Cannot delete currently loaded config")
-          return
-        end
-      else
+      local selName = sanitizeConfigName(_u1_1[1][_u1_1[2]], false)
+      if not selName then
+        Atlas.UI.Notify("Config", "Cannot delete this config")
+        return
+      end
+      local path = "atlas1/" .. selName .. ".json"
+      if not safeIsFile(path) then
         Atlas.UI.Notify("Config", "Config not found")
         return
+      end
+      if Atlas.State.ConfigName == selName then
+        Atlas.UI.Notify("Config", "Cannot delete currently loaded config")
+        return
+      end
+      local pending = _u1_2[1][_u1_2[2]]
+      if type(pending) == "table" and pending.name == selName and (os.clock() - pending.ts) <= 5 then
+        _u1_2[1][_u1_2[2]] = nil
+        local okDel, delErr = safeDelFile(path)
+        if not okDel then
+          Atlas.UI.Notify("Config Error", delErr or "Failed to delete config")
+          return
+        end
+        Atlas.UI.Controls.ToggleDropdown(_c1_3, _c1_4, false)
+        Atlas.UI.Controls.RemoveDropdownItem(_c1_3, selName)
+        Atlas.UI.Notify("Config", "Deleted config " .. selName)
+        Atlas.UI.Controls.SetDropdown(_c1_3, Atlas.State.ConfigName)
+      else
+        _u1_2[1][_u1_2[2]] = { name = selName, ts = os.clock() }
+        Atlas.UI.Notify("Config Warning", "Are you sure you want to delete\nconfig " .. selName .. "?")
       end
     end
   end)(_openUpv(_uv, _R, 8), _openUpv(_uv, _R, 7), _R[16], _R[15])
   Atlas.UI.AddButton("Delete Config", _R[15], v20)
   v20 = (function(_u1_1)
     return function()
-      local ok, res, ok2, res2, ok3, res3, v14
-      if isfile("atlas1/" .. _u1_1[1][_u1_1[2]] .. ".json") then
-        if Atlas.State.ConfigName ~= _u1_1[1][_u1_1[2]] then
-          v14 = _u1_1[1][_u1_1[2]] .. ".json"
-          writefile("atlas1-" .. Atlas.Player.LocalPlayer.Name .. ".json", v14)
-          ok, res = pcall(Atlas.Services.HttpService.JSONDecode, Atlas.Services.HttpService, readfile("atlas1/default.json"))
-          ok2, res2 = pcall(Atlas.Services.HttpService.JSONDecode, Atlas.Services.HttpService, readfile("atlas1/" .. v14))
-          if ok then
-            if ok2 then
-              if Atlas.State.AutoProgLocked or (Atlas.Config.autoprog and Atlas.Config.autoprog.enabled) then
-                if Atlas.Features and Atlas.Features.AutoProg and Atlas.Features.AutoProg.Disable then
-                  pcall(Atlas.Features.AutoProg.Disable, true)
-                end
-                Atlas.State.AutoProgLocked = false
-                if Atlas.Config.autoprog then
-                  Atlas.Config.autoprog.enabled = false
-                end
-              end
-              Atlas.Utils.MergeConfig(res)
-              Atlas.Utils.MergeConfig(res2)
-              Atlas.State.ConfigName = _u1_1[1][_u1_1[2]]
-              ok3, res3 = pcall(Atlas.ConfigApply, Atlas.UI.Elements)
-              if ok3 then
-                Atlas.UI.Notify("Config", "Loaded config " .. _u1_1[1][_u1_1[2]])
-              else
-                ok = Atlas.UI.Notify
-                if type(res3) ~= "string" or not res3 then
-                  res3 = "Failed to load config"
-                end
-                ok("Config Error", res3)
-              end
-            else
-              ok = Atlas.UI.Notify
-              if type(res2) ~= "string" or not res2 then
-                res2 = "Failed to load config"
-              end
-              ok("Config Error", res2)
-            end
-          else
-            ok = Atlas.UI.Notify
-            if type(res) ~= "string" or not res then
-              res = "Failed to load config"
-            end
-            ok("Config Error", res)
-          end
-          return
-        else
-          Atlas.UI.Notify("Config", "Config " .. _u1_1[1][_u1_1[2]] .. " is already loaded")
-          return
-        end
-      else
+      local selName = sanitizeConfigName(_u1_1[1][_u1_1[2]], true)
+      if not selName or not safeIsFile("atlas1/" .. selName .. ".json") then
         Atlas.UI.Notify("Config", "Config not found")
         return
+      end
+      if Atlas.State.ConfigName == selName then
+        Atlas.UI.Notify("Config", "Config " .. selName .. " is already loaded")
+        return
+      end
+      local targetFile = selName .. ".json"
+      local defRaw, defReadErr = safeReadFile("atlas1/default.json")
+      if not defRaw then
+        Atlas.UI.Notify("Config Error", defReadErr or "Failed to load default config")
+        return
+      end
+      local okDef, resDef = pcall(Atlas.Services.HttpService.JSONDecode, Atlas.Services.HttpService, defRaw)
+      if not okDef or type(resDef) ~= "table" then
+        Atlas.UI.Notify("Config Error", (not okDef and type(resDef) == "string") and resDef or "Failed to load default config")
+        return
+      end
+      local cfgRaw, cfgReadErr = safeReadFile("atlas1/" .. targetFile)
+      if not cfgRaw then
+        Atlas.UI.Notify("Config Error", cfgReadErr or "Failed to load config")
+        return
+      end
+      local okCfg, resCfg = pcall(Atlas.Services.HttpService.JSONDecode, Atlas.Services.HttpService, cfgRaw)
+      if not okCfg or type(resCfg) ~= "table" then
+        Atlas.UI.Notify("Config Error", (not okCfg and type(resCfg) == "string") and resCfg or "Failed to load config")
+        return
+      end
+      if Atlas.State.AutoProgLocked or (Atlas.Config.autoprog and Atlas.Config.autoprog.enabled) then
+        if Atlas.Features and Atlas.Features.AutoProg and Atlas.Features.AutoProg.Disable then
+          pcall(Atlas.Features.AutoProg.Disable, true)
+        end
+        Atlas.State.AutoProgLocked = false
+        if Atlas.Config.autoprog then
+          Atlas.Config.autoprog.enabled = false
+        end
+      end
+      Atlas.Utils.MergeConfig(resDef)
+      Atlas.Utils.MergeConfig(resCfg)
+      Atlas.State.ConfigName = selName
+      local lpName = Atlas.Player and Atlas.Player.LocalPlayer and sanitizeUsername(Atlas.Player.LocalPlayer.Name)
+      if lpName then
+        safeWriteFile("atlas1-" .. lpName .. ".json", targetFile)
+      end
+      local okApply, resApply = pcall(Atlas.ConfigApply, Atlas.UI.Elements)
+      if okApply then
+        Atlas.UI.Notify("Config", "Loaded config " .. selName)
+      else
+        Atlas.UI.Notify("Config Error", type(resApply) == "string" and resApply or "Failed to load config")
       end
     end
   end)(_openUpv(_uv, _R, 8))
@@ -427,77 +564,69 @@ return function(Atlas)
   Atlas.UI.AddDivider(_R[15], 10)
   onCreateConfig = (function(_c1_1, _c1_2)
     return function(p1)
-      local v2, v29, v31
-      v29 = "Preset 1.json"
-      while isfile("atlas1/" .. v29) do
-        v31 = function(p1)
-          return tonumber(p1) + 1
-        end
-        v29 = string.gsub(v29, "%d", v31)
-      end
-      if p1 ~= "Default" then
-        if p1 ~= "Blue" then
-          if p1 ~= "Red" then
-            v2 = _c1_1
-            Atlas.UI.Controls.AddDropdownItem(_c1_1, _c1_2, string.gsub(v29, ".json", ""))
-            if v2 then
-            end
-            Atlas.UI.Notify("Config", "Created config " .. string.gsub(v29, ".json", ""))
-            return
-          else
-            Atlas.UI.Notify("Config", "Red config is currently unavailable")
-            return
-          end
-        else
-          Atlas.UI.Notify("Config", "Blue config is currently unavailable")
-          return
-        end
-      else
-        writefile("atlas1/" .. v29, readfile("atlas1/default.json"))
-        v2 = _c1_1
-        Atlas.UI.Controls.AddDropdownItem(_c1_1, _c1_2, string.gsub(v29, ".json", ""))
-        if v2 then
-        end
-        Atlas.UI.Notify("Config", "Created config " .. string.gsub(v29, ".json", ""))
+      if p1 == "Blue" then
+        Atlas.UI.Notify("Config", "Blue config is currently unavailable")
+        return
+      elseif p1 == "Red" then
+        Atlas.UI.Notify("Config", "Red config is currently unavailable")
+        return
+      elseif p1 ~= "Default" then
         return
       end
+      local defRaw = safeReadFile("atlas1/default.json")
+      if not defRaw then
+        local okEnc, encoded = pcall(Atlas.Services.HttpService.JSONEncode, Atlas.Services.HttpService, Atlas.Config)
+        if okEnc and type(encoded) == "string" then
+          defRaw = encoded
+        else
+          Atlas.UI.Notify("Config Error", "Default config template not found")
+          return
+        end
+      end
+      local presetName = nextPresetName()
+      local okW, errW = safeWriteFile("atlas1/" .. presetName .. ".json", defRaw)
+      if not okW then
+        Atlas.UI.Notify("Config Error", errW or "Failed to create config")
+        return
+      end
+      Atlas.UI.Controls.AddDropdownItem(_c1_1, _c1_2, presetName)
+      Atlas.UI.Notify("Config", "Created config " .. presetName)
     end
   end)(_R[16], _R[15])
   Atlas.UI.AddDropdown("Create Config", _R[15], { "Default", "Blue", "Red" }, nil, onCreateConfig, nil, nil, { Clear = true })
   v27 = (function(_c1_1, _c1_2)
     return function(p1)
-      local v16, ok, res, v23, v25, v3
-      if p1 ~= "" and string.find(p1, "{", 1, true) and string.find(p1, "}", 1, true) then
-        ok, res = pcall(Atlas.Services.HttpService.JSONDecode, Atlas.Services.HttpService, p1)
-        if ok then
-          v23 = "Preset 1.json"
-          while isfile("atlas1/" .. v23) do
-            v25 = function(p1)
-              return tonumber(p1) + 1
-            end
-            v23 = string.gsub(v23, "%d", v25)
-          end
-          res.webhook = nil
-          res.detected = v16
-          if res.toys then
-            res.toys.stickers1 = nil
-          end
-          if res.toys then
-            res.toys.stickers2 = nil
-          end
-          writefile("atlas1/" .. v23, Atlas.Services.HttpService:JSONEncode(res))
-          Atlas.UI.Controls.AddDropdownItem(_c1_1, _c1_2, string.gsub(v23, ".json", ""))
-          Atlas.UI.Notify("Config", "Imported config as " .. string.gsub(v23, ".json", ""))
-          return
-        else
-          warn(res)
-          Atlas.UI.Notify("Config Error", "Failed to import config")
-          return
-        end
-      else
+      if type(p1) ~= "string" or p1 == "" or #p1 > 524288 or not string.find(p1, "{", 1, true) or not string.find(p1, "}", 1, true) then
         Atlas.UI.Notify("Config", "Invalid config data")
         return
       end
+      local ok, res = pcall(Atlas.Services.HttpService.JSONDecode, Atlas.Services.HttpService, p1)
+      if not ok or type(res) ~= "table" or #res > 0 then
+        if not ok then
+          warn(res)
+        end
+        Atlas.UI.Notify("Config Error", "Failed to import config")
+        return
+      end
+      res.webhook = nil
+      res.detected = nil
+      if type(res.toys) == "table" then
+        res.toys.stickers1 = nil
+        res.toys.stickers2 = nil
+      end
+      local okEnc, encoded = pcall(Atlas.Services.HttpService.JSONEncode, Atlas.Services.HttpService, res)
+      if not okEnc or type(encoded) ~= "string" then
+        Atlas.UI.Notify("Config Error", "Failed to import config")
+        return
+      end
+      local presetName = nextPresetName()
+      local okW, errW = safeWriteFile("atlas1/" .. presetName .. ".json", encoded)
+      if not okW then
+        Atlas.UI.Notify("Config Error", errW or "Failed to save imported config")
+        return
+      end
+      Atlas.UI.Controls.AddDropdownItem(_c1_1, _c1_2, presetName)
+      Atlas.UI.Notify("Config", "Imported config as " .. presetName)
     end
   end)(_R[16], _R[15])
   Atlas.UI.AddTextBox("Import Config", bit32.bxor(0 --[[vm_key_Dp]], 93825387), _R[15], v27, nil, nil, { Clear = true, Size = 200 })
@@ -510,119 +639,107 @@ return function(Atlas)
   -- Section: User Interface
   _R[7] = Atlas.UI.AddSection("User Interface", tab)
   v21 = function(p1)
-    Atlas.UI.MainFrame.Bar.TextLabel.Text = p1
-    return
+    if Atlas.UI.MainFrame and Atlas.UI.MainFrame:FindFirstChild("Bar") and Atlas.UI.MainFrame.Bar:FindFirstChild("TextLabel") then
+      Atlas.UI.MainFrame.Bar.TextLabel.Text = tostring(p1 or "")
+    end
   end
   configUI.title = Atlas.UI.AddTextBox("Window Title", 0 --[[vm_key_m]] - 1274325993, _R[7], v21, varsCfg, "title", { Size = 200 })
   _R[15] = nil
   _R[16] = Color3.new(0.16078431904315948, 0.29019609093666077, 0.47843137383461)
   v21 = (function(_u1_1, _u1_2)
     return function(p1)
-      local v2, k, v, v5, k2, v3, packed, i, item
-      if string.find(p1, "http", 1, true) then
-        v2 = Atlas.Utils.HttpRequest({ Method = "GET", Url = p1 }, "Failed to download image:")
-        if v2 then
-          writefile("temp.png", v2)
-          p1 = "temp.png"
-        else
-          p1 = ""
-        end
-      end
-      if string.find(p1, ".", 1, true) and isfile(p1) then
-        p1 = getcustomasset(p1)
-      end
-      Atlas.UI.MainFrame.Image = p1
-      v2 = Atlas.UI.MainFrame.Frame
-      if p1 ~= "" then
-        v = 0.5
-      else
-        v = 1
-      end
-      v2.BackgroundTransparency = v
-      _u1_1[1][_u1_1[2]] = p1 ~= ""
-      for k, v in pairs(Atlas.UI.Templates) do
-        if string.find(k, "Tab", 1, true) then
-          packed = table.pack(v.Frame:GetChildren())
-          for k2, v3 in pairs(table.unpack(packed, 1, packed.n)) do
-            if v3.Name == "Frame" then
-              packed = p1 == ""
-              if packed then
-                packed = 1
-                if not packed then
-                  packed = 0.4
+      local src = type(p1) == "string" and string.match(p1, "^%s*(.-)%s*$") or ""
+      local imgUri = ""
+      if src ~= "" then
+        if string.match(src, "^https?://") then
+          if Atlas.Utils and Atlas.Utils.HttpRequest then
+            local body = Atlas.Utils.HttpRequest({ Method = "GET", Url = src }, "Failed to download image:")
+            if type(body) == "string" and #body > 0 and #body <= 10485760 then
+              local bgPath = "atlas1/bg_temp.png"
+              if safeWriteFile(bgPath, body) and type(getcustomasset) == "function" then
+                local okA, asset = pcall(getcustomasset, bgPath)
+                if okA and type(asset) == "string" then
+                  imgUri = asset
                 end
-              else
-                packed = 0.4
               end
-              v3.BackgroundTransparency = packed
+            end
+          end
+        elseif string.match(src, "^rbxassetid://%d+$") or string.match(src, "^rbxthumb://") or string.match(src, "^rbxasset://") then
+          imgUri = src
+        elseif string.find(src, ".", 1, true) then
+          local hasBad = string.find(src, "..", 1, true)
+            or string.find(src, "[/\\:%*%?\"<>|%z\1-\31\127]")
+          local ext = string.match(src, "%.([A-Za-z0-9]+)$")
+          if not hasBad and ext and ALLOWED_BG_EXTS[string.lower(ext)] and safeIsFile(src) and type(getcustomasset) == "function" then
+            local okA, asset = pcall(getcustomasset, src)
+            if okA and type(asset) == "string" then
+              imgUri = asset
+            end
+          elseif hasBad then
+            Atlas.UI.Notify("Config", "Invalid background image path")
+          end
+        end
+      end
+      if Atlas.UI.MainFrame then
+        Atlas.UI.MainFrame.Image = imgUri
+        if Atlas.UI.MainFrame:FindFirstChild("Frame") then
+          Atlas.UI.MainFrame.Frame.BackgroundTransparency = (imgUri ~= "") and 0.5 or 1
+        end
+      end
+      local hasBg = (imgUri ~= "")
+      _u1_1[1][_u1_1[2]] = hasBg
+      for k, v in pairs(Atlas.UI.Templates) do
+        if type(k) == "string" and string.find(k, "Tab", 1, true) and type(v) == "table" and v.Frame then
+          for _, v3 in ipairs(v.Frame:GetChildren()) do
+            if v3.Name == "Frame" then
+              v3.BackgroundTransparency = hasBg and 0.4 or 1
             end
           end
         end
       end
-      for i, item in ipairs(Atlas.UI.Elements.uicolor) do
-        if item[3] then
-          v2 = item[1]
-          v5 = _u1_1[1][_u1_1[2]]
-          if _u1_1[1][_u1_1[2]] then
-            v5 = _u1_2[1][_u1_2[2]]
-            if not v5 then
-              v5 = item[2]
-            end
-          elseif not v5 then
-            v5 = item[2]
-          end
-          v2.BackgroundColor3 = v5
+      for _, item in ipairs(Atlas.UI.Elements.uicolor) do
+        if item and item[3] and item[1] and item[1].Parent ~= nil then
+          item[1].BackgroundColor3 = (hasBg and _u1_2[1][_u1_2[2]]) or item[2]
         end
       end
-      return
     end
   end)(_openUpv(_uv, _R, 15), _openUpv(_uv, _R, 16))
   configUI.background = Atlas.UI.AddTextBox("Window Background", bit32.bxor(_R[5], 30383050), _R[7], v21, varsCfg, "background", { Size = 200 })
   v21 = function(p1)
-    local uIScale, uIScale2
-    uIScale = Atlas.UI.MainFrame:FindFirstChild("UIScale")
-    if not uIScale then
-      uIScale = Instance.new("UIScale")
-      uIScale.Parent = Atlas.UI.MainFrame
+    local scaleVal = tonumber(p1)
+    if not scaleVal or scaleVal ~= scaleVal or math.abs(scaleVal) == math.huge then
+      scaleVal = 1
     end
-    uIScale2 = Atlas.UI.Console.main:FindFirstChild("UIScale")
-    if uIScale2 then
-      if 2 < p1 then
-        p1 = 2
-      elseif p1 < 0.8 then
-        p1 = 0.8
+    scaleVal = math.clamp(scaleVal, 0.8, 2)
+    if Atlas.UI.MainFrame then
+      local uIScale = Atlas.UI.MainFrame:FindFirstChild("UIScale")
+      if not uIScale then
+        uIScale = Instance.new("UIScale")
+        uIScale.Parent = Atlas.UI.MainFrame
       end
-    else
-      uIScale2 = Instance.new("UIScale")
-      uIScale2.Parent = Atlas.UI.Console.main
-      if 2 < p1 then
-        p1 = 2
-      elseif p1 < 0.8 then
-        p1 = 0.8
-      end
+      uIScale.Scale = scaleVal
     end
-    uIScale.Scale = p1
-    uIScale2.Scale = p1
-    return
+    if Atlas.UI.Console and Atlas.UI.Console.main then
+      local uIScale2 = Atlas.UI.Console.main:FindFirstChild("UIScale")
+      if not uIScale2 then
+        uIScale2 = Instance.new("UIScale")
+        uIScale2.Parent = Atlas.UI.Console.main
+      end
+      uIScale2.Scale = scaleVal
+    end
   end
   configUI.scale = Atlas.UI.AddTextBox("Window Scale", bit32.bxor(_R[1], 2350035167), _R[7], v21, varsCfg, "scale", { Size = 200, Number = true, Clear = true })
   v21 = (function(_u1_1, _u1_2)
     return function(p1)
-      local item
-      if not p1 then
-        p1 = Color3.new(0.16078431904315948, 0.29019609093666077, 0.47843137383461)
-      end
-      _u1_1[1][_u1_1[2]] = p1
-      for p1, item in ipairs(Atlas.UI.Elements.uicolor) do
-        if item[3] then
-          if _u1_2[1][_u1_2[2]] then
-            item[1].BackgroundColor3 = _u1_1[1][_u1_1[2]]
+      local col = p1 or Color3.new(0.16078431904315948, 0.29019609093666077, 0.47843137383461)
+      _u1_1[1][_u1_1[2]] = col
+      for _, item in ipairs(Atlas.UI.Elements.uicolor) do
+        if item and item[1] and item[1].Parent ~= nil then
+          if not item[3] or _u1_2[1][_u1_2[2]] then
+            item[1].BackgroundColor3 = col
           end
-        else
-          item[1].BackgroundColor3 = _u1_1[1][_u1_1[2]]
         end
       end
-      return
     end
   end)(_openUpv(_uv, _R, 16), _openUpv(_uv, _R, 15))
   configUI.color = Atlas.UI.AddColorPicker(0 --[[vm_key_Dp]] - 974124574, "Configure Color", _R[7], v21, varsCfg, "color")
@@ -737,31 +854,30 @@ return function(Atlas)
       SetKey = setMenuKeyLabel,
     }
   end
-  if _G.rainbow and not (type(_G.rainbow) ~= "number") then
+  if type(_G.rainbow) == "number" then
     Atlas.ThreadManager:Cancel("rainbow")
     v171 = (function(_u1_1, _u1_2)
       return function()
-        local i, item
-        while task.wait() do
-          _u1_1[1][_u1_1[2]] = Color3.fromHSV(os.clock() * _G.rainbow % 1, 1, 1)
-          for i, item in ipairs(Atlas.UI.Elements.uicolor) do
-            if item[3] then
-              if _u1_2[1][_u1_2[2]] then
-                item[1].BackgroundColor3 = _u1_1[1][_u1_1[2]]
+        while Atlas.State and Atlas.State.SyncCounter ~= nil and task.wait() do
+          local rate = tonumber(_G.rainbow)
+          if not rate then
+            return
+          end
+          local col = Color3.fromHSV((os.clock() * rate) % 1, 1, 1)
+          _u1_1[1][_u1_1[2]] = col
+          for _, item in ipairs(Atlas.UI.Elements.uicolor) do
+            if item and item[1] and item[1].Parent ~= nil then
+              if not item[3] or _u1_2[1][_u1_2[2]] then
+                item[1].BackgroundColor3 = col
               end
-            else
-              item[1].BackgroundColor3 = _u1_1[1][_u1_1[2]]
             end
           end
         end
-        return
       end
     end)(_openUpv(_uv, _R, 16), _openUpv(_uv, _R, 15))
     Atlas.ThreadManager:Add("rainbow", v171)
-    if _R[82] then
-      Atlas.UI.Controls.ToggleFolder(_R[7], true)
-    end
-  elseif _R[82] then
+  end
+  if _R[82] then
     Atlas.UI.Controls.ToggleFolder(_R[7], true)
   end
   _closeUpv(_uv, _R, 15)
@@ -773,15 +889,13 @@ return function(Atlas)
   Atlas.UI.AddLabel("Dashboard by rosegoldisntgay", _R[15])
   Atlas.UI.AddLabel("Thanks to everyone who donated!", _R[15])
   _R[16] = function()
-    setclipboard("discord.gg/atlasbss")
+    if type(setclipboard) == "function" then
+      pcall(setclipboard, "discord.gg/atlasbss")
+    end
     Atlas.UI.Notify("Discord", "Copied the invite! (discord.gg/atlasbss)")
-    return
   end
   Atlas.UI.AddButton("Copy Discord", _R[15], _R[16])
   if _R[82] then
     Atlas.UI.Controls.ToggleFolder(_R[15], true)
-    return
-  else
-    return
   end
 end

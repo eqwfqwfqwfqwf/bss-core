@@ -157,37 +157,29 @@ return function(Atlas)
       toysUI[v25] = Atlas.UI.AddToggle(v21, section2, v23, beesmasCfg, v25)
     end
     v23 = function()
-      local v2, v3, v5, v7, v8, v9
-      v5 = workspace.Toys["Gingerbread House"]
-      v2, v3 = Atlas.ClientStatCache(Atlas.GameModules.ToyButtonText, Atlas.Player.LocalPlayer, v5)
-      if v2 then
-        if v3 ~= "Red" then
-          v9 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get)
-          v7 = Atlas.ClientStatCache(Atlas.Modules.StatTools.GetTotalPlaytime, v9, true)
-          if not v7 then
-            v7 = 0
-          end
-          v2 = v9.SystemTimes.GingerbreadPlaytime
-          if not v2 then
-            v2 = v7
-          end
-          v2 = v7 - v2
-          v3 = v9.Totals.GBCRem
-          if not v3 then
-            v3 = 0
-          end
-          v8 = (v2 + 10) / v5.PlaytimeCooldown.Value + v3
-          v3 = math.floor(v8)
-          Atlas.UI.Notify("Gingerbread House", "Amount: " .. math.max(v3, 1) .. "\nTime For Next: " .. math.floor((1 - (v8 - v3)) * v5.PlaytimeCooldown.Value / 60) .. "mins")
-          return
-        else
-          Atlas.UI.Notify("Gingerbread House", 0)
-          return
-        end
-      else
-        Atlas.UI.Notify("Gingerbread House", 0)
+      local toysFolder = workspace:FindFirstChild("Toys")
+      local gbHouse = toysFolder and toysFolder:FindFirstChild("Gingerbread House")
+      local cdObj = gbHouse and gbHouse:FindFirstChild("PlaytimeCooldown")
+      if not gbHouse or not cdObj or type(cdObj.Value) ~= "number" or cdObj.Value <= 0 then
+        Atlas.UI.Notify("Gingerbread House", "0")
         return
       end
+      local okT, v2, v3 = pcall(Atlas.ClientStatCache, Atlas.GameModules.ToyButtonText, Atlas.Player.LocalPlayer, gbHouse)
+      if okT and v2 and v3 ~= "Red" then
+        local okS, stats = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get)
+        if okS and type(stats) == "table" then
+          local okP, totalPlay = pcall(Atlas.ClientStatCache, Atlas.Modules.StatTools.GetTotalPlaytime, stats, true)
+          totalPlay = (okP and type(totalPlay) == "number") and totalPlay or 0
+          local gbPlay = (type(stats.SystemTimes) == "table" and tonumber(stats.SystemTimes.GingerbreadPlaytime)) or totalPlay
+          local gbcRem = (type(stats.Totals) == "table" and tonumber(stats.Totals.GBCRem)) or 0
+          local totalAmt = (totalPlay - gbPlay + 10) / cdObj.Value + gbcRem
+          local count = math.floor(totalAmt)
+          local nextMins = math.max(0, math.floor((1 - (totalAmt - count)) * cdObj.Value / 60))
+          Atlas.UI.Notify("Gingerbread House", "Amount: " .. tostring(math.max(count, 1)) .. "\nTime For Next: " .. tostring(nextMins) .. "mins")
+          return
+        end
+      end
+      Atlas.UI.Notify("Gingerbread House", "0")
     end
     Atlas.UI.AddButton("Check Gingerbread House", section2, v23)
     if Atlas.State.IsBeesmas then
@@ -298,33 +290,13 @@ return function(Atlas)
   v13 = Atlas.UI.AddSection("Memory Match", tab)
   v25 = (function(_c1_1, _c1_2)
     return function(p1)
-      local k, v, v8, v12
-      v12 = _c1_1.blacklist
-      for k, v in pairs(_c1_2) do
-        if p1 then
-          v8 = p1[k]
-          if v8 then
-            v8 = true
-            if not v8 then
-              v8 = nil
-            end
-          else
-            v8 = nil
-          end
-        else
-          v8 = p1
-          if v8 then
-            v8 = true
-            if not v8 then
-              v8 = nil
-            end
-          else
-            v8 = nil
-          end
-        end
-        v12[v] = v8
+      if type(_c1_1) ~= "table" or type(_c1_1.blacklist) ~= "table" then
+        return
       end
-      return
+      local tbl = type(p1) == "table" and p1 or nil
+      for k, v in pairs(_c1_2) do
+        _c1_1.blacklist[v] = (tbl and tbl[k]) and true or nil
+      end
     end
   end)(Atlas.Features.MemoryMatch, v23)
   toysUI.blacklist = Atlas.UI.AddDropdown("Blacklisted Items", v13, v23, true, v25, memorymatchCfg, "blacklist", { Multiple = true, Width = 250 })
@@ -391,230 +363,83 @@ return function(Atlas)
   toysUI.windsfieldsbl = Atlas.UI.AddDropdown("Allowed Fields", section, Atlas.State.FieldTokens, true, v18, toysCfg, "windsfieldsbl", { Field = true, Multiple = true, Blacklist = true })
   v24 = (function(_c1_1, _c1_2)
     return function(p1)
-      local k, v, v3, v5, v6, v8, v9, v10, v11
-      local _forStack = {}
-      local _pc = 6
-      while _pc do
-        if _pc <= 119 then
-          if _pc <= 57 then
-            if _pc <= 36 then
-              if _pc <= 12 then
-                if _pc <= 6 then
-                  k = Atlas.Modules.EggTypes[p1]
-                  if k and k.DonatableToWindShrine then
-                    _pc = 12
-                  else
-                    _pc = 234
-                  end
-                else
-                  Atlas.State.Timers.windshrine()
-                  return
-                end
-              else
-                if string.sub(v5, 1, #v8) ~= v8 then
-                  _pc = 108
-                else
-                  _pc = 44
-                end
-              end
-            else
-              if _pc <= 48 then
-                if _pc <= 44 then
-                  v11 = 50
-                  if 0 < v11 then
-                    _pc = 125
-                  else
-                    _pc = 123
-                  end
-                else
-                  v11 = 100
-                  if 0 < v11 then
-                    _pc = 125
-                  else
-                    _pc = 123
-                  end
-                end
-              else
-                if string.find(v5, v8, 1, true) then
-                  _pc = 68
-                else
-                  _pc = 77
-                end
-              end
-            end
-          else
-            if _pc <= 85 then
-              if _pc <= 77 then
-                if _pc <= 68 then
-                  v11 = 10
-                  if 0 < v11 then
-                    _pc = 125
-                  else
-                    _pc = 123
-                  end
-                else
-                  v11 = 0
-                  if string.find(v6, v8, 1, true) then
-                    _pc = 85
-                  else
-                    _pc = 123
-                  end
-                end
-              else
-                v11 = 10
-                if 0 < v11 then
-                  _pc = 125
-                else
-                  _pc = 123
-                end
-              end
-            else
-              if _pc <= 108 then
-                if _pc <= 98 then
-                  v11 = 50
-                  if 0 < v11 then
-                    _pc = 125
-                  else
-                    _pc = 123
-                  end
-                else
-                  if string.sub(v6, 1, #v8) ~= v8 then
-                    _pc = 57
-                  else
-                    _pc = 98
-                  end
-                end
-              else
-                if v6 ~= v8 then
-                  _pc = 36
-                else
-                  _pc = 48
-                end
-              end
-            end
+      local eggTypes = Atlas.Modules and Atlas.Modules.EggTypes
+      if type(eggTypes) ~= "table" or type(p1) ~= "string" or p1 == "" then
+        return
+      end
+      local exact = eggTypes[p1]
+      if type(exact) == "table" and exact.DonatableToWindShrine then
+        Atlas.State.Timers.windshrine()
+        return
+      end
+      local query = string.lower(p1)
+      local bestScore = -1
+      local bestKey = nil
+      for k, v in pairs(eggTypes) do
+        if type(v) == "table" and v.DonatableToWindShrine then
+          local kLower = string.lower(tostring(k))
+          local dStr = tostring(v.DisplayName or k)
+          local dLower = string.lower(dStr)
+          local score = 0
+          if kLower == query or dLower == query then
+            score = 100
+          elseif string.sub(kLower, 1, #query) == query or string.sub(dLower, 1, #query) == query then
+            score = 50
+          elseif string.find(kLower, query, 1, true) or string.find(dLower, query, 1, true) then
+            score = 10
           end
-        else
-          if _pc <= 176 then
-            if _pc <= 137 then
-              if _pc <= 125 then
-                if _pc <= 123 then
-                  if v9 < v11 then
-                    _pc = 137
-                  else
-                    _pc = 204
-                  end
-                else
-                  v11 = v11 - math.min(#k, #v.DisplayName) / 100
-                  if v9 < v11 then
-                    _pc = 137
-                  else
-                    _pc = 204
-                  end
-                end
-              else
-                v9 = v11
-                v10 = k
-                _pc = 204
-              end
-            else
-              if _pc <= 168 then
-                if _pc <= 144 then
-                  v5 = string.lower(k)
-                  v6 = string.lower(v.DisplayName)
-                  v8 = string.lower(p1)
-                  if v5 ~= v8 then
-                    _pc = 119
-                  else
-                    _pc = 168
-                  end
-                else
-                  v11 = 100
-                  if 0 < v11 then
-                    _pc = 125
-                  else
-                    _pc = 123
-                  end
-                end
-              else
-                _c1_1.shrineitem = v10
-                Atlas.Utils.SaveConfig()
-                _c1_2.shrineitem.Instance.Text = v10
-                Atlas.State.Timers.windshrine()
-                return
-              end
-            end
-          else
-            if _pc <= 201 then
-              if _pc <= 191 then
-                if _pc <= 190 then
-                  return
-                else
-                  if v.DonatableToWindShrine then
-                    _pc = 144
-                  else
-                    _pc = 204
-                  end
-                end
-              else
-                table.remove(_forStack)
-                if v10 then
-                  _pc = 176
-                else
-                  _pc = 190
-                end
-              end
-            else
-              if _pc <= 204 then
-                local _lf = _forStack[#_forStack]
-                local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                if _gv0 ~= nil then
-                  _lf.ctrl = _gv0
-                  k = _gv0
-                  v = _gv1
-                  _pc = 191
-                else
-                  _pc = 201
-                end
-              else
-                k, v, v3 = pairs(Atlas.Modules.EggTypes)
-                v9 = -1
-                v10 = nil
-                table.insert(_forStack, _prepGenIter(k, v, v3))
-                _pc = 204
-              end
+          if score > 0 then
+            score = score - math.min(#tostring(k), #dStr) / 100
+            if score > bestScore then
+              bestScore = score
+              bestKey = k
             end
           end
         end
       end
+      if bestKey then
+        _c1_1.shrineitem = bestKey
+        if Atlas.Utils and Atlas.Utils.SaveConfig then
+          Atlas.Utils.SaveConfig()
+        end
+        if _c1_2.shrineitem and _c1_2.shrineitem.Instance then
+          _c1_2.shrineitem.Instance.Text = bestKey
+        end
+        Atlas.State.Timers.windshrine()
+      end
     end
   end)(toysCfg, toysUI)
   toysUI.shrineitem = Atlas.UI.AddTextBox("Item Name", bit32.bxor(_R[1], 675964173), section, v24, toysCfg, "shrineitem", { Size = 200 })
-  v24 = (function(_c1_1)
+  v24 = (function(_c1_1, _c1_2)
     return function(p1)
-      if 500 < p1 then
-        Atlas.UI.Controls.SetTextBox(_c1_1.shrineamount, 500)
-        return
+      local n = tonumber(p1)
+      local clamped
+      if not n or n ~= n or math.abs(n) == math.huge or n < 1 then
+        clamped = 1
+      elseif n > 500 then
+        clamped = 500
       else
-        Atlas.State.Timers.windshrine()
+        clamped = math.floor(n)
+      end
+      if clamped ~= p1 then
+        _c1_2.shrineamount = clamped
+        if Atlas.Utils and Atlas.Utils.SaveConfig then
+          Atlas.Utils.SaveConfig()
+        end
+        Atlas.UI.Controls.SetTextBox(_c1_1.shrineamount, clamped)
         return
       end
+      if _c1_2.shrineamount ~= clamped then
+        _c1_2.shrineamount = clamped
+      end
+      Atlas.State.Timers.windshrine()
     end
-  end)(toysUI)
+  end)(toysUI, toysCfg)
   toysUI.shrineamount = Atlas.UI.AddTextBox("Amount", _toU32(0 --[[vm_key_Dp]] - 4148466745), section, v24, toysCfg, "shrineamount", { Size = 200, Number = true })
   v18 = function()
-    local v2, v3
-    v2 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, { "WindShrine", "WindyFavor" })
-    v3 = Atlas.UI.Notify
-    if "Favour: " .. v2 then
-      v2 = Atlas.Utils.FormatNumber(v2)
-      if not v2 then
-        v2 = 0
-      end
-    else
-      v2 = 0
-    end
-    v3("Wind Shrine Favour", v2)
-    return
+    local ok, favor = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get, nil, { "WindShrine", "WindyFavor" })
+    local formatted = (ok and type(favor) == "number") and (Atlas.Utils.FormatNumber(favor) or tostring(favor)) or "0"
+    Atlas.UI.Notify("Wind Shrine Favour", "Favour: " .. tostring(formatted))
   end
   Atlas.UI.AddButton("Check Favour", section, v18)
 
@@ -731,436 +556,369 @@ return function(Atlas)
   _R[65]("Beequips To Buy", "BQs To Buy", section2, miscCfg, "bqbuy2", bit32.bxor(_R[5], 316786316))
   v23 = (function(_c1_1, _c1_2)
     return function(p1)
-      local v17
       if p1 then
         if Atlas.ThreadManager:Get("beequipsdel") then
-          if p1 then
-            return
-          end
-        else
-          v17 = function()
-            local i, item, i2, item2, v10, v11, v12, v13, v15
-            while true do
-              i = _c1_1.enabled
-              if i and _c1_2.bqdel2 then
-                v15 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.UpdateIfOlderThan, nil, 29)
-                item2 = {}
-                item = item2
-                item[1] = "Storage"
-                item[2] = "Inbox"
-                for i, item in ipairs(item2) do
-                  for i2, item2 in ipairs(v15.Beequips[item]) do
-                    if not item2.W then
-                      v10 = Atlas.Modules.BeequipTypes[item2.T]
-                      v11 = _c1_2.bqdel2[v10.DisplayName]
-                      v12 = item2.Q * 5
-                      if v11 then
-                        v13 = v11[1]
-                        if not v13 then
-                          continue
+          return
+        end
+        Atlas.ThreadManager:Add("beequipsdel", function()
+          while Atlas.State and Atlas.State.SyncCounter ~= nil do
+            if _c1_1.enabled and type(_c1_2.bqdel2) == "table" then
+              local okS, stats = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.UpdateIfOlderThan, nil, 29)
+              if okS and type(stats) == "table" and type(stats.Beequips) == "table" then
+                local bqTypes = (Atlas.Modules and Atlas.Modules.BeequipTypes) or {}
+                for _, cat in ipairs({ "Storage", "Inbox" }) do
+                  local bucket = stats.Beequips[cat]
+                  if type(bucket) == "table" then
+                    for _, item2 in ipairs(bucket) do
+                      if type(item2) == "table" and not item2.W and type(item2.Q) == "number" then
+                        local bqType = bqTypes[item2.T]
+                        local cfgRow = bqType and _c1_2.bqdel2[bqType.DisplayName]
+                        if type(cfgRow) == "table" and cfgRow[1] then
+                          local pot = item2.Q * 5
+                          local minPot = tonumber(cfgRow[2]) or 0
+                          if cfgRow[3] or math.floor(pot) < minPot then
+                            Atlas.UI.Console.log("Discarding", bqType.DisplayName, "with", math.round(pot * 10) / 10, "potential")
+                            if Atlas.Events and Atlas.Events.BeequipEvent then
+                              pcall(function() Atlas.Events.BeequipEvent:FireServer("Discard", { BeequipIDs = item2.IDs }) end)
+                            end
+                            task.wait(0.25)
+                          end
                         end
-                      else
-                        v13 = v11
-                        if not v13 then
-                          continue
-                        end
-                      end
-                      v13 = v11[3]
-                      if v13 or math.floor(v12) < v11[2] then
-                        Atlas.UI.Console.log("Discarding", v10.DisplayName, "with", math.round(v12 * 10) / 10, "potential")
-                        Atlas.Events.BeequipEvent:FireServer("Discard", { BeequipIDs = item2.IDs })
-                        task.wait(0.25)
                       end
                     end
                   end
                 end
-                task.wait(30)
-              else
-                task.wait(5)
               end
+              task.wait(30)
+            else
+              task.wait(5)
             end
           end
-          Atlas.ThreadManager:Add("beequipsdel", v17)
-          return
-        end
+        end)
+        return
       end
       Atlas.ThreadManager:Cancel("beequipsdel")
-      return
     end
   end)(toysCfg, miscCfg)
   toysUI.bqdel = Atlas.UI.AddToggle("Auto Delete Beequips", section2, v23, miscCfg, "bqdel")
   _R[65]("Configure Delete", "BQs To Delete", section2, miscCfg, "bqdel2", bit32.bxor(_R[1], 996423755))
-  _R[8] = require(Atlas.Services.ReplicatedStorage.Beequips.BeequipFile).FromData
+  do
+    local okBF, bfMod = pcall(function() return require(Atlas.Services.ReplicatedStorage.Beequips.BeequipFile) end)
+    _R[8] = (okBF and type(bfMod) == "table") and bfMod.FromData or nil
+  end
   v9 = {}
   v13 = {}
   _R[16] = nil
   v17 = { Soft = 1, Hard = 2, Caustic = 3, Debug = 5 }
-  _R[40] = (function(_u1_1)
-    return function(p1, p2)
-      local k, v, k2, v2
-      if type(p1) ~= type(p2) then
+  local function deepEqual(a, b)
+    if type(a) ~= type(b) then
+      return false
+    elseif type(a) ~= "table" then
+      return a == b
+    end
+    for k, v in pairs(a) do
+      if not deepEqual(v, b[k]) then
         return false
-      elseif type(p1) ~= "table" then
-        return p1 == p2
-      else
-        for k, v in pairs(p1) do
-          if not _u1_1[1][_u1_1[2]](v, p2[k]) then
-            return false
-          end
-        end
-        for k2, v2 in pairs(p2) do
-          if not _u1_1[1][_u1_1[2]](v2, p1[k2]) then
-            return false
-          end
-        end
-        return true
       end
     end
-  end)(_openUpv(_uv, _R, 40))
+    for k2, v2 in pairs(b) do
+      if not deepEqual(v2, a[k2]) then
+        return false
+      end
+    end
+    return true
+  end
+  _R[40] = deepEqual
   v18 = (function(_c1_1, _u1_2, _c1_3, _c1_4, _c1_5, _c1_6, _c1_7, _c1_8, _c1_9, _c1_10)
     return function(p1, p2)
-      local v1, v2
-      if _c1_1.realpot then
-        v1 = p1.GeneralInfoGuiBox.BoxQuality
-        v1.Text = " Potential: " .. math.round(p2.Q * 5 * 100) / 100
-        v1.TextLabel.Text = ""
+      if type(p1) ~= "table" or type(p2) ~= "table" then
+        return
+      end
+      if _c1_1.realpot and p1.GeneralInfoGuiBox and p1.GeneralInfoGuiBox:FindFirstChild("BoxQuality") and type(p2.Q) == "number" then
+        local v1 = p1.GeneralInfoGuiBox.BoxQuality
+        v1.Text = " Potential: " .. tostring(math.round(p2.Q * 5 * 100) / 100)
+        if v1:FindFirstChild("TextLabel") then
+          v1.TextLabel.Text = ""
+        end
         _u1_2[1][_u1_2[2]] = v1
       end
-      if _c1_1.waxpredictor and not (p2.W and not (#p2.W < 5)) then
-        v2 = function()
-          local v3, item, k, v7, v8, frame, v10, v11, v12, v16, v18, beequipWaxRow
-          local v22, v23
-          setthreadidentity(8)
-          Atlas.Services.RunService.Heartbeat:Wait()
-          v12 = p1.Frame
-          if p1.Menu then
-            v12 = p1.Menu.Canvas
-            v12.AutomaticCanvasSize = Enum.AutomaticSize.Y
-          else
-            v12.AutomaticSize = Enum.AutomaticSize.Y
+      if _c1_1.waxpredictor and not (type(p2.W) == "table" and #p2.W >= 5) then
+        task.spawn(function()
+          if type(setthreadidentity) == "function" then
+            pcall(setthreadidentity, 8)
           end
-          beequipWaxRow = v12.BeequipWaxRow:Clone()
-          v7 = table.pack(beequipWaxRow:GetChildren())
-          for _f_3, _f_4 in ipairs(table.unpack(v7, 1, v7.n)) do
-            v3 = _f_3
-            item = _f_4
-            if string.find(item.Name, "Wax", 1, true) then
-              item:Destroy()
+          Atlas.Services.RunService.Heartbeat:Wait()
+          if Atlas.UI.Templates.waxpredictor then
+            pcall(function() Atlas.UI.Templates.waxpredictor:Destroy() end)
+            Atlas.UI.Templates.waxpredictor = nil
+          end
+          local container = p1.Menu and p1.Menu:FindFirstChild("Canvas") or p1.Frame
+          if not container then
+            return
+          end
+          if p1.Menu then
+            container.AutomaticCanvasSize = Enum.AutomaticSize.Y
+          else
+            container.AutomaticSize = Enum.AutomaticSize.Y
+          end
+          local origWaxRow = container:FindFirstChild("BeequipWaxRow")
+          if not origWaxRow then
+            return
+          end
+          local beequipWaxRow = origWaxRow:Clone()
+          for _, child in ipairs(beequipWaxRow:GetChildren()) do
+            if string.find(child.Name, "Wax", 1, true) then
+              child:Destroy()
             end
           end
-          frame = Instance.new("Frame")
+          local frame = Instance.new("Frame")
           frame.AutomaticSize = Enum.AutomaticSize.Y
           frame.BackgroundTransparency = 1
           frame.Size = UDim2.fromOffset(beequipWaxRow.Size.X.Offset, 0)
           frame.Position = UDim2.fromOffset(beequipWaxRow.Position.X.Offset, beequipWaxRow.Position.Y.Offset + beequipWaxRow.Size.Y.Offset + 4)
-          frame.Parent = v12
+          frame.Parent = container
           Atlas.UI.Templates.waxpredictor = frame
-          v3 = Instance.new("UIListLayout")
-          v3.SortOrder = Enum.SortOrder.LayoutOrder
-          v3.Padding = UDim.new(0, 4)
-          v3.Parent = frame
+          local flay = Instance.new("UIListLayout")
+          flay.SortOrder = Enum.SortOrder.LayoutOrder
+          flay.Padding = UDim.new(0, 4)
+          flay.Parent = frame
           beequipWaxRow.AutomaticSize = Enum.AutomaticSize.Y
           beequipWaxRow.Size = UDim2.fromOffset(beequipWaxRow.Size.X.Offset, 0)
           beequipWaxRow.Position = UDim2.new(0, 0, 0, 0)
-          beequipWaxRow.TitleBar.Text = "Wax Predictor"
-          beequipWaxRow.Parent = frame
-          v3 = Instance.new("UIPadding")
-          v3.PaddingLeft = UDim.new(0, 15)
-          v3.PaddingRight = UDim.new(0, 15)
-          v3.PaddingTop = UDim.new(0, 6)
-          v3.PaddingBottom = UDim.new(0, 20)
-          v3.Parent = beequipWaxRow
-          v3 = Instance.new("UIListLayout")
-          v3.SortOrder = Enum.SortOrder.LayoutOrder
-          v3.Padding = UDim.new(0, 4)
-          v3.Parent = beequipWaxRow
-          if p1.Menu then
-            v10 = v12.BeequipOptionsRowCase
-            frame.Position = UDim2.fromOffset(frame.Position.X.Offset, v10.Position.Y.Offset)
-            v10.Size = UDim2.new(1, 0, 0, v10.Size.Y.Offset)
-            v10.Position = UDim2.new(0, 0, 0, 0)
-            v10.Parent = frame
+          if beequipWaxRow:FindFirstChild("TitleBar") then
+            beequipWaxRow.TitleBar.Text = "Wax Predictor"
           end
-          v8 = { Box = beequipWaxRow }
-          item = nil
-          v18 = nil
-          v16 = nil
-          v11 = function(p1)
-            local v, v3, i, v6, v7, v9, v11, v12, v19
-            local _forStack = {}
-            local _pc = 31
-            while _pc do
-              if _pc <= 94 then
-                if _pc <= 63 then
-                  if _pc <= 53 then
-                    if _pc <= 31 then
-                      v6 = _c1_4[p1]
-                      v16.Text = "Wax success chance: " .. Atlas.Modules.WaxTypes[v6].SuccessRate * 100 .. "%"
-                      table.clear(_c1_5)
-                      table.insert(_forStack, { kind = "num", cur = 1 - 1, lim = 16, step = 1 })
-                      _pc = 53
-                    else
-                      local _lf = _forStack[#_forStack]
-                      _lf.cur = _lf.cur + _lf.step
-                      if (if _lf.step <= 0 then _lf.cur >= _lf.lim else _lf.cur <= _lf.lim) then
-                        i = _lf.cur
-                        _pc = 54
-                      else
-                        _pc = 63
-                      end
-                    end
-                  else
-                    if _pc <= 54 then
-                      v11 = Atlas.Utils.DeepCopy(p2)
-                      Atlas.ClientStatCache(_c1_6, v11)
-                      if v11.W then
-                        _pc = 72
-                      else
-                        _pc = 90
-                      end
-                    else
-                      item.Max = #_c1_5
-                      Atlas.UI.Controls.SetSlider(item, 1)
-                      return
-                    end
-                  end
-                else
-                  if _pc <= 90 then
-                    if _pc <= 72 then
-                      table.insert(v11.W, { v6, true, i })
-                      p1, v, v3 = Atlas.ClientStatCache(v11.GenerateModifiers, v11)
-                      i = p1
-                      v7 = v
-                      v9 = v3
-                      do local _i, _s, _c = ipairs(_c1_5); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                      _pc = 103
-                    else
-                      v = {}
-                      v11.W = v
-                      _pc = 72
-                    end
-                  else
-                    v12 = _c1_7(v.data[2], v7)
-                    if v12 and _c1_7(v.data[3], v9) then
-                      _pc = 129
-                    else
-                      _pc = 103
-                    end
-                  end
+          beequipWaxRow.Parent = frame
+          local pad = Instance.new("UIPadding")
+          pad.PaddingLeft = UDim.new(0, 15)
+          pad.PaddingRight = UDim.new(0, 15)
+          pad.PaddingTop = UDim.new(0, 6)
+          pad.PaddingBottom = UDim.new(0, 20)
+          pad.Parent = beequipWaxRow
+          local rlay = Instance.new("UIListLayout")
+          rlay.SortOrder = Enum.SortOrder.LayoutOrder
+          rlay.Padding = UDim.new(0, 4)
+          rlay.Parent = beequipWaxRow
+          if p1.Menu then
+            local optRow = container:FindFirstChild("BeequipOptionsRowCase")
+            if optRow then
+              frame.Position = UDim2.fromOffset(frame.Position.X.Offset, optRow.Position.Y.Offset)
+              optRow.Size = UDim2.new(1, 0, 0, optRow.Size.Y.Offset)
+              optRow.Position = UDim2.new(0, 0, 0, 0)
+              optRow.Parent = frame
+            end
+          end
+          local v8 = { Box = beequipWaxRow }
+          local varSlider = nil
+          local varLbl = nil
+          local succLbl = nil
+          local onWaxSelected = function(waxName)
+            local waxId = _c1_4[waxName]
+            if not waxId then
+              return
+            end
+            local waxDef = Atlas.Modules and Atlas.Modules.WaxTypes and Atlas.Modules.WaxTypes[waxId]
+            if succLbl and type(waxDef) == "table" and type(waxDef.SuccessRate) == "number" then
+              succLbl.Text = "Wax success chance: " .. tostring(waxDef.SuccessRate * 100) .. "%"
+            end
+            table.clear(_c1_5)
+            if type(_c1_6) ~= "function" then
+              return
+            end
+            for rollIdx = 1, 16 do
+              local sim = Atlas.Utils.DeepCopy(p2)
+              local okF = pcall(Atlas.ClientStatCache, _c1_6, sim)
+              if okF and type(sim) == "table" and type(sim.GenerateModifiers) == "function" then
+                if type(sim.W) ~= "table" then
+                  sim.W = {}
                 end
-              else
-                if _pc <= 105 then
-                  if _pc <= 104 then
-                    if _pc <= 103 then
-                      v19 = nil
-                      _pc = 104
-                    else
-                      local _lf = _forStack[#_forStack]
-                      local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                      if _gv0 ~= nil then
-                        _lf.ctrl = _gv0
-                        p1 = _gv0
-                        v = _gv1
-                        _pc = 108
-                      else
-                        _pc = 105
-                      end
-                    end
-                  else
-                    table.remove(_forStack)
-                    if v19 then
-                      _pc = 53
-                    else
-                      _pc = 135
+                table.insert(sim.W, { waxId, true, rollIdx })
+                local okG, m1, m2, m3 = pcall(Atlas.ClientStatCache, sim.GenerateModifiers, sim)
+                if okG then
+                  local matched = false
+                  for _, existing in ipairs(_c1_5) do
+                    if _c1_7(existing.data[1], m1) and _c1_7(existing.data[2], m2) and _c1_7(existing.data[3], m3) then
+                      existing.count = existing.count + 1
+                      matched = true
+                      break
                     end
                   end
-                else
-                  if _pc <= 129 then
-                    if _pc <= 108 then
-                      v12 = _c1_7(v.data[1], i)
-                      if v12 then
-                        _pc = 94
-                      else
-                        _pc = 103
-                      end
-                    else
-                      v.count = v.count + 1
-                      v19 = true
-                      _pc = 105
-                    end
-                  else
+                  if not matched then
                     table.insert(_c1_5, {
-                      data = { i, v7, v9 },
-                      waxes = v11.W,
+                      data = { m1, m2, m3 },
+                      waxes = sim.W,
                       count = 1,
                     })
-                    _pc = 53
                   end
                 end
               end
             end
+            if varSlider then
+              varSlider.Max = math.max(1, #_c1_5)
+              Atlas.UI.Controls.SetSlider(varSlider, 1)
+            end
           end
-          v3 = _c1_3("Wax", v8, { "Soft", "Hard", "Caustic", "Debug" }, nil, v11, nil, nil, { Width = beequipWaxRow.Size.X.Offset - 30 })
-          frame = function(p1_3)
-            local v1, item, i, item2
-            for v1, item in ipairs(_c1_9) do
-              item:Destroy()
+          local waxDd = _c1_3("Wax", v8, { "Soft", "Hard", "Caustic", "Debug" }, nil, onWaxSelected, nil, nil, { Width = math.max(80, beequipWaxRow.Size.X.Offset - 30) })
+          local onVariantChange = function(p1_3)
+            for _, rowInst in ipairs(_c1_9) do
+              pcall(function() rowInst:Destroy() end)
             end
             table.clear(_c1_9)
-            v1 = _c1_5[p1_3]
-            v18.Text = "Variant chance: " .. math.round(v1.count / 16 * 100 * 100) / 100 .. "%"
-            item2 = p2.W
-            p2.W = v1.waxes
-            Atlas.ClientStatCache(p1.StatsBox.SetBeequipFile, p1.StatsBox, p2)
-            v1 = Atlas.ClientStatCache(p1.StatsBox.UpdateGui, p1.StatsBox)
-            p2.W = item2
-            v1 = table.pack(v1:GetChildren())
-            for i, item2 in ipairs(table.unpack(v1, 1, v1.n)) do
-              if string.find(item2.Name, "Row", 1, true) then
-                table.insert(_c1_9, item2)
-                item2.Size = UDim2.new(1, 0, 0, item2.Size.Y.Offset)
-                item2.Parent = beequipWaxRow
+            local variant = _c1_5[p1_3]
+            if not variant then
+              if varLbl then
+                varLbl.Text = "Variant chance: ?"
+              end
+              return
+            end
+            if varLbl then
+              varLbl.Text = "Variant chance: " .. tostring(math.round(variant.count / 16 * 100 * 100) / 100) .. "%"
+            end
+            if not p1.StatsBox then
+              return
+            end
+            local prevW = p2.W
+            p2.W = variant.waxes
+            local okSet = pcall(Atlas.ClientStatCache, p1.StatsBox.SetBeequipFile, p1.StatsBox, p2)
+            local okUpd, statsGui = false, nil
+            if okSet then
+              okUpd, statsGui = pcall(Atlas.ClientStatCache, p1.StatsBox.UpdateGui, p1.StatsBox)
+            end
+            p2.W = prevW
+            if okUpd and statsGui then
+              for _, child in ipairs(statsGui:GetChildren()) do
+                if string.find(child.Name, "Row", 1, true) then
+                  table.insert(_c1_9, child)
+                  child.Size = UDim2.new(1, 0, 0, child.Size.Y.Offset)
+                  child.Parent = beequipWaxRow
+                end
               end
             end
-            return
           end
-          item = _c1_8("Variant", v8, frame, 1, 1, nil, nil, { Left = true, Scale = true })
-          v16 = _c1_10("Wax success chance: 100%", v8)
-          v16.TextColor3 = Color3.new(0.10588235408067703, 0.16470588743686676, 0.2078431397676468)
-          v18 = _c1_10("Variant chance: ?", v8)
-          v18.TextColor3 = Color3.new(0.10588235408067703, 0.16470588743686676, 0.2078431397676468)
-          v3.Button.TextColor3 = Color3.new(1, 1, 1)
-          v3.Button.BackgroundColor3 = Color3.new(0.5882353186607361, 0.6470588445663452, 0.6784313917160034)
-          v3.Box.BackgroundColor3 = Color3.new(0.5882353186607361, 0.6470588445663452, 0.6784313917160034)
-          for k, v7 in pairs(v3.Items) do
+          varSlider = _c1_8("Variant", v8, onVariantChange, 1, 1, nil, nil, { Left = true, Scale = true })
+          succLbl = _c1_10("Wax success chance: 100%", v8)
+          succLbl.TextColor3 = Color3.new(0.10588235408067703, 0.16470588743686676, 0.2078431397676468)
+          varLbl = _c1_10("Variant chance: ?", v8)
+          varLbl.TextColor3 = Color3.new(0.10588235408067703, 0.16470588743686676, 0.2078431397676468)
+          waxDd.Button.TextColor3 = Color3.new(1, 1, 1)
+          waxDd.Button.BackgroundColor3 = Color3.new(0.5882353186607361, 0.6470588445663452, 0.6784313917160034)
+          waxDd.Box.BackgroundColor3 = Color3.new(0.5882353186607361, 0.6470588445663452, 0.6784313917160034)
+          for _, v7 in pairs(waxDd.Items) do
             v7[1].TextColor3 = Color3.new(1, 1, 1)
           end
-          item.Instance.BackgroundColor3 = Color3.new(0.5882353186607361, 0.6470588445663452, 0.6784313917160034)
-          item.Instance.TextLabel.TextColor3 = Color3.new(1, 1, 1)
-          item.Indicator.BackgroundColor3 = Color3.new(0.47058823704719543, 0.5098039507865906, 0.5490196347236633)
-          item.Value.TextColor3 = Color3.new(1, 1, 1)
-          item.Instance.Size = UDim2.new(1, 0, 0, 20)
-          Atlas.UI.Controls.SetDropdown(v3, "Soft")
-          Atlas.UI.Controls.SetSlider(item, 1)
-          return
-        end
-        task.spawn(v2)
-        return
-      else
-        return
+          varSlider.Instance.BackgroundColor3 = Color3.new(0.5882353186607361, 0.6470588445663452, 0.6784313917160034)
+          varSlider.Instance.TextLabel.TextColor3 = Color3.new(1, 1, 1)
+          varSlider.Indicator.BackgroundColor3 = Color3.new(0.47058823704719543, 0.5098039507865906, 0.5490196347236633)
+          varSlider.Value.TextColor3 = Color3.new(1, 1, 1)
+          varSlider.Instance.Size = UDim2.new(1, 0, 0, 20)
+          Atlas.UI.Controls.SetDropdown(waxDd, "Soft")
+          Atlas.UI.Controls.SetSlider(varSlider, 1)
+        end)
       end
     end
   end)(miscCfg, _openUpv(_uv, _R, 16), Atlas.UI.AddDropdown, v17, v13, _R[8], _R[40], Atlas.UI.AddSlider, v9, Atlas.UI.AddLabel)
   section = (function(_c1_1, _c1_2, _u1_3)
     return function()
-      local _cv9 = _newCell(nil)
-      local v2, item, v4, v5, v6, v7, v13
+      local function getInspectorFns()
+        local fns = {}
+        local ok1, m1 = pcall(function() return require(Atlas.Services.ReplicatedStorage.Gui.BeequipMenus.BeequipInspector) end)
+        if ok1 and type(m1) == "table" and type(m1.SetBeequipFile) == "function" then
+          table.insert(fns, m1.SetBeequipFile)
+        end
+        local ok2, m2 = pcall(function() return require(Atlas.Services.ReplicatedStorage.Gui.BQInspector) end)
+        if ok2 and type(m2) == "table" and type(m2.SetBeequipFile) == "function" then
+          table.insert(fns, m2.SetBeequipFile)
+        end
+        return fns
+      end
+      if _u1_3[1][_u1_3[2]] and not _c1_1.realpot then
+        pcall(function() _u1_3[1][_u1_3[2]].Text = " Potential: " end)
+        _u1_3[1][_u1_3[2]] = nil
+      end
+      if Atlas.UI.Templates.waxpredictor and not _c1_1.waxpredictor then
+        pcall(function() Atlas.UI.Templates.waxpredictor:Destroy() end)
+        Atlas.UI.Templates.waxpredictor = nil
+      end
+      local fns = getInspectorFns()
       if _c1_1.realpot or _c1_1.waxpredictor then
-        v6 = {}
-        v4 = require(Atlas.Services.ReplicatedStorage.Gui.BeequipMenus.BeequipInspector).SetBeequipFile
-        v2 = require(Atlas.Services.ReplicatedStorage.Gui.BQInspector)
-        item = v6
-        item[1] = v4
-        item[2] = v2.SetBeequipFile
-        for v2, item in ipairs(v6) do
-          if not isfunctionhooked(item) then
-            _cv9[3] = nil
-            v6 = (function(_u2_1)
-              return function(p1, p2)
-                _u2_1[3](p1, p2)
-                _c1_2(p1, p2)
-                return
+        for _, fn in ipairs(fns) do
+          if not isfunctionhooked(fn) then
+            local origRef = _newCell(nil)
+            local wrapped = function(p1, p2)
+              if origRef[3] then
+                origRef[3](p1, p2)
               end
-            end)(_cv9)
-            _cv9[3] = hookfunction(item, newcclosure(v6))
-            Atlas.State.Session[item] = true
-            _cv9 = _newCell(_cv9[3])
+              _c1_2(p1, p2)
+            end
+            local okH, orig = pcall(hookfunction, fn, newcclosure(wrapped))
+            if okH then
+              origRef[3] = orig
+              Atlas.State.Session[fn] = true
+            end
           end
         end
-        return
       else
-        v2 = require(Atlas.Services.ReplicatedStorage.Gui.BeequipMenus.BeequipInspector).SetBeequipFile
-        if isfunctionhooked(v2) then
-          pcall(restorefunction, v2)
-          Atlas.State.Session[v2] = nil
-        end
-        v2 = require(Atlas.Services.ReplicatedStorage.Gui.BQInspector).SetBeequipFile
-        if isfunctionhooked(v2) then
-          pcall(restorefunction, v2)
-          Atlas.State.Session[v2] = v5
-        end
-        if _u1_3[1][_u1_3[2]] and not _c1_1.realpot then
-          _u1_3[1][_u1_3[2]].Text = " Potential: "
-          _u1_3[1][_u1_3[2]] = v7
-        end
-        if Atlas.UI.Templates.waxpredictor and not _c1_1.waxpredictor then
-          Atlas.UI.Templates.waxpredictor:Destroy()
-          Atlas.UI.Templates.waxpredictor = nil
-          return
-        else
-          return
+        for _, fn in ipairs(fns) do
+          if isfunctionhooked(fn) then
+            pcall(restorefunction, fn)
+            Atlas.State.Session[fn] = nil
+          end
         end
       end
     end
   end)(miscCfg, v18, _openUpv(_uv, _R, 16))
   v23 = (function(_c1_1)
     return function(p1)
-      local _cv6 = _newCell(nil)
-      local v2, v3, v7, v9
       _c1_1()
+      local okRow, rowMod = pcall(function() return require(Atlas.Services.ReplicatedStorage.Gui.BeequipMenus.BeequipRow) end)
+      local rowFn = (okRow and type(rowMod) == "table" and type(rowMod.UpdateAppearance) == "function") and rowMod.UpdateAppearance or nil
+      local okBun, bunMod = pcall(function() return require(Atlas.Services.ReplicatedStorage.ItemPackages.Bundle) end)
+      local bunFn = (okBun and type(bunMod) == "table" and type(bunMod.Description) == "function") and bunMod.Description or nil
       if p1 then
-        v3 = require(Atlas.Services.ReplicatedStorage.Gui.BeequipMenus.BeequipRow).UpdateAppearance
-        if not isfunctionhooked(v3) then
-          _cv6[3] = nil
-          p1 = (function(_u2_1)
-            return function(p1)
-              _u2_1[3](p1)
-              if p1.Gui and (p1.Gui.Parent and p1.File) then
-                p1.Gui.TypeName.Text = Atlas.Modules.BeequipTypes[p1.File.T].DisplayName .. " [⭐" .. math.round(p1.File.Q * 5 * 100) / 100 .. "]"
-                return
-              else
-                return
+        if rowFn and not isfunctionhooked(rowFn) then
+          local origRef = _newCell(nil)
+          local wrapped = function(self)
+            if origRef[3] then
+              origRef[3](self)
+            end
+            if type(self) == "table" and self.Gui and self.Gui.Parent and type(self.File) == "table" and type(self.File.Q) == "number" then
+              local bqType = Atlas.Modules and Atlas.Modules.BeequipTypes and Atlas.Modules.BeequipTypes[self.File.T]
+              local typeLbl = self.Gui:FindFirstChild("TypeName")
+              if bqType and typeLbl then
+                typeLbl.Text = tostring(bqType.DisplayName or self.File.T) .. " [⭐" .. tostring(math.round(self.File.Q * 5 * 100) / 100) .. "]"
               end
             end
-          end)(_cv6)
-          _cv6[3] = hookfunction(v3, newcclosure(p1))
-          Atlas.State.Session[v3] = true
-          _cv6 = _newCell(_cv6[3])
+          end
+          local okH, orig = pcall(hookfunction, rowFn, newcclosure(wrapped))
+          if okH then
+            origRef[3] = orig
+            Atlas.State.Session[rowFn] = true
+          end
         end
-        v3 = require(Atlas.Services.ReplicatedStorage.ItemPackages.Bundle).Description
-        if not isfunctionhooked(v3) then
-          _cv6[3] = nil
-          p1 = (function(_u2_1)
-            return function(p1)
-              local v1, v5
-              v1 = Atlas.ClientStatCache(Atlas.Modules.CyclingShopTools.GetBundleInfo, p1.Type)
-              v5 = _u2_1[3](p1)
-              if v1 then
-                v1 = string.gsub(_u2_1[3](p1), "Potential:[^\n]*", "Potential: " .. math.round(v1.Packs[1].Quality * 5 * 100) / 100)
-                return v1
-              else
-                return v5
-              end
+        if bunFn and not isfunctionhooked(bunFn) then
+          local origRef = _newCell(nil)
+          local wrapped = function(self)
+            local okB, bInfo = pcall(Atlas.ClientStatCache, Atlas.Modules.CyclingShopTools.GetBundleInfo, type(self) == "table" and self.Type or nil)
+            local baseDesc = origRef[3] and origRef[3](self) or ""
+            if okB and type(bInfo) == "table" and type(bInfo.Packs) == "table" and type(bInfo.Packs[1]) == "table" and type(bInfo.Packs[1].Quality) == "number" and type(baseDesc) == "string" then
+              return string.gsub(baseDesc, "Potential:[^\n]*", "Potential: " .. tostring(math.round(bInfo.Packs[1].Quality * 5 * 100) / 100))
             end
-          end)(_cv6)
-          _cv6[3] = hookfunction(v3, newcclosure(p1))
-          Atlas.State.Session[v3] = true
-          _cv6 = _newCell(_cv6[3])
+            return baseDesc
+          end
+          local okH, orig = pcall(hookfunction, bunFn, newcclosure(wrapped))
+          if okH then
+            origRef[3] = orig
+            Atlas.State.Session[bunFn] = true
+          end
         end
-        return
       else
-        v2 = require(Atlas.Services.ReplicatedStorage.Gui.BeequipMenus.BeequipRow).UpdateAppearance
-        if isfunctionhooked(v2) then
-          pcall(restorefunction, v2)
-          Atlas.State.Session[v2] = v7
+        if rowFn and isfunctionhooked(rowFn) then
+          pcall(restorefunction, rowFn)
+          Atlas.State.Session[rowFn] = nil
         end
-        v2 = require(Atlas.Services.ReplicatedStorage.ItemPackages.Bundle).Description
-        if isfunctionhooked(v2) then
-          pcall(restorefunction, v2)
-          Atlas.State.Session[v2] = nil
-          return
-        else
-          return
+        if bunFn and isfunctionhooked(bunFn) then
+          pcall(restorefunction, bunFn)
+          Atlas.State.Session[bunFn] = nil
         end
       end
     end
@@ -1168,7 +926,6 @@ return function(Atlas)
   toysUI.realpot = Atlas.UI.AddToggle("Show Real Potential", section2, v23, miscCfg, "realpot")
   toysUI.waxpredictor = Atlas.UI.AddToggle("Show Wax Predictor", section2, section, miscCfg, "waxpredictor")
   _closeUpv(_uv, _R, 16)
-  _closeUpv(_uv, _R, 40)
 
   -- Section: Nectar Condenser
   section2 = Atlas.UI.AddSection("Nectar Condenser", tab, v14)
@@ -1193,19 +950,10 @@ return function(Atlas)
   }, nil, Atlas.State.Timers.nectarcondenser, toysCfg, "nectars", { Multiple = true })
   v23 = (function(_c1_1)
     return function()
-      local v6, v7, v8, v9, v10, v12
-      v8 = Atlas.State.Trackers
-      Atlas.State.Trackers.moonamuletnextwake = v10
-      v8.staramuletnextwake = v12
-      v9 = Atlas.TaskManager
-      v7 = v9
-      v6 = v9.Cancel
-      v9 = _c1_1.moonenabled
-      if not v9 then
-        v9 = _c1_1.starenabled
-      end
-      v6(v7, "amulet", v9, Atlas.TaskManager.task1, "cancelled", true)
-      return
+      Atlas.State.Trackers.moonamuletnextwake = nil
+      Atlas.State.Trackers.staramuletnextwake = nil
+      local active = _c1_1.moonenabled or _c1_1.starenabled
+      Atlas.TaskManager:Cancel("amulet", active, Atlas.TaskManager.task1, "cancelled", true)
     end
   end)(amuletCfg)
 
@@ -1223,15 +971,16 @@ return function(Atlas)
   toysUI.availablerolls = Atlas.UI.AddLabel("Available Rolls: 0?", section2)
   v23 = (function(_c1_1)
     return function()
-      if Atlas.Config.amulet.star and Atlas.Config.amulet.star.Type then
-        local gen = workspace.Toys and workspace.Toys:FindFirstChild(Atlas.Config.amulet.star.Type .. " Star Amulet Generator")
+      local starCfg = Atlas.Config and Atlas.Config.amulet and Atlas.Config.amulet.star
+      if type(starCfg) == "table" and type(starCfg.Type) == "string" then
+        local toysFolder = workspace:FindFirstChild("Toys")
+        local gen = toysFolder and toysFolder:FindFirstChild(starCfg.Type .. " Star Amulet Generator")
         local costObj = gen and gen:FindFirstChild("CostAmount")
-        if costObj and costObj.Value and costObj.Value > 0 then
-          _c1_1.availablerolls.Text = "Available Rolls: " .. math.floor(Atlas.Player.LocalPlayer.CoreStats.Honey.Value / costObj.Value)
+        local coreStats = Atlas.Player and Atlas.Player.LocalPlayer and Atlas.Player.LocalPlayer:FindFirstChild("CoreStats")
+        local honeyObj = coreStats and coreStats:FindFirstChild("Honey")
+        if costObj and type(costObj.Value) == "number" and costObj.Value > 0 and honeyObj and type(honeyObj.Value) == "number" then
+          _c1_1.availablerolls.Text = "Available Rolls: " .. tostring(math.floor(honeyObj.Value / costObj.Value))
         end
-        return
-      else
-        return
       end
     end
   end)(toysUI)
@@ -1241,10 +990,10 @@ return function(Atlas)
   section2 = Atlas.UI.AddSection("Hive", tab, v14)
   _R[65]("Select Position", "Bee Position", section2, hiveCfg, "bee", bit32.bxor(_R[5], 316786316))
   v9 = {}
-  for _f_51, _f_52 in pairs(Atlas.Modules.BeeTypes) do
+  for _f_51, _f_52 in pairs((Atlas.Modules and Atlas.Modules.BeeTypes) or {}) do
     k = _f_51
     v = _f_52
-    if v.Rarity ~= "Event" then
+    if type(v) == "table" and v.Rarity ~= "Event" then
       table.insert(v9, k)
     end
   end
@@ -1257,39 +1006,24 @@ return function(Atlas)
   }
   tab = (function(_c1_1)
     return function(p1, p2)
-      local v1, v2
-      v1 = _c1_1[Atlas.Modules.BeeTypes[p1].Rarity]
-      v2 = _c1_1[Atlas.Modules.BeeTypes[p2].Rarity]
+      local bTypes = (Atlas.Modules and Atlas.Modules.BeeTypes) or {}
+      local v1 = _c1_1[bTypes[p1] and bTypes[p1].Rarity] or 99
+      local v2 = _c1_1[bTypes[p2] and bTypes[p2].Rarity] or 99
       if v1 ~= v2 then
         return v1 < v2
-      else
-        return p1 < p2
       end
+      return p1 < p2
     end
   end)(section)
   table.sort(v9, tab)
   v23 = (function(_c1_1)
     return function()
-      local v6, v7, v9, v10
       Atlas.State.Trackers.giftedbasicnextwake = nil
       Atlas.State.Trackers.mutationsnextwake = nil
       Atlas.State.Trackers.lvlupnextwake = nil
-      Atlas.State.Trackers.rjnextwake = v10
-      v9 = Atlas.TaskManager
-      v7 = v9
-      v6 = v9.Cancel
-      v9 = _c1_1.giftedbasic
-      if not v9 then
-        v9 = _c1_1.rj
-        if not v9 then
-          v9 = _c1_1.mutations
-          if not v9 then
-            v9 = _c1_1.lvlup
-          end
-        end
-      end
-      v6(v7, "hive", v9, Atlas.TaskManager.task1, "cancelled", true)
-      return
+      Atlas.State.Trackers.rjnextwake = nil
+      local active = _c1_1.giftedbasic or _c1_1.rj or _c1_1.mutations or _c1_1.lvlup
+      Atlas.TaskManager:Cancel("hive", active, Atlas.TaskManager.task1, "cancelled", true)
     end
   end)(hiveCfg)
   toysUI.giftedbasic = Atlas.UI.AddToggle("Auto Gifted Basic Bee", section2, v23, hiveCfg, "giftedbasic", { Bee = true })
@@ -1303,27 +1037,23 @@ return function(Atlas)
   _R[8] = nil
   memorymatchCfg = (function(_u1_1, _c1_2, _c1_3)
     return function(p1)
-      local i, item, v10, v14
       if p1 then
-        v14 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, "Settings")
-        v10 = {}
-        item = v10
-        item[1] = "RollToLegendary"
-        item[2] = "RollToMythic"
-        item[3] = "RollToMutation"
-        item[4] = "RollToGifted"
-        for i, item in ipairs(v10) do
-          p1 = v14[item]
-          if p1 and not (_u1_1[1][_u1_1[2]] and not (os.clock() - _u1_1[1][_u1_1[2]] > 5)) then
-            _u1_1[1][_u1_1[2]] = os.clock()
-            Atlas.UI.Controls.ToggleSwitch(_c1_2.rj, false, true)
-            Atlas.UI.Notify("Auto Royal Jelly", "You have " .. item .. " enabled.\nAre you sure you want to continue?")
-            return
+        local okS, settingsTbl = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get, nil, "Settings")
+        if okS and type(settingsTbl) == "table" then
+          for _, item in ipairs({ "RollToLegendary", "RollToMythic", "RollToMutation", "RollToGifted" }) do
+            if settingsTbl[item] then
+              local ts = _u1_1[1][_u1_1[2]]
+              if not (ts and (os.clock() - ts) <= 5) then
+                _u1_1[1][_u1_1[2]] = os.clock()
+                Atlas.UI.Controls.ToggleSwitch(_c1_2.rj, false, true)
+                Atlas.UI.Notify("Auto Royal Jelly", "You have " .. item .. " enabled.\nAre you sure you want to continue?")
+                return
+              end
+            end
           end
         end
       end
       _c1_3()
-      return
     end
   end)(_openUpv(_uv, _R, 8), toysUI, v23)
   toysUI.rj = Atlas.UI.AddToggle("Auto Royal Jelly", section2, memorymatchCfg, hiveCfg, "rj", { Bee = true })
@@ -1340,23 +1070,21 @@ return function(Atlas)
   _R[29] = nil
   item = (function(_u1_1, _c1_2)
     return function()
-      local i, item, v5, v7, v13
-      v13 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, v13, "Settings")
-      v7 = {}
-      item = v7
-      item[1] = "RollToLegendary"
-      item[2] = "RollToMythic"
-      item[3] = "RollToGifted"
-      for i, item in ipairs(v7) do
-        v5 = v13[item]
-        if v5 and not (_u1_1[1][_u1_1[2]] and not (os.clock() - _u1_1[1][_u1_1[2]] > 5)) then
-          _u1_1[1][_u1_1[2]] = os.clock()
-          Atlas.UI.Controls.ToggleSwitch(_c1_2.mutations, false, true)
-          Atlas.UI.Notify("Auto Mutations", "You have " .. item .. " enabled.\nAre you sure you want to continue?")
-          return true
+      local okS, settingsTbl = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get, nil, "Settings")
+      if okS and type(settingsTbl) == "table" then
+        for _, settingName in ipairs({ "RollToLegendary", "RollToMythic", "RollToGifted" }) do
+          if settingsTbl[settingName] then
+            local ts = _u1_1[1][_u1_1[2]]
+            if not (ts and (os.clock() - ts) <= 5) then
+              _u1_1[1][_u1_1[2]] = os.clock()
+              Atlas.UI.Controls.ToggleSwitch(_c1_2.mutations, false, true)
+              Atlas.UI.Notify("Auto Mutations", "You have " .. settingName .. " enabled.\nAre you sure you want to continue?")
+              return true
+            end
+          end
         end
       end
-      return
+      return nil
     end
   end)(_openUpv(_uv, _R, 29), toysUI)
   memorymatchCfg = (function(_c1_1, _c1_2, _c1_3)
@@ -1416,8 +1144,12 @@ return function(Atlas)
   toysUI.honeyneeded = Atlas.UI.AddLabel("Honey Needed: 0?", section2)
   _R[16] = (function(_c1_1)
     return function()
-      _c1_1.honeyneeded.Text = "Honey Needed: " .. Atlas.Utils.FormatNumber(Atlas.Features.LevelUpHive(nil, true))
-      return
+      local ok, cost = false, 0
+      if Atlas.Features and Atlas.Features.LevelUpHive then
+        ok, cost = pcall(Atlas.Features.LevelUpHive, nil, true)
+      end
+      local num = (ok and type(cost) == "number") and cost or 0
+      _c1_1.honeyneeded.Text = "Honey Needed: " .. tostring(Atlas.Utils.FormatNumber(num) or num)
     end
   end)(toysUI)
   Atlas.UI.AddButton("Refresh Honey", section2, _R[16])

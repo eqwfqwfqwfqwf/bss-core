@@ -9,18 +9,8 @@ return function(Atlas)
 
   local section, section2, onAutoStickBug, onAutoClaimQuests, i, item, i2, item2
   onAutoClaimQuests = function(p1)
-    local v3, v32, v33
-    v3 = Atlas.TaskManager
-    v33 = v3
-    v32 = v3.Cancel
-    if p1 then
-      p1 = next(p1)
-      if p1 then
-        p1 = true
-      end
-    end
-    v32(v33, "claimquests", p1, Atlas.TaskManager.task1, "cancelled", true)
-    return
+    local active = (type(p1) == "table" and next(p1) ~= nil) and true or nil
+    Atlas.TaskManager:Cancel("claimquests", active, Atlas.TaskManager.task1, "cancelled", true)
   end
   _R[40].claim = Atlas.UI.AddDropdown("Auto Claim Quests", _R[7], _R[20], nil, onAutoClaimQuests, _R[19], "claim", { Multiple = true })
   Atlas.UI.Controls.ToggleFolder(_R[7], true)

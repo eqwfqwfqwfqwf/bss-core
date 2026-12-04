@@ -47,69 +47,36 @@ return function(Atlas)
   label3 = Atlas.UI.AddLabel("King Beetle: 0?", section)
   _R[19] = Atlas.UI.AddLabel("Stump Snail: 0?", section)
   v8 = function(p1, p2)
-    local v1, v3, packed, packed2, v6, v7, v29
-    v1 = Atlas.ClientStatCache(Atlas.GameModules.ClientMonsterTools.GetSpawnerCooldown, p1)
-    if v1 then
-      v29 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, packed, { "MonsterTimes", p1 })
-      if v29 and p2 - v29 <= v1 then
-        v7 = v1 - (p2 - v29)
-        if 60 <= v7 / 60 then
-          v6 = string.format
-          v3 = math.floor(v7 / 60 / 60)
-          packed = math.floor(v7 / 60 % 60)
-          packed2 = table.pack(math.floor(v7 % 60))
-          return v6("%02i:%02i:%02i", v3, packed, table.unpack(packed2, 1, packed2.n))
-        elseif 60 < v7 then
-          packed2 = string.format
-          v3 = math.floor(v7 / 60)
-          packed = table.pack(math.floor(v7 % 60))
-          return packed2("%02i:%02i", v3, table.unpack(packed, 1, packed.n))
-        else
-          v1 = math.floor(v7) .. "s"
-          return v1
-        end
-      else
-        return
-      end
-    else
-      return
+    local ok1, cd = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientMonsterTools.GetSpawnerCooldown, p1)
+    if not ok1 or type(cd) ~= "number" then
+      return nil
     end
+    local ok2, lastTime = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get, nil, { "MonsterTimes", p1 })
+    if not ok2 or type(lastTime) ~= "number" then
+      return nil
+    end
+    local elapsed = p2 - lastTime
+    if elapsed <= cd then
+      local rem = math.max(0, cd - elapsed)
+      if rem >= 3600 then
+        return string.format("%02i:%02i:%02i", math.floor(rem / 3600), math.floor(rem / 60 % 60), math.floor(rem % 60))
+      elseif rem > 60 then
+        return string.format("%02i:%02i", math.floor(rem / 60), math.floor(rem % 60))
+      else
+        return tostring(math.floor(rem)) .. "s"
+      end
+    end
+    return nil
   end
   v171 = (function(_c1_1, _c1_2, _c1_3, _c1_4, _c1_5, _c1_6)
     return function()
-      local v2, now, v8
-      while true do
-        now = os.time()
-        v8 = _c1_1
-        v2 = _c1_2("Commando Chick", now)
-        if not v2 then
-          v2 = "✅"
-        end
-        v8.Text = "Commando Chick: " .. v2
-        v8 = _c1_3
-        v2 = _c1_2("CoconutCrab", now)
-        if not v2 then
-          v2 = "✅"
-        end
-        v8.Text = "Coconut Crab: " .. v2
-        v8 = _c1_4
-        v2 = _c1_2("TunnelBear", now)
-        if not v2 then
-          v2 = "✅"
-        end
-        v8.Text = "Tunnel Bear: " .. v2
-        v8 = _c1_5
-        v2 = _c1_2("King Beetle Cave", now)
-        if not v2 then
-          v2 = "✅"
-        end
-        v8.Text = "King Beetle: " .. v2
-        v8 = _c1_6
-        v2 = _c1_2("StumpSnail", now)
-        if not v2 then
-          v2 = "✅"
-        end
-        v8.Text = "Stump Snail: " .. v2
+      while Atlas.State and Atlas.State.SyncCounter ~= nil do
+        local now = os.time()
+        if _c1_1 then _c1_1.Text = "Commando Chick: " .. (_c1_2("Commando Chick", now) or "✅") end
+        if _c1_3 then _c1_3.Text = "Coconut Crab: " .. (_c1_2("CoconutCrab", now) or "✅") end
+        if _c1_4 then _c1_4.Text = "Tunnel Bear: " .. (_c1_2("TunnelBear", now) or "✅") end
+        if _c1_5 then _c1_5.Text = "King Beetle: " .. (_c1_2("King Beetle Cave", now) or "✅") end
+        if _c1_6 then _c1_6.Text = "Stump Snail: " .. (_c1_2("StumpSnail", now) or "✅") end
         task.wait(5)
       end
     end
@@ -160,7 +127,6 @@ return function(Atlas)
   end
   label3 = (function(_c1_1)
     return function()
-      local v6, v7, v9
       Atlas.State.Trackers.viciousold = nil
       if Atlas.State.Trackers.viciousIgnored then
         table.clear(Atlas.State.Trackers.viciousIgnored)
@@ -169,18 +135,16 @@ return function(Atlas)
         Atlas.Features.ViciousUtils.SyncTask(true)
         return
       end
-      v9 = Atlas.TaskManager
-      v7 = v9
-      v6 = v9.Cancel
-      v9 = _c1_1.vicious
+      local v9 = _c1_1.vicious
       if v9 then
-        if next(Atlas.State.Trackers.vicious) or next(Atlas.State.Trackers.viciousgifted) or next(Atlas.State.Trackers.viciousSpikes or {}) then
+        local tr = Atlas.State and Atlas.State.Trackers
+        if tr and (next(tr.vicious or {}) or next(tr.viciousgifted or {}) or next(tr.viciousSpikes or {})) then
           v9 = true
         else
           v9 = nil
         end
       end
-      v6(v7, "vicious", v9, Atlas.TaskManager.task1, "cancelled", true)
+      Atlas.TaskManager:Cancel("vicious", v9, Atlas.TaskManager.task1, "cancelled", true)
       return
     end
   end)(v13)

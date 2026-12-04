@@ -9,6 +9,64 @@ return function(Atlas)
   local _openUpv, _closeUpv, _newCell, _prepGenIter = _RT._openUpv, _RT._closeUpv, _RT._newCell, _RT._prepGenIter
 
   local v7, v8, frame, v14, v93, v98, v165
+  local MAIN_BAR_TWEEN = TweenInfo.new(0.1, Enum.EasingStyle.Linear, Enum.EasingDirection.In)
+  local TAB_TWEEN = TweenInfo.new(0.15, Enum.EasingStyle.Linear, Enum.EasingDirection.In)
+  local RIPPLE_TWEEN = TweenInfo.new(0.5, Enum.EasingStyle.Linear, Enum.EasingDirection.In)
+
+  local function isInsideContainer(inst, container)
+    if not inst or not container then
+      return false
+    end
+    local cur = inst
+    for _ = 1, 16 do
+      if cur == container then
+        return true
+      end
+      local okP, par = pcall(function() return cur.Parent end)
+      if not okP or not par then
+        break
+      end
+      cur = par
+    end
+    return false
+  end
+
+  local function pruneModalResources(modal)
+    if not modal then
+      return
+    end
+    if type(Atlas.UI.Sections) == "table" then
+      for i = #Atlas.UI.Sections, 1, -1 do
+        local sec = Atlas.UI.Sections[i]
+        if not sec or not sec.Instance or isInsideContainer(sec.ParentFrame, modal) or isInsideContainer(sec.Instance, modal) then
+          if sec then
+            if sec.Box then pcall(function() sec.Box:Destroy() end) end
+            if sec.Frame then pcall(function() sec.Frame:Destroy() end) end
+            if sec._tplBoxKey and Atlas.UI.Templates then Atlas.UI.Templates[sec._tplBoxKey] = nil end
+            if sec._tplFrameKey and Atlas.UI.Templates then Atlas.UI.Templates[sec._tplFrameKey] = nil end
+          end
+          table.remove(Atlas.UI.Sections, i)
+        end
+      end
+    end
+    if Atlas.UI.Elements and type(Atlas.UI.Elements.uicolor) == "table" then
+      local uiColor = Atlas.UI.Elements.uicolor
+      for i = #uiColor, 1, -1 do
+        local entry = uiColor[i]
+        if not entry or not entry[1] or isInsideContainer(entry[1], modal) then
+          table.remove(uiColor, i)
+        end
+      end
+    end
+    if Atlas.UI.ScreenGui then
+      local tip = Atlas.UI.ScreenGui:FindFirstChild("AtlasStickerTooltip")
+      if tip then pcall(function() tip:Destroy() end) end
+      local legacyTip = Atlas.UI.ScreenGui:FindFirstChild("TextLabel")
+      if legacyTip then pcall(function() legacyTip:Destroy() end) end
+    end
+  end
+  Atlas.UI._pruneModalResources = pruneModalResources
+
   frame = Instance.new("Frame")
   frame.Name = "Resize"
   frame.BackgroundTransparency = 1
@@ -33,111 +91,61 @@ return function(Atlas)
     end
   end)(_openUpv(_uv, _R, 13), _R[6], _openUpv(_uv, _R, 12))
   v7(v8, v14)
-  _R[11] = _R[11].DragContinue
-  v8 = _R[11]
-  v7 = _R[11].Connect
-  _R[11] = (function(_u1_1, _c1_2, _c1_3, _u1_4, _c1_5)
+  _R[11].DragContinue:Connect((function(_u1_1, _c1_2, _c1_3, _u1_4, _c1_5)
     return function(D)
-      local X, a, h = D
-      local D, Q = X.X - _u1_1[1][_u1_1[2]].X.Offset, X.Y - _u1_1[1][_u1_1[2]].Y.Offset
-      local I = D >= _c1_2.X
-      if I then
-        X, a = D, Q
-        h = a >= _c1_2.Y
-      else
-        X, a, h = D, Q, I
-      end
-      if h then
-        _c1_3.Size = UDim2.fromOffset(X, a)
-        _u1_4[1][_u1_4[2]] = Vector2.new(X, a)
-      else
-        if X >= _c1_2.X then
-          _c1_3.Size = UDim2.fromOffset(X, _c1_2.Y)
-          _u1_4[1][_u1_4[2]] = Vector2.new(X, _c1_2.Y)
-          D = pairs
-          for P, l in D(_c1_5) do
-            l.Size = UDim2.fromScale(1, 0)
-            Atlas.UI.Controls.RefreshFolder(P)
-          end
-        else
-          if a >= _c1_2.Y then
-            _c1_3.Size = UDim2.fromOffset(_c1_2.X, a)
-            _u1_4[1][_u1_4[2]] = Vector2.new(_c1_2.X, a)
-          else
-            _c1_3.Size = UDim2.fromOffset(_c1_2.X, _c1_2.Y)
-            _u1_4[1][_u1_4[2]] = Vector2.new(_c1_2.X, _c1_2.Y)
-          end
-          D = pairs
-          for P, l in D(_c1_5) do
-            l.Size = UDim2.fromScale(1, 0)
-            Atlas.UI.Controls.RefreshFolder(P)
-          end
-        end
+      local startPos = _u1_1[1][_u1_1[2]]
+      if not D or not startPos or not startPos.X or not startPos.Y then
         return
       end
-      D = pairs
-      for P, l in D(_c1_5) do
-        l.Size = UDim2.fromScale(1, 0)
-        Atlas.UI.Controls.RefreshFolder(P)
+      local w = math.max(D.X - startPos.X.Offset, _c1_2.X)
+      local h = math.max(D.Y - startPos.Y.Offset, _c1_2.Y)
+      _c1_3.Size = UDim2.fromOffset(w, h)
+      _u1_4[1][_u1_4[2]] = Vector2.new(w, h)
+      for P, l in pairs(_c1_5) do
+        if l and P then
+          l.Size = UDim2.fromScale(1, 0)
+          Atlas.UI.Controls.RefreshFolder(P, true)
+        end
       end
     end
-  end)(_openUpv(_uv, _R, 12), _R[88], _R[6], _openUpv(_uv, _R, 89), _R[80])
-  v7(v8, _R[11])
+  end)(_openUpv(_uv, _R, 12), _R[88], _R[6], _openUpv(_uv, _R, 89), _R[80]))
   v165 = (function(_c1_1, _c1_2, _u1_3)
     return function(p1)
-      local v2, v3, v33, v35, v36, v37
       _c1_1.Visible = p1
-      v3 = Atlas.Services.TweenService
-      v33 = v3
-      v2 = v3.Create
-      v35 = TweenInfo.new(0.1, Enum.EasingStyle.Linear, Enum.EasingDirection.In)
-      v36 = {}
-      if p1 then
-        v37 = UDim2.fromOffset(_u1_3[1][_u1_3[2]].X, _u1_3[1][_u1_3[2]].Y)
-      else
-        v37 = UDim2.fromOffset(_u1_3[1][_u1_3[2]].X, 25)
-      end
-      v36.Size = v37
-      v2(v33, _c1_2, v35, v36):Play()
-      return
+      local curSize = _u1_3[1][_u1_3[2]]
+      local targetH = p1 and curSize.Y or 25
+      Atlas.Services.TweenService:Create(_c1_2, MAIN_BAR_TWEEN, { Size = UDim2.fromOffset(curSize.X, targetH) }):Play()
     end
   end)(frame, _R[6], _openUpv(_uv, _R, 89))
   _R[162](_R[6], "Atlas v1.2", v165)
   _closeUpv(_uv, _R, 12)
   _closeUpv(_uv, _R, 13)
   Atlas.UI.AddDivider = function(section, p2)
-    local ha
-    ha = Atlas.UI.Templates.ha:Clone()
+    if not (section and section.Box) then
+      return
+    end
+    local ha = Atlas.UI.Templates.ha:Clone()
     if p2 then
       ha.Size = UDim2.new(1, 0, 0, p2)
     end
     ha.Parent = section.Box
-    return
   end
   Atlas.UI.AddLabel = (function(_c1_1, _c1_2, _u1_3)
     return function(p1, section, p3)
-      local v2, v3, v4, v15, v18, label
-      label = Atlas.UI.Templates.label:Clone()
-      label.Text = p1
+      local textStr = tostring(p1 or "")
+      local label = Atlas.UI.Templates.label:Clone()
+      label.Text = textStr
       label.Size = UDim2.new(1, 0, 0, 17)
       if p3 then
         _c1_1[section] = label
         label.AutomaticSize = Enum.AutomaticSize.Y
         label.TextWrapped = true
-        v3 = Atlas.Services.TextService
-        v15 = v3
-        v2 = v3.GetTextSize
-        v18 = Enum.Font.GothamSemibold
-        v3 = Vector2.new
-        if _c1_2 then
-          v4 = _u1_3[1][_u1_3[2]].X / 2
-          if not v4 then
-            v4 = _u1_3[1][_u1_3[2]].X
-          end
-        else
-          v4 = _u1_3[1][_u1_3[2]].X
-        end
-        label.Size = UDim2.new(1, 0, 0, v2(v15, p1, 13, v18, v3(v4 - 47 - 15, 40)).Y)
+        local curW = _u1_3[1][_u1_3[2]] and _u1_3[1][_u1_3[2]].X or 450
+        local maxW = math.max(50, (_c1_2 and (curW / 2) or curW) - 47 - 15)
+        local okSz, sz = pcall(function()
+          return Atlas.Services.TextService:GetTextSize(textStr, 13, Enum.Font.GothamSemibold, Vector2.new(maxW, 40))
+        end)
+        label.Size = UDim2.new(1, 0, 0, (okSz and sz and sz.Y) or 17)
       end
       label.Parent = section.Box
       return label
@@ -145,118 +153,85 @@ return function(Atlas)
   end)(_R[80], _R[82], _openUpv(_uv, _R, 89))
   Atlas.UI.AddTab = (function(_c1_1, _u1_2, _u1_3, _u1_4, _c1_5, _c1_6)
     return function(p1, p2, p3, p4, p5)
-      local tab, v3, v4, v5, v7, v8, v10, v41, v42, tabbutton, v6
-      tabbutton = Atlas.UI.Templates.tabbutton:Clone()
-      v3 = not p3
-      if v3 then
-        v4 = nil
-        if p4 then
-          tab = Atlas.UI.Templates.tab:Clone()
-          v4 = tab.Frame
-          Atlas.UI.Templates[p1 .. "Tab2"] = tab
-          tab.Position = UDim2.new(0.5, 55, 0, 30)
-          v41.Size = UDim2.new(0.5, -54, 1, -30)
-          tab.Size = v41.Size
-          v5 = tab
-        else
-          v5 = v42
-        end
-      else
-        tabbutton.Name = p1 .. "TabButton"
-        tabbutton.Text = "       " .. p1
-        tabbutton.ClipsDescendants = true
+      local nameStr = tostring(p1 or "Tab")
+      local tabbutton = Atlas.UI.Templates.tabbutton:Clone()
+      tabbutton.Name = nameStr .. "TabButton"
+      tabbutton.Text = "       " .. nameStr
+      tabbutton.ClipsDescendants = true
+      if p3 then
         tabbutton.ImageLabel.Image = p3
-        v41, v42 = Atlas.UI.Templates.tab:Clone()
-        v3 = v41.Frame
-        Atlas.UI.Templates[p1 .. "Tab1"] = v41
-        v4 = nil
-        if _c1_1 then
-          v4 = nil
-          if p4 then
-            tab = Atlas.UI.Templates.tab:Clone()
-            v4 = tab.Frame
-            Atlas.UI.Templates[p1 .. "Tab2"] = tab
-            tab.Position = UDim2.new(0.5, 55, 0, 30)
-            v41.Size = UDim2.new(0.5, -54, 1, -30)
-            tab.Size = v41.Size
-            v5 = tab
-          else
-            v5 = v42
-          end
-        else
-          v5 = v42
-        end
       end
-      v7 = function()
+      local v41 = Atlas.UI.Templates.tab:Clone()
+      local v3 = v41.Frame
+      Atlas.UI.Templates[nameStr .. "Tab1"] = v41
+      local v4 = nil
+      local v5 = nil
+      if _c1_1 and p4 then
+        local tab2 = Atlas.UI.Templates.tab:Clone()
+        v4 = tab2.Frame
+        Atlas.UI.Templates[nameStr .. "Tab2"] = tab2
+        tab2.Position = UDim2.new(0.5, 55, 0, 30)
+        v41.Size = UDim2.new(0.5, -54, 1, -30)
+        tab2.Size = v41.Size
+        v5 = tab2
+      end
+      tabbutton.MouseEnter:Connect(function()
         if _u1_2[1][_u1_2[2]] ~= tabbutton then
-          Atlas.Services.TweenService:Create(tabbutton, TweenInfo.new(0.15, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { BackgroundTransparency = 0.9 }):Play()
-          return
-        else
-          return
+          Atlas.Services.TweenService:Create(tabbutton, TAB_TWEEN, { BackgroundTransparency = 0.9 }):Play()
         end
-      end
-      tabbutton.MouseEnter:Connect(v7)
-      v8 = function()
+      end)
+      tabbutton.MouseLeave:Connect(function()
         if _u1_2[1][_u1_2[2]] ~= tabbutton then
-          Atlas.Services.TweenService:Create(tabbutton, TweenInfo.new(0.15, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { BackgroundTransparency = 0.96 }):Play()
-          return
-        else
-          return
+          Atlas.Services.TweenService:Create(tabbutton, TAB_TWEEN, { BackgroundTransparency = 0.96 }):Play()
         end
-      end
-      tabbutton.MouseLeave:Connect(v8)
-      v10 = (function(_c2_1)
+      end)
+      tabbutton.MouseButton1Click:Connect((function(_c2_1)
         return function()
-          local v8_2, v10
-          if _u1_2[1][_u1_2[2]] ~= tabbutton then
-            _u1_3[1][_u1_3[2]].Parent = v10
-            if _u1_4[1][_u1_4[2]] then
-              _u1_4[1][_u1_4[2]].Parent = v8_2
-            end
-            Atlas.Services.TweenService:Create(_u1_2[1][_u1_2[2]], TweenInfo.new(0.15, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { BackgroundTransparency = 0.96 }):Play()
-            Atlas.Services.TweenService:Create(tabbutton, TweenInfo.new(0.15, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { BackgroundTransparency = 0.85 }):Play()
-            v41.Parent = _c1_5
-            _u1_2[1][_u1_2[2]] = tabbutton
-            _u1_3[1][_u1_3[2]] = v41
-            if _c1_1 then
-              if p4 then
-                _c2_1.Parent = _c1_5
-                _u1_4[1][_u1_4[2]] = _c2_1
-              else
-                _u1_4[1][_u1_4[2]] = nil
-              end
-            else
-              _u1_4[1][_u1_4[2]] = nil
-            end
-            if type(task) == "table" and type(task.defer) == "function" then
-              task.defer(function()
-                if Atlas.UI and Atlas.UI.Controls and Atlas.UI.Controls.RefreshAllOpenFolders then
-                  Atlas.UI.Controls.RefreshAllOpenFolders(v3)
-                  if v4 then
-                    Atlas.UI.Controls.RefreshAllOpenFolders(v4)
-                  end
-                end
-              end)
-            end
-            return
-          else
+          if _u1_2[1][_u1_2[2]] == tabbutton then
             return
           end
-        end
-      end)(v5)
-      tabbutton.MouseButton1Click:Connect(v10)
-      if p5 then
-        Atlas.Services.TweenService:Create(tabbutton, TweenInfo.new(0.15, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { BackgroundTransparency = 0.85 }):Play()
-        v41.Parent = _c1_5
-        _u1_2[1][_u1_2[2]] = tabbutton
-        _u1_3[1][_u1_3[2]] = v41
-        if _c1_1 then
-          if p4 then
-            v5.Parent = _c1_5
-            _u1_4[1][_u1_4[2]] = v5
+          local prevTab1 = _u1_3[1][_u1_3[2]]
+          if prevTab1 then
+            prevTab1.Parent = nil
+          end
+          local prevTab2 = _u1_4[1][_u1_4[2]]
+          if prevTab2 then
+            prevTab2.Parent = nil
+          end
+          local prevBtn = _u1_2[1][_u1_2[2]]
+          if prevBtn then
+            Atlas.Services.TweenService:Create(prevBtn, TAB_TWEEN, { BackgroundTransparency = 0.96 }):Play()
+          end
+          Atlas.Services.TweenService:Create(tabbutton, TAB_TWEEN, { BackgroundTransparency = 0.85 }):Play()
+          v41.Parent = _c1_5
+          _u1_2[1][_u1_2[2]] = tabbutton
+          _u1_3[1][_u1_3[2]] = v41
+          if _c1_1 and p4 and _c2_1 then
+            _c2_1.Parent = _c1_5
+            _u1_4[1][_u1_4[2]] = _c2_1
           else
             _u1_4[1][_u1_4[2]] = nil
           end
+          if type(task) == "table" and type(task.defer) == "function" then
+            task.defer(function()
+              if Atlas.UI and Atlas.UI.Controls and Atlas.UI.Controls.RefreshAllOpenFolders then
+                Atlas.UI.Controls.RefreshAllOpenFolders(v3)
+                if v4 then
+                  Atlas.UI.Controls.RefreshAllOpenFolders(v4)
+                end
+              end
+            end)
+          end
+        end
+      end)(v5))
+      if p5 then
+        Atlas.Services.TweenService:Create(tabbutton, TAB_TWEEN, { BackgroundTransparency = 0.85 }):Play()
+        v41.Parent = _c1_5
+        _u1_2[1][_u1_2[2]] = tabbutton
+        _u1_3[1][_u1_3[2]] = v41
+        if _c1_1 and p4 and v5 then
+          v5.Parent = _c1_5
+          _u1_4[1][_u1_4[2]] = v5
         else
           _u1_4[1][_u1_4[2]] = nil
         end
@@ -296,14 +271,16 @@ return function(Atlas)
       v3 = folder.Frame
       v17 = folder.Box
       Atlas.State.SyncCounter = Atlas.State.SyncCounter + 1
-      Atlas.UI.Templates[Atlas.State.SyncCounter] = v17
+      local boxKey = Atlas.State.SyncCounter
+      Atlas.UI.Templates[boxKey] = v17
       v17.Parent = nil
       Atlas.State.SyncCounter = Atlas.State.SyncCounter + 1
-      Atlas.UI.Templates[Atlas.State.SyncCounter] = v3
+      local frameKey = Atlas.State.SyncCounter
+      Atlas.UI.Templates[frameKey] = v3
       v3.Parent = nil
       table.insert(Atlas.UI.Elements.uicolor, { v3, v3.BackgroundColor3, true })
       table.insert(Atlas.UI.Elements.uicolor, { v9, v9.BackgroundColor3, true })
-      v9.Text = "   " .. p1
+      v9.Text = "   " .. tostring(p1 or "")
       if _c1_1 then
         if not p3 then
           p3 = p2
@@ -322,41 +299,34 @@ return function(Atlas)
       v10.Frame = v3
       v10.Box = v17
       v10.ParentFrame = p3
+      v10._tplBoxKey = boxKey
+      v10._tplFrameKey = frameKey
       table.insert(Atlas.UI.Sections, v10)
       return v10
     end
   end)(_R[82])
   Atlas.UI.Controls.RefreshFolder = (function(_c1_1)
     return function(section, instant)
-      local k, udim, v9, v19, v20, v22
-      if section and (section.StartSize or section.Open) then
-        for k in pairs(section.Dropdowns) do
-          k.Open = false
-          k.Box.Size = UDim2.new(1, 0, 1, -20)
-          k.Objects.CanvasSize = UDim2.new()
-          k.Instance.Size = UDim2.fromOffset(k.Instance.Size.X.Offset, 20)
-          k.Indicator.Rotation = -90
-        end
-        v9 = measureSectionHeight(section)
-        section.StartSize = v9
-        if section.Open then
-          udim = UDim2.new(1, 0, 0, v9)
-        else
-          udim = UDim2.new(1, 0, 0, 23)
-        end
-        if instant then
-          section.Instance.Size = udim
-          return
-        end
-        v19 = Atlas.Services.TweenService
-        k = v19.Create
-        v20 = section.Instance
-        v22 = { Size = udim }
-        k(v19, v20, _c1_1, v22):Play()
-        return
-      else
+      if not (section and section.Instance and (section.StartSize or section.Open)) then
         return
       end
+      if section.Dropdowns then
+        for k in pairs(section.Dropdowns) do
+          k.Open = false
+          if k.Box then k.Box.Size = UDim2.new(1, 0, 1, -20) end
+          if k.Objects then k.Objects.CanvasSize = UDim2.new() end
+          if k.Instance then k.Instance.Size = UDim2.fromOffset(k.Instance.Size.X.Offset, 20) end
+          if k.Indicator then k.Indicator.Rotation = -90 end
+        end
+      end
+      local v9 = measureSectionHeight(section)
+      section.StartSize = v9
+      local udim = section.Open and UDim2.new(1, 0, 0, v9) or UDim2.new(1, 0, 0, 23)
+      if instant then
+        section.Instance.Size = udim
+        return
+      end
+      Atlas.Services.TweenService:Create(section.Instance, _c1_1, { Size = udim }):Play()
     end
   end)(_R[10])
   Atlas.UI.Controls.RefreshAllOpenFolders = function(onlyParentFrame)
@@ -364,7 +334,7 @@ return function(Atlas)
       return
     end
     for _, sec in ipairs(Atlas.UI.Sections) do
-      if sec and sec.Open and not sec.IgnoreTween then
+      if sec and sec.Open and not sec.IgnoreTween and sec.Instance and sec.Instance.Parent then
         if (not onlyParentFrame) or sec.ParentFrame == onlyParentFrame then
           pcall(Atlas.UI.Controls.RefreshFolder, sec, true)
         end
@@ -373,44 +343,28 @@ return function(Atlas)
   end
   Atlas.UI.Controls.ToggleFolder = (function(_c1_1)
     return function(section, p2, p3)
-      local v2, k, v, v12, udim, v17, v20, v21, v23
+      if not (section and section.Instance) then
+        return
+      end
       if p2 and section.OnFirstOpen then
-        v2 = section.OnFirstOpen
-        section.OnFirstOpen = v23
-        v2[1](v2[2], v2[3], v2[4], v2[5])
+        local firstOpen = section.OnFirstOpen
+        section.OnFirstOpen = nil
+        if type(firstOpen) == "table" and type(firstOpen[1]) == "function" then
+          firstOpen[1](firstOpen[2], firstOpen[3], firstOpen[4], firstOpen[5])
+        end
       end
       section.Open = p2
-      section.Frame.Visible = p2
-      v2 = section.Box
-      if p2 then
-        v = 0.96
-      else
-        v = 1
+      if section.Frame then section.Frame.Visible = p2 end
+      if section.Box then
+        section.Box.BackgroundTransparency = p2 and 0.96 or 1
+        section.Box.ClipsDescendants = not p2
+        -- Parent Box & Frame BEFORE measuring so Roblox resolves AbsoluteSize cleanly (with Offset fallback if layout deferred)
+        section.Box.Parent = p2 and section.Instance or nil
       end
-      v2.BackgroundTransparency = v
-      section.Box.ClipsDescendants = not p2
-      -- Parent Box & Frame BEFORE measuring so Roblox resolves AbsoluteSize cleanly (with Offset fallback if layout deferred)
-      v2 = section.Box
-      if p2 then
-        v = section.Instance
-        if not v then
-          v = nil
-        end
-      else
-        v = nil
+      if section.Frame then
+        section.Frame.Parent = p2 and section.Instance or nil
       end
-      v2.Parent = v
-      v2 = section.Frame
-      if p2 then
-        v = section.Instance
-        if not v then
-          v = nil
-        end
-      else
-        v = nil
-      end
-      v2.Parent = v
-      v17 = 37
+      local v17 = 37
       if p2 and not section.IgnoreTween then
         v17 = measureSectionHeight(section)
         section.StartSize = v17
@@ -418,189 +372,117 @@ return function(Atlas)
         v17 = measureSectionHeight(section)
         section.StartSize = v17
       end
+      local udim = (p2 and not section.IgnoreTween) and UDim2.new(1, 0, 0, v17) or UDim2.new(1, 0, 0, 23)
+      local rot = p2 and 90 or 180
       if p3 then
-        v = Atlas.Services.TweenService
-        k = v
-        v2 = v.Create
-        v = section.Instance
-        v12 = {}
-        if p2 and not section.IgnoreTween then
-          udim = UDim2.new(1, 0, 0, v17)
-          if not udim then
-            udim = UDim2.new(1, 0, 0, 23)
-          end
-        else
-          udim = UDim2.new(1, 0, 0, 23)
+        Atlas.Services.TweenService:Create(section.Instance, _c1_1, { Size = udim }):Play()
+        if section.Indicator then
+          Atlas.Services.TweenService:Create(section.Indicator, _c1_1, { Rotation = rot }):Play()
         end
-        v12.Size = udim
-        v2(k, v, _c1_1, v12):Play()
-        p3 = Atlas.Services.TweenService
-        v20 = p3
-        v2 = p3.Create
-        v21 = section.Indicator
-        v23 = {}
-        if p2 then
-          k = 90
-        else
-          k = 180
-        end
-        v23.Rotation = k
-        v2(v20, v21, _c1_1, v23):Play()
-        return
       else
-        p3 = section.Instance
-        if p2 and not section.IgnoreTween then
-          udim = UDim2.new(1, 0, 0, v17)
-          if not udim then
-            udim = UDim2.new(1, 0, 0, 23)
-          end
-        else
-          udim = UDim2.new(1, 0, 0, 23)
+        section.Instance.Size = udim
+        if section.Indicator then
+          section.Indicator.Rotation = rot
         end
-        p3.Size = udim
-        v2 = section.Indicator
-        if p2 then
-          p2 = 90
-        else
-          p2 = 180
-        end
-        v2.Rotation = p2
-        return
       end
     end
   end)(_R[10])
   Atlas.UI.AddButton = function(p1, section, p3)
-    local v1, v2, v3, button
-    button = Atlas.UI.Templates.button:Clone()
-    button.Text = p1
-    button.Size = UDim2.fromOffset(Atlas.Services.TextService:GetTextSize(p1, 13, Enum.Font.GothamBold, Vector2.new(200, 200)).X + 20, 20)
+    if not (section and section.Box) then
+      return
+    end
+    local labelStr = tostring(p1 or "")
+    local button = Atlas.UI.Templates.button:Clone()
+    button.Text = labelStr
+    local okSz, sz = pcall(function()
+      return Atlas.Services.TextService:GetTextSize(labelStr, 13, Enum.Font.GothamBold, Vector2.new(200, 200))
+    end)
+    button.Size = UDim2.fromOffset(((okSz and sz and sz.X) or 70) + 20, 20)
     button.Parent = section.Box
     table.insert(Atlas.UI.Elements.uicolor, { button, button.BackgroundColor3 })
-    v3 = button.MouseButton1Click
-    v2 = v3
-    v1 = v3.Connect
-    v3 = function()
-      local v2, v5, v15, icon
-      icon = Instance.new("ImageLabel")
+    button.MouseButton1Click:Connect(function()
+      local icon = Instance.new("ImageLabel")
       icon.BackgroundTransparency = 1
       icon.Image = "rbxassetid://266543268"
       icon.ImageTransparency = 0.5
       icon.Parent = button
-      local okM, v2 = pcall(function() return Atlas.Player.LocalPlayer:GetMouse() end)
-      local mx = (okM and v2 and type(v2.X) == "number") and v2.X or (button.AbsolutePosition.X + button.AbsoluteSize.X * 0.5)
-      local my = (okM and v2 and type(v2.Y) == "number") and v2.Y or (button.AbsolutePosition.Y + button.AbsoluteSize.Y * 0.5)
+      local okM, mouse = pcall(function() return Atlas.Player.LocalPlayer:GetMouse() end)
+      local mx = (okM and mouse and type(mouse.X) == "number") and mouse.X or (button.AbsolutePosition.X + button.AbsoluteSize.X * 0.5)
+      local my = (okM and mouse and type(mouse.Y) == "number") and mouse.Y or (button.AbsolutePosition.Y + button.AbsoluteSize.Y * 0.5)
       local ax = (icon.AbsolutePosition and type(icon.AbsolutePosition.X) == "number") and icon.AbsolutePosition.X or 0
       local ay = (icon.AbsolutePosition and type(icon.AbsolutePosition.Y) == "number") and icon.AbsolutePosition.Y or 0
       icon.Position = UDim2.fromOffset(mx - ax, my - ay)
-      if button.AbsoluteSize.Y < button.AbsoluteSize.X then
-        v5 = button.AbsoluteSize.X * 1.5
-        if not v5 then
-          if button.AbsoluteSize.X < button.AbsoluteSize.Y then
-            v5 = button.AbsoluteSize.Y * 1.5
-            if not v5 then
-              if button.AbsoluteSize.X ~= button.AbsoluteSize.Y then
-                v5 = 0
-              else
-                v5 = button.AbsoluteSize.X * 1.5
-                if not v5 then
-                  v5 = 0
-                end
-              end
-            end
-          elseif button.AbsoluteSize.X ~= button.AbsoluteSize.Y then
-            v5 = 0
-          else
-            v5 = button.AbsoluteSize.X * 1.5
-            if not v5 then
-              v5 = 0
-            end
-          end
-        end
-      elseif button.AbsoluteSize.X < button.AbsoluteSize.Y then
-        v5 = button.AbsoluteSize.Y * 1.5
-        if not v5 then
-          if button.AbsoluteSize.X ~= button.AbsoluteSize.Y then
-            v5 = 0
-          else
-            v5 = button.AbsoluteSize.X * 1.5
-            if not v5 then
-              v5 = 0
-            end
-          end
-        end
-      elseif button.AbsoluteSize.X ~= button.AbsoluteSize.Y then
-        v5 = 0
-      else
-        v5 = button.AbsoluteSize.X * 1.5
-        if not v5 then
-          v5 = 0
+      local rippleSize = math.max(button.AbsoluteSize.X, button.AbsoluteSize.Y) * 1.5
+      pcall(function()
+        icon:TweenSizeAndPosition(UDim2.fromOffset(rippleSize, rippleSize), UDim2.new(0.5, -rippleSize / 2, 0.5, -rippleSize / 2), "Out", "Quad", 0.5, false, nil)
+      end)
+      local tween = Atlas.Services.TweenService:Create(icon, RIPPLE_TWEEN, { ImageTransparency = 1 })
+      local cleaned = false
+      local function destroyIcon()
+        if not cleaned then
+          cleaned = true
+          pcall(function() icon:Destroy() end)
         end
       end
-      icon:TweenSizeAndPosition(UDim2.fromOffset(v5, v5), UDim2.new(0.5, -v5 / 2, 0.5, -v5 / 2), "Out", "Quad", 0.5, false, nil)
-      v15 = Atlas.Services.TweenService:Create(icon, TweenInfo.new(0.5, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { ImageTransparency = 1 })
-      v15:Play()
-      p3()
-      v15.Completed:Wait()
-      icon:Destroy()
-      return
-    end
-    v1(v2, v3)
-    return
+      if tween and tween.Completed then
+        local conn
+        conn = tween.Completed:Connect(function()
+          if conn then pcall(function() conn:Disconnect() end) end
+          destroyIcon()
+        end)
+      end
+      if type(task) == "table" and type(task.delay) == "function" then
+        task.delay(0.6, destroyIcon)
+      end
+      if tween then
+        tween:Play()
+      end
+      if type(p3) == "function" then
+        p3()
+      end
+    end)
   end
   Atlas.UI.AddToggle = function(p1, section, p3, p4, p5, p6, p7)
-    local v2, v3, v6, switch, v9, v10
-    v6 = {}
-    switch = Atlas.UI.Templates.switch:Clone()
-    v3 = switch.TextButton
-    v9 = v3.TextLabel
+    if not (section and section.Box) then
+      return nil
+    end
+    local labelStr = tostring(p1 or "")
+    local v6 = {}
+    local switch = Atlas.UI.Templates.switch:Clone()
+    local v3 = switch.TextButton
+    local v9 = v3.TextLabel
     if not p7 then
       table.insert(Atlas.UI.Elements.uicolor, { v3, v3.BackgroundColor3 })
     end
-    v9.Text = p1
+    v9.Text = labelStr
     switch.Parent = section.Box
     if p6 then
       if p6.Tooltip then
-        v2 = Instance.new("ImageButton")
-        v2.AutoButtonColor = false
-        v2.BackgroundTransparency = 1
-        v2.Image = "rbxassetid://10723415903"
-        v2.ImageTransparency = 0.5
-        v2.Position = UDim2.new(1, -15, 0, 3)
-        v2.Size = UDim2.new(0, 15, 0, 15)
-        v2.Parent = switch
-        v10 = function()
-          Atlas.UI.Notify(p1, p6.Tooltip)
-          return
-        end
-        v2.MouseButton1Click:Connect(v10)
-        if p6 then
-          if p6.Icon then
-            v2 = Instance.new("ImageLabel")
-            v2.BackgroundTransparency = 1
-            v2.Image = p6.Icon
-            v2.Position = UDim2.new(0, 5, 0, 5)
-            v2.Size = UDim2.new(0, 12, 0, 12)
-            v2.Parent = switch
-            v3.Position = UDim2.new(0, 22, 0, 0)
-          end
-        end
-      elseif p6 then
-        if p6.Icon then
-          v2 = Instance.new("ImageLabel")
-          v2.BackgroundTransparency = 1
-          v2.Image = p6.Icon
-          v2.Position = UDim2.new(0, 5, 0, 5)
-          v2.Size = UDim2.new(0, 12, 0, 12)
-          v2.Parent = switch
-          v3.Position = UDim2.new(0, 22, 0, 0)
-        end
+        local tipBtn = Instance.new("ImageButton")
+        tipBtn.AutoButtonColor = false
+        tipBtn.BackgroundTransparency = 1
+        tipBtn.Image = "rbxassetid://10723415903"
+        tipBtn.ImageTransparency = 0.5
+        tipBtn.Position = UDim2.new(1, -15, 0, 3)
+        tipBtn.Size = UDim2.new(0, 15, 0, 15)
+        tipBtn.Parent = switch
+        tipBtn.MouseButton1Click:Connect(function()
+          Atlas.UI.Notify(labelStr, p6.Tooltip)
+        end)
+      end
+      if p6.Icon then
+        local ico = Instance.new("ImageLabel")
+        ico.BackgroundTransparency = 1
+        ico.Image = p6.Icon
+        ico.Position = UDim2.new(0, 5, 0, 5)
+        ico.Size = UDim2.new(0, 12, 0, 12)
+        ico.Parent = switch
+        v3.Position = UDim2.new(0, 22, 0, 0)
       end
     end
-    v10 = function()
+    v3.MouseButton1Click:Connect(function()
       Atlas.UI.Controls.ToggleSwitch(v6)
-      return
-    end
-    v3.MouseButton1Click:Connect(v10)
+    end)
     v6.Callback = p3
     v6.Value1 = p4
     v6.Value2 = p5
@@ -609,270 +491,150 @@ return function(Atlas)
     v6.Instance = switch
     v6.TextButton = v3
     v6.Title = v9
-    v6.Text = p1
+    v6.Text = labelStr
     return v6
   end
   Atlas.UI.Controls.ToggleSwitch = function(p1, p2, p3)
-    local k, v, v4, v5, v8, v9
+    if not p1 then
+      return
+    end
     if p2 ~= nil then
       p1.Toggled = not p2
     end
-    k = p1.Options
-    v8 = p1.Value1
-    if not (p1.Toggled or not k) then
-      if k.Tween and not (Atlas.Config.vars.movement ~= "Walk") then
-        if p1.TextButton then p1.TextButton.Text = "" end
-        Atlas.UI.Notify(p1.Text, "Tween must be enabled in config tab")
-        if v8 then
-          v8[p1.Value2] = false
-          Atlas.Utils.SaveConfig()
-          return
-        else
-          return
-        end
-      elseif k.FaceFires and not Atlas.Config.face.fires then
-        if p1.TextButton then p1.TextButton.Text = "" end
-        Atlas.UI.Notify(p1.Text, "Face fires must be enabled")
-        if v8 then
-          v8[p1.Value2] = false
-          Atlas.Utils.SaveConfig()
-          return
-        else
-          return
-        end
-      elseif k.Cannon and not (Atlas.Config.vars.movement ~= "Walk" or Atlas.Config.vars.cannon) then
-        if p1.TextButton then p1.TextButton.Text = "" end
-        Atlas.UI.Notify(p1.Text, "You must enable the red cannon")
-        if v8 then
-          v8[p1.Value2] = false
-          Atlas.Utils.SaveConfig()
-          return
-        else
-          return
-        end
-      else
-        do
-          local _subInit = if k.Bee and not (Atlas.Config.hive.bee and next(Atlas.Config.hive.bee)) then 141 else 132
-          local _forStack = {}
-          local _pc = _subInit
-          while _pc and _pc ~= 81 do
-            if _pc <= 105 then
-              if _pc <= 98 then
-                if _pc <= 97 then
-                  if _pc <= 90 then
-                    Atlas.UI.Notify(p1.Text, "You must join the bss group")
-                    v9 = true
-                    _pc = 81
-                  else
-                    v5 = nil
-                    _pc = 98
-                  end
-                else
-                  local _lf = _forStack[#_forStack]
-                  local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                  if _gv0 ~= nil then
-                    _lf.ctrl = _gv0
-                    k = _gv0
-                    v = _gv1
-                    _pc = 108
-                  else
-                    _pc = 105
-                  end
-                end
-              else
-                if _pc <= 100 then
-                  v5 = true
-                  _pc = 105
-                else
-                  table.remove(_forStack)
-                  v9 = nil
-                  if v5 then
-                    _pc = 81
-                  else
-                    _pc = 90
-                  end
-                end
-              end
-            else
-              if _pc <= 110 then
-                if _pc <= 108 then
-                  if v == 3982592 or ((k == 3982592 or k == "3982592") and v) then
-                    _pc = 100
-                  else
-                    _pc = 97
-                  end
-                else
-                  do local _grps = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, "Groups"); local _i, _s, _c = pairs(type(_grps) == "table" and _grps or {}); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                  _pc = 97
-                end
-              else
-                if _pc <= 132 then
-                  v9 = nil
-                  if k.Group then
-                    if Atlas.State and Atlas.State.Gates and Atlas.State.Gates.group == true then
-                      _pc = 81
-                    else
-                      _pc = 110
-                    end
-                  else
-                    _pc = 81
-                  end
-                else
-                  Atlas.UI.Notify(p1.Text, "No bee selected")
-                  v9 = true
-                  _pc = 81
-                end
-              end
+    local opts = p1.Options
+    local v8 = p1.Value1
+    if not p1.Toggled and opts then
+      local blockedMsg = nil
+      if opts.Tween and not (Atlas.Config and Atlas.Config.vars and Atlas.Config.vars.movement ~= "Walk") then
+        blockedMsg = "Tween must be enabled in config tab"
+      elseif opts.FaceFires and not (Atlas.Config and Atlas.Config.face and Atlas.Config.face.fires) then
+        blockedMsg = "Face fires must be enabled"
+      elseif opts.Cannon and not (Atlas.Config and Atlas.Config.vars and (Atlas.Config.vars.movement ~= "Walk" or Atlas.Config.vars.cannon)) then
+        blockedMsg = "You must enable the red cannon"
+      elseif opts.Bee and not (Atlas.Config and Atlas.Config.hive and type(Atlas.Config.hive.bee) == "table" and next(Atlas.Config.hive.bee) ~= nil) then
+        blockedMsg = "No bee selected"
+      elseif opts.Group and not (Atlas.State and Atlas.State.Gates and Atlas.State.Gates.group == true) then
+        local inGroup = false
+        local grps = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, "Groups")
+        if type(grps) == "table" then
+          for gk, gv in pairs(grps) do
+            if gv == 3982592 or ((gk == 3982592 or gk == "3982592") and gv) then
+              inGroup = true
+              break
             end
           end
         end
-        if v9 then
-          if p1.TextButton then p1.TextButton.Text = "" end
-          if v8 then
-            v8[p1.Value2] = false
-            Atlas.Utils.SaveConfig()
-            return
-          else
-            return
-          end
+        if not inGroup then
+          blockedMsg = "You must join the bss group"
         end
       end
-    end
-    k = p1.Toggled
-    v = not k
-    v4 = p1.TextButton
-    if k then
-      k = ""
-    else
-      k = utf8.char(10003)
-      if not k then
-        k = ""
+      if blockedMsg then
+        if p1.TextButton then p1.TextButton.Text = "" end
+        Atlas.UI.Notify(p1.Text, blockedMsg)
+        if v8 and p1.Value2 ~= nil then
+          v8[p1.Value2] = false
+          Atlas.Utils.SaveConfig()
+        end
+        return
       end
     end
-    v4.Text = k
-    p1.Toggled = v
-    if v8 then
-      v8[p1.Value2] = v
+    local newState = not p1.Toggled
+    if p1.TextButton then
+      p1.TextButton.Text = newState and utf8.char(10003) or ""
+    end
+    p1.Toggled = newState
+    if v8 and p1.Value2 ~= nil then
+      v8[p1.Value2] = newState
       Atlas.Utils.SaveConfig()
-      if not p3 then
-        k = p1.Callback
-        if k then
-          k(v)
-          return
-        end
-      end
-      return
-    else
-      if not p3 then
-        k = p1.Callback
-        if k then
-          k(v)
-          return
-        end
-      end
-      return
+    end
+    if not p3 and type(p1.Callback) == "function" then
+      p1.Callback(newState)
     end
   end
   Atlas.UI.AddTextBox = function(p1, p2, section, p4, p5, p6, p7)
-    local v1, v4, textbox, v8, v3
-    textbox = Atlas.UI.Templates.textbox:Clone()
-    v8 = textbox.TextBox
+    if not (section and section.Box) then
+      return nil
+    end
+    local textbox = Atlas.UI.Templates.textbox:Clone()
+    local v8 = textbox.TextBox
     if p7 and p7.Size then
       textbox.Size = UDim2.fromOffset(p7.Size, 20)
     end
-    v8.PlaceholderText = p1
+    v8.PlaceholderText = tostring(p1 or "")
     textbox.Parent = section.Box
-    v4 = function()
-      local v7
+    v8.FocusLost:Connect(function()
       if p7 and p7.Number then
-        v7 = tonumber(v8.Text)
-        if v7 then
-          if p5 then
+        local v7 = tonumber(v8.Text)
+        if v7 and v7 == v7 and math.abs(v7) ~= math.huge then
+          if p5 and p6 ~= nil then
             p5[p6] = v7
             Atlas.Utils.SaveConfig()
           end
-          if p4 then
+          if type(p4) == "function" then
             p4(v7)
           end
-          if p7 and p7.Clear then
+          if p7.Clear then
             v8.Text = ""
-            return
-          else
-            return
           end
         else
           v8.Text = ""
-          return
         end
       else
-        if p5 then
+        if p5 and p6 ~= nil then
           p5[p6] = v8.Text
           Atlas.Utils.SaveConfig()
         end
-        if p4 then
+        if type(p4) == "function" then
           p4(v8.Text)
         end
         if p7 and p7.Clear then
           v8.Text = ""
-          return
-        else
-          return
         end
       end
-    end
-    v8.FocusLost:Connect(v4)
-    v1 = { Instance = v8, Callback = p4 }
-    if p7 then
-      v4 = p7.Number
-    else
-      v4 = p7
-    end
-    v1.Number = v4
-    if p7 then
-      v4 = p7.Clear
-    else
-      v4 = p7
-    end
-    v1.Clear = v4
-    return v1
+    end)
+    return {
+      Instance = v8,
+      Callback = p4,
+      Number = p7 and p7.Number or nil,
+      Clear = p7 and p7.Clear or nil,
+    }
   end
   Atlas.UI.Controls.SetTextBox = function(p1, p2)
-    local v1
+    if not (p1 and p1.Instance) then
+      return
+    end
     if not p2 then
       p2 = ""
     end
     if p1.Number then
-      v1 = tonumber(p2)
-      if v1 then
+      local v1 = tonumber(p2)
+      if v1 and v1 == v1 and math.abs(v1) ~= math.huge then
         if not p1.Clear then
-          p1.Instance.Text = p2
+          p1.Instance.Text = tostring(p2)
         end
-        if p1.Callback then
+        if type(p1.Callback) == "function" then
           p1.Callback(v1)
-          return
-        else
-          return
         end
       else
         p1.Instance.Text = ""
-        return
       end
     else
+      local s = tostring(p2)
       if not p1.Clear then
-        p1.Instance.Text = p2
+        p1.Instance.Text = s
       end
-      if p1.Callback then
-        p1.Callback(p2)
-        return
-      else
-        return
+      if type(p1.Callback) == "function" then
+        p1.Callback(s)
       end
     end
   end
   Atlas.UI.AddDropdown = function(p1, section, p3, p4, p5, p6, p7, target)
-    local k, v, v4, k2, dropdown, v17, v18, v19, v20, v27, v29
-    v18 = {}
-    dropdown = Atlas.UI.Templates.dropdown:Clone()
+    if not (section and section.Box) then
+      return nil
+    end
+    local labelStr = tostring(p1 or "")
+    local v18 = {}
+    local dropdown = Atlas.UI.Templates.dropdown:Clone()
     if target then
       if target.Width then
         dropdown.Size = UDim2.fromOffset(target.Width, 20)
@@ -880,24 +642,17 @@ return function(Atlas)
         dropdown.Size = UDim2.new(1, 0, 0, 20)
       end
     end
-    v4 = dropdown.Frame
-    k2 = v4.ScrollingFrame
-    v17 = dropdown.TextButton
-    v19 = v17.ImageLabel
-    v17.Text = "   " .. p1
+    local v4 = dropdown.Frame
+    local k2 = v4.ScrollingFrame
+    local v17 = dropdown.TextButton
+    local v19 = v17.ImageLabel
+    v17.Text = "   " .. labelStr
     dropdown.Parent = section.Box
-    v20 = v17.MouseButton1Click
-    v = v20
-    k = v20.Connect
-    v20 = function()
+    v17.MouseButton1Click:Connect(function()
       if 0 < v18.ItemCount then
         Atlas.UI.Controls.ToggleDropdown(v18, section, not v18.Open)
-        return
-      else
-        return
       end
-    end
-    k(v, v20)
+    end)
     v18.Options = target
     v18.Callback = p5
     v18.Value1 = p6
@@ -909,393 +664,147 @@ return function(Atlas)
     v18.Box = v4
     v18.Objects = k2
     v18.Button = v17
-    v18.Text = p1
+    v18.Text = labelStr
     if target and target.Start then
       Atlas.UI.Controls.AddDropdownItem(v18, section, target.Start)
-      if p3 ~= "Players" then
-        if p3 then
-          if p4 then
-            v = {}
-            for k2 in pairs(p3) do
-              table.insert(v, k2)
-            end
-            table.sort(v)
-          else
-            v = p3
-          end
-          for p4, p5 in ipairs(v) do
-            Atlas.UI.Controls.AddDropdownItem(v18, section, p5)
-          end
-          if target then
-            if target.Field then
-              table.insert(Atlas.UI.Elements.fields, { v18, section })
-            end
-          end
-        elseif target then
-          if target.Field then
-            table.insert(Atlas.UI.Elements.fields, { v18, section })
-          end
-        end
-      else
-        for k, v in Atlas.Services.Players:GetPlayers() do
-          if v ~= Atlas.Player.LocalPlayer then
-            Atlas.UI.Controls.AddDropdownItem(v18, section, v.Name)
-          end
-        end
-        Atlas.State.SyncCounter = Atlas.State.SyncCounter + 1
-        v27 = function(p1)
-          Atlas.UI.Controls.AddDropdownItem(v18, section, p1.Name)
-          return
-        end
-        Atlas.ConnectionManager:Add(Atlas.State.SyncCounter, Atlas.Services.Players.PlayerAdded:Connect(v27))
-        Atlas.State.SyncCounter = Atlas.State.SyncCounter + 1
-        v27 = function(p1)
-          Atlas.UI.Controls.RemoveDropdownItem(v18, p1.Name)
-          return
-        end
-        Atlas.ConnectionManager:Add(Atlas.State.SyncCounter, Atlas.Services.Players.PlayerRemoving:Connect(v27))
-        if target then
-          if target.Field then
-            table.insert(Atlas.UI.Elements.fields, { v18, section })
-          end
-        end
-      end
-    elseif p3 ~= "Players" then
-      if p3 then
-        if p4 then
-          v = {}
-          for k2 in pairs(p3) do
-            table.insert(v, k2)
-          end
-          table.sort(v)
-        else
-          v = p3
-        end
-        for p4, p5 in ipairs(v) do
-          Atlas.UI.Controls.AddDropdownItem(v18, section, p5)
-        end
-        if target then
-          if target.Field then
-            table.insert(Atlas.UI.Elements.fields, { v18, section })
-          end
-        end
-      elseif target then
-        if target.Field then
-          table.insert(Atlas.UI.Elements.fields, { v18, section })
-        end
-      end
-    else
-      for k, v in Atlas.Services.Players:GetPlayers() do
-        if v ~= Atlas.Player.LocalPlayer then
-          Atlas.UI.Controls.AddDropdownItem(v18, section, v.Name)
+    end
+    if p3 == "Players" then
+      for _, plr in ipairs(Atlas.Services.Players:GetPlayers()) do
+        if plr ~= Atlas.Player.LocalPlayer and plr.Name then
+          Atlas.UI.Controls.AddDropdownItem(v18, section, plr.Name)
         end
       end
       Atlas.State.SyncCounter = Atlas.State.SyncCounter + 1
-      v27 = function(p1)
-          Atlas.UI.Controls.AddDropdownItem(v18, section, p1.Name)
-          return
+      Atlas.ConnectionManager:Add(Atlas.State.SyncCounter, Atlas.Services.Players.PlayerAdded:Connect(function(plr)
+        if plr and plr.Name then
+          Atlas.UI.Controls.AddDropdownItem(v18, section, plr.Name)
         end
-      Atlas.ConnectionManager:Add(Atlas.State.SyncCounter, Atlas.Services.Players.PlayerAdded:Connect(v27))
+      end))
       Atlas.State.SyncCounter = Atlas.State.SyncCounter + 1
-      v27 = function(p1)
-          Atlas.UI.Controls.RemoveDropdownItem(v18, p1.Name)
-          return
+      Atlas.ConnectionManager:Add(Atlas.State.SyncCounter, Atlas.Services.Players.PlayerRemoving:Connect(function(plr)
+        if plr and plr.Name then
+          Atlas.UI.Controls.RemoveDropdownItem(v18, plr.Name)
         end
-      Atlas.ConnectionManager:Add(Atlas.State.SyncCounter, Atlas.Services.Players.PlayerRemoving:Connect(v27))
-      if target then
-        if target.Field then
-          table.insert(Atlas.UI.Elements.fields, { v18, section })
+      end))
+    elseif type(p3) == "table" then
+      local items = p3
+      if p4 then
+        items = {}
+        for key in pairs(p3) do
+          table.insert(items, key)
         end
+        table.sort(items)
       end
+      for _, val in ipairs(items) do
+        Atlas.UI.Controls.AddDropdownItem(v18, section, val)
+      end
+    end
+    if target and target.Field and Atlas.UI.Elements and Atlas.UI.Elements.fields then
+      table.insert(Atlas.UI.Elements.fields, { v18, section })
     end
     if section.Dropdowns then
       section.Dropdowns[v18] = true
-      return v18
-    else
-      return v18
     end
+    return v18
   end
   v93 = function(p1, p2, p3)
-    local v2, v3, v4
-    v2 = p1[3]
-    if v2 then
-      v3 = "       "
-      if v2 then
-        v4 = "      "
-        if p3 then
-          v4 = "   " .. utf8.char(10003) .. v4 .. p2
-          if v4 then
-            if v2 then
-              if p3 then
-                return v4, 20
-              else
-                return v4, 5
-              end
-            else
-              return v4, v2
-            end
-          end
-        end
-        v4 = v3 .. p2
-        if v2 then
-          if p3 then
-            return v4, 20
-          else
-            return v4, 5
-          end
-        else
-          return v4, v2
-        end
-      else
-        v4 = " "
-        if p3 then
-          v4 = "   " .. utf8.char(10003) .. v4 .. p2
-          if v4 then
-            if v2 then
-              if p3 then
-                return v4, 20
-              else
-                return v4, 5
-              end
-            else
-              return v4, v2
-            end
-          end
-        end
-        v4 = v3 .. p2
-        if v2 then
-          if p3 then
-            return v4, 20
-          else
-            return v4, 5
-          end
-        else
-          return v4, v2
-        end
-      end
+    local hasIcon = p1[3]
+    local label = tostring(p2)
+    if p3 then
+      local txt = "   " .. utf8.char(10003) .. (hasIcon and "      " or " ") .. label
+      return txt, hasIcon and 20 or nil
     else
-      v3 = "   "
-      if v2 then
-        v4 = "      "
-        if p3 then
-          v4 = "   " .. utf8.char(10003) .. v4 .. p2
-          if v4 then
-            if v2 then
-              if p3 then
-                return v4, 20
-              else
-                return v4, 5
-              end
-            else
-              return v4, v2
-            end
-          end
-        end
-        v4 = v3 .. p2
-        if v2 then
-          if p3 then
-            return v4, 20
-          else
-            return v4, 5
-          end
-        else
-          return v4, v2
-        end
-      else
-        v4 = " "
-        if p3 then
-          v4 = "   " .. utf8.char(10003) .. v4 .. p2
-          if v4 then
-            if v2 then
-              if p3 then
-                return v4, 20
-              else
-                return v4, 5
-              end
-            else
-              return v4, v2
-            end
-          end
-        end
-        v4 = v3 .. p2
-        if v2 then
-          if p3 then
-            return v4, 20
-          else
-            return v4, 5
-          end
-        else
-          return v4, v2
-        end
-      end
+      local txt = (hasIcon and "       " or "   ") .. label
+      return txt, hasIcon and 5 or nil
     end
   end
   Atlas.UI.Controls.ToggleDropdown = (function(_c1_1, _c1_2)
     return function(section, p2, p3)
-      local k, v2, v3, v4, v5, k2, v, v8, v29, v30, v32, v33
-      local v34, v35, v37
-      section.Open = p3
-      v = section.Box
-      k2 = UDim2.new
-      if p3 then
-        v5 = -25
-      else
-        v5 = -20
+      if not (section and section.Instance) then
+        return
       end
-      v.Size = k2(1, 0, 1, v5)
-      v8 = section.Options
+      section.Open = p3
+      if section.Box then
+        section.Box.Size = UDim2.new(1, 0, 1, p3 and -25 or -20)
+      end
+      local v8 = section.Options
+      local v = 0
       if p3 then
-        v = section.ItemCount * 20 + 5
+        v = (section.ItemCount or 0) * 20 + 5
         if 160 < v then
-          section.Objects.CanvasSize = UDim2.new(1, 0, 1, v - 160)
+          if section.Objects then
+            section.Objects.CanvasSize = UDim2.new(1, 0, 1, v - 160)
+          end
           v = 160
         end
       else
-        section.Objects.CanvasSize = UDim2.new()
+        if section.Objects then
+          section.Objects.CanvasSize = UDim2.new()
+        end
         v = 0
       end
-      v2 = Atlas.Services.TweenService
-      v29 = v2
-      k = v2.Create
-      v30 = section.Instance
-      v32 = {}
-      if v8 and v8.Full then
-        v33 = UDim2.new(1, 0, 0, v + 20)
-        if not v33 then
-          v33 = UDim2.fromOffset(section.Instance.Size.X.Offset, v + 20)
-        end
-      else
-        v33 = UDim2.fromOffset(section.Instance.Size.X.Offset, v + 20)
+      local targetSize = (v8 and v8.Full) and UDim2.new(1, 0, 0, v + 20) or UDim2.fromOffset(section.Instance.Size.X.Offset, v + 20)
+      Atlas.Services.TweenService:Create(section.Instance, _c1_1, { Size = targetSize }):Play()
+      if section.Indicator then
+        Atlas.Services.TweenService:Create(section.Indicator, _c1_1, { Rotation = p3 and 90 or -90 }):Play()
       end
-      v32.Size = v33
-      k(v29, v30, _c1_1, v32):Play()
-      v2 = Atlas.Services.TweenService
-      v34 = v2
-      k = v2.Create
-      v35 = section.Indicator
-      v37 = {}
-      if p3 then
-        v3 = 90
-      else
-        v3 = -90
-      end
-      v37.Rotation = v3
-      k(v34, v35, _c1_1, v37):Play()
-      if not (p2.IgnoreTween or not p2.Instance) then
-        k, v2, v3 = pairs(p2.Dropdowns)
-        v4 = 0
-        for k in k, v2, v3 do
-          if k.Open then
-            v5 = k.ItemCount * 20 + 5
-            if 160 < v5 then
-              v5 = 160
-            end
-            v4 = v4 + v5
+      if p2 and not p2.IgnoreTween and p2.Instance and p2.Dropdowns then
+        local extraH = 0
+        for dd in pairs(p2.Dropdowns) do
+          if dd.Open then
+            local dh = (dd.ItemCount or 0) * 20 + 5
+            if dh > 160 then dh = 160 end
+            extraH = extraH + dh
           end
         end
-        Atlas.Services.TweenService:Create(p2.Instance, _c1_1, { Size = UDim2.new(1, 0, 0, p2.StartSize + v4) }):Play()
+        Atlas.Services.TweenService:Create(p2.Instance, _c1_1, { Size = UDim2.new(1, 0, 0, (p2.StartSize or 37) + extraH) }):Play()
       end
       if p3 or not v8 or not v8.Close then
         return
-      else
-        v3 = {}
-        for k2, v in pairs(section.Items) do
-          if v[2] then
-            v3[k2] = true
-            v[2] = false
-            v34, v35 = _c1_2(v, k2, false)
-            v[1].Text = v34
-            if v35 then
-              v[3].Position = UDim2.new(0, v35, 0.5, -7.5)
-            end
+      end
+      local selected = {}
+      for k2, entry in pairs(section.Items or {}) do
+        if entry[2] then
+          selected[k2] = true
+          entry[2] = false
+          local txt, iconX = _c1_2(entry, k2, false)
+          entry[1].Text = txt
+          if iconX and entry[3] then
+            entry[3].Position = UDim2.new(0, iconX, 0.5, -7.5)
           end
         end
-        section.Callback(v3)
-        return
+      end
+      if type(section.Callback) == "function" then
+        section.Callback(selected)
       end
     end
   end)(_R[10], v93)
   Atlas.UI.Controls.AddDropdownItem = (function(_c1_1, _c1_2, _c1_3, _c1_4)
     return function(p1, p2, p3)
-      local v1, dropdownitem, v3, v5, v6, v7, v8, v9, v10, v11, v13, v14
-      local icon
-      dropdownitem = Atlas.UI.Templates.dropdownitem:Clone()
-      table.insert(Atlas.UI.Elements.uicolor, { dropdownitem, dropdownitem.BackgroundColor3 })
-      v10 = p1.Options
-      v11 = p1.Callback
-      v13 = p1.Value1
-      v14 = p1.Value2
-      if v10 then
-        v3 = v10.Blacklist
-      else
-        v3 = v10
+      if not p1 or p3 == nil then
+        return
       end
-      v1 = { dropdownitem, v3 }
+      if p1.Items and p1.Items[p3] then
+        Atlas.UI.Controls.RemoveDropdownItem(p1, p3)
+      end
+      local dropdownitem = Atlas.UI.Templates.dropdownitem:Clone()
+      if Atlas.UI.Elements and Atlas.UI.Elements.uicolor then
+        table.insert(Atlas.UI.Elements.uicolor, { dropdownitem, dropdownitem.BackgroundColor3 })
+      end
+      local v10 = p1.Options
+      local v11 = p1.Callback
+      local v13 = p1.Value1
+      local v14 = p1.Value2
+      local v3 = v10 and v10.Blacklist or nil
+      local v1 = { dropdownitem, v3 }
       p1.Items[p3] = v1
-      p1.ItemCount = p1.ItemCount + 1
-      if v10 and (v10.Field or (v10.Planter or v10.Drives)) then
-        icon = Instance.new("ImageLabel")
+      p1.ItemCount = (p1.ItemCount or 0) + 1
+      if v10 and (v10.Field or v10.Planter or v10.Drives) then
+        local icon = Instance.new("ImageLabel")
         icon.BackgroundTransparency = 1
-        if v10.Field then
-          v5 = _c1_1[p3]
-          if not v5 then
-            v5 = v10.Planter
-            if v5 then
-              v5 = _c1_2[p3]
-              if not v5 then
-                v5 = v10.Drives
-                if v5 then
-                  v5 = _c1_3[p3]
-                end
-              end
-            else
-              v5 = v10.Drives
-              if v5 then
-                v5 = _c1_3[p3]
-              end
-            end
-          end
-        else
-          v5 = v10.Planter
-          do
-            local _subInit = if v5 then 21 else 39
-            local _pc = _subInit
-            while _pc and _pc ~= 78 do
-              if _pc <= 27 then
-                if _pc <= 21 then
-                  v5 = _c1_2[p3]
-                  _pc = 27
-                else
-                  if v5 then
-                    _pc = 78
-                  else
-                    _pc = 39
-                  end
-                end
-              else
-                if _pc <= 39 then
-                  v5 = v10.Drives
-                  if v5 then
-                    _pc = 45
-                  else
-                    _pc = 78
-                  end
-                else
-                  v5 = _c1_3[p3]
-                  _pc = 78
-                end
-              end
-            end
-          end
-        end
-        icon.Image = v5
-        v9 = UDim2.new
-        if v3 then
-          v6 = 20
-        else
-          v6 = 5
-        end
-        icon.Position = v9(0, v6, 0.5, -7.5)
+        local img = (v10.Field and _c1_1[p3]) or (v10.Planter and _c1_2[p3]) or (v10.Drives and _c1_3[p3]) or ""
+        icon.Image = img
+        icon.Position = UDim2.new(0, v3 and 20 or 5, 0.5, -7.5)
         icon.Size = UDim2.new(0, 15, 0, 15)
         icon.Parent = dropdownitem
         icon.ZIndex = 2
@@ -1303,425 +812,203 @@ return function(Atlas)
       end
       dropdownitem.Text = _c1_4(v1, p3, v3)
       dropdownitem.Parent = p1.Objects
-      v7 = function()
+      dropdownitem.MouseEnter:Connect(function()
         dropdownitem.BackgroundTransparency = 0
-        return
-      end
-      dropdownitem.MouseEnter:Connect(v7)
-      v8 = function()
+      end)
+      dropdownitem.MouseLeave:Connect(function()
         dropdownitem.BackgroundTransparency = 1
-        return
-      end
-      dropdownitem.MouseLeave:Connect(v8)
+      end)
       if v10 and v10.Multiple then
-        v9 = (function(_c2_1)
+        dropdownitem.MouseButton1Click:Connect((function(_c2_1)
           return function()
-            local k, v, v4, v5, v6, v9
-            v6 = not v1[2]
+            local v6 = not v1[2]
             v1[2] = v6
-            v, v4 = _c1_4(v1, p3, v6)
-            dropdownitem.Text = v
-            if v4 then
-              v1[3].Position = UDim2.new(0, v4, 0.5, -7.5)
+            local txt, iconX = _c1_4(v1, p3, v6)
+            dropdownitem.Text = txt
+            if iconX and v1[3] then
+              v1[3].Position = UDim2.new(0, iconX, 0.5, -7.5)
             end
             if not (v10 and v10.Close) then
-              v9 = {}
-              for k, v in pairs(p1.Items) do
-                v5 = v[2]
-                if (_c2_1 and not v5) or (not _c2_1 and v5) then
+              local v9 = {}
+              for k, entry in pairs(p1.Items) do
+                local checked = entry[2]
+                if (_c2_1 and not checked) or (not _c2_1 and checked) then
                   v9[k] = true
                 end
               end
-              v = nil
-              if v13 then
-                v = v13[v14]
+              local prev = nil
+              if v13 and v14 ~= nil then
+                prev = v13[v14]
                 v13[v14] = v9
                 Atlas.Utils.SaveConfig()
               end
-              if v11 then
-                v11(v9, v)
-                return
+              if type(v11) == "function" then
+                v11(v9, prev)
               end
             end
-            return
           end
-        end)(v3)
-        dropdownitem.MouseButton1Click:Connect(v9)
-        return
+        end)(v3))
       else
-        v9 = function()
-          local v8_2
+        dropdownitem.MouseButton1Click:Connect(function()
           Atlas.UI.Controls.ToggleDropdown(p1, p2, false)
-          if not (v10 and v10.Clear) then
-            p1.Button.Text = "   " .. p1.Text .. ": " .. p3
+          if not (v10 and v10.Clear) and p1.Button then
+            p1.Button.Text = "   " .. p1.Text .. ": " .. tostring(p3)
           end
-          v8_2 = nil
-          if v13 then
-            v8_2 = v13[v14]
+          local prev = nil
+          if v13 and v14 ~= nil then
+            prev = v13[v14]
             v13[v14] = p3
             Atlas.Utils.SaveConfig()
           end
-          if v11 then
-            v11(p3, v8_2)
-            return
-          else
-            return
+          if type(v11) == "function" then
+            v11(p3, prev)
           end
-        end
-        dropdownitem.MouseButton1Click:Connect(v9)
-        return
+        end)
       end
     end
   end)(_R[84], _R[85], _R[86], v93)
   Atlas.UI.Controls.RemoveDropdownItem = function(p1, p2)
-    local v1
-    v1 = p1.Items[p2]
+    if not (p1 and p1.Items) then
+      return
+    end
+    local v1 = p1.Items[p2]
     if v1 then
-      v1[1]:Destroy()
+      if v1[1] then pcall(function() v1[1]:Destroy() end) end
       p1.Items[p2] = nil
-      p1.ItemCount = p1.ItemCount - 1
-      return
-    else
-      return
+      p1.ItemCount = math.max(0, (p1.ItemCount or 0) - 1)
     end
   end
   Atlas.UI.Controls.RemoveAllDropdownItems = function(p1)
-    local k, v
-    for k, v in pairs(p1.Items) do
-      v[1]:Destroy()
+    if not p1 then
+      return
     end
-    v = {}
-    p1.Items = v
+    if p1.Items then
+      for _, v in pairs(p1.Items) do
+        if v[1] then pcall(function() v[1]:Destroy() end) end
+      end
+    end
+    p1.Items = {}
     p1.ItemCount = 0
-    return
+    p1.Open = false
+    if p1.Objects then
+      p1.Objects.CanvasSize = UDim2.new()
+    end
   end
   Atlas.UI.Controls.SetDropdown = (function(_c1_1)
     return function(p1, p2, p3)
-      local v2, v3, k, v, v7, v8, v9, v10, v11, k2, v4, v40
-      v2 = p1.Options
-      v8 = p1.Callback
-      v9 = p1.Value1
-      v10 = p1.Value2
+      if not p1 then
+        return
+      end
+      local v2 = p1.Options
+      local v8 = p1.Callback
+      local v9 = p1.Value1
+      local v10 = p1.Value2
       if v2 and v2.Multiple then
-        v11 = v2.Blacklist
-        if p2 then
-          for k, v in pairs(p2) do
-            if v11 then
-              v = not v
-            end
-            v3 = p1.Items[k]
-            if v3 then
-              v3[2] = v
-              v4, v40 = _c1_1(v3, k, v)
-              v3[1].Text = v4
-              if v40 then
-                v3[3].Position = UDim2.new(0, v40, 0.5, -7.5)
+        local isBlacklist = v2.Blacklist
+        local p2Table = type(p2) == "table" and p2 or nil
+        if p2Table then
+          for k, val in pairs(p2Table) do
+            local checked = isBlacklist and (not val) or val
+            local entry = p1.Items[k]
+            if entry then
+              entry[2] = checked
+              local txt, iconX = _c1_1(entry, k, checked)
+              entry[1].Text = txt
+              if iconX and entry[3] then
+                entry[3].Position = UDim2.new(0, iconX, 0.5, -7.5)
               end
             end
           end
         end
-        for k2, v4 in pairs(p1.Items) do
-          v3 = not p2
-          if p2 then
-            if rawget(p2, k2) == nil then
-              if v11 then
-                v7 = true
-                if not v7 then
-                  v7 = nil
-                end
-              else
-                v7 = v11
-                if not v7 then
-                  v7 = nil
-                end
-              end
-              v3 = p1.Items[k2]
-              if v3 then
-                v3[2] = v7
-                k, v = _c1_1(v3, k2, v7)
-                v3[1].Text = k
-                if v then
-                  v3[3].Position = UDim2.new(0, v, 0.5, -7.5)
-                end
-              end
-            end
-          elseif v3 then
-            if v11 then
-              v7 = true
-              if not v7 then
-                v7 = nil
-              end
-            else
-              v7 = v11
-              if not v7 then
-                v7 = nil
-              end
-            end
-            v3 = p1.Items[k2]
-            if v3 then
-              v3[2] = v7
-              k, v = _c1_1(v3, k2, v7)
-              v3[1].Text = k
-              if v then
-                v3[3].Position = UDim2.new(0, v, 0.5, -7.5)
-              end
+        local defaultChecked = isBlacklist and true or nil
+        for k2, entry in pairs(p1.Items) do
+          if not p2Table or rawget(p2Table, k2) == nil then
+            entry[2] = defaultChecked
+            local txt, iconX = _c1_1(entry, k2, defaultChecked)
+            entry[1].Text = txt
+            if iconX and entry[3] then
+              entry[3].Position = UDim2.new(0, iconX, 0.5, -7.5)
             end
           end
         end
       else
-        v2 = p1.Button
-        if p2 then
-          k = "   " .. p1.Text .. ": " .. p2
-          if not k then
-            k = "   " .. p1.Text
+        if p1.Button then
+          if p2 ~= nil and p2 ~= false then
+            p1.Button.Text = "   " .. p1.Text .. ": " .. tostring(p2)
+          else
+            p1.Button.Text = "   " .. p1.Text
           end
-        else
-          k = "   " .. p1.Text
         end
-        v2.Text = k
       end
-      v3 = nil
-      if v9 then
-        v3 = v9[v10]
+      local prev = nil
+      if v9 and v10 ~= nil then
+        prev = v9[v10]
         v9[v10] = p2
         Atlas.Utils.SaveConfig()
-        if v8 and not p3 then
-          v8(p2, v3)
-          return
-        else
-          return
-        end
-      elseif v8 and not p3 then
-        v8(p2, v3)
-        return
-      else
-        return
+      end
+      if type(v8) == "function" and not p3 then
+        v8(p2, prev)
       end
     end
   end)(v93)
   Atlas.UI.AddSlider = function(p1, section, p3, p4, p5, p6, p7, p8)
-    local v2, v3, v4, v5, v6, slider, v9, val, v12, v13, v14, v15
-    local v17, v18, v20
-    v4 = {}
-    v5 = v18
-    v6 = v14
-    slider = Atlas.UI.Templates.slider:Clone()
+    if not (section and section.Box) then
+      return nil
+    end
+    local v4 = {}
+    local v5 = nil
+    local v6 = nil
+    local slider = Atlas.UI.Templates.slider:Clone()
     slider.Parent = section.Box
-    v9 = slider.Frame
-    val = slider.Value
-    v12 = slider.TextButton.UIDragDetector
-    if p8 then
-      v2 = p8.Left
-      if p8 then
-        v13 = p8.Scale
-        if p8 then
-          v14 = p8.Decimal
-          if p8 then
-            v15 = p8.Res
-          else
-            v15 = p8
-          end
-        else
-          v14 = p8
-          if p8 then
-            v15 = p8.Res
-          else
-            v15 = p8
-          end
-        end
-      else
-        v13 = p8
-        if p8 then
-          v14 = p8.Decimal
-          if p8 then
-            v15 = p8.Res
-          else
-            v15 = p8
-          end
-        else
-          v14 = p8
-          if p8 then
-            v15 = p8.Res
-          else
-            v15 = p8
-          end
-        end
-      end
-    else
-      v2 = p8
-      if p8 then
-        v13 = p8.Scale
-        do
-          local _subInit = if p8 then 81 else 3
-          local _pc = _subInit
-          while _pc and _pc ~= 39 do
-            if _pc <= 41 then
-              if _pc <= 3 then
-                v14 = p8
-                if p8 then
-                  _pc = 41
-                else
-                  _pc = 50
-                end
-              else
-                v15 = p8.Res
-                _pc = 39
-              end
-            else
-              if _pc <= 50 then
-                v15 = p8
-                _pc = 39
-              else
-                v14 = p8.Decimal
-                if p8 then
-                  _pc = 41
-                else
-                  _pc = 50
-                end
-              end
-            end
-          end
-        end
-      else
-        v13 = p8
-        do
-          local _subInit_1 = if p8 then 81 else 3
-          local _pc_1 = _subInit_1
-          while _pc_1 and _pc_1 ~= 39 do
-            if _pc_1 <= 41 then
-              if _pc_1 <= 3 then
-                v14 = p8
-                if p8 then
-                  _pc_1 = 41
-                else
-                  _pc_1 = 50
-                end
-              else
-                v15 = p8.Res
-                _pc_1 = 39
-              end
-            else
-              if _pc_1 <= 50 then
-                v15 = p8
-                _pc_1 = 39
-              else
-                v14 = p8.Decimal
-                if p8 then
-                  _pc_1 = 41
-                else
-                  _pc_1 = 50
-                end
-              end
-            end
-          end
-        end
-      end
-    end
-    v17 = slider.TextLabel
-    if v2 then
-      v18 = "   " .. p1
-      if v18 then
-        p1 = v18
-      end
-    end
-    v17.Text = p1
-    if v2 then
+    local v9 = slider.Frame
+    local val = slider.Value
+    local v12 = slider.TextButton.UIDragDetector
+    local isLeft = p8 and p8.Left or nil
+    local isScale = p8 and p8.Scale or nil
+    local isDecimal = p8 and p8.Decimal or nil
+    local resStep = p8 and p8.Res or nil
+    local v17 = slider.TextLabel
+    local titleStr = tostring(p1 or "")
+    v17.Text = isLeft and ("   " .. titleStr) or titleStr
+    if isLeft then
       v17.TextXAlignment = Enum.TextXAlignment.Left
       v17.Position = UDim2.new(0, 0, 0.5, -10)
     end
-    v20 = function()
+    v12.DragStart:Connect(function()
       v5 = slider.AbsolutePosition.X
       v6 = slider.AbsoluteSize.X
-      return
-    end
-    v12.DragStart:Connect(v20)
-    v20 = v12.DragContinue
-    v3 = v20
-    v2 = v20.Connect
-    v20 = (function(_c2_1, _c2_2, _c2_3)
-      return function(D)
-        if not v5 or not v6 or v6 <= 0 then return end
-        local p, f, g, Z, y, A = D
-        local D, U = math.clamp(p.X - v5, 0, v6)
-        local I = v4.Min + D / v6 * (v4.Max - v4.Min)
-        if _c2_1 then
-          p, f, g, Z, y = D, U, I, v9, "Size"
-          A = UDim2.new(p / v6, 0, 0, 20)
-        else
-          p, f, g, Z, y, A = D, U, I, v9, "Size", _c2_1
-        end
-        if not (A) then
-          A = UDim2.fromOffset(p, 20)
-        end
-        Z[y] = A
-        if _c2_2 then
-          p = math.floor(math.floor(g / _c2_2) * _c2_2 * 100) / 100
-        else
-          p = _c2_2
-        end
-        if not (p) then
-          if _c2_3 then
-            p = math.floor(g * 10) / 10
-          else
-            p = _c2_3
-          end
-          if p then
-            val.Text = p
-            if p6 then
-              D = p6[p7]
-              p6[p7] = p
-              f = D
-            end
-            if p3 then
-              if f ~= p then
-                p3(p)
-              end
-            end
-            return
-          else
-            p = math.floor(g)
-            val.Text = p
-            if p6 then
-              D = p6[p7]
-              p6[p7] = p
-              f = D
-            end
-            if p3 then
-              if f ~= p then
-                p3(p)
-              end
-            end
-            return
-          end
-          D = p6[p7]
-          p6[p7] = p
-          f = D
-          if p3 then
-            if f ~= p then
-              p3(p)
-            end
-          end
-          return
-        end
-        val.Text = p
-        if p6 then
-          D = p6[p7]
-          p6[p7] = p
-          f = D
-        end
-        if p3 then
-          if f ~= p then
-            p3(p)
-          end
-        end
+    end)
+    v12.DragContinue:Connect(function(D)
+      if not D or not v5 or not v6 or v6 <= 0 then return end
+      local minVal = tonumber(v4.Min) or 0
+      local maxVal = tonumber(v4.Max) or minVal
+      if maxVal < minVal then maxVal = minVal end
+      local clampedPx = math.clamp(D.X - v5, 0, v6)
+      local rawVal = minVal + (clampedPx / v6) * (maxVal - minVal)
+      v9.Size = isScale and UDim2.new(clampedPx / v6, 0, 0, 20) or UDim2.fromOffset(clampedPx, 20)
+      local rounded
+      if type(resStep) == "number" and resStep > 0 then
+        rounded = math.floor(math.floor(rawVal / resStep) * resStep * 100) / 100
+      elseif isDecimal then
+        rounded = math.floor(rawVal * 10) / 10
+      else
+        rounded = math.floor(rawVal)
       end
-    end)(v13, v15, v14)
-    v2(v3, v20)
-    v20 = function()
+      rounded = math.clamp(rounded, minVal, maxVal)
+      val.Text = tostring(rounded)
+      local prev = v4._lastVal
+      if p6 and p7 ~= nil then
+        prev = p6[p7]
+        p6[p7] = rounded
+      end
+      v4._lastVal = rounded
+      if type(p3) == "function" and prev ~= rounded then
+        p3(rounded)
+      end
+    end)
+    v12.DragEnd:Connect(function()
       Atlas.Utils.SaveConfig()
-      return
-    end
-    v12.DragEnd:Connect(v20)
+    end)
     v4.Options = p8
     v4.Callback = p3
     v4.Value1 = p6
@@ -1736,137 +1023,70 @@ return function(Atlas)
   end
   Atlas.UI.Controls.SetSlider = (function(_c1_1, _c1_2)
     return function(p1, p2, p3, p4)
-      local v1, v2, v3, v4
+      if not p1 then
+        return
+      end
+      local minVal = tonumber(p1.Min) or 0
+      local maxVal = tonumber(p1.Max) or minVal
+      if maxVal < minVal then
+        maxVal = minVal
+      end
       local _num = tonumber(p2)
-      if _num == nil then _num = p1.Min end
-      v1 = math.clamp(_num, p1.Min, p1.Max)
-      if p4 then
-        v2 = p1.Instance.AbsoluteSize.X
-        if not v2 then
-          if _c1_1 then
-            v2 = _c1_2.AbsoluteSize.X * 0.5 - 47 - 30
-            if not v2 then
-              v2 = _c1_2.AbsoluteSize.X - 95 - 30
-            end
-          else
-            v2 = _c1_2.AbsoluteSize.X - 95 - 30
-          end
-        end
-      elseif _c1_1 then
-        v2 = _c1_2.AbsoluteSize.X * 0.5 - 47 - 30
-        if not v2 then
-          v2 = _c1_2.AbsoluteSize.X - 95 - 30
-        end
+      if _num == nil or _num ~= _num then
+        _num = minVal
+      end
+      local v1 = math.clamp(_num, minVal, maxVal)
+      local trackW
+      if p4 and p1.Instance and p1.Instance.AbsoluteSize and type(p1.Instance.AbsoluteSize.X) == "number" then
+        trackW = p1.Instance.AbsoluteSize.X
       else
-        v2 = _c1_2.AbsoluteSize.X - 95 - 30
+        local baseW = (_c1_2 and _c1_2.AbsoluteSize and type(_c1_2.AbsoluteSize.X) == "number") and _c1_2.AbsoluteSize.X or 450
+        trackW = _c1_1 and (baseW * 0.5 - 47 - 30) or (baseW - 95 - 30)
       end
-      local _span = p1.Max - p1.Min
-      local _ratio = (_span > 0) and ((v1 - p1.Min) / _span) or 0
-      p1.Indicator.Size = UDim2.fromOffset(_ratio * math.max(0, v2), 20)
-      v2 = p1.Options
-      if v2 then
-        v2 = p1.Options.Res
-      end
-      v3 = p1.Options
-      if v3 then
-        v3 = p1.Options.Decimal
-        if v2 then
-          v2 = math.floor(math.floor(v1 / v2) * v2 * 100) / 100
-          if not v2 then
-            if v3 then
-              v2 = math.floor(v1 * 10) / 10
-              if not v2 then
-                v2 = math.floor(v1)
-              end
-            else
-              v2 = math.floor(v1)
-            end
-          end
-        elseif v3 then
-          v2 = math.floor(v1 * 10) / 10
-          if not v2 then
-            v2 = math.floor(v1)
-          end
+      local _span = maxVal - minVal
+      local _ratio = (_span > 0) and ((v1 - minVal) / _span) or 0
+      if p1.Indicator then
+        if p1.Options and p1.Options.Scale then
+          p1.Indicator.Size = UDim2.new(_ratio, 0, 0, 20)
         else
-          v2 = math.floor(v1)
-        end
-      else
-        do
-          local _subInit = if v2 then 112 else 105
-          local _pc = _subInit
-          while _pc and _pc ~= 19 do
-            if _pc <= 105 then
-              if _pc <= 14 then
-                v2 = math.floor(v1)
-                _pc = 19
-              else
-                if v3 then
-                  _pc = 106
-                else
-                  _pc = 14
-                end
-              end
-            else
-              if _pc <= 106 then
-                v2 = math.floor(v1 * 10) / 10
-                if v2 then
-                  _pc = 19
-                else
-                  _pc = 14
-                end
-              else
-                v2 = math.floor(math.floor(v1 / v2) * v2 * 100) / 100
-                if v2 then
-                  _pc = 19
-                else
-                  _pc = 105
-                end
-              end
-            end
-          end
+          p1.Indicator.Size = UDim2.fromOffset(_ratio * math.max(0, trackW), 20)
         end
       end
-      p1.Value.Text = v2
-      v3 = p1.Callback
-      v1 = p1.Value1
-      v4 = nil
-      if v1 then
-        v4 = v1[p1.Value2]
-        v1[p1.Value2] = v2
-        Atlas.Utils.SaveConfig()
-        if v3 then
-          if not p3 then
-            if v4 ~= v2 then
-              v3(v2)
-              return
-            else
-              return
-            end
-          end
-        end
-        return
+      local resStep = p1.Options and p1.Options.Res or nil
+      local isDecimal = p1.Options and p1.Options.Decimal or nil
+      local rounded
+      if type(resStep) == "number" and resStep > 0 then
+        rounded = math.floor(math.floor(v1 / resStep) * resStep * 100) / 100
+      elseif isDecimal then
+        rounded = math.floor(v1 * 10) / 10
       else
-        if v3 then
-          if not p3 then
-            if v4 ~= v2 then
-              v3(v2)
-              return
-            else
-              return
-            end
-          end
-        end
-        return
+        rounded = math.floor(v1)
+      end
+      rounded = math.clamp(rounded, minVal, maxVal)
+      if p1.Value then
+        p1.Value.Text = tostring(rounded)
+      end
+      local prev = p1._lastVal
+      if p1.Value1 and p1.Value2 ~= nil then
+        prev = p1.Value1[p1.Value2]
+        p1.Value1[p1.Value2] = rounded
+        Atlas.Utils.SaveConfig()
+      end
+      p1._lastVal = rounded
+      if type(p1.Callback) == "function" and not p3 and prev ~= rounded then
+        p1.Callback(rounded)
       end
     end
   end)(_R[82], _R[6])
   Atlas.UI.HSVToColor = function(p1, p2, p3)
-    local v4
-    v4 = Color3.fromHSV(p1, p2, p3)
-    p1 = math.round(v4.R * 255)
-    p2 = math.round(v4.G * 255)
-    p3 = math.round(v4.B * 255)
-    return v4, string.format("#%02X%02X%02X", p1, p2, p3), string.format("%d, %d, %d", p1, p2, p3)
+    local h = math.clamp(tonumber(p1) or 0, 0, 1)
+    local s = math.clamp(tonumber(p2) or 0, 0, 1)
+    local v = math.clamp(tonumber(p3) or 0, 0, 1)
+    local col = Color3.fromHSV(h, s, v)
+    local r = math.round(col.R * 255)
+    local g = math.round(col.G * 255)
+    local b = math.round(col.B * 255)
+    return col, string.format("#%02X%02X%02X", r, g, b), string.format("%d, %d, %d", r, g, b)
   end
   _R[178] = 289485110
   Atlas.UI.AddColorPicker = (function(_c1_1, _c1_2)
@@ -1878,229 +1098,185 @@ return function(Atlas)
       button.Parent = section.Box
       table.insert(Atlas.UI.Elements.uicolor, { button, button.BackgroundColor3 })
       v4 = function()
-        local v2, modal, v4, v5, colorpicker, v7, v8, v11, v12, v14, v16, v18
-        local v19, vec2, v21, v22, v24, slider, icon, uIGradient, v31, v9, v10
         if Atlas.UI.ActiveBeeSelect then
-          Atlas.UI.ActiveBeeSelect[1]:Destroy()
+          local prevModal = Atlas.UI.ActiveBeeSelect[1]
+          pruneModalResources(prevModal)
+          if prevModal then pcall(function() prevModal:Destroy() end) end
           Atlas.UI.ActiveBeeSelect = nil
         end
-        v14 = Atlas.Services.GetService("GuiService"):GetGuiInset()
-        v16 = 0
-        v18 = 1
-        v19 = 1
-        modal = Atlas.UI.Templates.modal:Clone()
-        modal.Position = UDim2.fromOffset(Atlas.UI.ScreenGui.AbsoluteSize.X / 2 - 112.5, 0.065 * Atlas.UI.ScreenGui.AbsoluteSize.Y)
-        modal.Size = UDim2.new(0, 225, 0, 358)
-        vec2 = Vector2.new(225, 358)
-        v21 = modal.Frame.ScrollingFrame
-        v21.TextBox:Destroy()
-        v5 = function(p1)
-          local v2, v3, v20, v22, v23, v24
-          v3 = Atlas.Services.TweenService
-          v20 = v3
-          v2 = v3.Create
-          v22 = TweenInfo.new(0.1, Enum.EasingStyle.Linear, Enum.EasingDirection.In)
-          v23 = {}
-          if p1 then
-            v24 = UDim2.fromOffset(vec2.X, vec2.Y)
-            if not v24 then
-              v24 = UDim2.fromOffset(vec2.X, 25)
-            end
-          else
-            v24 = UDim2.fromOffset(vec2.X, 25)
-          end
-          v23.Size = v24
-          v2(v20, modal, v22, v23):Play()
-          return
+        local v14 = Atlas.Services.GetService("GuiService"):GetGuiInset()
+        local v16, v18, v19 = 0, 1, 1
+        local screenSz = Atlas.UI.ScreenGui.AbsoluteSize
+        if not screenSz or screenSz.X <= 0 or screenSz.Y <= 0 then
+          local okVp, vp = pcall(function()
+            local cam = workspace and workspace.CurrentCamera
+            return cam and cam.ViewportSize
+          end)
+          screenSz = (okVp and vp and vp.X > 0 and vp.Y > 0) and vp or Vector2.new(800, 600)
         end
-        _c1_1(modal, "Color Picker", v5, true)
-        v2 = Atlas.UI.Templates.textbox:Clone()
-        v22 = v2.TextBox
+        local modal = Atlas.UI.Templates.modal:Clone()
+        local vec2 = Vector2.new(225, 358)
+        local posX = math.clamp(screenSz.X / 2 - 112.5, 4, math.max(4, screenSz.X - vec2.X - 4))
+        local posY = math.clamp(0.065 * screenSz.Y, 36, math.max(36, screenSz.Y - vec2.Y - 8))
+        modal.Position = UDim2.fromOffset(posX, posY)
+        modal.Size = UDim2.new(0, 225, 0, 358)
+        local v21 = modal.Frame.ScrollingFrame
+        local origSearch = v21:FindFirstChild("TextBox")
+        if origSearch then origSearch:Destroy() end
+        _c1_1(modal, "Color Picker", function(expanded)
+          Atlas.Services.TweenService:Create(modal, MAIN_BAR_TWEEN, {
+            Size = UDim2.fromOffset(vec2.X, expanded and vec2.Y or 25),
+          }):Play()
+        end, true)
+        local hexRow = Atlas.UI.Templates.textbox:Clone()
+        local v22 = hexRow.TextBox
         v22.PlaceholderText = "Hex"
-        v2.Parent = v21
-        v2 = Atlas.UI.Templates.textbox:Clone()
-        v24 = v2.TextBox
+        hexRow.Parent = v21
+        local rgbRow = Atlas.UI.Templates.textbox:Clone()
+        local v24 = rgbRow.TextBox
         v24.PlaceholderText = "RGB"
-        v2.Parent = v21
-        slider = Atlas.UI.Templates.slider:Clone()
-        slider.BackgroundColor3 = Color3.new(255, 255, 255)
+        rgbRow.Parent = v21
+        local slider = Atlas.UI.Templates.slider:Clone()
+        slider.BackgroundColor3 = Color3.new(1, 1, 1)
         slider.TextButton.UIDragDetector.Parent = slider
         slider.TextButton:Destroy()
         slider.TextLabel:Destroy()
         slider.Value:Destroy()
-        icon = Instance.new("ImageLabel")
+        local icon = Instance.new("ImageLabel")
         icon.BackgroundTransparency = 1
         icon.Image = "rbxassetid://15702060640"
         icon.Size = UDim2.new(0, 20, 0, 20)
         icon.Parent = slider
-        uIGradient = Instance.new("UIGradient")
-        v31 = ColorSequence.new
-        colorpicker = {}
-        v7 = ColorSequenceKeypoint.new(0, Color3.new(0, 0, 0))
-        colorpicker[1] = v7
-        do local _t = table.pack(ColorSequenceKeypoint.new(1, Color3.fromHSV(v16, v18, 1))); table.move(_t, 1, _t.n, 2, colorpicker) end
-        uIGradient.Color = v31(colorpicker)
+        local uIGradient = Instance.new("UIGradient")
+        uIGradient.Color = ColorSequence.new({
+          ColorSequenceKeypoint.new(0, Color3.new(0, 0, 0)),
+          ColorSequenceKeypoint.new(1, Color3.fromHSV(v16, v18, 1)),
+        })
         uIGradient.Parent = slider
         slider.Parent = v21
-        v2 = Atlas.UI.Templates.ha:Clone()
-        v2.Size = UDim2.new(1, 0, 0, 12)
-        v2.Parent = v21
-        colorpicker = Atlas.UI.Templates.colorpicker:Clone()
-        v7 = colorpicker.ImageLabel.ImageLabel
+        local spacer1 = Atlas.UI.Templates.ha:Clone()
+        spacer1.Size = UDim2.new(1, 0, 0, 12)
+        spacer1.Parent = v21
+        local colorpicker = Atlas.UI.Templates.colorpicker:Clone()
+        local v7 = colorpicker.ImageLabel.ImageLabel
         colorpicker.Parent = v21
-        v8 = (function(_c3_1)
-          return function(p1, p2, p3, p4_3)
-            local v2, v3, v4, v7, v9, v21, v22_3, v25
-            v2, v3, v4 = _c1_2(p1, p2, p3)
-            v7 = v2
-            v22.Text = v3
-            v24.Text = v4
-            if v16 ~= p1 or v18 ~= p2 then
-              v22_3 = uIGradient
-              v25 = ColorSequence.new
-              v21 = {}
-              v2 = ColorSequenceKeypoint.new(0, Color3.new(0, 0, 0))
-              v9 = v21
-              v9[1] = v2
-              do local _t = table.pack(ColorSequenceKeypoint.new(1, Color3.fromHSV(p1, p2, 1))); table.move(_t, 1, _t.n, 2, v9) end
-              v22_3.Color = v25(v21)
-              if not p4_3 then
-                icon.Position = UDim2.fromOffset(p3 * slider.AbsoluteSize.X - icon.AbsoluteSize.X / 2, slider.AbsoluteSize.Y / 2 - icon.AbsoluteSize.Y / 2)
-                v2 = p1 * 2 * 3.141592653589793 - 3.141592653589793
-                v3 = p2 / 2
-                _c3_1.Position = UDim2.fromScale(math.cos(v2) * v3 + 0.5, math.sin(v2) * v3 * -1 + 0.5)
-              end
-            elseif not p4_3 then
-              icon.Position = UDim2.fromOffset(p3 * slider.AbsoluteSize.X - icon.AbsoluteSize.X / 2, slider.AbsoluteSize.Y / 2 - icon.AbsoluteSize.Y / 2)
-              v2 = p1 * 2 * 3.141592653589793 - 3.141592653589793
-              v3 = p2 / 2
-              _c3_1.Position = UDim2.fromScale(math.cos(v2) * v3 + 0.5, math.sin(v2) * v3 * -1 + 0.5)
-            end
-            v16 = p1
-            v18 = p2
-            v19 = p3
-            p5[p6] = { p1, p2, p3 }
-            Atlas.Utils.SaveConfig()
-            p4(v7)
-            return
+        local function applyColor(h, s, v, fromDrag)
+          local col, hexStr, rgbStr = _c1_2(h, s, v)
+          v22.Text = hexStr
+          v24.Text = rgbStr
+          if v16 ~= h or v18 ~= s then
+            uIGradient.Color = ColorSequence.new({
+              ColorSequenceKeypoint.new(0, Color3.new(0, 0, 0)),
+              ColorSequenceKeypoint.new(1, Color3.fromHSV(h, s, 1)),
+            })
           end
-        end)(v7)
-        v2 = colorpicker.UIDragDetector.DragContinue
-        v5 = v2
-        v4 = v2.Connect
-        v2 = (function(_c3_1, _c3_2)
-          return function(p1)
-            local vec2, v6, v7, v9_3
-            v6 = ((p1 - v14 - _c3_1.AbsolutePosition) / _c3_1.AbsoluteSize - Vector2.new(0.5, 0.5)) * Vector2.new(1, -1)
-            v7 = math.min(v6.magnitude, 0.5)
-            if 0 < v6.magnitude then
-              vec2 = v6.Unit
-              if not vec2 then
-                vec2 = Vector2.new(0, 0)
-              end
-            else
-              vec2 = Vector2.new(0, 0)
-            end
-            v9_3 = vec2 * v7
-            _c3_2.Position = UDim2.fromScale(v9_3.X + 0.5, v9_3.Y * -1 + 0.5)
-            v8(math.clamp((math.atan2(v9_3.Y, v9_3.X) + 3.141592653589793) / 6.283185307179586, 0, 1), math.clamp(v7 * 2, 0, 1), v19, true)
-            return
+          if not fromDrag then
+            icon.Position = UDim2.fromOffset(v * slider.AbsoluteSize.X - icon.AbsoluteSize.X / 2, slider.AbsoluteSize.Y / 2 - icon.AbsoluteSize.Y / 2)
+            local ang = h * 2 * math.pi - math.pi
+            local rad = s / 2
+            v7.Position = UDim2.fromScale(math.cos(ang) * rad + 0.5, math.sin(ang) * rad * -1 + 0.5)
           end
-        end)(colorpicker, v7)
-        v4(v5, v2)
-        v2 = slider.UIDragDetector.DragContinue
-        v5 = v2
-        v4 = v2.Connect
-        v2 = function(p1)
-          icon.Position = UDim2.fromOffset(math.clamp(p1.X - v14.X - slider.AbsolutePosition.X, 0, slider.AbsoluteSize.X) - icon.AbsoluteSize.X / 2, slider.AbsoluteSize.Y / 2 - icon.AbsoluteSize.Y / 2)
-          v8(v16, v18, math.clamp((p1.X - v14.X - slider.AbsolutePosition.X) / slider.AbsoluteSize.X, 0, 1), true)
-          return
+          v16, v18, v19 = h, s, v
+          if p5 and p6 ~= nil then
+            p5[p6] = { h, s, v }
+            if not fromDrag then
+              Atlas.Utils.SaveConfig()
+            end
+          end
+          if type(p4) == "function" then
+            p4(col)
+          end
         end
-        v4(v5, v2)
-        v4 = Atlas.UI.Templates.ha:Clone()
-        v4.Size = UDim2.new(1, 0, 0, 12)
-        v4.Parent = v21
-        v2 = Instance.new("Frame")
-        v2.BackgroundTransparency = 1
-        v2.BorderSizePixel = 0
-        v2.Size = UDim2.new(1, 0, 0, 20)
-        v2.Parent = v21
-        v4 = Instance.new("UIListLayout")
-        v4.FillDirection = Enum.FillDirection.Horizontal
-        v4.HorizontalAlignment = Enum.HorizontalAlignment.Center
-        v4.Padding = UDim.new(0, 10)
-        v4.Parent = v2
-        v11 = modal.Frame.Close
-        v12 = v11:Clone()
-        v12.Text = "Reset"
-        v12.Parent = v2
-        v11.Parent = v2
-        v2 = v11.MouseButton1Click
-        v5 = v2
-        v4 = v2.Connect
-        v2 = function()
+        colorpicker.UIDragDetector.DragContinue:Connect(function(pos)
+          local sz = colorpicker.AbsoluteSize
+          if not pos or not sz or sz.X <= 0 or sz.Y <= 0 then
+            return
+          end
+          local rel = ((pos - v14 - colorpicker.AbsolutePosition) / sz - Vector2.new(0.5, 0.5)) * Vector2.new(1, -1)
+          local mag = math.min(rel.magnitude, 0.5)
+          local unit = (rel.magnitude > 0) and rel.Unit or Vector2.new(0, 0)
+          local clamped = unit * mag
+          v7.Position = UDim2.fromScale(clamped.X + 0.5, clamped.Y * -1 + 0.5)
+          applyColor(math.clamp((math.atan2(clamped.Y, clamped.X) + math.pi) / (2 * math.pi), 0, 1), math.clamp(mag * 2, 0, 1), v19, true)
+        end)
+        colorpicker.UIDragDetector.DragEnd:Connect(function()
+          Atlas.Utils.SaveConfig()
+        end)
+        slider.UIDragDetector.DragContinue:Connect(function(pos)
+          local sw = slider.AbsoluteSize.X
+          if not pos or not sw or sw <= 0 then
+            return
+          end
+          local clampedX = math.clamp(pos.X - v14.X - slider.AbsolutePosition.X, 0, sw)
+          icon.Position = UDim2.fromOffset(clampedX - icon.AbsoluteSize.X / 2, slider.AbsoluteSize.Y / 2 - icon.AbsoluteSize.Y / 2)
+          applyColor(v16, v18, math.clamp(clampedX / sw, 0, 1), true)
+        end)
+        slider.UIDragDetector.DragEnd:Connect(function()
+          Atlas.Utils.SaveConfig()
+        end)
+        local spacer2 = Atlas.UI.Templates.ha:Clone()
+        spacer2.Size = UDim2.new(1, 0, 0, 12)
+        spacer2.Parent = v21
+        local btnRow = Instance.new("Frame")
+        btnRow.BackgroundTransparency = 1
+        btnRow.BorderSizePixel = 0
+        btnRow.Size = UDim2.new(1, 0, 0, 20)
+        btnRow.Parent = v21
+        local btnList = Instance.new("UIListLayout")
+        btnList.FillDirection = Enum.FillDirection.Horizontal
+        btnList.HorizontalAlignment = Enum.HorizontalAlignment.Center
+        btnList.Padding = UDim.new(0, 10)
+        btnList.Parent = btnRow
+        local closeBtn = modal.Frame.Close
+        local resetBtn = closeBtn:Clone()
+        resetBtn.Text = "Reset"
+        resetBtn.Parent = btnRow
+        closeBtn.Parent = btnRow
+        closeBtn.MouseButton1Click:Connect(function()
+          pruneModalResources(modal)
           modal:Destroy()
-          return
-        end
-        v4(v5, v2)
-        v2 = v12.MouseButton1Click
-        v5 = v2
-        v4 = v2.Connect
-        v2 = function()
-          v8((Color3.new(0.16078431904315948, 0.29019609093666077, 0.47843137383461)):ToHSV())
-          return
-        end
-        v4(v5, v2)
-        v2 = v24.FocusLost
-        v5 = v2
-        v4 = v2.Connect
-        v2 = function()
-          local v2, v3, v4, v5, v9, v12
-          v2, v3, v4 = v24.Text:match("^(%d+),%s*(%d+),%s*(%d+)$")
-          v9 = tonumber(v2)
-          v12 = tonumber(v3)
-          v5 = tonumber(v4)
-          if v9 and (v12 and v5 and v9 <= 255 and v12 <= 255 and v5 <= 255) then
-            v8(Color3.fromRGB(v9, v12, v5):ToHSV())
-            return
-          else
-            v2, v3, v4 = _c1_2(v16, v18, v19)
-            v24.Text = v4
-            return
+          if Atlas.UI.ActiveBeeSelect and Atlas.UI.ActiveBeeSelect[1] == modal then
+            Atlas.UI.ActiveBeeSelect = nil
           end
-        end
-        v4(v5, v2)
-        v2 = v22.FocusLost
-        v5 = v2
-        v4 = v2.Connect
-        v2 = function()
-          local v5, v6, v10, v11, v12_3, v13
-          v10 = v22.Text:match("^#?([a-fA-F0-9]+)$")
-          if v10 and not (#v10 ~= 6 and #v10 ~= 3) then
-            if #v10 == 3 then
-              v10 = v10:gsub("(.)", "%1%1")
+        end)
+        resetBtn.MouseButton1Click:Connect(function()
+          applyColor((Color3.new(0.16078431904315948, 0.29019609093666077, 0.47843137383461)):ToHSV())
+        end)
+        v24.FocusLost:Connect(function()
+          local rS, gS, bS = v24.Text:match("^(%d+),%s*(%d+),%s*(%d+)$")
+          local r, g, b = tonumber(rS), tonumber(gS), tonumber(bS)
+          if r and g and b and r <= 255 and g <= 255 and b <= 255 then
+            applyColor(Color3.fromRGB(r, g, b):ToHSV())
+          else
+            local _, _, rgbStr = _c1_2(v16, v18, v19)
+            v24.Text = rgbStr
+          end
+        end)
+        v22.FocusLost:Connect(function()
+          local hex = v22.Text:match("^#?([a-fA-F0-9]+)$")
+          if hex and (#hex == 6 or #hex == 3) then
+            if #hex == 3 then
+              hex = hex:gsub("(.)", "%1%1")
             end
-            v11 = tonumber(v10:sub(1, 2), 16)
-            v12_3 = tonumber(v10:sub(3, 4), 16)
-            v13 = tonumber(v10:sub(5, 6), 16)
-            if v11 and v12_3 and v13 then
-              v8(Color3.fromRGB(v11, v12_3, v13):ToHSV())
+            local r = tonumber(hex:sub(1, 2), 16)
+            local g = tonumber(hex:sub(3, 4), 16)
+            local b = tonumber(hex:sub(5, 6), 16)
+            if r and g and b then
+              applyColor(Color3.fromRGB(r, g, b):ToHSV())
               return
             end
           end
-          v5, v6 = _c1_2(v16, v18, v19)
-          v22.Text = v6
-          return
-        end
-        v4(v5, v2)
-        if p5[p6] then
-          v8(unpack(p5[p6]))
+          local _, hexStr = _c1_2(v16, v18, v19)
+          v22.Text = hexStr
+        end)
+        local saved = p5 and p6 ~= nil and p5[p6]
+        if type(saved) == "table" and type(saved[1]) == "number" and type(saved[2]) == "number" and type(saved[3]) == "number" then
+          applyColor(saved[1], saved[2], saved[3])
         else
-          v8((Color3.new(0.16078431904315948, 0.29019609093666077, 0.47843137383461)):ToHSV())
+          applyColor((Color3.new(0.16078431904315948, 0.29019609093666077, 0.47843137383461)):ToHSV())
         end
         Atlas.UI.ActiveBeeSelect = { modal }
         modal.Parent = Atlas.UI.ScreenGui
-        return
       end
       button.MouseButton1Click:Connect(v4)
       _R[178] = bit32.bxor(p1, 163710385)
@@ -2109,702 +1285,184 @@ return function(Atlas)
   end)(_R[162], Atlas.UI.HSVToColor)
   _R[95] = {}
   _R[96] = function(p1, p2)
-    local v1, v2, v4
-    v4 = p2.TextBox.Changed
-    v2 = v4
-    v1 = v4.Connect
-    v4 = function()
-      local i, item, i2, item2, i3, item3, v11, i4, v14, k, v
-      local _forStack = {}
-      local _pc = 28
-      while _pc do
-        if _pc <= 63 then
-          if _pc <= 47 then
-            if _pc <= 34 then
-              if _pc <= 7 then
-                if _pc <= 3 then
-                  v14 = p2.TextBox.Text
-                  do local _i, _s, _c = ipairs(p1); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                  _pc = 84
-                else
-                  table.remove(_forStack)
-                  do local _i, _s, _c = ipairs(p1); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                  _pc = 61
-                end
-              else
-                if _pc <= 28 then
-                  if p2.Parent then
-                    _pc = 3
-                  else
-                    _pc = 103
-                  end
-                else
-                  i = true
-                  _pc = 51
-                end
-              end
-            else
-              if _pc <= 41 then
-                if _pc <= 37 then
-                  v.Visible = false
-                  i = true
-                  _pc = 51
-                else
-                  if v.Visible then
-                    _pc = 37
-                  else
-                    _pc = 53
-                  end
-                end
-              else
-                if _pc <= 46 then
-                  if v then
-                    _pc = 41
-                  else
-                    _pc = 34
-                  end
-                else
-                  if k ~= 1 then
-                    _pc = 46
-                  else
-                    _pc = 53
-                  end
-                end
-              end
-            end
-          else
-            if _pc <= 57 then
-              if _pc <= 53 then
-                if _pc <= 51 then
-                  table.remove(_forStack)
-                  if i then
-                    _pc = 62
-                  else
-                    _pc = 61
-                  end
-                else
-                  i = nil
-                  _pc = 56
-                end
-              else
-                if _pc <= 56 then
-                  local _lf = _forStack[#_forStack]
-                  local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                  if _gv0 ~= nil then
-                    _lf.ctrl = _gv0
-                    k = _gv0
-                    v = _gv1
-                    _pc = 47
-                  else
-                    _pc = 51
-                  end
-                else
-                  do local _i, _s, _c = ipairs(v14); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                  _pc = 53
-                end
-              end
-            else
-              if _pc <= 62 then
-                if _pc <= 61 then
-                  local _lf = _forStack[#_forStack]
-                  local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                  if _gv0 ~= nil then
-                    _lf.ctrl = _gv0
-                    i4 = _gv0
-                    v14 = _gv1
-                    _pc = 57
-                  else
-                    _pc = 62
-                  end
-                else
-                  return
-                end
-              else
-                v11 = v14 == ""
-                if v11 or string.find(string.lower(item[1]), string.lower(v14), 1, true) then
-                  _pc = 93
-                else
-                  _pc = 108
-                end
-              end
-            end
-          end
-        else
-          if _pc <= 99 then
-            if _pc <= 88 then
-              if _pc <= 85 then
-                if _pc <= 84 then
-                  local _lf = _forStack[#_forStack]
-                  local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                  if _gv0 ~= nil then
-                    _lf.ctrl = _gv0
-                    i = _gv0
-                    item = _gv1
-                    _pc = 63
-                  else
-                    _pc = 7
-                  end
-                else
-                  table.remove(_forStack)
-                  _pc = 84
-                end
-              else
-                if _pc <= 87 then
-                  local _lf = _forStack[#_forStack]
-                  local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                  if _gv0 ~= nil then
-                    _lf.ctrl = _gv0
-                    i2 = _gv0
-                    item2 = _gv1
-                    _pc = 97
-                  else
-                    _pc = 85
-                  end
-                else
-                  item2.Visible = true
-                  _pc = 87
-                end
-              end
-            else
-              if _pc <= 97 then
-                if _pc <= 93 then
-                  do local _i, _s, _c = ipairs(item); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                  _pc = 87
-                else
-                  if i2 ~= 1 then
-                    _pc = 99
-                  else
-                    _pc = 87
-                  end
-                end
-              else
-                if item2 then
-                  _pc = 88
-                else
-                  _pc = 87
-                end
-              end
-            end
-          else
-            if _pc <= 117 then
-              if _pc <= 108 then
-                if _pc <= 103 then
-                  return
-                else
-                  do local _i, _s, _c = ipairs(item); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                  _pc = 121
-                end
-              else
-                if _pc <= 115 then
-                  table.remove(_forStack)
-                  _pc = 84
-                else
-                  if i3 ~= 1 then
-                    _pc = 126
-                  else
-                    _pc = 121
-                  end
-                end
-              end
-            else
-              if _pc <= 121 then
-                if _pc <= 119 then
-                  item3.Visible = false
-                  _pc = 121
-                else
-                  local _lf = _forStack[#_forStack]
-                  local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                  if _gv0 ~= nil then
-                    _lf.ctrl = _gv0
-                    i3 = _gv0
-                    item3 = _gv1
-                    _pc = 117
-                  else
-                    _pc = 115
-                  end
-                end
-              else
-                if item3 then
-                  _pc = 119
-                else
-                  _pc = 121
-                end
-              end
-            end
+    p2.TextBox.Changed:Connect(function(prop)
+      if prop ~= nil and prop ~= "Text" then
+        return
+      end
+      if not p2.Parent then
+        return
+      end
+      local query = string.lower(tostring(p2.TextBox.Text or ""))
+      for _, item in ipairs(p1) do
+        local matched = (query == "") or (string.find(string.lower(tostring(item[1] or "")), query, 1, true) ~= nil)
+        for idx = 2, #item do
+          local obj = item[idx]
+          if obj then
+            obj.Visible = matched
           end
         end
       end
-    end
-    v1(v2, v4)
-    return
+      for _, item in ipairs(p1) do
+        local hidFirstSpacer = false
+        for idx = 2, #item do
+          local obj = item[idx]
+          if not obj then
+            hidFirstSpacer = true
+            break
+          elseif obj.Visible then
+            obj.Visible = false
+            hidFirstSpacer = true
+            break
+          end
+        end
+        if hidFirstSpacer then
+          break
+        end
+      end
+    end)
   end
   _R[97] = function(p1, p2)
-    local v1, v2, v4
-    v4 = p2.TextBox.Changed
-    v2 = v4
-    v1 = v4.Connect
-    v4 = function()
-      local k, v, i, item, i2, item2, i3, item3, v14, k2, v17, i4
-      local item4, k3, v2
-      local _forStack = {}
-      local _pc = 39
-      while _pc do
-        if _pc <= 86 then
-          if _pc <= 62 then
-            if _pc <= 44 then
-              if _pc <= 33 then
-                if _pc <= 23 then
-                  if _pc <= 12 then
-                    local _lf = _forStack[#_forStack]
-                    local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                    if _gv0 ~= nil then
-                      _lf.ctrl = _gv0
-                      k = _gv0
-                      v = _gv1
-                      _pc = 159
-                    else
-                      _pc = 23
-                    end
-                  else
-                    table.remove(_forStack)
-                    do local _i, _s, _c = pairs(p1); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                    _pc = 33
-                  end
-                else
-                  local _lf = _forStack[#_forStack]
-                  local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                  if _gv0 ~= nil then
-                    _lf.ctrl = _gv0
-                    k2 = _gv0
-                    v17 = _gv1
-                    _pc = 45
-                  else
-                    _pc = 44
-                  end
-                end
-              else
-                if _pc <= 39 then
-                  if p2.Parent then
-                    _pc = 51
-                  else
-                    _pc = 58
-                  end
-                else
-                  return
-                end
-              end
-            else
-              if _pc <= 51 then
-                if _pc <= 45 then
-                  do local _i, _s, _c = ipairs(v17); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                  _pc = 62
-                else
-                  v17 = p2.TextBox.Text
-                  do local _i, _s, _c = pairs(p1); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                  _pc = 12
-                end
-              else
-                if _pc <= 58 then
-                  return
-                else
-                  local _lf = _forStack[#_forStack]
-                  local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                  if _gv0 ~= nil then
-                    _lf.ctrl = _gv0
-                    i4 = _gv0
-                    item4 = _gv1
-                    _pc = 70
-                  else
-                    _pc = 92
-                  end
-                end
-              end
-            end
-          else
-            if _pc <= 74 then
-              if _pc <= 69 then
-                if _pc <= 66 then
-                  if _pc <= 63 then
-                    Atlas.UI.Controls.RefreshFolder(k2)
-                    _pc = 33
-                  else
-                    k = nil
-                    _pc = 69
-                  end
-                else
-                  local _lf = _forStack[#_forStack]
-                  local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                  if _gv0 ~= nil then
-                    _lf.ctrl = _gv0
-                    k3 = _gv0
-                    v2 = _gv1
-                    _pc = 86
-                  else
-                    _pc = 74
-                  end
-                end
-              else
-                if _pc <= 70 then
-                  do local _i, _s, _c = ipairs(item4); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                  _pc = 66
-                else
-                  table.remove(_forStack)
-                  if k then
-                    _pc = 92
-                  else
-                    _pc = 62
-                  end
-                end
-              end
-            else
-              if _pc <= 81 then
-                if _pc <= 78 then
-                  k = true
-                  _pc = 74
-                else
-                  if v2 then
-                    _pc = 82
-                  else
-                    _pc = 78
-                  end
-                end
-              else
-                if _pc <= 82 then
-                  if v2.Visible then
-                    _pc = 88
-                  else
-                    _pc = 66
-                  end
-                else
-                  if k3 ~= 1 then
-                    _pc = 81
-                  else
-                    _pc = 66
-                  end
-                end
+    p2.TextBox.Changed:Connect(function(prop)
+      if prop ~= nil and prop ~= "Text" then
+        return
+      end
+      if not p2.Parent then
+        return
+      end
+      local query = string.lower(tostring(p2.TextBox.Text or ""))
+      for sec, rows in pairs(p1) do
+        if sec and sec.Instance and sec.Instance.Parent then
+          for _, item in ipairs(rows) do
+            local matched = (query == "") or (string.find(string.lower(tostring(item[1] or "")), query, 1, true) ~= nil)
+            for idx = 2, #item do
+              local obj = item[idx]
+              if obj then
+                obj.Visible = matched
               end
             end
           end
-        else
-          if _pc <= 135 then
-            if _pc <= 108 then
-              if _pc <= 101 then
-                if _pc <= 92 then
-                  if _pc <= 88 then
-                    v2.Visible = false
-                    k = true
-                    _pc = 74
-                  else
-                    table.remove(_forStack)
-                    if k2.IgnoreTween then
-                      _pc = 33
-                    else
-                      _pc = 63
-                    end
-                  end
-                else
-                  if i3 ~= 1 then
-                    _pc = 111
-                  else
-                    _pc = 134
-                  end
-                end
-              else
-                if _pc <= 103 then
-                  do local _i, _s, _c = ipairs(item); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                  _pc = 123
-                else
-                  item3.Visible = false
-                  _pc = 134
-                end
-              end
-            else
-              if _pc <= 123 then
-                if _pc <= 111 then
-                  if item3 then
-                    _pc = 108
-                  else
-                    _pc = 134
-                  end
-                else
-                  local _lf = _forStack[#_forStack]
-                  local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                  if _gv0 ~= nil then
-                    _lf.ctrl = _gv0
-                    i2 = _gv0
-                    item2 = _gv1
-                    _pc = 145
-                  else
-                    _pc = 138
-                  end
-                end
-              else
-                if _pc <= 134 then
-                  local _lf = _forStack[#_forStack]
-                  local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                  if _gv0 ~= nil then
-                    _lf.ctrl = _gv0
-                    i3 = _gv0
-                    item3 = _gv1
-                    _pc = 101
-                  else
-                    _pc = 135
-                  end
-                else
-                  table.remove(_forStack)
-                  _pc = 147
-                end
+          for _, item in ipairs(rows) do
+            local hidFirstSpacer = false
+            for idx = 2, #item do
+              local obj = item[idx]
+              if not obj then
+                hidFirstSpacer = true
+                break
+              elseif obj.Visible then
+                obj.Visible = false
+                hidFirstSpacer = true
+                break
               end
             end
-          else
-            if _pc <= 147 then
-              if _pc <= 140 then
-                if _pc <= 138 then
-                  if _pc <= 137 then
-                    if item2 then
-                      _pc = 140
-                    else
-                      _pc = 123
-                    end
-                  else
-                    table.remove(_forStack)
-                    _pc = 147
-                  end
-                else
-                  item2.Visible = true
-                  _pc = 123
-                end
-              else
-                if _pc <= 145 then
-                  if i2 ~= 1 then
-                    _pc = 137
-                  else
-                    _pc = 123
-                  end
-                else
-                  local _lf = _forStack[#_forStack]
-                  local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                  if _gv0 ~= nil then
-                    _lf.ctrl = _gv0
-                    i = _gv0
-                    item = _gv1
-                    _pc = 148
-                  else
-                    _pc = 156
-                  end
-                end
-              end
-            else
-              if _pc <= 150 then
-                if _pc <= 148 then
-                  v14 = v17 == ""
-                  if v14 or string.find(string.lower(item[1]), string.lower(v17), 1, true) then
-                    _pc = 103
-                  else
-                    _pc = 150
-                  end
-                else
-                  do local _i, _s, _c = ipairs(item); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                  _pc = 134
-                end
-              else
-                if _pc <= 156 then
-                  table.remove(_forStack)
-                  _pc = 12
-                else
-                  do local _i, _s, _c = ipairs(v); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                  _pc = 147
-                end
-              end
+            if hidFirstSpacer then
+              break
             end
+          end
+          if not sec.IgnoreTween then
+            Atlas.UI.Controls.RefreshFolder(sec)
           end
         end
       end
-    end
-    v1(v2, v4)
-    return
+    end)
   end
   v98 = (function(_c1_1, _c1_2)
     return function(p1, p2, p3, p4)
-      local _cv19 = _newCell(nil)
-      local _cv21 = _newCell(nil)
-      local v2, v3, v4, v5, v6, modal, v8, v10, vec2, frame, v17, v23
-      local v24
       if Atlas.UI.ActiveBeeSelect then
-        Atlas.UI.ActiveBeeSelect[1]:Destroy()
+        local prevModal = Atlas.UI.ActiveBeeSelect[1]
+        pruneModalResources(prevModal)
+        if prevModal then pcall(function() prevModal:Destroy() end) end
         Atlas.UI.ActiveBeeSelect = nil
       end
-      vec2 = Vector2.new(300, 0.9 * Atlas.UI.ScreenGui.AbsoluteSize.Y)
-      v6 = 0.04 * Atlas.UI.ScreenGui.AbsoluteSize.Y
+      local screenSz = Atlas.UI.ScreenGui.AbsoluteSize
+      if not screenSz or screenSz.X <= 0 or screenSz.Y <= 0 then
+        local okVp, vp = pcall(function()
+          local cam = workspace and workspace.CurrentCamera
+          return cam and cam.ViewportSize
+        end)
+        screenSz = (okVp and vp and vp.X > 0 and vp.Y > 0) and vp or Vector2.new(800, 600)
+      end
+      local vec2 = Vector2.new(300, math.max(280, 0.9 * screenSz.Y))
+      local v6 = 0.04 * screenSz.Y
       if 675 <= vec2.Y then
-        v2 = Vector2.new
-        if p1 ~= "Select Position" then
-          frame = vec2.Y - 75
-        else
-          frame = 600
-        end
-        vec2 = v2(300, frame)
+        vec2 = Vector2.new(300, (p1 == "Select Position") and 600 or (vec2.Y - 75))
         v6 = 75
       end
-      v4 = Vector2.new(300, 280)
-      if p2 ~= "Monthly Rewards" then
-        v10 = vec2
-        vec2 = v4
-      else
-        v10 = Vector2.new(322, vec2.Y)
-        vec2 = Vector2.new(322, 280)
+      local minSz = Vector2.new(300, 280)
+      local curSz = vec2
+      if p2 == "Monthly Rewards" then
+        curSz = Vector2.new(322, vec2.Y)
+        minSz = Vector2.new(322, 280)
       end
-      modal = Atlas.UI.Templates.modal:Clone()
-      modal.Position = UDim2.fromOffset(Atlas.UI.ScreenGui.AbsoluteSize.X / 2 - v10.X / 2, v6)
-      modal.Size = UDim2.fromOffset(v10.X, v10.Y)
-      v8 = modal.Frame.ScrollingFrame
-      v4 = modal.Frame.Close.MouseButton1Click
-      v3 = v4
-      v2 = v4.Connect
-      v4 = function()
-        local textLabel
+      local modal = Atlas.UI.Templates.modal:Clone()
+      local posX = math.clamp(screenSz.X / 2 - curSz.X / 2, 4, math.max(4, screenSz.X - curSz.X - 4))
+      local posY = math.clamp(v6, 4, math.max(4, screenSz.Y - curSz.Y - 4))
+      modal.Position = UDim2.fromOffset(posX, posY)
+      modal.Size = UDim2.fromOffset(curSz.X, curSz.Y)
+      local v8 = modal.Frame.ScrollingFrame
+      modal.Frame.Close.MouseButton1Click:Connect(function()
+        pruneModalResources(modal)
         modal:Destroy()
-        Atlas.UI.ActiveBeeSelect = nil
-        textLabel = Atlas.UI.ScreenGui:FindFirstChild("TextLabel")
-        if textLabel then
-          textLabel:Destroy()
-          return
-        else
-          return
+        if Atlas.UI.ActiveBeeSelect and Atlas.UI.ActiveBeeSelect[1] == modal then
+          Atlas.UI.ActiveBeeSelect = nil
         end
-      end
-      v2(v3, v4)
-      frame = Instance.new("Frame")
-      frame.BackgroundTransparency = 1
-      frame.BorderSizePixel = 0
-      frame.Position = UDim2.new(1, -20, 1, -20)
-      frame.Size = UDim2.new(0, 20, 0, 20)
-      frame.Parent = modal
-      v4 = Instance.new("UIDragDetector")
-      v4.ResponseStyle = Enum.UIDragDetectorResponseStyle.CustomOffset
-      v4.Parent = frame
-      _cv19[3] = nil
-      _cv21[3] = nil
-      v5 = v4.DragStart
-      v3 = v5
-      v2 = v5.Connect
-      v5 = (function(_u2_1, _u2_2)
-        return function(p1)
-          _u2_1[3] = p1
-          _u2_2[3] = modal.Position
+      end)
+      local resizeFrame = Instance.new("Frame")
+      resizeFrame.BackgroundTransparency = 1
+      resizeFrame.BorderSizePixel = 0
+      resizeFrame.Position = UDim2.new(1, -20, 1, -20)
+      resizeFrame.Size = UDim2.new(0, 20, 0, 20)
+      resizeFrame.Parent = modal
+      local resizeDrag = Instance.new("UIDragDetector")
+      resizeDrag.ResponseStyle = Enum.UIDragDetectorResponseStyle.CustomOffset
+      resizeDrag.Parent = resizeFrame
+      local dragStartPos = nil
+      resizeDrag.DragStart:Connect(function()
+        dragStartPos = modal.Position
+      end)
+      resizeDrag.DragContinue:Connect(function(D)
+        if not D or not dragStartPos then
           return
         end
-      end)(_cv21, _cv19)
-      v2(v3, v5)
-      v4 = v4.DragContinue
-      v3 = v4
-      v2 = v4.Connect
-      v4 = (function(_u2_1, _c2_2)
-        return function(D)
-          local E, U, X = D
-          local a, h = E.X - _u2_1[3].X.Offset, E.Y - _u2_1[3].Y.Offset
-          D = a >= _c2_2.X
-          if D then
-            E, U = a, h
-            X = U >= _c2_2.Y
-          else
-            E, U, X = a, h, D
-          end
-          if X then
-            modal.Size = UDim2.fromOffset(E, U)
-            v10 = Vector2.new(E, U)
-          else
-            if E >= _c2_2.X then
-              modal.Size = UDim2.fromOffset(E, _c2_2.Y)
-              v10 = Vector2.new(E, _c2_2.Y)
-            else
-              if U >= _c2_2.Y then
-                modal.Size = UDim2.fromOffset(_c2_2.X, U)
-                v10 = Vector2.new(_c2_2.X, U)
-              else
-                modal.Size = UDim2.fromOffset(_c2_2.X, _c2_2.Y)
-                v10 = Vector2.new(_c2_2.X, _c2_2.Y)
-              end
-            end
-          end
-        end
-      end)(_cv19, vec2)
-      v2(v3, v4)
-      v5 = (function(_c2_1)
-        return function(p1)
-          local v2, v3, v15, v17, v18, v19
-          _c2_1.Visible = p1
-          v3 = Atlas.Services.TweenService
-          v15 = v3
-          v2 = v3.Create
-          v17 = TweenInfo.new(0.1, Enum.EasingStyle.Linear, Enum.EasingDirection.In)
-          v18 = {}
-          if p1 then
-            v19 = UDim2.fromOffset(v10.X, v10.Y)
-            if not v19 then
-              v19 = UDim2.fromOffset(v10.X, 25)
-            end
-          else
-            v19 = UDim2.fromOffset(v10.X, 25)
-          end
-          v18.Size = v19
-          v2(v15, modal, v17, v18):Play()
-          return
-        end
-      end)(frame)
-      _c1_1(modal, p2, v5, true)
-      _cv19 = _newCell(_cv19[3])
-      _cv21 = _newCell(_cv21[3])
-      if p1 ~= "Configure Stickers" then
-        if p1 == "Select Position" then
-          _c1_2.Bee(v8, p3, p4)
-        elseif p2 ~= "Materials" then
-          if p1 ~= "Configure Bee Priority" then
-            if p2 ~= "RBC Materials" then
-              if p1 ~= "Configure Upgrades" then
-                if p1 ~= "Configure Boosts" then
-                  if p1 ~= "Configure Priority" then
-                    if p2 ~= "Monthly Rewards" then
-                      if p1 ~= "Beequips To Buy" then
-                        if p1 == "Configure Delete" then
-                          _c1_2.BeequipDelete(v8, p3, p4)
-                        elseif p1 ~= "Configure Mutations" then
-                          if p1 == "Configure Amulet" then
-                            _c1_2.Amulet(v8, p3, p4, p2)
-                          end
-                        else
-                          _c1_2.Mutations(v8, p3, p4)
-                        end
-                      else
-                        _c1_2.BeequipBuy(v8, p3, p4)
-                      end
-                    else
-                      _c1_2.Planters(v8, p3, p4)
-                    end
-                  else
-                    _c1_2.BearPriority(v8, p3, p4)
-                  end
-                else
-                  _c1_2.SmileyBoosts(v8, p3, p4)
-                end
-              else
-                _c1_2.RBCUpgrades(v8, p3, p4)
-              end
-            else
-              _c1_2.RBCMaterials(v8, p3, p4)
-            end
-          else
-            _c1_2.RBCBeePriority(v8, p3, p4)
-          end
-        else
-          _c1_2.Materials(v8, p3, p4)
-        end
-      else
+        local w = math.max(D.X - dragStartPos.X.Offset, minSz.X)
+        local h = math.max(D.Y - dragStartPos.Y.Offset, minSz.Y)
+        modal.Size = UDim2.fromOffset(w, h)
+        curSz = Vector2.new(w, h)
+      end)
+      _c1_1(modal, p2, function(expanded)
+        resizeFrame.Visible = expanded
+        Atlas.Services.TweenService:Create(modal, MAIN_BAR_TWEEN, {
+          Size = UDim2.fromOffset(curSz.X, expanded and curSz.Y or 25),
+        }):Play()
+      end, true)
+      if p1 == "Configure Stickers" then
         _c1_2.Stickers(v8, p3, p4)
+      elseif p1 == "Select Position" then
+        _c1_2.Bee(v8, p3, p4)
+      elseif p2 == "Materials" then
+        _c1_2.Materials(v8, p3, p4)
+      elseif p1 == "Configure Bee Priority" then
+        _c1_2.RBCBeePriority(v8, p3, p4)
+      elseif p2 == "RBC Materials" then
+        _c1_2.RBCMaterials(v8, p3, p4)
+      elseif p1 == "Configure Upgrades" then
+        _c1_2.RBCUpgrades(v8, p3, p4)
+      elseif p1 == "Configure Boosts" then
+        _c1_2.SmileyBoosts(v8, p3, p4)
+      elseif p1 == "Configure Priority" then
+        _c1_2.BearPriority(v8, p3, p4)
+      elseif p2 == "Monthly Rewards" then
+        _c1_2.Planters(v8, p3, p4)
+      elseif p1 == "Beequips To Buy" then
+        _c1_2.BeequipBuy(v8, p3, p4)
+      elseif p1 == "Configure Delete" then
+        _c1_2.BeequipDelete(v8, p3, p4)
+      elseif p1 == "Configure Mutations" then
+        _c1_2.Mutations(v8, p3, p4)
+      elseif p1 == "Configure Amulet" then
+        _c1_2.Amulet(v8, p3, p4, p2)
       end
       Atlas.UI.ActiveBeeSelect = { modal, _c1_2.Bee, p1 }
       modal.Parent = Atlas.UI.ScreenGui
-      return
     end
   end)(_R[162], _R[95])
   _R[65] = (function(_c1_1)
@@ -2858,763 +1516,187 @@ return function(Atlas)
     ["Super Smoothie"] = 20,
   }
   v8 = function(p1)
-    local i, item, v5, i2, item2, val, v16, val2
-    local _forStack = {}
-    local _pc = 158
-    while _pc do
-      if _pc <= 84 then
-        if _pc <= 55 then
-          if _pc <= 46 then
-            if _pc <= 42 then
-              if _pc <= 40 then
-                local _lf = _forStack[#_forStack]
-                local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                if _gv0 ~= nil then
-                  _lf.ctrl = _gv0
-                  i = _gv0
-                  item = _gv1
-                  _pc = 98
-                else
-                  _pc = 54
-                end
-              else
-                item2 = Atlas.Utils.DeepCopy(item)
-                val = item2.Value
-                i2 = item2.Value[2]
-                if i2 then
-                  _pc = 143
-                else
-                  _pc = 124
-                end
-              end
-            else
-              local _lf = _forStack[#_forStack]
-              local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-              if _gv0 ~= nil then
-                _lf.ctrl = _gv0
-                i2 = _gv0
-                item2 = _gv1
-                _pc = 77
-              else
-                _pc = 113
-              end
-            end
+    local amuletDef = Atlas.Modules and Atlas.Modules.AmuletTypes and Atlas.Modules.AmuletTypes[p1]
+    if not (amuletDef and type(amuletDef.Mods) == "table") then
+      return {}
+    end
+    local out = {}
+    for i, item in ipairs(amuletDef.Mods) do
+      if item.Pool then
+        local poolOut = {
+          Select = (type(item.Select) == "function") and 2 or item.Select,
+          Chance = item.Chance,
+          Pool = {},
+        }
+        for _, sub in ipairs(item.Pool) do
+          local cp = Atlas.Utils.DeepCopy(sub)
+          if cp.RandomizedParams and cp.Params and cp.Params.Color and cp.Type == "BeeAttack" and cp.Op == "Add" then
+            cp.Desc = "+1 Bee Attack"
           else
-            if _pc <= 54 then
-              if _pc <= 48 then
-                v16 = {}
-                i2 = type(item.Select) == "function"
-                if i2 then
-                  _pc = 100
-                else
-                  _pc = 118
-                end
-              else
-                return p1
-              end
-            else
-              item2.Desc = "+1 Bee Attack"
-              _pc = 70
-            end
+            local origVal = cp.Value
+            cp.Value = (type(origVal) == "table") and (origVal[2] or origVal[1]) or origVal
+            cp.Desc = Atlas.ClientStatCache(Atlas.Modules.StatModifiers.Description, cp)
+            cp.Value = origVal
           end
-        else
-          if _pc <= 70 then
-            if _pc <= 63 then
-              if _pc <= 60 then
-                v5 = item2.Params.Color
-                _pc = 160
-              else
-                val2 = item2.Value
-                val = item2.Value[2]
-                if val then
-                  _pc = 87
-                else
-                  _pc = 79
-                end
-              end
-            else
-              table.insert(v16.Pool, item2)
-              _pc = 46
-            end
-          else
-            if _pc <= 79 then
-              if _pc <= 77 then
-                v5 = item2.RandomizedParams
-                if v5 then
-                  _pc = 60
-                else
-                  _pc = 63
-                end
-              else
-                val = item2.Value[1]
-                _pc = 87
-              end
-            else
-              v5 = item2.Type == "BeeAttack"
-              if v5 and item2.Op == "Add" then
-                _pc = 55
-              else
-                _pc = 63
-              end
-            end
-          end
+          table.insert(poolOut.Pool, cp)
         end
-      else
-        if _pc <= 118 then
-          if _pc <= 100 then
-            if _pc <= 98 then
-              if _pc <= 87 then
-                item2.Value = val
-                val = Atlas.ClientStatCache(Atlas.Modules.StatModifiers.Description, item2)
-                item2.Value = val2
-                item2.Desc = val
-                _pc = 70
-              else
-                if item.Pool then
-                  _pc = 48
-                else
-                  _pc = 122
-                end
-              end
-            else
-              i2 = 2
-              _pc = 159
-            end
-          else
-            if _pc <= 113 then
-              if _pc <= 102 then
-                v16.Select = i2
-                v16.Chance = item.Chance
-                v16.Pool = {}
-                do local _i, _s, _c = ipairs(item.Pool); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                _pc = 46
-              else
-                table.remove(_forStack)
-                table.insert(p1, v16)
-                _pc = 40
-              end
-            else
-              i2 = item.Select
-              _pc = 102
-            end
-          end
-        else
-          if _pc <= 143 then
-            if _pc <= 124 then
-              if _pc <= 122 then
-                if i ~= 1 then
-                  _pc = 40
-                else
-                  _pc = 42
-                end
-              else
-                i2 = item2.Value[1]
-                _pc = 143
-              end
-            else
-              item2.Value = i2
-              v5 = Atlas.ClientStatCache(Atlas.Modules.StatModifiers.Description, item2)
-              item2.Value = val
-              item2.Desc = v5
-              table.insert(p1, item2)
-              _pc = 40
-            end
-          else
-            if _pc <= 159 then
-              if _pc <= 158 then
-                i = Atlas.Modules.AmuletTypes[p1]
-                p1 = {}
-                do local _i, _s, _c = ipairs(i.Mods); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                _pc = 40
-              else
-                if i2 then
-                  _pc = 102
-                else
-                  _pc = 118
-                end
-              end
-            else
-              if v5 then
-                _pc = 84
-              else
-                _pc = 63
-              end
-            end
-          end
-        end
+        table.insert(out, poolOut)
+      elseif i == 1 then
+        local cp = Atlas.Utils.DeepCopy(item)
+        local origVal = cp.Value
+        cp.Value = (type(origVal) == "table") and (origVal[2] or origVal[1]) or origVal
+        cp.Desc = Atlas.ClientStatCache(Atlas.Modules.StatModifiers.Description, cp)
+        cp.Value = origVal
+        table.insert(out, cp)
       end
     end
+    return out
   end
   frame = (function(_c1_1, _c1_2, _c1_3)
     return function(p1, p2, p3, p4, p5, p6, p7, p8)
-      local v2, v3, v5, v7
-      v2 = p2[p3]
-      if not (v2 and not (type(v2) ~= "table")) then
-        v2 = {}
-        if passive or not p4 then
-          v5 = v7
-        else
-          v5 = p4
-        end
-        v2[1] = false
-        v2[2] = false
-        v2[3] = v5
+      local isPassive = type(p3) == "string" and string.find(p3, "Passive", 1, true) ~= nil
+      local v2 = p2[p3]
+      if type(v2) ~= "table" then
+        v2 = if isPassive then { false, false } else { false, false, p4 }
         p2[p3] = v2
       end
-      v3 = _c1_1(p3, p1, nil, v2, 1, nil, true)
-      v3.Instance.Size = UDim2.new(1, 0, 0, 20)
-      Atlas.UI.Controls.ToggleSwitch(v3, v2[1])
-      table.insert(p1.Objects, v3.Instance)
+      local tgl = _c1_1(p3, p1, nil, v2, 1, nil, true)
+      tgl.Instance.Size = UDim2.new(1, 0, 0, 20)
+      Atlas.UI.Controls.ToggleSwitch(tgl, v2[1])
+      table.insert(p1.Objects, tgl.Instance)
       if p7 then
-        v3 = _c1_1("Required", p1, nil, v2, 2, nil, true)
-        v3.Instance.Size = UDim2.new(1, 0, 0, 20)
-        Atlas.UI.Controls.ToggleSwitch(v3, v2[2])
-        table.insert(p1.Objects, v3.Instance)
+        local req = _c1_1("Required", p1, nil, v2, 2, nil, true)
+        req.Instance.Size = UDim2.new(1, 0, 0, 20)
+        Atlas.UI.Controls.ToggleSwitch(req, v2[2])
+        table.insert(p1.Objects, req.Instance)
       end
-      if string.find(p3, "Passive", 1, true) then
-        if p8 then
-          v2 = _c1_3("Chance: " .. p8 .. "%", p1)
-          table.insert(p1.Objects, v2)
-          return
-        else
-          return
-        end
-      else
-        v3 = _c1_2("Minimum", p1, nil, p4, p5, v2, 3, { Left = true, Res = p6 })
-        v3.Instance.Size = UDim2.new(1, 0, 0, 20)
-        Atlas.UI.Controls.SetSlider(v3, v2[3], nil, true)
-        table.insert(p1.Objects, v3.Instance)
-        if p8 then
-          v2 = _c1_3("Chance: " .. p8 .. "%", p1)
-          table.insert(p1.Objects, v2)
-          return
-        else
-          return
-        end
+      if not isPassive then
+        local sld = _c1_2("Minimum", p1, nil, p4, p5, v2, 3, { Left = true, Res = p6 })
+        sld.Instance.Size = UDim2.new(1, 0, 0, 20)
+        Atlas.UI.Controls.SetSlider(sld, v2[3], nil, true)
+        table.insert(p1.Objects, sld.Instance)
+      end
+      if p8 then
+        local chLbl = _c1_3("Chance: " .. tostring(p8) .. "%", p1)
+        table.insert(p1.Objects, chLbl)
       end
     end
   end)(Atlas.UI.AddToggle, Atlas.UI.AddSlider, Atlas.UI.AddLabel)
   _R[12] = (function(_c1_1, _c1_2, _c1_3)
     return function(section, p2, p3, p4)
-      local i, item, v4, item2, v7, v30, v33, v34, v35, v36, v37, v38
-      local v39
-      local _forStack = {}
-      local _pc = 9
-      while _pc do
-        if _pc <= 180 then
-          if _pc <= 101 then
-            if _pc <= 51 then
-              if _pc <= 35 then
-                if _pc <= 31 then
-                  if _pc <= 9 then
-                    do local _i, _s, _c = ipairs(p3); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                    _pc = 31
-                  else
-                    local _lf = _forStack[#_forStack]
-                    local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                    if _gv0 ~= nil then
-                      _lf.ctrl = _gv0
-                      i = _gv0
-                      item = _gv1
-                      _pc = 282
-                    else
-                      _pc = 283
-                    end
-                  end
-                else
-                  if _pc <= 32 then
-                    v37 = 0.01
-                    _pc = 172
-                  else
-                    v37 = item.Resolution
-                    if v37 then
-                      _pc = 172
-                    else
-                      _pc = 32
-                    end
-                  end
-                end
-              else
-                if _pc <= 44 then
-                  if _pc <= 39 then
-                    v35 = item.Value[1]
-                    v36 = item.Value[2]
-                    if v36 then
-                      _pc = 35
-                    else
-                      _pc = 51
-                    end
-                  else
-                    v30 = _c1_2("Pool " .. item2, section)
-                    v30.TextSize = 14
-                    table.insert(section.Objects, v30)
-                    if item.Pool then
-                      _pc = 163
-                    else
-                      _pc = 39
-                    end
-                  end
-                else
-                  v36 = item.Value[1]
-                  _pc = 35
-                end
-              end
-            else
-              if _pc <= 75 then
-                if _pc <= 70 then
-                  if _pc <= 62 then
-                    v39 = math.floor(item.Chance * 100 * 10) / 10
-                    _pc = 91
-                  else
-                    v37 = 0.01
-                    _pc = 75
-                  end
-                else
-                  if _pc <= 73 then
-                    v37 = item2.Resolution
-                    if v37 then
-                      _pc = 75
-                    else
-                      _pc = 70
-                    end
-                  else
-                    if string.find(item2.Desc, "%", 1, true) then
-                      _pc = 140
-                    else
-                      _pc = 83
-                    end
-                  end
-                end
-              else
-                if _pc <= 91 then
-                  if _pc <= 83 then
-                    v7 = string.match(item2.Desc, "%s(.+)")
-                    v39 = item2.Chance
-                    if v39 then
-                      _pc = 136
-                    else
-                      _pc = 101
-                    end
-                  else
-                    v34 = _c1_1.Modifier(item2.Desc, item2.Op) .. " " .. v7
-                    if v39 then
-                      _pc = 121
-                    else
-                      _pc = 110
-                    end
-                  end
-                else
-                  v39 = item.Chance
-                  if v39 then
-                    _pc = 62
-                  else
-                    _pc = 91
-                  end
-                end
-              end
+      for i, item in ipairs(p3 or {}) do
+        if p4 and i == 1 then
+          local desc1 = tostring(item.Desc or "")
+          local tail1 = string.match(desc1, "%s(.+)") or desc1
+          p2.P1 = {
+            [_c1_1.Modifier(desc1, item.Op) .. " " .. tail1] = { true, true, type(item.Value) == "table" and item.Value[1] or item.Value },
+          }
+          continue
+        end
+        if (p4 and i > 2) or (not p4 and i > 1) then
+          local sep = Atlas.UI.Templates.ha:Clone()
+          sep.Size = UDim2.new(1, 0, 0, 16)
+          sep.Parent = section.Box
+          table.insert(section.Objects, sep)
+        end
+        local poolCfg = p2["P" .. i]
+        if type(poolCfg) ~= "table" then
+          poolCfg = {}
+          p2["P" .. i] = poolCfg
+        end
+        local poolNum = p4 and (i - 1) or i
+        local hdr = _c1_2("Pool " .. poolNum, section)
+        hdr.TextSize = 14
+        table.insert(section.Objects, hdr)
+        if item.Pool then
+          hdr.Text = "Pool " .. poolNum .. ": " .. tostring(item.Select) .. " Mod(s)"
+          for _, sub in ipairs(item.Pool) do
+            local desc = tostring(sub.Desc or "")
+            local minV = type(sub.Value) == "table" and sub.Value[1] or 0
+            local maxV = type(sub.Value) == "table" and (sub.Value[2] or sub.Value[1]) or minV
+            local res = sub.Resolution or 0.01
+            if string.find(desc, "%", 1, true) then
+              minV, maxV, res = minV * 100, maxV * 100, res * 100
             end
-          else
-            if _pc <= 140 then
-              if _pc <= 121 then
-                if _pc <= 110 then
-                  if _pc <= 103 then
-                    v36 = item2.Value[1]
-                    _pc = 73
-                  else
-                    v38 = item.Select > 1
-                    _pc = 114
-                  end
-                else
-                  if _pc <= 114 then
-                    _c1_3(section, v33, v34, v35, v36, v37, v38, v39)
-                    task.wait(0.01)
-                    _pc = 160
-                  else
-                    v38 = v39
-                    _pc = 114
-                  end
-                end
-              else
-                if _pc <= 136 then
-                  if _pc <= 129 then
-                    v39 = math.floor(item2.Chance * 100 * 10) / 10
-                    _pc = 357
-                  else
-                    v39 = item2.Chance ~= 1
-                    _pc = 355
-                  end
-                else
-                  v35 = v35 * 100
-                  v36 = v36 * 100
-                  v37 = v37 * 100
-                  _pc = 83
-                end
-              end
-            else
-              if _pc <= 161 then
-                if _pc <= 149 then
-                  if _pc <= 146 then
-                    table.remove(_forStack)
-                    _pc = 31
-                  else
-                    v35 = item2.Value[1]
-                    v36 = item2.Value[2]
-                    if v36 then
-                      _pc = 73
-                    else
-                      _pc = 103
-                    end
-                  end
-                else
-                  if _pc <= 160 then
-                    local _lf = _forStack[#_forStack]
-                    local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                    if _gv0 ~= nil then
-                      _lf.ctrl = _gv0
-                      v4 = _gv0
-                      item2 = _gv1
-                      _pc = 149
-                    else
-                      _pc = 146
-                    end
-                  else
-                    item2 = i - 1
-                    if item2 then
-                      _pc = 44
-                    else
-                      _pc = 312
-                    end
-                  end
-                end
-              else
-                if _pc <= 172 then
-                  if _pc <= 163 then
-                    v30.Text = "Pool " .. item2 .. ": " .. item.Select .. " Mod(s)"
-                    do local _i, _s, _c = ipairs(item.Pool); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                    _pc = 160
-                  else
-                    if string.find(item.Desc, "%", 1, true) then
-                      _pc = 237
-                    else
-                      _pc = 180
-                    end
-                  end
-                else
-                  v4 = string.match(item.Desc, "%s(.+)")
-                  v39 = item.Chance
-                  if v39 then
-                    _pc = 198
-                  else
-                    _pc = 201
-                  end
-                end
-              end
+            local tail = string.match(desc, "%s(.+)") or desc
+            local chancePct = nil
+            if sub.Chance and sub.Chance ~= 1 then
+              chancePct = math.floor(sub.Chance * 1000) / 10
+            elseif item.Chance then
+              chancePct = math.floor(item.Chance * 1000) / 10
             end
+            local modKey = _c1_1.Modifier(desc, sub.Op) .. " " .. tail
+            local showReq = chancePct and (type(item.Select) == "number" and item.Select > 1) or false
+            _c1_3(section, poolCfg, modKey, minV, maxV, res, showReq, chancePct)
+            task.wait(0.01)
           end
         else
-          if _pc <= 298 then
-            if _pc <= 237 then
-              if _pc <= 215 then
-                if _pc <= 198 then
-                  if _pc <= 187 then
-                    v39 = math.floor(item.Chance * 100 * 10) / 10
-                    _pc = 201
-                  else
-                    v39 = item.Chance ~= 1
-                    _pc = 356
-                  end
-                else
-                  if _pc <= 201 then
-                    v34 = _c1_1.Modifier(item.Desc, item.Op) .. " " .. v4
-                    if v39 then
-                      _pc = 215
-                    else
-                      _pc = 218
-                    end
-                  else
-                    v38 = true
-                    _pc = 223
-                  end
-                end
-              else
-                if _pc <= 223 then
-                  if _pc <= 218 then
-                    v38 = v39
-                    _pc = 223
-                  else
-                    _c1_3(section, v33, v34, v35, v36, v37, v38, v39)
-                    task.wait(0.01)
-                    _pc = 31
-                  end
-                else
-                  v35 = v35 * 100
-                  v36 = v36 * 100
-                  v37 = v37 * 100
-                  _pc = 180
-                end
-              end
-            else
-              if _pc <= 282 then
-                if _pc <= 251 then
-                  if _pc <= 245 then
-                    if v4 < i then
-                      _pc = 288
-                    else
-                      _pc = 269
-                    end
-                  else
-                    if 1 < i then
-                      _pc = 288
-                    else
-                      _pc = 269
-                    end
-                  end
-                else
-                  if _pc <= 269 then
-                    v33 = p2["P" .. i]
-                    if v33 then
-                      _pc = 301
-                    else
-                      _pc = 330
-                    end
-                  else
-                    if p4 then
-                      _pc = 298
-                    else
-                      _pc = 348
-                    end
-                  end
-                end
-              else
-                if _pc <= 288 then
-                  if _pc <= 283 then
-                    return
-                  else
-                    v4 = Atlas.UI.Templates.ha:Clone()
-                    v4.Size = UDim2.new(1, 0, 0, 16)
-                    v4.Parent = section.Box
-                    table.insert(section.Objects, v4)
-                    _pc = 269
-                  end
-                else
-                  if i == 1 then
-                    _pc = 354
-                  else
-                    _pc = 300
-                  end
-                end
-              end
-            end
-          else
-            if _pc <= 318 then
-              if _pc <= 310 then
-                if _pc <= 301 then
-                  if _pc <= 300 then
-                    if p4 then
-                      _pc = 318
-                    else
-                      _pc = 348
-                    end
-                  else
-                    if type(v33) ~= "table" then
-                      _pc = 305
-                    else
-                      _pc = 310
-                    end
-                  end
-                else
-                  if _pc <= 305 then
-                    v33 = {}
-                    p2["P" .. i] = v33
-                    if p4 then
-                      _pc = 161
-                    else
-                      _pc = 315
-                    end
-                  else
-                    if p4 then
-                      _pc = 161
-                    else
-                      _pc = 315
-                    end
-                  end
-                end
-              else
-                if _pc <= 315 then
-                  if _pc <= 312 then
-                    item2 = i
-                    _pc = 44
-                  else
-                    item2 = p4
-                    if item2 then
-                      _pc = 44
-                    else
-                      _pc = 312
-                    end
-                  end
-                else
-                  v4 = 2
-                  if v4 then
-                    _pc = 245
-                  else
-                    _pc = 251
-                  end
-                end
-              end
-            else
-              if _pc <= 354 then
-                if _pc <= 348 then
-                  if _pc <= 330 then
-                    v33 = {}
-                    p2["P" .. i] = v33
-                    if p4 then
-                      _pc = 161
-                    else
-                      _pc = 315
-                    end
-                  else
-                    v4 = p4
-                    if v4 then
-                      _pc = 245
-                    else
-                      _pc = 251
-                    end
-                  end
-                else
-                  p2.P1 = {
-                    [_c1_1.Modifier(item.Desc, item.Op) .. " " .. string.match(item.Desc, "%s(.+)")] = { true, true, item.Value[1] },
-                  }
-                  _pc = 31
-                end
-              else
-                if _pc <= 356 then
-                  if _pc <= 355 then
-                    if v39 then
-                      _pc = 129
-                    else
-                      _pc = 101
-                    end
-                  else
-                    if v39 then
-                      _pc = 187
-                    else
-                      _pc = 201
-                    end
-                  end
-                else
-                  if v39 then
-                    _pc = 91
-                  else
-                    _pc = 101
-                  end
-                end
-              end
-            end
+          local desc = tostring(item.Desc or "")
+          local minV = type(item.Value) == "table" and item.Value[1] or 0
+          local maxV = type(item.Value) == "table" and (item.Value[2] or item.Value[1]) or minV
+          local res = item.Resolution or 0.01
+          if string.find(desc, "%", 1, true) then
+            minV, maxV, res = minV * 100, maxV * 100, res * 100
           end
+          local tail = string.match(desc, "%s(.+)") or desc
+          local chancePct = (item.Chance and item.Chance ~= 1) and (math.floor(item.Chance * 1000) / 10) or nil
+          local modKey = _c1_1.Modifier(desc, item.Op) .. " " .. tail
+          _c1_3(section, poolCfg, modKey, minV, maxV, res, chancePct ~= nil, chancePct)
+          task.wait(0.01)
         end
       end
     end
   end)(Atlas.Features.AmuletUtils, Atlas.UI.AddLabel, frame)
   _R[95].Amulet = (function(_c1_1, _c1_2, _c1_3, _c1_4, _c1_5)
     return function(p1, p2, p3, p4)
-      local v3, v4, v5, v6, v7, v8, v10, v20, v22
-      v3 = p2[p3]
-      if v3 and not (type(v3) ~= "table") then
-        v20 = v3
-      else
-        v3 = {}
-        p2[p3] = v3
-        v20 = v3
+      local v20 = p2[p3]
+      if type(v20) ~= "table" then
+        v20 = {}
+        p2[p3] = v20
       end
-      p1.TextBox:Destroy()
+      local tb = p1:FindFirstChild("TextBox")
+      if tb then tb:Destroy() end
       p1.UIListLayout.Padding = UDim.new(0, 5)
-      v3 = string.find(p4, "King Beetle", 1, true)
-      if not v3 then
-        v3 = string.find(p4, "Moon", 1, true)
-      end
-      v4 = string.find(p4, "Star Amulet", 1, true)
-      if v3 then
-        if p4 then
-          v5 = p4
-        else
-          v5 = v20.Type .. " " .. p4
-        end
-      elseif v20.Type then
-        if v3 then
-          if p4 then
-            v5 = p4
-          else
-            v5 = v20.Type .. " " .. p4
-          end
-        else
-          v5 = v20.Type .. " " .. p4
-        end
-      else
+      local isFixedTier = (string.find(p4, "King Beetle", 1, true) ~= nil) or (string.find(p4, "Moon", 1, true) ~= nil)
+      local isStar = string.find(p4, "Star Amulet", 1, true) ~= nil
+      if not isFixedTier and not v20.Type then
         v20.Type = "Bronze"
-        do
-          local _subInit = if v3 then 23 else 11
-          local _pc = _subInit
-          while _pc and _pc ~= 96 do
-            if _pc <= 23 then
-              if _pc <= 11 then
-                v5 = v20.Type .. " " .. p4
-                _pc = 96
-              else
-                if p4 then
-                  _pc = 75
-                else
-                  _pc = 11
-                end
-              end
-            else
-              v5 = p4
-              _pc = 96
-            end
-          end
-        end
       end
-      v22 = _c1_1(v5)
-      v7 = { Box = p1, Objects = {} }
-      v5 = _c1_2("You cannot enable more required mods than available in the pool.", v7)
-      v5.AutomaticSize = Enum.AutomaticSize.Y
-      v5.TextWrapped = true
-      v5 = _c1_2("When more mods are enabled (not required) than available in the pool then it is replaced if all the mods in the amulet are wanted.", v7)
-      v5.AutomaticSize = Enum.AutomaticSize.Y
-      v5.TextWrapped = true
+      local fullAmuletName = isFixedTier and p4 or (tostring(v20.Type or "Bronze") .. " " .. p4)
+      local v22 = _c1_1(fullAmuletName)
+      local v7 = { Box = p1, Objects = {} }
+      local lbl1 = _c1_2("You cannot enable more required mods than available in the pool.", v7)
+      lbl1.AutomaticSize = Enum.AutomaticSize.Y
+      lbl1.TextWrapped = true
+      local lbl2 = _c1_2("When more mods are enabled (not required) than available in the pool then it is replaced if all the mods in the amulet are wanted.", v7)
+      lbl2.AutomaticSize = Enum.AutomaticSize.Y
+      lbl2.TextWrapped = true
       _c1_3(v7, 5)
-      if v3 and p4 then
-        v6 = p4
-      else
-        v6 = v20.Type .. " " .. p4
-      end
-      v5 = _c1_2(v6, v7)
-      v5.Font = Enum.Font.GothamBold
-      v5.TextSize = 18
-      if not v3 then
-        v8 = { "Bronze", "Silver", "Gold", "Diamond" }
+      local titleLbl = _c1_2(fullAmuletName, v7)
+      titleLbl.Font = Enum.Font.GothamBold
+      titleLbl.TextSize = 18
+      if not isFixedTier then
+        local tiers = { "Bronze", "Silver", "Gold", "Diamond" }
         if p4 ~= "Stick Bug Amulet" then
-          table.insert(v8, "Supreme")
+          table.insert(tiers, "Supreme")
         end
-        v10 = function(p1_2, p2_2)
-          local i, item
-          if p1_2 == p2_2 then
-            return
-          else
-            for i, item in ipairs(v7.Objects) do
-              item:Destroy()
-            end
-            v7.Objects = {}
-            v20 = { Type = p1_2 }
-            p2[p3] = v20
-            v22 = _c1_1(p1_2 .. " " .. p4)
-            _c1_5(v7, v20, v22, v4)
+        local function onTierChange(newTier, oldTier)
+          if newTier == oldTier then
             return
           end
+          for _, item in ipairs(v7.Objects) do
+            pcall(function() item:Destroy() end)
+          end
+          v7.Objects = {}
+          v20 = { Type = newTier }
+          p2[p3] = v20
+          titleLbl.Text = tostring(newTier) .. " " .. p4
+          v22 = _c1_1(tostring(newTier) .. " " .. p4)
+          _c1_5(v7, v20, v22, isStar)
         end
-        _c1_4("Amulet Type", v7, v8, nil, v10, v20, "Type", { Full = true }).Button.Text = "   Amulet Type: " .. v20.Type
+        _c1_4("Amulet Type", v7, tiers, nil, onTierChange, v20, "Type", { Full = true }).Button.Text = "   Amulet Type: " .. tostring(v20.Type)
       end
-      _c1_5(v7, v20, v22, v4)
-      return
+      _c1_5(v7, v20, v22, isStar)
     end
   end)(v8, Atlas.UI.AddLabel, Atlas.UI.AddDivider, Atlas.UI.AddDropdown, _R[12])
   _R[12] = {

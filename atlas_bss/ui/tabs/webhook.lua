@@ -8,6 +8,32 @@ return function(Atlas)
   local _R, _RT = Atlas._R, Atlas.Runtime
   local _prepGenIter = _RT._prepGenIter
 
+  local ALLOWED_WEBHOOK_HOSTS = {
+    ["discord.com"] = true,
+    ["discordapp.com"] = true,
+    ["ptb.discord.com"] = true,
+    ["canary.discord.com"] = true,
+  }
+  local function isValidDiscordWebhook(url)
+    if type(url) ~= "string" or url == "" or #url > 512 then
+      return false
+    end
+    if string.find(url, "[%s%z\1-\31\127]") then
+      return false
+    end
+    local host, id, token, query = string.match(url, "^https://([%w%.%-]+)/api/webhooks/(%d+)/([%w_%-]+)(.*)$")
+    if not host or not id or not token then
+      return false
+    end
+    if not ALLOWED_WEBHOOK_HOSTS[string.lower(host)] then
+      return false
+    end
+    if query ~= "" and not string.match(query, "^%?thread_id=%d+$") then
+      return false
+    end
+    return true
+  end
+
   local section, tab, tabBtn, v14, section2, v16, v18, webhookCfg, onWebhookIntervalMinutes, v24, webhookUI
   webhookUI = {}
   Atlas.UI.Elements.webhook = webhookUI
@@ -18,69 +44,67 @@ return function(Atlas)
   section = Atlas.UI.AddSection("Webhook", tab)
   v18 = (function(_c1_1)
     return function(p1)
-      local v10
       if p1 then
         if Atlas.ThreadManager:Get("webhook") then
-          if p1 then
-            return
-          end
-        else
-          v10 = function()
-            while task.wait(4) do
-              Atlas.Webhooks:honey(true)
-              task.wait(_c1_1.interval * 60)
-            end
-            return
-          end
-          Atlas.ThreadManager:Add("webhook", v10)
           return
         end
+        Atlas.ThreadManager:Add("webhook", function()
+          while Atlas.State and Atlas.State.SyncCounter ~= nil and task.wait(4) do
+            if Atlas.Webhooks and Atlas.Webhooks.honey then
+              pcall(Atlas.Webhooks.honey, Atlas.Webhooks, true)
+            end
+            local mins = math.max(1, tonumber(_c1_1.interval) or 5)
+            task.wait(mins * 60)
+          end
+        end)
+        return
       end
       Atlas.ThreadManager:Cancel("webhook")
-      return
     end
   end)(webhookCfg)
   webhookUI.enabled = Atlas.UI.AddToggle("Enable Webhook", section, v18, webhookCfg, "enabled")
   v24 = (function(_c1_1, _c1_2)
     return function(p1)
-      if p1 ~= "" then
-        if string.find(p1, "discord.com/api/webhooks/", 1, true) or string.find(p1, "discordapp.com/api/webhooks/", 1, true) then
-          return
-        else
-          _c1_1.url = false
-          Atlas.Utils.SaveConfig()
-          _c1_2.url.Instance.Text = ""
-          Atlas.UI.Notify("Webhook", "Invalid webhook URL")
-          return
-        end
-      else
+      local url = type(p1) == "string" and string.match(p1, "^%s*(.-)%s*$") or ""
+      if url == "" then
+        _c1_1.url = ""
         return
       end
+      if isValidDiscordWebhook(url) then
+        _c1_1.url = url
+        return
+      end
+      _c1_1.url = ""
+      if Atlas.Utils and Atlas.Utils.SaveConfig then
+        Atlas.Utils.SaveConfig()
+      end
+      if _c1_2.url and _c1_2.url.Instance then
+        _c1_2.url.Instance.Text = ""
+      end
+      Atlas.UI.Notify("Webhook", "Invalid webhook URL")
     end
   end)(webhookCfg, webhookUI)
   webhookUI.url = Atlas.UI.AddTextBox("Webhook URL", bit32.bxor(_R[5], 30383050), section, v24, webhookCfg, "url")
   onWebhookIntervalMinutes = (function(_c1_1)
     return function(p1)
-      local v40
       Atlas.ThreadManager:Cancel("webhook")
       if _c1_1.enabled then
-        v40 = function()
-          while task.wait(p1 * 60) do
-            Atlas.Webhooks:honey(true)
+        local mins = math.max(1, tonumber(p1) or tonumber(_c1_1.interval) or 5)
+        Atlas.ThreadManager:Add("webhook", function()
+          while Atlas.State and Atlas.State.SyncCounter ~= nil and task.wait(mins * 60) do
+            if Atlas.Webhooks and Atlas.Webhooks.honey then
+              pcall(Atlas.Webhooks.honey, Atlas.Webhooks, true)
+            end
           end
-          return
-        end
-        Atlas.ThreadManager:Add("webhook", v40)
-        return
-      else
-        return
+        end)
       end
     end
   end)(webhookCfg)
   webhookUI.interval = Atlas.UI.AddSlider("Webhook Interval (minutes)", section, onWebhookIntervalMinutes, 1, 60, webhookCfg, "interval", { Left = true })
   v18 = function()
-    Atlas.Webhooks:honey()
-    return
+    if Atlas.Webhooks and Atlas.Webhooks.honey then
+      pcall(Atlas.Webhooks.honey, Atlas.Webhooks)
+    end
   end
   Atlas.UI.AddButton("Send Test", section, v18)
   Atlas.UI.Controls.ToggleFolder(section, true)
@@ -95,225 +119,86 @@ return function(Atlas)
   webhookUI.questdone = Atlas.UI.AddToggle("Send Quest Done", section2, nil, webhookCfg, "questdone")
   webhookUI.stickers = Atlas.UI.AddToggle("Send Stickers", section2, nil, webhookCfg, "stickers")
   section = function(p1)
-    local v2, i, item, i2, item2, v12
-    v12 = {}
-    v2 = {}
-    item = v2
-    item[1] = "Case"
-    item[2] = "Storage"
-    item[3] = "Inbox"
-    for i, item in ipairs(v2) do
-      for i2, item2 in ipairs(p1.Beequips[item]) do
-        if item2.IDs and item2.Q then
-          table.insert(v12, { item2, item })
+    local out = {}
+    if type(p1) ~= "table" or type(p1.Beequips) ~= "table" then
+      return out
+    end
+    for _, cat in ipairs({ "Case", "Storage", "Inbox" }) do
+      local bucket = p1.Beequips[cat]
+      if type(bucket) == "table" then
+        for _, item2 in ipairs(bucket) do
+          if type(item2) == "table" and type(item2.IDs) == "table" and item2.Q ~= nil then
+            table.insert(out, { item2, cat })
+          end
         end
       end
     end
-    return v12
+    return out
+  end
+  local function idsMatch(a, b)
+    if type(a) ~= "table" or type(b) ~= "table" or #a ~= #b then
+      return false
+    end
+    for idx, val in ipairs(a) do
+      if b[idx] ~= val then
+        return false
+      end
+    end
+    return true
   end
   v16 = (function(_c1_1, _c1_2)
     return function(p1)
-      local v10
       if p1 then
         if Atlas.ThreadManager:Get("beequips") then
-          if p1 then
-            return
-          end
-        else
-          v10 = function()
-            local v2, v3, i, item, k, v, k2, v4, v14, v17, v19, v20
-            local v21, v22
-            local _forStack = {}
-            local _pc = 179
-            while _pc do
-              if _pc <= 78 then
-                if _pc <= 32 then
-                  if _pc <= 24 then
-                    if _pc <= 10 then
-                      if _pc <= 9 then
-                        return
-                      else
-                        if task.wait(30) then
-                          _pc = 136
-                        else
-                          _pc = 9
-                        end
-                      end
-                    else
-                      if _pc <= 16 then
-                        v2 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.UpdateIfOlderThan, nil, 29)
-                        v3 = _c1_1(v2)
-                        v19 = {}
-                        do local _i, _s, _c = ipairs(v3); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                        _pc = 29
-                      else
-                        table.remove(_forStack)
-                        if 0 < #v19 then
-                          _pc = 30
-                        else
-                          _pc = 32
-                        end
-                      end
-                    end
-                  else
-                    if _pc <= 30 then
-                      if _pc <= 29 then
-                        local _lf = _forStack[#_forStack]
-                        local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                        if _gv0 ~= nil then
-                          _lf.ctrl = _gv0
-                          i = _gv0
-                          item = _gv1
-                          _pc = 112
-                        else
-                          _pc = 24
-                        end
-                      else
-                        Atlas.Webhooks.Send("Collected Beequip(s)", table.concat(v19, "\n") .. "\nTimestamp: <t:" .. os.time() .. ":R>")
-                        v14 = v3
-                        _pc = 10
-                      end
-                    else
-                      v14 = v3
-                      _pc = 10
+          return
+        end
+        Atlas.ThreadManager:Add("beequips", function()
+          local ok0, initStats = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get)
+          local prevList = ok0 and _c1_1(initStats) or {}
+          while Atlas.State and Atlas.State.SyncCounter ~= nil and task.wait(30) do
+            local disconnected = Atlas.State.Gates and Atlas.State.Gates.disconnect
+            local hasUrl = type(_c1_2.url) == "string" and _c1_2.url ~= ""
+            if not disconnected and _c1_2.enabled and hasUrl then
+              local okU, stats = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.UpdateIfOlderThan, nil, 29)
+              if okU and type(stats) == "table" then
+                local curList = _c1_1(stats)
+                local foundLines = {}
+                for _, entry in ipairs(curList) do
+                  local bq = entry[1]
+                  local cat = entry[2]
+                  local existed = false
+                  for _, prevEntry in ipairs(prevList) do
+                    if idsMatch(bq.IDs, prevEntry[1].IDs) then
+                      existed = true
+                      break
                     end
                   end
-                else
-                  if _pc <= 55 then
-                    if _pc <= 50 then
-                      if _pc <= 48 then
-                        table.remove(_forStack)
-                        if v2 then
-                          _pc = 50
-                        else
-                          _pc = 100
-                        end
-                      else
-                        v21 = true
-                        _pc = 55
-                      end
-                    else
-                      table.remove(_forStack)
-                      if v21 then
-                        _pc = 29
-                      else
-                        _pc = 57
+                  if not existed then
+                    local details = bq
+                    if cat ~= "Case" and type(bq.FetchBeequip) == "function" then
+                      local okF, fetched = pcall(Atlas.ClientStatCache, bq.FetchBeequip, bq, entry)
+                      if okF and type(fetched) == "table" then
+                        details = fetched
                       end
                     end
-                  else
-                    if _pc <= 69 then
-                      if _pc <= 57 then
-                        v2 = item[2] == "Case"
-                        if v2 then
-                          _pc = 87
-                        else
-                          _pc = 94
-                        end
-                      else
-                        table.insert(v19, Atlas.Modules.BeequipTypes[v2.T].DisplayName .. " - " .. math.round(v17.Q * 5 * 10) / 10 .. " potential")
-                        _pc = 29
-                      end
-                    else
-                      v2 = false
-                      _pc = 48
-                    end
+                    local bqTypes = Atlas.Modules and Atlas.Modules.BeequipTypes
+                    local bqType = (type(bqTypes) == "table" and details and details.T ~= nil) and bqTypes[details.T] or nil
+                    local dispName = (type(bqType) == "table" and bqType.DisplayName) or tostring(details and details.T or "Beequip")
+                    local qual = tonumber(bq.Q) or 0
+                    table.insert(foundLines, dispName .. " - " .. tostring(math.round(qual * 5 * 10) / 10) .. " potential")
                   end
                 end
-              else
-                if _pc <= 100 then
-                  if _pc <= 94 then
-                    if _pc <= 87 then
-                      if _pc <= 81 then
-                        v22 = v[1]
-                        do local _i, _s, _c = ipairs(v17.IDs); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                        _pc = 98
-                      else
-                        v2 = Atlas.ClientStatCache(v17.FetchBeequip, v17, item)
-                        _pc = 180
-                      end
-                    else
-                      v2 = v17
-                      _pc = 69
-                    end
-                  else
-                    if _pc <= 99 then
-                      if _pc <= 98 then
-                        v2 = true
-                        _pc = 99
-                      else
-                        local _lf = _forStack[#_forStack]
-                        local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                        if _gv0 ~= nil then
-                          _lf.ctrl = _gv0
-                          k2 = _gv0
-                          v4 = _gv1
-                          _pc = 108
-                        else
-                          _pc = 48
-                        end
-                      end
-                    else
-                      v21 = nil
-                      _pc = 101
-                    end
-                  end
-                else
-                  if _pc <= 112 then
-                    if _pc <= 108 then
-                      if _pc <= 101 then
-                        local _lf = _forStack[#_forStack]
-                        local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                        if _gv0 ~= nil then
-                          _lf.ctrl = _gv0
-                          k = _gv0
-                          v = _gv1
-                          _pc = 81
-                        else
-                          _pc = 55
-                        end
-                      else
-                        if v4 ~= v22.IDs[k2] then
-                          _pc = 78
-                        else
-                          _pc = 98
-                        end
-                      end
-                    else
-                      v17 = item[1]
-                      do local _i, _s, _c = ipairs(v14); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                      _pc = 100
-                    end
-                  else
-                    if _pc <= 179 then
-                      if _pc <= 136 then
-                        if Atlas.State.Gates.disconnect or not _c1_2.enabled or not (_c1_2.url ~= "") then
-                          _pc = 10
-                        else
-                          _pc = 16
-                        end
-                      else
-                        v20 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get)
-                        v14 = _c1_1(v20)
-                        _pc = 10
-                      end
-                    else
-                      if v2 then
-                        _pc = 69
-                      else
-                        _pc = 94
-                      end
-                    end
-                  end
+                if #foundLines > 0 and Atlas.Webhooks and Atlas.Webhooks.Send then
+                  pcall(Atlas.Webhooks.Send, "Collected Beequip(s)", table.concat(foundLines, "\n") .. "\nTimestamp: <t:" .. os.time() .. ":R>")
                 end
+                prevList = curList
               end
             end
           end
-          Atlas.ThreadManager:Add("beequips", v10)
-          return
-        end
+        end)
+        return
       end
       Atlas.ThreadManager:Cancel("beequips")
-      return
     end
   end)(section, webhookCfg)
   webhookUI.beequips = Atlas.UI.AddToggle("Send Beequips", section2, v16, webhookCfg, "beequips")
@@ -322,20 +207,23 @@ return function(Atlas)
   webhookUI.disconnect = Atlas.UI.AddToggle("Send Disconnect", section2, nil, webhookCfg, "disconnect")
   v24 = (function(_c1_1, _c1_2)
     return function(p1)
-      if string.match(p1, "^%d+$") then
-        _c1_1.disconnectid = p1
-        Atlas.Utils.SaveConfig()
-        return
-      else
-        _c1_1.disconnectid = false
-        Atlas.Utils.SaveConfig()
-        if p1 ~= "" then
-          _c1_2.disconnectid.Instance.Text = ""
-          Atlas.UI.Notify("Webhook", "Invalid ID")
-          return
-        else
-          return
+      local idStr = type(p1) == "string" and string.match(p1, "^%s*(.-)%s*$") or ""
+      if idStr ~= "" and string.match(idStr, "^%d+$") and #idStr <= 24 then
+        _c1_1.disconnectid = idStr
+        if Atlas.Utils and Atlas.Utils.SaveConfig then
+          Atlas.Utils.SaveConfig()
         end
+        return
+      end
+      _c1_1.disconnectid = false
+      if Atlas.Utils and Atlas.Utils.SaveConfig then
+        Atlas.Utils.SaveConfig()
+      end
+      if idStr ~= "" then
+        if _c1_2.disconnectid and _c1_2.disconnectid.Instance then
+          _c1_2.disconnectid.Instance.Text = ""
+        end
+        Atlas.UI.Notify("Webhook", "Invalid ID")
       end
     end
   end)(webhookCfg, webhookUI)
@@ -347,31 +235,37 @@ return function(Atlas)
   -- Section: Graph Settings
   section = Atlas.UI.AddSection("Graph Settings", tab)
   v18 = function(p1)
-    Atlas.Webhooks:graphtask(p1)
-    return
+    if Atlas.Webhooks and Atlas.Webhooks.graphtask then
+      Atlas.Webhooks:graphtask(p1)
+    end
   end
   webhookUI.graphenabled = Atlas.UI.AddToggle("Enabled", section, v18, webhookCfg, "graph")
   v18 = (function(_c1_1, _c1_2)
     return function(p1)
-      if p1 ~= "" then
-        if string.find(p1, "discord.com/api/webhooks/", 1, true) or string.find(p1, "discordapp.com/api/webhooks/", 1, true) then
-          return
-        else
-          _c1_1.graphurl = false
-          Atlas.Utils.SaveConfig()
-          _c1_2.graphurl.Instance.Text = ""
-          Atlas.UI.Notify("Graph", "Invalid webhook URL")
-          return
-        end
-      else
+      local url = type(p1) == "string" and string.match(p1, "^%s*(.-)%s*$") or ""
+      if url == "" then
+        _c1_1.graphurl = ""
         return
       end
+      if isValidDiscordWebhook(url) then
+        _c1_1.graphurl = url
+        return
+      end
+      _c1_1.graphurl = ""
+      if Atlas.Utils and Atlas.Utils.SaveConfig then
+        Atlas.Utils.SaveConfig()
+      end
+      if _c1_2.graphurl and _c1_2.graphurl.Instance then
+        _c1_2.graphurl.Instance.Text = ""
+      end
+      Atlas.UI.Notify("Graph", "Invalid webhook URL")
     end
   end)(webhookCfg, webhookUI)
   webhookUI.graphurl = Atlas.UI.AddTextBox("Webhook URL", 0 --[[vm_key_Dp]] + 263364969, section, v18, webhookCfg, "graphurl")
   v16 = function()
-    Atlas.Webhooks:sendgraph()
-    return
+    if Atlas.Webhooks and Atlas.Webhooks.sendgraph then
+      pcall(Atlas.Webhooks.sendgraph, Atlas.Webhooks)
+    end
   end
   Atlas.UI.AddButton("Send Test", section, v16)
   if _R[82] then
@@ -381,37 +275,45 @@ return function(Atlas)
   -- Section: Dashboard
   section = Atlas.UI.AddSection("Dashboard", tab)
   v18 = function(p1)
-    Atlas.Webhooks:graphtask(p1)
-    Atlas.State.Timers.dashboard(p1)
-    Atlas.Net.ToggleDashboard(p1)
-    return
+    if Atlas.Webhooks and Atlas.Webhooks.graphtask then
+      Atlas.Webhooks:graphtask(p1)
+    end
+    if Atlas.State and Atlas.State.Timers and Atlas.State.Timers.dashboard then
+      Atlas.State.Timers.dashboard(p1)
+    end
+    if Atlas.Net and Atlas.Net.ToggleDashboard then
+      Atlas.Net.ToggleDashboard(p1 == true)
+    end
   end
   webhookUI.dashboard = Atlas.UI.AddToggle("Enable Dashboard", section, v18, webhookCfg, "dashboard")
   v16 = (function(_c1_1)
     return function(p1)
-      local v4
-      v4 = _c1_1.key
-      _c1_1.key = p1
-      Atlas.Utils.SaveConfig()
-      if _c1_1.dashboard and (p1 ~= "" and v4 ~= p1) then
-        Atlas.State.Timers.dashboard(false)
-        Atlas.State.Timers.dashboard(true)
+      local newKey = type(p1) == "string" and p1 or ""
+      local prevKey = _c1_1.key
+      _c1_1.key = newKey
+      if Atlas.Utils and Atlas.Utils.SaveConfig then
+        Atlas.Utils.SaveConfig()
       end
-      Atlas.Net.ToggleDashboard(p1)
-      return
+      if _c1_1.dashboard and newKey ~= "" and prevKey ~= newKey then
+        if Atlas.State and Atlas.State.Timers and Atlas.State.Timers.dashboard then
+          Atlas.State.Timers.dashboard(false)
+          Atlas.State.Timers.dashboard(true)
+        end
+      end
+      if Atlas.Net and Atlas.Net.ToggleDashboard then
+        Atlas.Net.ToggleDashboard(_c1_1.dashboard == true and newKey ~= "")
+      end
     end
   end)(webhookCfg)
   webhookUI.key = Atlas.UI.AddTextBox("API Key", 0 --[[vm_key_m]] + 263364968, section, v16)
   section2 = function()
-    setclipboard("https://gumtune.net")
+    if type(setclipboard) == "function" then
+      pcall(setclipboard, "https://gumtune.net")
+    end
     Atlas.UI.Notify("Dashboard", "Copied dashboard link to clipboard")
-    return
   end
   Atlas.UI.AddButton("Copy Link", section, section2)
   if _R[82] then
     Atlas.UI.Controls.ToggleFolder(section, true)
-    return
-  else
-    return
   end
 end

@@ -23,16 +23,10 @@ return function(Atlas)
   homeUI.pollen_per_sec = Atlas.UI.AddLabel("Pollen/s: 0/s", section)
   homeUI.farm_efficiency = Atlas.UI.AddLabel("Field 0% | Travel 0% | Conv 0% | Stuck 0", section)
   onStopEverything = function(p1)
-    local v1
-    v1 = not p1
-    if p1 then
-      v1 = nil
-    end
-    Atlas.State.IsRunning = v1
-    if p1 then
+    Atlas.State.IsRunning = (not p1) and true or nil
+    if p1 and Atlas.TaskManager and Atlas.TaskManager.context then
       Atlas.TaskManager.context.cancelled = true
     end
-    return
   end
   homeUI.stop_everything = Atlas.UI.AddToggle("Stop Everything", section, onStopEverything)
   Atlas.UI.Controls.ToggleFolder(section, true)

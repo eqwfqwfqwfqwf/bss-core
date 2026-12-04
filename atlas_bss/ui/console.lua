@@ -9,8 +9,9 @@ return function(Atlas)
   local _toU32, _openUpv, _closeUpv, _prepGenIter = _RT._toU32, _RT._openUpv, _RT._closeUpv, _RT._prepGenIter
 
   local v9, drag, v16, v17, frame, v165, v171
+  local BAR_TWEEN_INFO = TweenInfo.new(0.1, Enum.EasingStyle.Linear, Enum.EasingDirection.In)
   _R[162] = function(p1, p2, p3, p4)
-    local v2, bar, v4, v5, v8, v9, v11, v12, v19
+    local bar, v5, v8, v9, v11, v12, v19
     bar = Atlas.UI.Templates.bar:Clone()
     v8 = nil
     v9 = nil
@@ -18,57 +19,31 @@ return function(Atlas)
     v12 = bar.UIDragDetector
     v5 = bar.Frame
     v19 = true
-    if not p4 then
+    if not p4 and Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.uicolor then
       table.insert(Atlas.UI.Elements.uicolor, { bar, bar.BackgroundColor3 })
       table.insert(Atlas.UI.Elements.uicolor, { v5, v5.BackgroundColor3 })
     end
-    bar.TextLabel.Text = p2
+    bar.TextLabel.Text = tostring(p2 or "")
     bar.Parent = p1
-    v4 = v12.DragStart
-    bar = v4
-    v2 = v4.Connect
-    v4 = function(p1_2)
+    v12.DragStart:Connect(function(p1_2)
       v9 = p1_2
       v8 = p1.Position
-      return
-    end
-    v2(bar, v4)
-    v4 = v12.DragContinue
-    bar = v4
-    v2 = v4.Connect
-    v4 = function(D)
-      local Q = D
-      D = Q - v9
-      p1.Position = UDim2.fromOffset(v8.X.Offset + D.X, v8.Y.Offset + D.Y)
-    end
-    v2(bar, v4)
-    v4 = v11.MouseButton1Click
-    bar = v4
-    v2 = v4.Connect
-    v4 = function()
-      local v6, v7, v8, v9, v13
+    end)
+    v12.DragContinue:Connect(function(D)
+      if not v9 or not v8 or not D then
+        return
+      end
+      local delta = D - v9
+      p1.Position = UDim2.new(v8.X.Scale, v8.X.Offset + delta.X, v8.Y.Scale, v8.Y.Offset + delta.Y)
+    end)
+    v11.MouseButton1Click:Connect(function()
       v19 = not v19
       v5.Visible = v19
-      v8 = Atlas.Services.TweenService
-      v6 = v8
-      v13 = v8.Create
-      v8 = TweenInfo.new(0.1, Enum.EasingStyle.Linear, Enum.EasingDirection.In)
-      v9 = {}
-      if v19 then
-        v7 = 90
-      else
-        v7 = 180
-      end
-      v9.Rotation = v7
-      v13(v6, v11, v8, v9):Play()
+      Atlas.Services.TweenService:Create(v11, BAR_TWEEN_INFO, { Rotation = v19 and 90 or 180 }):Play()
       if p3 then
         p3(v19)
-        return
-      else
-        return
       end
-    end
-    v2(bar, v4)
+    end)
     return
   end
   _R[7] = Instance.new("Frame")
@@ -561,60 +536,24 @@ return function(Atlas)
     end
   end)(_openUpv(_uv, _R, 15), frame, _openUpv(_uv, _R, 13))
   _R[7](_R[8], v16)
-  drag = drag.DragContinue
-  _R[8] = drag
-  _R[7] = drag.Connect
-  drag = (function(_u1_1, _c1_2, _c1_3, _u1_4)
+  drag.DragContinue:Connect((function(_u1_1, _c1_2, _c1_3, _u1_4)
     return function(D)
-      local E, U, X = D
-      local a, h = E.X - _u1_1[1][_u1_1[2]].X.Offset, E.Y - _u1_1[1][_u1_1[2]].Y.Offset
-      D = a >= _c1_2.X
-      if D then
-        E, U = a, h
-        X = U >= _c1_2.Y
-      else
-        E, U, X = a, h, D
+      local startPos = _u1_1[1][_u1_1[2]]
+      if not D or not startPos or not startPos.X or not startPos.Y then
+        return
       end
-      if X then
-        _c1_3.Size = UDim2.fromOffset(E, U)
-        _u1_4[1][_u1_4[2]] = Vector2.new(E, U)
-      else
-        if E >= _c1_2.X then
-          _c1_3.Size = UDim2.fromOffset(E, _c1_2.Y)
-          _u1_4[1][_u1_4[2]] = Vector2.new(E, _c1_2.Y)
-        else
-          if U >= _c1_2.Y then
-            _c1_3.Size = UDim2.fromOffset(_c1_2.X, U)
-            _u1_4[1][_u1_4[2]] = Vector2.new(_c1_2.X, U)
-          else
-            _c1_3.Size = UDim2.fromOffset(_c1_2.X, _c1_2.Y)
-            _u1_4[1][_u1_4[2]] = Vector2.new(_c1_2.X, _c1_2.Y)
-          end
-        end
-      end
+      local w = math.max(D.X - startPos.X.Offset, _c1_2.X)
+      local h = math.max(D.Y - startPos.Y.Offset, _c1_2.Y)
+      _c1_3.Size = UDim2.fromOffset(w, h)
+      _u1_4[1][_u1_4[2]] = Vector2.new(w, h)
     end
-  end)(_openUpv(_uv, _R, 13), _R[75], frame, _openUpv(_uv, _R, 76))
-  _R[7](_R[8], drag)
+  end)(_openUpv(_uv, _R, 13), _R[75], frame, _openUpv(_uv, _R, 76)))
   v165 = (function(_c1_1, _c1_2, _u1_3)
     return function(p1)
-      local v1, v2, v17, v19, v20, v21
       _c1_1.Visible = p1
-      v2 = Atlas.Services.TweenService
-      v17 = v2
-      v1 = v2.Create
-      v19 = TweenInfo.new(0.1, Enum.EasingStyle.Linear, Enum.EasingDirection.In)
-      v20 = {}
-      if p1 then
-        v21 = UDim2.fromOffset(_u1_3[1][_u1_3[2]].X, _u1_3[1][_u1_3[2]].Y)
-        if not v21 then
-          v21 = UDim2.fromOffset(_u1_3[1][_u1_3[2]].X, 25)
-        end
-      else
-        v21 = UDim2.fromOffset(_u1_3[1][_u1_3[2]].X, 25)
-      end
-      v20.Size = v21
-      v1(v17, _c1_2, v19, v20):Play()
-      return
+      local curSize = _u1_3[1][_u1_3[2]]
+      local targetH = p1 and curSize.Y or 25
+      Atlas.Services.TweenService:Create(_c1_2, BAR_TWEEN_INFO, { Size = UDim2.fromOffset(curSize.X, targetH) }):Play()
     end
   end)(_R[11], frame, _openUpv(_uv, _R, 76))
   _R[162](frame, "Atlas Console", v165)
@@ -630,64 +569,99 @@ return function(Atlas)
   _R[15] = os.clock()
   v16 = {}
   v17 = {}
+  local MAX_CONSOLE_LINES = 120
+  local MAX_CONSOLE_POOL = 120
+  local MAX_DASHBOARD_BUFFER = 200
+  local MAX_WEBHOOK_BUFFER = 50
+  local function formatVarargs(...)
+    local n = select("#", ...)
+    local parts = table.create(n)
+    for i = 1, n do
+      parts[i] = tostring(select(i, ...))
+    end
+    return table.concat(parts, " ")
+  end
+  local function getListContentY(scrollFrame)
+    local layout = scrollFrame and scrollFrame:FindFirstChild("UIListLayout")
+    if layout and layout.AbsoluteContentSize and type(layout.AbsoluteContentSize.Y) == "number" then
+      return layout.AbsoluteContentSize.Y
+    end
+    return 0
+  end
+  local function getAbsY(scrollFrame)
+    if scrollFrame and scrollFrame.AbsoluteSize and type(scrollFrame.AbsoluteSize.Y) == "number" then
+      return scrollFrame.AbsoluteSize.Y
+    end
+    return 0
+  end
+  local function recycleLabel(pool, lbl)
+    if not lbl then
+      return
+    end
+    lbl.Parent = nil
+    if #pool < MAX_CONSOLE_POOL then
+      table.insert(pool, lbl)
+    else
+      pcall(function() lbl:Destroy() end)
+    end
+  end
   Atlas.UI.Console.clear = (function(_c1_1, _c1_2)
     return function()
-      local i, item
-      for i, item in ipairs(_c1_1) do
-        item.Parent = nil
-        table.insert(_c1_2, item)
+      for _, item in ipairs(_c1_1) do
+        recycleLabel(_c1_2, item)
       end
       table.clear(_c1_1)
-      return
     end
   end)(_R[13], drag)
   Atlas.UI.Console.status = (function(_u1_1, _c1_2, _c1_3, _u1_4, _u1_5)
     return function(p1, ...)
-      local varargs = table.pack(...)
-      local v2, i, v6, v7, console
-      v2 = select("#", table.unpack(table.pack(table.unpack(varargs, 1, varargs.n)), 1, (table.pack(table.unpack(varargs, 1, varargs.n))).n))
-      v6 = table.create(v2)
-      for i = 1, v2 do
-        v6[i] = tostring(select(i, table.unpack(table.pack(table.unpack(varargs, 1, varargs.n)), 1, (table.pack(table.unpack(varargs, 1, varargs.n))).n)))
-      end
-      v2 = table.concat(v6, " ")
+      local text = formatVarargs(...)
       if Atlas.State then
-        Atlas.State.LastStatusText = v2
-        if string.sub(v2, 1, 9) == "AutoProg:" or string.sub(v2, 1, 17) == "Auto Progression:" then
-          local clean = v2:gsub("^AutoProg:%s*", ""):gsub("^Auto Progression:%s*", "")
+        Atlas.State.LastStatusText = text
+        if string.sub(text, 1, 9) == "AutoProg:" or string.sub(text, 1, 17) == "Auto Progression:" then
+          local clean = text:gsub("^AutoProg:%s*", ""):gsub("^Auto Progression:%s*", "")
           if clean ~= "" and not string.find(clean, "no getupvalue", 1, true) then
             Atlas.State.LastAutoProgAction = clean
           end
         end
       end
-      if _u1_1[1][_u1_1[2]] then
-        if _u1_5[1][_u1_5[2]] ~= v2 then
-          local wasPinned = (_c1_2.CanvasPosition.Y + _c1_2.AbsoluteSize.Y) >= (_c1_2.UIListLayout.AbsoluteContentSize.Y - 24)
-          if _u1_4[1][_u1_4[2]] then
-            Atlas.UI.Console.log(_u1_5[1][_u1_5[2]])
-          elseif Atlas.UI.Console.fileLog and v2 ~= "" then
-            Atlas.UI.Console.fileLog("Status", v2)
-          end
-          _u1_1[1][_u1_1[2]].Text = v2
-          _u1_1[1][_u1_1[2]].TextWrapped = true
-          _u1_1[1][_u1_1[2]].AutomaticSize = Enum.AutomaticSize.Y
-          _u1_1[1][_u1_1[2]].Size = UDim2.new(1, -12, 0, 0)
-          _u1_4[1][_u1_4[2]] = not p1
-          _u1_5[1][_u1_5[2]] = v2
-          if wasPinned then
-            local maxY = math.max(0, _c1_2.UIListLayout.AbsoluteContentSize.Y - _c1_2.AbsoluteSize.Y)
-            _c1_2.CanvasPosition = Vector2.new(0, maxY)
-          end
+      if not (_c1_2 and _c1_2.Parent) then
+        if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.fileLog and text ~= "" then
+          pcall(Atlas.UI.Console.fileLog, "Status", text)
+        end
+        return
+      end
+      local statusLabel = _u1_1[1][_u1_1[2]]
+      if statusLabel then
+        if _u1_5[1][_u1_5[2]] == text then
           return
-        else
-          return
+        end
+        local contentY = getListContentY(_c1_2)
+        local absY = getAbsY(_c1_2)
+        local wasPinned = (_c1_2.CanvasPosition.Y + absY) >= (contentY - 24)
+        if _u1_4[1][_u1_4[2]] then
+          Atlas.UI.Console.log(_u1_5[1][_u1_5[2]])
+        elseif Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.fileLog and text ~= "" then
+          pcall(Atlas.UI.Console.fileLog, "Status", text)
+        end
+        statusLabel.Text = text
+        statusLabel.TextWrapped = true
+        statusLabel.AutomaticSize = Enum.AutomaticSize.Y
+        statusLabel.Size = UDim2.new(1, -12, 0, 0)
+        _u1_4[1][_u1_4[2]] = not p1
+        _u1_5[1][_u1_5[2]] = text
+        if wasPinned then
+          local maxY = math.max(0, getListContentY(_c1_2) - getAbsY(_c1_2))
+          _c1_2.CanvasPosition = Vector2.new(0, maxY)
         end
       else
-        if Atlas.UI.Console.fileLog and v2 ~= "" then
-          Atlas.UI.Console.fileLog("Status", v2)
+        if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.fileLog and text ~= "" then
+          pcall(Atlas.UI.Console.fileLog, "Status", text)
         end
-        v7 = (_c1_2.CanvasPosition.Y + _c1_2.AbsoluteSize.Y) >= (_c1_2.UIListLayout.AbsoluteContentSize.Y - 24)
-        console = table.remove(_c1_3)
+        local contentY = getListContentY(_c1_2)
+        local absY = getAbsY(_c1_2)
+        local wasPinned = (_c1_2.CanvasPosition.Y + absY) >= (contentY - 24)
+        local console = table.remove(_c1_3)
         if not console then
           console = Atlas.UI.Templates.console:Clone()
         end
@@ -698,387 +672,125 @@ return function(Atlas)
         console.TextWrapped = true
         console.AutomaticSize = Enum.AutomaticSize.Y
         console.Size = UDim2.new(1, -12, 0, 0)
-        console.Text = v2
+        console.Text = text
         console.Parent = _c1_2
         _u1_4[1][_u1_4[2]] = not p1
         _u1_1[1][_u1_1[2]] = console
-        _u1_5[1][_u1_5[2]] = v2
-        if v7 then
-          local maxY = math.max(0, _c1_2.UIListLayout.AbsoluteContentSize.Y - _c1_2.AbsoluteSize.Y)
+        _u1_5[1][_u1_5[2]] = text
+        if wasPinned then
+          local maxY = math.max(0, getListContentY(_c1_2) - getAbsY(_c1_2))
           _c1_2.CanvasPosition = Vector2.new(0, maxY)
         end
-        return
       end
     end
   end)(_openUpv(_uv, _R, 11), v9, drag, _openUpv(_uv, _R, 8), _openUpv(_uv, _R, 7))
   Atlas.UI.Console.print = (function(_c1_1, _c1_2, _c1_3, _c1_4, _u1_5, _c1_6)
     return function(p1, p2, ...)
-      local varargs = table.pack(...)
-      local i, v3, v4, i2, item, v7, v8, console, v10, v11, v13, v16
-      local v26
-      local _forStack = {}
-      local _pc = 413
-      while _pc do
-        if _pc <= 234 then
-          if _pc <= 145 then
-            if _pc <= 63 then
-              if _pc <= 59 then
-                if _pc <= 52 then
-                  if _pc <= 7 then
-                    table.remove(_forStack)
-                    v4 = table.concat(i2, " ")
-                    v10 = (_c1_1.CanvasPosition.Y + _c1_1.AbsoluteSize.Y) >= (_c1_1.UIListLayout.AbsoluteContentSize.Y - 24)
-                    v11 = "[" .. os.date("%X") .. "] [" .. p1 .. "] "
-                    do local _i, _s, _c = ipairs(string.split(v4, "\n")); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                    _pc = 151
-                  else
-                    local maxY = math.max(0, _c1_1.UIListLayout.AbsoluteContentSize.Y - _c1_1.AbsoluteSize.Y)
-                    _c1_1.CanvasPosition = Vector2.new(0, maxY)
-                    return
-                  end
-                else
-                  if item then
-                    _pc = 152
-                  else
-                    _pc = 156
-                  end
-                end
-              else
-                if _pc <= 61 then
-                  table.remove(_forStack)
-                  if v10 then
-                    _pc = 52
-                  else
-                    _pc = 63
-                  end
-                else
+      if not (_c1_1 and _c1_1.Parent) then
+        return
+      end
+      local levelStr = tostring(p1 or "Info")
+      local textColor = p2 or Color3.new(1, 1, 1)
+      local msg = formatVarargs(...)
+      local contentY = getListContentY(_c1_1)
+      local absY = getAbsY(_c1_1)
+      local wasPinned = (_c1_1.CanvasPosition.Y + absY) >= (contentY - 24)
+      local prefix = "[" .. tostring(os.date("%X")) .. "] [" .. levelStr .. "] "
+      local lines = string.split(msg, "\n")
+      local whCfg = Atlas.Config and Atlas.Config.webhook
+      local gates = Atlas.State and Atlas.State.Gates
+
+      for idx, lineText in ipairs(lines) do
+        local console = table.remove(_c1_2)
+        if not console then
+          console = Atlas.UI.Templates.console:Clone()
+        end
+        console.TextColor3 = textColor
+        console.Active = false
+        console.Selectable = false
+        console.LayoutOrder = 1
+        console.TextWrapped = true
+        console.AutomaticSize = Enum.AutomaticSize.Y
+        console.Size = UDim2.new(1, -12, 0, 0)
+        console.Text = (idx == 1) and (prefix .. lineText) or lineText
+        console.Parent = _c1_1
+        table.insert(_c1_3, console)
+
+        local isDisconnected = gates and gates.disconnect
+        if not isDisconnected and whCfg and whCfg.dashboard and type(whCfg.key) == "string" and whCfg.key ~= "" and gates and gates.dashboard then
+          local okIso, isoDate = pcall(function()
+            return DateTime.now():ToIsoDate()
+          end)
+          if #_c1_4 >= MAX_DASHBOARD_BUFFER then
+            table.remove(_c1_4, 1)
+          end
+          table.insert(_c1_4, { lineText, levelStr, okIso and isoDate or tostring(os.date("!%Y-%m-%dT%H:%M:%SZ")) })
+          local lastFlush = _u1_5[1][_u1_5[2]]
+          if not lastFlush or (os.clock() - lastFlush) >= 40 or #_c1_4 >= 100 then
+            local batch = table.clone(_c1_4)
+            table.clear(_c1_4)
+            _u1_5[1][_u1_5[2]] = os.clock()
+            local payload = table.create(#batch)
+            for bIdx, entry in ipairs(batch) do
+              local lvl = "info"
+              if entry[2] == "Warn" then
+                lvl = "warning"
+              elseif entry[2] == "Error" then
+                lvl = "error"
+              end
+              payload[bIdx] = {
+                timestamp = entry[3],
+                log_level = lvl,
+                content = entry[1],
+              }
+            end
+            if Atlas.State and type(Atlas.State.SyncCounter) == "number" and Atlas.ThreadManager and Atlas.ThreadManager.Add then
+              Atlas.State.SyncCounter = Atlas.State.SyncCounter + 1
+              local apiKey = whCfg.key
+              local uid = tostring((Atlas.Player and Atlas.Player.LocalPlayer and Atlas.Player.LocalPlayer.UserId) or 0)
+              Atlas.ThreadManager:Add(Atlas.State.SyncCounter, function()
+                if not (Atlas.Services and Atlas.Services.HttpService and Atlas.Utils and Atlas.Utils.HttpRequest) then
                   return
                 end
-              end
-            else
-              if _pc <= 119 then
-                if _pc <= 117 then
-                  if _pc <= 105 then
-                    console.Active = false
-                    console.Selectable = false
-                    console.LayoutOrder = 1
-                    console.TextWrapped = true
-                    console.AutomaticSize = Enum.AutomaticSize.Y
-                    console.Size = UDim2.new(1, -12, 0, 0)
-                    console.Text = item
-                    console.Parent = _c1_1
-                    table.insert(_c1_3, console)
-                    i2 = Atlas.State and Atlas.State.Gates and Atlas.State.Gates.disconnect
-                    item = not i2
-                    if i2 then
-                      _pc = 59
-                    else
-                      _pc = 119
-                    end
-                  else
-                    item = v11 .. v3
-                    _pc = 416
-                  end
-                else
-                  item = Atlas.Config and Atlas.Config.webhook and Atlas.Config.webhook.dashboard
-                  if item then
-                    _pc = 152
-                  else
-                    _pc = 156
-                  end
-                end
-              else
-                if _pc <= 140 then
-                  console = table.remove(_c1_2)
-                  if console then
-                    _pc = 344
-                  else
-                    _pc = 145
-                  end
-                else
-                  console = Atlas.UI.Templates.console:Clone()
-                  _pc = 344
-                end
-              end
-            end
-          else
-            if _pc <= 194 then
-              if _pc <= 156 then
-                if _pc <= 152 then
-                  if _pc <= 151 then
-                    local _lf = _forStack[#_forStack]
-                    local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                    if _gv0 ~= nil then
-                      _lf.ctrl = _gv0
-                      i = _gv0
-                      v3 = _gv1
-                      _pc = 140
-                    else
-                      _pc = 61
-                    end
-                  else
-                    item = Atlas.Config.webhook.key ~= ""
-                    if item and Atlas.State.Gates.dashboard then
-                      _pc = 323
-                    else
-                      _pc = 156
-                    end
-                  end
-                else
-                  if 120 < #_c1_3 then
-                    _pc = 321
-                  else
-                    _pc = 151
-                  end
-                end
-              else
-                if _pc <= 190 then
-                  v7 = Atlas.Config.webhook.console
-                  if v7 and Atlas.Config.webhook.url ~= "" then
-                    _pc = 197
-                  else
-                    _pc = 218
-                  end
-                else
-                  v7 = Atlas.Config.webhook.enabled
-                  if v7 then
-                    _pc = 190
-                  else
-                    _pc = 218
-                  end
-                end
-              end
-            else
-              if _pc <= 217 then
-                if _pc <= 215 then
-                  if _pc <= 197 then
-                    table.insert(_c1_6, i2.Text)
-                    if 20 <= #_c1_6 then
-                      _pc = 215
-                    else
-                      _pc = 218
-                    end
-                  else
-                    item = table.clone(_c1_6)
-                    table.clear(_c1_6)
-                    Atlas.State.SyncCounter = Atlas.State.SyncCounter + 1
-                    v26 = (function(_c2_1)
-                      return function()
-                        Atlas.Webhooks.Send("Atlas Console", "```" .. table.concat(_c2_1, "\n") .. "```", true)
-                        return
-                      end
-                    end)(item)
-                    Atlas.ThreadManager:Add(Atlas.State.SyncCounter, v26)
-                    _pc = 218
-                  end
-                else
-                  if v7 then
-                    _pc = 190
-                  else
-                    _pc = 218
-                  end
-                end
-              else
-                if _pc <= 218 then
-                  i2.Parent = nil
-                  table.insert(_c1_2, i2)
-                  _pc = 151
-                else
-                  if item then
-                    _pc = 236
-                  else
-                    _pc = 156
-                  end
-                end
-              end
-            end
-          end
-        else
-          if _pc <= 314 then
-            if _pc <= 287 then
-              if _pc <= 274 then
-                if _pc <= 252 then
-                  if _pc <= 236 then
-                    console = table.clone(_c1_4)
-                    table.clear(_c1_4)
-                    _u1_5[1][_u1_5[2]] = os.clock()
-                    v13 = {}
-                    do local _i, _s, _c = ipairs(console); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                    _pc = 313
-                  else
-                    if os.clock() - _u1_5[1][_u1_5[2]] >= 40 then
-                      _pc = 236
-                    else
-                      _pc = 156
-                    end
-                  end
-                else
-                  v16 = "warning"
-                  _pc = 414
-                end
-              else
-                if _pc <= 277 then
-                  v8 = table.insert
-                  console = { timestamp = item[3] }
-                  v16 = item[2] == "Warn"
-                  if v16 then
-                    _pc = 274
-                  else
-                    _pc = 314
-                  end
-                else
-                  v16 = "info"
-                  _pc = 290
-                end
-              end
-            else
-              if _pc <= 311 then
-                if _pc <= 295 then
-                  if _pc <= 290 then
-                    console.log_level = v16
-                    console.content = item[1]
-                    v8(v13, console)
-                    _pc = 313
-                  else
-                    table.remove(_forStack)
-                    Atlas.State.SyncCounter = Atlas.State.SyncCounter + 1
-                    v26 = (function(_c2_1)
-                      return function()
-                        local v3, v4, v5, v7
-                        v7 = {
-                          Method = "POST",
-                          Url = "https://api.gumtune.net/logs/batch_new",
-                          Headers = { ["Content-Type"] = "application/json", ["X-API-Key"] = Atlas.Config.webhook.key },
-                        }
-                        v5 = Atlas.Services.HttpService
-                        v3 = v5
-                        v5 = v5.JSONEncode
-                        v4 = { roblox_account_id = tostring(Atlas.Player.LocalPlayer.UserId), logs = _c2_1 }
-                        v7.Body = v5(v3, v4)
-                        Atlas.Utils.HttpRequest(v7, "Failed to send logs to dashboard:")
-                        return
-                      end
-                    end)(v13)
-                    Atlas.ThreadManager:Add(Atlas.State.SyncCounter, v26)
-                    _pc = 156
-                  end
-                else
-                  v16 = "error"
-                  _pc = 415
-                end
-              else
-                if _pc <= 313 then
-                  local _lf = _forStack[#_forStack]
-                  local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                  if _gv0 ~= nil then
-                    _lf.ctrl = _gv0
-                    i2 = _gv0
-                    item = _gv1
-                    _pc = 277
-                  else
-                    _pc = 295
-                  end
-                else
-                  v16 = item[2] == "Error"
-                  if v16 then
-                    _pc = 311
-                  else
-                    _pc = 287
-                  end
-                end
-              end
-            end
-          else
-            if _pc <= 374 then
-              if _pc <= 339 then
-                if _pc <= 323 then
-                  if _pc <= 321 then
-                    i2 = table.remove(_c1_3, 1)
-                    item = Atlas.State and Atlas.State.Gates and Atlas.State.Gates.disconnect
-                    v7 = not item
-                    if item then
-                      _pc = 217
-                    else
-                      _pc = 194
-                    end
-                  else
-                    v13 = table.insert
-                    console = {}
-                    v7 = DateTime.now()
-                    i2 = console
-                    i2[1] = v3
-                    i2[2] = p1
-                    do local _t = table.pack(v7:ToIsoDate()); table.move(_t, 1, _t.n, 3, i2) end
-                    v13(_c1_4, console)
-                    i2 = _u1_5[1][_u1_5[2]]
-                    item = not i2
-                    if i2 then
-                      _pc = 252
-                    else
-                      _pc = 234
-                    end
-                  end
-                else
-                  item = v3
-                  _pc = 105
-                end
-              else
-                if _pc <= 344 then
-                  console.TextColor3 = p2
-                  item = i == 1
-                  if item then
-                    _pc = 117
-                  else
-                    _pc = 339
-                  end
-                else
-                  local _lf = _forStack[#_forStack]
-                  _lf.cur = _lf.cur + _lf.step
-                  if (if _lf.step <= 0 then _lf.cur >= _lf.lim else _lf.cur <= _lf.lim) then
-                    v3 = _lf.cur
-                    _pc = 375
-                  else
-                    _pc = 7
-                  end
-                end
-              end
-            else
-              if _pc <= 414 then
-                if _pc <= 413 then
-                  if _pc <= 375 then
-                    i2[v3] = tostring(select(v3, table.unpack(table.pack(table.unpack(varargs, 1, varargs.n)), 1, (table.pack(table.unpack(varargs, 1, varargs.n))).n)))
-                    _pc = 374
-                  else
-                    i = select("#", table.unpack(table.pack(table.unpack(varargs, 1, varargs.n)), 1, (table.pack(table.unpack(varargs, 1, varargs.n))).n))
-                    i2 = table.create(i)
-                    table.insert(_forStack, { kind = "num", cur = 1 - 1, lim = i, step = 1 })
-                    _pc = 374
-                  end
-                else
-                  if v16 then
-                    _pc = 290
-                  else
-                    _pc = 314
-                  end
-                end
-              else
-                if _pc <= 415 then
-                  if v16 then
-                    _pc = 290
-                  else
-                    _pc = 287
-                  end
-                else
-                  if item then
-                    _pc = 105
-                  else
-                    _pc = 339
-                  end
-                end
-              end
+                local req = {
+                  Method = "POST",
+                  Url = "https://api.gumtune.net/logs/batch_new",
+                  Headers = { ["Content-Type"] = "application/json", ["X-API-Key"] = apiKey },
+                  Body = Atlas.Services.HttpService:JSONEncode({ roblox_account_id = uid, logs = payload }),
+                }
+                Atlas.Utils.HttpRequest(req, "Failed to send logs to dashboard:")
+              end)
             end
           end
         end
+
+        if #_c1_3 > MAX_CONSOLE_LINES then
+          local oldest = table.remove(_c1_3, 1)
+          if not isDisconnected and whCfg and whCfg.enabled and whCfg.console and type(whCfg.url) == "string" and whCfg.url ~= "" then
+            if #_c1_6 >= MAX_WEBHOOK_BUFFER then
+              table.remove(_c1_6, 1)
+            end
+            table.insert(_c1_6, oldest.Text)
+            if #_c1_6 >= 20 then
+              local chunk = table.clone(_c1_6)
+              table.clear(_c1_6)
+              if Atlas.State and type(Atlas.State.SyncCounter) == "number" and Atlas.ThreadManager and Atlas.ThreadManager.Add then
+                Atlas.State.SyncCounter = Atlas.State.SyncCounter + 1
+                Atlas.ThreadManager:Add(Atlas.State.SyncCounter, function()
+                  if Atlas.Webhooks and Atlas.Webhooks.Send then
+                    Atlas.Webhooks.Send("Atlas Console", "```" .. table.concat(chunk, "\n") .. "```", true)
+                  end
+                end)
+              end
+            end
+          end
+          recycleLabel(_c1_2, oldest)
+        end
+      end
+
+      if wasPinned then
+        local maxY = math.max(0, getListContentY(_c1_1) - getAbsY(_c1_1))
+        _c1_1.CanvasPosition = Vector2.new(0, maxY)
       end
     end
   end)(v9, drag, _R[13], v16, _openUpv(_uv, _R, 15), v17)
@@ -1090,6 +802,8 @@ return function(Atlas)
   local logFileBytes = #logHeader
   local MAX_LOG_BYTES = 262144
   local TRIM_LOG_BYTES = 65536
+  local MAX_LOG_LINE_BYTES = 4096
+  local MAX_LOG_QUEUE = 200
   pcall(function()
     if type(isfolder) == "function" and not isfolder("atlas1") and type(makefolder) == "function" then
       makefolder("atlas1")
@@ -1104,7 +818,10 @@ return function(Atlas)
     end
     local chunk = table.concat(logQueue)
     table.clear(logQueue)
-    pcall(function()
+    local okFlush = pcall(function()
+      if type(isfolder) == "function" and not isfolder("atlas1") and type(makefolder) == "function" then
+        makefolder("atlas1")
+      end
       if type(appendfile) == "function" then
         if (logFileBytes + #chunk) > MAX_LOG_BYTES and type(writefile) == "function" then
           local trimmed = table.concat(logTail)
@@ -1120,6 +837,10 @@ return function(Atlas)
         logFileBytes = #out
       end
     end)
+    if not okFlush then
+      -- Reset byte estimate so next successful write recreates cleanly from trimmed tail
+      logFileBytes = MAX_LOG_BYTES + 1
+    end
   end
   Atlas.UI.Console.flushFileLog = flushFileLog
   if Atlas.ThreadManager and Atlas.ThreadManager.Add then
@@ -1131,12 +852,13 @@ return function(Atlas)
     end)
   end
   Atlas.UI.Console.fileLog = function(level, ...)
-    local parts = table.pack(...)
-    local strs = table.create(parts.n)
-    for idx = 1, parts.n do
-      strs[idx] = tostring(parts[idx])
+    local line = "[" .. tostring(os.date("%X")) .. "] [" .. tostring(level or "Info") .. "] " .. formatVarargs(...) .. "\n"
+    if #line > MAX_LOG_LINE_BYTES then
+      line = string.sub(line, 1, MAX_LOG_LINE_BYTES - 4) .. "...\n"
     end
-    local line = "[" .. tostring(os.date("%X")) .. "] [" .. tostring(level or "Info") .. "] " .. table.concat(strs, " ") .. "\n"
+    if #logQueue >= MAX_LOG_QUEUE then
+      table.remove(logQueue, 1)
+    end
     table.insert(logQueue, line)
     table.insert(logTail, line)
     logTailBytes = logTailBytes + #line
@@ -1149,22 +871,16 @@ return function(Atlas)
     end
   end
   Atlas.UI.Console.log = function(...)
-    local varargs = table.pack(...)
-    Atlas.UI.Console.fileLog("Info", table.unpack(varargs, 1, varargs.n))
-    Atlas.UI.Console.print("Info", Color3.new(1, 1, 1), table.unpack(table.pack(table.unpack(varargs, 1, varargs.n)), 1, (table.pack(table.unpack(varargs, 1, varargs.n))).n))
-    return
+    pcall(Atlas.UI.Console.fileLog, "Info", ...)
+    Atlas.UI.Console.print("Info", Color3.new(1, 1, 1), ...)
   end
   Atlas.UI.Console.warn = function(...)
-    local varargs = table.pack(...)
-    Atlas.UI.Console.fileLog("Warn", table.unpack(varargs, 1, varargs.n))
-    Atlas.UI.Console.print("Warn", Color3.new(1, 0.9019607901573181, 0.11764705926179886), table.unpack(table.pack(table.unpack(varargs, 1, varargs.n)), 1, (table.pack(table.unpack(varargs, 1, varargs.n))).n))
-    return
+    pcall(Atlas.UI.Console.fileLog, "Warn", ...)
+    Atlas.UI.Console.print("Warn", Color3.new(1, 0.9019607901573181, 0.11764705926179886), ...)
   end
   Atlas.UI.Console.error = function(...)
-    local varargs = table.pack(...)
-    Atlas.UI.Console.fileLog("Error", table.unpack(varargs, 1, varargs.n))
-    Atlas.UI.Console.print("Error", Color3.new(1, 0, 0), table.unpack(table.pack(table.unpack(varargs, 1, varargs.n)), 1, (table.pack(table.unpack(varargs, 1, varargs.n))).n))
-    return
+    pcall(Atlas.UI.Console.fileLog, "Error", ...)
+    Atlas.UI.Console.print("Error", Color3.new(1, 0, 0), ...)
   end
   _closeUpv(_uv, _R, 7)
   _closeUpv(_uv, _R, 8)
@@ -1205,7 +921,7 @@ return function(Atlas)
   v9 = (function(_u1_1)
     return function(p1)
       local _startPos = _u1_1[1][_u1_1[2]]
-      if not _startPos or not (Atlas.UI and Atlas.UI.MainFrame and Atlas.Config) then
+      if not p1 or not _startPos or not (Atlas.UI and Atlas.UI.MainFrame and Atlas.Config) then
         return
       end
       if ((p1 - _startPos)).magnitude < 4 then
@@ -1214,7 +930,7 @@ return function(Atlas)
           Atlas.UI.Console.main.Visible = Atlas.UI.MainFrame.Visible
         end
         if Atlas.UI.ActiveBeeSelect and Atlas.UI.ActiveBeeSelect[1] then
-          Atlas.UI.ActiveBeeSelect[1].Visible = Atlas.UI.MainFrame.Visible
+          pcall(function() Atlas.UI.ActiveBeeSelect[1].Visible = Atlas.UI.MainFrame.Visible end)
           return
         end
       end
@@ -1224,9 +940,10 @@ return function(Atlas)
   _R[7](_R[8], v9)
   if Atlas.Services.UserInputService.KeyboardEnabled then
     v171 = function(p1, p2)
-      if p2 then return end
+      if p2 or not p1 then return end
+      if not (Atlas.UI and Atlas.UI.MainFrame and Atlas.Config) then return end
       if Atlas.State and Atlas.State.CapturingMenuKey then return end
-      local keyName = Atlas.Config and Atlas.Config.vars and Atlas.Config.vars.menukey
+      local keyName = Atlas.Config.vars and Atlas.Config.vars.menukey
       if type(keyName) ~= "string" or keyName == "" then
         keyName = "RightControl"
       end
@@ -1240,11 +957,11 @@ return function(Atlas)
       end
       if matched then
         Atlas.UI.MainFrame.Visible = not Atlas.UI.MainFrame.Visible
-        if Atlas.Config.misc.console then
+        if Atlas.Config.misc and Atlas.Config.misc.console and Atlas.UI.Console and Atlas.UI.Console.main then
           Atlas.UI.Console.main.Visible = Atlas.UI.MainFrame.Visible
         end
-        if Atlas.UI.ActiveBeeSelect then
-          Atlas.UI.ActiveBeeSelect[1].Visible = Atlas.UI.MainFrame.Visible
+        if Atlas.UI.ActiveBeeSelect and Atlas.UI.ActiveBeeSelect[1] then
+          pcall(function() Atlas.UI.ActiveBeeSelect[1].Visible = Atlas.UI.MainFrame.Visible end)
           return
         end
       end

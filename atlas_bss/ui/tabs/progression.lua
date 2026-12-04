@@ -24,11 +24,14 @@ return function(Atlas)
   end
 
   local function syncProgressionControls(skipEnabled)
+    local ap = Atlas.Config and Atlas.Config.autoprog
+    if type(ap) ~= "table" then
+      return
+    end
     local prev = Atlas.State.AutoProgApplying
     local prevSuppress = Atlas.State.SuppressConfigSave
     Atlas.State.AutoProgApplying = true
     Atlas.State.SuppressConfigSave = true
-    local ap = Atlas.Config.autoprog
     if not skipEnabled and progUI.enabled then
       Atlas.UI.Controls.ToggleSwitch(progUI.enabled, ap.enabled == true, true)
     end
@@ -63,10 +66,17 @@ return function(Atlas)
     if Atlas.State.AutoProgApplying then
       return
     end
+    if not (Atlas.Features and Atlas.Features.AutoProg) then
+      return
+    end
     if val then
-      Atlas.Features.AutoProg.Enable()
+      if Atlas.Features.AutoProg.Enable then
+        Atlas.Features.AutoProg.Enable()
+      end
     else
-      Atlas.Features.AutoProg.Disable()
+      if Atlas.Features.AutoProg.Disable then
+        Atlas.Features.AutoProg.Disable()
+      end
     end
   end, cfg, "enabled")
   progUI.hive_color = Atlas.UI.AddDropdown("Target Hive Color", coreSec, { "Blue", "Red" }, nil, onOptionChanged, cfg, "hive_color", { Width = 200 })
@@ -344,11 +354,13 @@ return function(Atlas)
   end
   progUI.statusfolder = statusSec
   Atlas.UI.Controls.ToggleFolder(statusSec, true)
-  task.defer(function()
-    if Atlas.UI.Controls and Atlas.UI.Controls.RefreshFolder then
-      pcall(Atlas.UI.Controls.RefreshFolder, statusSec)
-    end
-  end)
+  if task and task.defer then
+    task.defer(function()
+      if Atlas.UI.Controls and Atlas.UI.Controls.RefreshFolder then
+        pcall(Atlas.UI.Controls.RefreshFolder, statusSec)
+      end
+    end)
+  end
 
   -- === Right Column: Resources, Quests & Bosses ===
   local resSec = Atlas.UI.AddSection("Resources, Quests & Bosses", tab, rightCol)

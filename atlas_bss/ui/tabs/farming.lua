@@ -71,7 +71,7 @@ return function(Atlas)
             snowbear = true, roboparty = true, stickbug = true,
           }
           v5 = Atlas.Modules.LocalCollect
-          while Atlas.Services.RunService.Heartbeat:Wait() do
+          while Atlas.State and Atlas.State.SyncCounter ~= nil and Atlas.Services.RunService.Heartbeat:Wait() do
             if Atlas.State.IsRunning and not Atlas.State.DigPaused then
               local inField = Atlas.Player and Atlas.Player.HRP and Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= nil
               local tName = Atlas.TaskManager and Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name
@@ -288,99 +288,39 @@ return function(Atlas)
   Atlas.UI.AddLabel("Some tokens like inspire are enabled by default", section)
   k2 = (function(_c1_1, _c1_2)
     return function(p1)
-      local k, v, k2, v2
+      local tbl = type(p1) == "table" and p1 or nil
+      local woAutofarm = Atlas.State and Atlas.State.WorldObjects and Atlas.State.WorldObjects.autofarm
+      local woSprout = Atlas.State and Atlas.State.WorldObjects and Atlas.State.WorldObjects.sprout
+      if type(woAutofarm) ~= "table" then
+        return
+      end
       for k, v in pairs(_c1_1) do
-        k2 = Atlas.State.WorldObjects.autofarm
-        if p1 then
-          v2 = p1[k]
-          if v2 then
-            v2 = true
-            if not v2 then
-              v2 = nil
-            end
-          else
-            v2 = nil
-          end
-        else
-          v2 = p1
-          if v2 then
-            v2 = true
-            if not v2 then
-              v2 = nil
-            end
-          else
-            v2 = nil
-          end
-        end
-        k2[v] = v2
+        woAutofarm[v] = (tbl and tbl[k]) and true or nil
       end
       for k2, v2 in pairs(_c1_2) do
-        k = k2 == "Neonberry"
-        if k or k2 == "Bitterberry" then
-          k = Atlas.State.WorldObjects.autofarm
-          if p1 then
-            v = p1[k2]
-            if v then
-              v = true
-              if not v then
-                v = nil
-              end
-            else
-              v = nil
-            end
-          else
-            v = p1
-            if v then
-              v = true
-              if not v then
-                v = nil
-              end
-            else
-              v = nil
-            end
-          end
-          k[v2] = v
-        elseif p1 and p1[k2] then
-          Atlas.State.WorldObjects.autofarm[v2] = true
-          Atlas.State.WorldObjects.sprout[v2] = true
+        local on = (tbl and tbl[k2]) and true or nil
+        if k2 == "Neonberry" or k2 == "Bitterberry" then
+          woAutofarm[v2] = on
         else
-          Atlas.State.WorldObjects.autofarm[v2] = nil
-          Atlas.State.WorldObjects.sprout[v2] = nil
+          woAutofarm[v2] = on
+          if type(woSprout) == "table" then
+            woSprout[v2] = on
+          end
         end
       end
-      return
     end
   end)(v9, section2)
   farmingUI.priority = Atlas.UI.AddDropdown("Priority Tokens", section, v25, true, k2, v13, "priority", { Multiple = true })
   k2 = (function(_c1_1)
     return function(p1)
-      local k, v, v5, v6
-      for k, v in pairs(_c1_1) do
-        v5 = Atlas.State.WorldObjects.duped
-        if p1 then
-          v6 = p1[k]
-          if v6 then
-            v6 = true
-            if not v6 then
-              v6 = nil
-            end
-          else
-            v6 = nil
-          end
-        else
-          v6 = p1
-          if v6 then
-            v6 = true
-            if not v6 then
-              v6 = nil
-            end
-          else
-            v6 = nil
-          end
-        end
-        v5[v] = v6
+      local tbl = type(p1) == "table" and p1 or nil
+      local woDuped = Atlas.State and Atlas.State.WorldObjects and Atlas.State.WorldObjects.duped
+      if type(woDuped) ~= "table" then
+        return
       end
-      return
+      for k, v in pairs(_c1_1) do
+        woDuped[v] = (tbl and tbl[k]) and true or nil
+      end
     end
   end)(v9)
   farmingUI.dupedtokens2 = Atlas.UI.AddDropdown("Allowed Duped Tokens", section, v9, true, k2, v13, "dupedtokens2", { Multiple = true })
@@ -431,20 +371,12 @@ return function(Atlas)
   end
   k2 = (function(_c1_1, _c1_2)
     return function(p1)
-      local v3, v21, v22, v24
-      if Atlas.Player.Character:FindFirstChild(p1) then
-        return
-      else
-        v3 = Atlas.TaskManager
-        v22 = v3
-        v21 = v3.Cancel
-        v24 = _c1_1.honeymask
-        if not v24 then
-          v24 = _c1_2.honeymaskwreath
-        end
-        v21(v22, "mask", v24, Atlas.TaskManager.task2, "cancelled")
+      local ch = Atlas.Player and Atlas.Player.Character
+      if type(p1) == "string" and ch and ch:FindFirstChild(p1) then
         return
       end
+      local wantMask = _c1_1.honeymask or _c1_2.honeymaskwreath
+      Atlas.TaskManager:Cancel("mask", wantMask, Atlas.TaskManager.task2, "cancelled")
     end
   end)(convertCfg, beesmasCfg)
   farmingUI.defaultmask = Atlas.UI.AddDropdown("Default Mask", section, {
@@ -485,12 +417,13 @@ return function(Atlas)
   section = Atlas.UI.AddSection("Guiding Star Settings", tab)
   k = (function(_c1_1)
     return function(I)
-      local Q = I
-      if Q then
-        local I = ipairs
-        for _, E in I(workspace.Particles:GetChildren()) do
-          if E.Name == "Guiding Star" then
-            Atlas.State.Trackers.guiding[E] = {}
+      if I then
+        local particles = workspace:FindFirstChild("Particles")
+        if particles then
+          for _, E in ipairs(particles:GetChildren()) do
+            if E.Name == "Guiding Star" then
+              Atlas.State.Trackers.guiding[E] = {}
+            end
           end
         end
       end
@@ -517,21 +450,19 @@ return function(Atlas)
   farmingUI.collect = Atlas.UI.AddToggle("Collect Tokens", section2, nil, sproutsCfg, "collect")
   v20 = (function(_c1_1, _c1_2)
     return function(p1)
-      local v1
-      v1 = tonumber(p1)
-      if v1 and 0 < v1 then
-        _c1_1.sproutsleft.Text = "Amount Left: " .. v1
+      local v1 = tonumber(p1)
+      if v1 and v1 == v1 and math.abs(v1) ~= math.huge and v1 >= 1 then
+        v1 = math.floor(v1)
+        _c1_1.sproutsleft.Text = "Amount Left: " .. tostring(v1)
         _c1_2.amount = v1
         _c1_2.left = v1
         Atlas.Utils.SaveConfig()
         Atlas.State.Timers.sprouts()
-        return
       else
         _c1_1.sproutsleft.Text = "Amount Left: ?"
         _c1_2.amount = false
         _c1_2.left = 0
         Atlas.Utils.SaveConfig()
-        return
       end
     end
   end)(farmingUI, sproutsCfg)
@@ -592,50 +523,26 @@ return function(Atlas)
   section2 = Atlas.UI.AddSection("Follow Player", tab, v14)
   Atlas.UI.AddLabel("This will not work if hide other players is enabled", section2)
   k2 = function(p1)
-    local v2, v3, v4, v12, v13, v16, v17, v18
     Atlas.State.Gates.followfield = nil
-    Atlas.State.Gates.following = v13
-    Atlas.State.Gates.followed = v12
-    v2 = Atlas.TaskManager.tasks
-    if p1 and p1 ~= "None" then
-      v4 = true
-    end
-    v2.follow = v4
-    if Atlas.Net.MainSocket then
-      if p1 then
-        v3 = p1 ~= "None"
-        if v3 then
-          v3 = Atlas.Services.Players:FindFirstChild(p1)
-        end
-      else
-        v3 = p1
+    Atlas.State.Gates.following = nil
+    Atlas.State.Gates.followed = nil
+    local hasTarget = (type(p1) == "string" and p1 ~= "" and p1 ~= "None")
+    Atlas.TaskManager.tasks.follow = hasTarget or nil
+    if Atlas.Net and Atlas.Net.MainSocket then
+      local targetPlr = hasTarget and Atlas.Services.Players:FindFirstChild(p1) or nil
+      local payload = { type = "follow", data = targetPlr and targetPlr.UserId or nil }
+      local okEnc, encoded = pcall(Atlas.Services.HttpService.JSONEncode, Atlas.Services.HttpService, payload)
+      if okEnc and type(encoded) == "string" then
+        pcall(function() Atlas.Net.MainSocket:Send(encoded) end)
       end
-      v4 = Atlas.Services.HttpService
-      v17 = v4
-      v2 = v4.JSONEncode
-      v18 = { type = "follow" }
-      if p1 and p1 ~= "None" and v3 then
-        v3 = v3.UserId
-        if not v3 then
-          v3 = nil
-        end
-      else
-        v3 = nil
-      end
-      v18.data = v3
-      v16 = v2(v17, v18)
-      Atlas.Net.MainSocket:Send(v16)
-      return
-    else
-      return
     end
   end
   farmingUI.follow = Atlas.UI.AddDropdown("Follow Player", section2, "Players", nil, k2, miscCfg, "follow", { Start = "None" })
   k2 = (function(_c1_1)
     return function()
       Atlas.State.Gates.followfield = nil
-      Atlas.TaskManager:Cancel("follow", _c1_1.follow, Atlas.TaskManager.task1, "cancelled")
-      return
+      local isFollowing = (type(_c1_1.follow) == "string" and _c1_1.follow ~= "" and _c1_1.follow ~= "None")
+      Atlas.TaskManager:Cancel("follow", isFollowing, Atlas.TaskManager.task1, "cancelled")
     end
   end)(miscCfg)
   farmingUI.followfieldsbl = Atlas.UI.AddDropdown("Allowed Fields", section2, Atlas.State.FieldTokens, true, k2, miscCfg, "followfieldsbl", { Field = true, Multiple = true, Blacklist = true })

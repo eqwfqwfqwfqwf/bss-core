@@ -16,10 +16,15 @@ return function(Atlas)
   rbcCfg = Atlas.Config.rbc
   tabBtn = (function(_c1_1)
     return function()
-      Atlas.ConnectionManager.rbc(_c1_1.enabled)
-      Atlas.ConnectionManager.rbcmobs(_c1_1.enabled)
-      Atlas.TaskManager:Cancel("rbc", _c1_1.enabled, Atlas.TaskManager.task1, "cancelled", true)
-      return
+      if Atlas.ConnectionManager and Atlas.ConnectionManager.rbc then
+        Atlas.ConnectionManager.rbc(_c1_1.enabled)
+      end
+      if Atlas.ConnectionManager and Atlas.ConnectionManager.rbcmobs then
+        Atlas.ConnectionManager.rbcmobs(_c1_1.enabled)
+      end
+      if Atlas.TaskManager then
+        Atlas.TaskManager:Cancel("rbc", _c1_1.enabled, Atlas.TaskManager.task1, "cancelled", true)
+      end
     end
   end)(rbcCfg)
   onMinimumRound = (function(_c1_1)
@@ -35,38 +40,37 @@ return function(Atlas)
   _R[8] = nil
   onAutoRBC = (function(_u1_1, _c1_2, _c1_3)
     return function(p1)
-      local k, v, v4, k2, v2, v12, v18
-      if p1 and not (_u1_1[1][_u1_1[2]] and not (4 < os.clock() - _u1_1[1][_u1_1[2]])) then
-        if Atlas.Config.rbc.materials and Atlas.Config.rbc.materials2 then
-          k, v, v4 = pairs(Atlas.Config.rbc.materials2)
-          v18 = true
-          for k, v in k, v, v4 do
-            for k2, v2 in pairs(v) do
-              v12 = string.find(k2, "Drive", 1, true)
-              if v12 and v2[1] then
-                v18 = false
-              else
-                continue
+      if p1 then
+        local ts = _u1_1[1][_u1_1[2]]
+        if not (ts and (os.clock() - ts) <= 4) then
+          local hasDrive = false
+          local mats2 = Atlas.Config and Atlas.Config.rbc and Atlas.Config.rbc.materials and Atlas.Config.rbc.materials2
+          if type(mats2) == "table" then
+            for _, group in pairs(mats2) do
+              if type(group) == "table" then
+                for k2, v2 in pairs(group) do
+                  if type(k2) == "string" and string.find(k2, "Drive", 1, true) and type(v2) == "table" and v2[1] then
+                    hasDrive = true
+                    break
+                  end
+                end
               end
-              break
+              if hasDrive then
+                break
+              end
             end
-            if v18 then
-              continue
-            end
-            break
           end
-          if not v18 then
-            _c1_3()
+          if not hasDrive then
+            _u1_1[1][_u1_1[2]] = os.clock()
+            Atlas.UI.Controls.ToggleSwitch(_c1_2.enabled, false)
+            Atlas.UI.Notify("Auto RBC", "Warning: No drives enabled\nin auto materials")
             return
           end
+        else
+          _u1_1[1][_u1_1[2]] = nil
         end
-        _u1_1[1][_u1_1[2]] = os.clock()
-        Atlas.UI.Controls.ToggleSwitch(_c1_2.enabled, false)
-        Atlas.UI.Notify("Auto RBC", "Warning: No drives enabled\nin auto materials")
-        return
       end
       _c1_3()
-      return
     end
   end)(_openUpv(_uv, _R, 8), rbcUI, onMinimumRound)
   rbcUI.enabled = Atlas.UI.AddToggle("Auto RBC", section, onAutoRBC, rbcCfg, "enabled")

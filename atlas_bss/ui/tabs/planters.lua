@@ -20,38 +20,31 @@ return function(Atlas)
   plantersUI.enabled = Atlas.UI.AddToggle("Auto Planters", section, Atlas.State.Timers.planters, plantersCfg, "enabled")
   v25 = (function(_c1_1)
     return function(p1)
-      local i
-      if p1 ~= "Manual" then
-        if p1 ~= "Nectar" then
-          if p1 == "Cycles" then
-            for i = 1, 5 do
-              _c1_1.cycles[i].Instance.Visible = true
-            end
-            for i = 1, 3 do
-              _c1_1.manual[i].Instance.Visible = false
-            end
-            _c1_1.nectar.folder.Instance.Visible = false
-          end
-        else
+      local isManual = (p1 == "Manual")
+      local isNectar = (p1 == "Nectar")
+      local isCycles = (p1 == "Cycles")
+      if isManual or isNectar or isCycles then
+        if type(_c1_1.cycles) == "table" then
           for i = 1, 5 do
-            _c1_1.cycles[i].Instance.Visible = false
+            if _c1_1.cycles[i] and _c1_1.cycles[i].Instance then
+              _c1_1.cycles[i].Instance.Visible = isCycles
+            end
           end
+        end
+        if type(_c1_1.manual) == "table" then
           for i = 1, 3 do
-            _c1_1.manual[i].Instance.Visible = false
+            if _c1_1.manual[i] and _c1_1.manual[i].Instance then
+              _c1_1.manual[i].Instance.Visible = isManual
+            end
           end
-          _c1_1.nectar.folder.Instance.Visible = true
         end
-      else
-        for i = 1, 5 do
-          _c1_1.cycles[i].Instance.Visible = false
+        if type(_c1_1.nectar) == "table" and _c1_1.nectar.folder and _c1_1.nectar.folder.Instance then
+          _c1_1.nectar.folder.Instance.Visible = isNectar
         end
-        for i = 1, 3 do
-          _c1_1.manual[i].Instance.Visible = true
-        end
-        _c1_1.nectar.folder.Instance.Visible = false
       end
-      Atlas.State.Timers.planters()
-      return
+      if Atlas.State and Atlas.State.Timers and Atlas.State.Timers.planters then
+        Atlas.State.Timers.planters()
+      end
     end
   end)(plantersUI)
   plantersUI.method = Atlas.UI.AddDropdown("Method", section, { "Manual", "Nectar", "Cycles" }, nil, v25, plantersCfg, "method", { Width = 250 })
@@ -64,100 +57,48 @@ return function(Atlas)
   plantersUI.planter3 = Atlas.UI.AddLabel("Planter 3: 0?", section2)
   v171 = (function(_c1_1)
     return function()
-      local v2, v3, v4, v5, v11, v13
-      local _forStack = {}
-      local _pc = 18
-      while _pc do
-        if _pc <= 38 then
-          if _pc <= 18 then
-            if _pc <= 17 then
-              if _pc <= 1 then
-                task.wait(5)
-                _pc = 18
-              else
-                local _lf = _forStack[#_forStack]
-                local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                if _gv0 ~= nil then
-                  _lf.ctrl = _gv0
-                  v2 = _gv0
-                  v3 = _gv1
-                  _pc = 48
-                else
-                  _pc = 45
-                end
-              end
-            else
-              do
-                local _pl = (Atlas.Features and Atlas.Features.GetActivePlanters) and Atlas.Features.GetActivePlanters()
-                  or Atlas.Runtime.getUpvalue(Atlas.GameModules.CheckNearbyPlanters, 1)
-                v2, v3, v4 = ipairs(type(_pl) == "table" and _pl or {})
-              end
-              v11 = 1
-              table.insert(_forStack, _prepGenIter(v2, v3, v4))
-              _pc = 17
-            end
-          else
-            if _pc <= 28 then
-              if _pc <= 26 then
-                table.insert(_forStack, { kind = "num", cur = v11 - 1, lim = 3, step = 1 })
-                _pc = 53
-              else
-                v13 = _c1_1["planter" .. v11]
-                v5 = Atlas.State.PlanterData.timer(v3, true)
-                if v5 then
-                  _pc = 38
-                else
-                  _pc = 41
-                end
-              end
-            else
-              v13.Text = v5
-              v11 = v11 + 1
-              _pc = 17
-            end
+      while Atlas.State and Atlas.State.SyncCounter ~= nil do
+        local pl = nil
+        if Atlas.Features and Atlas.Features.GetActivePlanters then
+          local okP, resP = pcall(Atlas.Features.GetActivePlanters)
+          if okP and type(resP) == "table" then
+            pl = resP
           end
-        else
-          if _pc <= 48 then
-            if _pc <= 45 then
-              if _pc <= 41 then
-                v5 = "Planter " .. v11 .. ": 0?"
-                _pc = 38
-              else
-                table.remove(_forStack)
-                if v11 <= 3 then
-                  _pc = 26
-                else
-                  _pc = 1
-                end
-              end
-            else
-              if v3.IsMine then
-                _pc = 28
-              else
-                _pc = 17
-              end
+        elseif Atlas.Runtime and Atlas.Runtime.getUpvalue and Atlas.GameModules and Atlas.GameModules.CheckNearbyPlanters then
+          local okU, resU = pcall(Atlas.Runtime.getUpvalue, Atlas.GameModules.CheckNearbyPlanters, 1)
+          if okU and type(resU) == "table" then
+            pl = resU
+          end
+        end
+        local slot = 1
+        if type(pl) == "table" then
+          for _, entry in ipairs(pl) do
+            if slot > 3 then
+              break
             end
-          else
-            if _pc <= 54 then
-              if _pc <= 53 then
-                local _lf = _forStack[#_forStack]
-                _lf.cur = _lf.cur + _lf.step
-                if (if _lf.step <= 0 then _lf.cur >= _lf.lim else _lf.cur <= _lf.lim) then
-                  v2 = _lf.cur
-                  _pc = 57
-                else
-                  _pc = 54
+            if type(entry) == "table" and entry.IsMine then
+              local lbl = _c1_1["planter" .. slot]
+              if lbl then
+                local text = nil
+                if Atlas.State and Atlas.State.PlanterData and Atlas.State.PlanterData.timer then
+                  local okT, resT = pcall(Atlas.State.PlanterData.timer, entry, true)
+                  if okT and type(resT) == "string" then
+                    text = resT
+                  end
                 end
-              else
-                table.remove(_forStack)
-                _pc = 1
+                lbl.Text = text or ("Planter " .. slot .. ": 0?")
               end
-            else
-              _c1_1["planter" .. v2].Text = "Planter " .. v2 .. ": 0?"
-              _pc = 53
+              slot = slot + 1
             end
           end
         end
+        for s = slot, 3 do
+          local lbl = _c1_1["planter" .. s]
+          if lbl then
+            lbl.Text = "Planter " .. s .. ": 0?"
+          end
+        end
+        task.wait(5)
       end
     end
   end)(plantersUI)
@@ -195,7 +136,7 @@ return function(Atlas)
     end
     v13["ignoresmoking" .. i2] = Atlas.UI.AddToggle("Don't Harvest Smoking", section, Atlas.State.Timers.planters, v25, "ignoresmoking")
     v13["planter" .. i2] = Atlas.UI.AddDropdown("Planter", section, v20, nil, Atlas.State.Timers.planters, v25, "planter", { Planter = true, Width = 250 })
-    v13["field" .. i2 .. 1] = Atlas.UI.AddDropdown("Field 1", section, Atlas.State.FieldTokens, true, Atlas.State.Timers.planters, v25, "field" .. i2, { Field = true, Width = 250 })
+    v13["field" .. i2 .. 1] = Atlas.UI.AddDropdown("Field 1", section, Atlas.State.FieldTokens, true, Atlas.State.Timers.planters, v25, "field1", { Field = true, Width = 250 })
     for _i_8 = 2, 4 do
       i = _i_8
       v13["field" .. i2 .. i] = Atlas.UI.AddDropdown("Field " .. i, section, Atlas.State.FieldTokens, true, Atlas.State.Timers.planters, v25, "field" .. i, { Field = true, Start = "None", Width = 250 })
@@ -216,135 +157,24 @@ return function(Atlas)
   section2.ignoresmoking = Atlas.UI.AddToggle("Don't Harvest Smoking", v13, Atlas.State.Timers.planters, v25, "ignoresmoking")
   section2.ignorefielddeg = Atlas.UI.AddToggle("Ignore Field Degradation", v13, Atlas.State.Timers.planters, v25, "ignorefielddeg")
   onPreset = (function(_c1_1)
+    local NECTAR_PRESETS = {
+      Blue = { "Comforting", "Motivating", "Satisfying", "Refreshing", "Invigorating" },
+      Red = { "Invigorating", "Refreshing", "Motivating", "Satisfying", "Comforting" },
+      White = { "Satisfying", "Motivating", "Refreshing", "Comforting", "Invigorating" },
+    }
     return function(p1)
-      local v2, v3, i, item, v7, v8, v9, i2, item2, i3, item3
-      if p1 ~= "Blue" then
-        if p1 ~= "Red" then
-          if p1 == "White" then
-            v2 = {}
-            item3 = v2
-            item3[1] = "Satisfying"
-            item3[2] = "Motivating"
-            item3[3] = "Refreshing"
-            item3[4] = "Comforting"
-            item3[5] = "Invigorating"
-            for i3, item3 in ipairs(v2) do
-              Atlas.UI.Controls.ToggleSwitch(_c1_1["farm" .. item3], true, true)
-              Atlas.UI.Controls.SetSlider(_c1_1[item3 .. "p"], i3, true)
-              v2 = Atlas.UI.Controls.SetSlider
-              v3 = _c1_1[item3 .. "min"]
-              i = i3 < 4
-              if i then
-                i = 18
-                if not i then
-                  i = i3 == 4
-                  if i then
-                    i = 15
-                    if not i then
-                      i = 10
-                    end
-                  else
-                    i = 10
-                  end
-                end
-              else
-                i = i3 == 4
-                if i then
-                  i = 15
-                  if not i then
-                    i = 10
-                  end
-                else
-                  i = 10
-                end
-              end
-              v2(v3, i, true)
-            end
-          end
-        else
-          v2 = {}
-          item2 = v2
-          item2[1] = "Invigorating"
-          item2[2] = "Refreshing"
-          item2[3] = "Motivating"
-          item2[4] = "Satisfying"
-          item2[5] = "Comforting"
-          for i2, item2 in ipairs(v2) do
-            Atlas.UI.Controls.ToggleSwitch(_c1_1["farm" .. item2], true, true)
-            Atlas.UI.Controls.SetSlider(_c1_1[item2 .. "p"], i2, true)
-            v2 = Atlas.UI.Controls.SetSlider
-            v3 = _c1_1[item2 .. "min"]
-            i = i2 < 4
-            if i then
-              i = 18
-              if not i then
-                i = i2 == 4
-                if i then
-                  i = 15
-                  if not i then
-                    i = 10
-                  end
-                else
-                  i = 10
-                end
-              end
-            else
-              i = i2 == 4
-              if i then
-                i = 15
-                if not i then
-                  i = 10
-                end
-              else
-                i = 10
-              end
-            end
-            v2(v3, i, true)
-          end
-        end
-      else
-        v2 = {}
-        item = v2
-        item[1] = "Comforting"
-        item[2] = "Motivating"
-        item[3] = "Satisfying"
-        item[4] = "Refreshing"
-        item[5] = "Invigorating"
-        for i, item in ipairs(v2) do
-          Atlas.UI.Controls.ToggleSwitch(_c1_1["farm" .. item], true, true)
-          Atlas.UI.Controls.SetSlider(_c1_1[item .. "p"], i, true)
-          v7 = Atlas.UI.Controls.SetSlider
-          v8 = _c1_1[item .. "min"]
-          v9 = i < 4
-          if v9 then
-            v9 = 18
-            if not v9 then
-              v9 = i == 4
-              if v9 then
-                v9 = 15
-                if not v9 then
-                  v9 = 10
-                end
-              else
-                v9 = 10
-              end
-            end
-          else
-            v9 = i == 4
-            if v9 then
-              v9 = 15
-              if not v9 then
-                v9 = 10
-              end
-            else
-              v9 = 10
-            end
-          end
-          v7(v8, v9, true)
+      local order = NECTAR_PRESETS[p1]
+      if order then
+        for idx, nName in ipairs(order) do
+          local minHours = (idx < 4 and 18) or (idx == 4 and 15) or 10
+          Atlas.UI.Controls.ToggleSwitch(_c1_1["farm" .. nName], true, true)
+          Atlas.UI.Controls.SetSlider(_c1_1[nName .. "p"], idx, true)
+          Atlas.UI.Controls.SetSlider(_c1_1[nName .. "min"], minHours, true)
         end
       end
-      Atlas.State.Timers.planters()
-      return
+      if Atlas.State and Atlas.State.Timers and Atlas.State.Timers.planters then
+        Atlas.State.Timers.planters()
+      end
     end
   end)(section2)
   section2.preset = Atlas.UI.AddDropdown("Preset", v13, { "Blue", "Red", "White", "Custom" }, nil, onPreset, v25, "preset", { Width = 250 })
