@@ -26,7 +26,6 @@ return function(Atlas)
   local C_DANGER     = th("Danger",        Color3.fromRGB(251, 113, 133), "Danger")
   local C_TEXT_PRI   = th("TextPrimary",   Color3.fromRGB(243, 245, 249), "TextPrimary")
   local C_TEXT_SEC   = th("TextSecondary", Color3.fromRGB(139, 149, 167), "TextSecondary")
-  local C_TEXT_MUTED = th("TextMuted",     Color3.fromRGB(92, 102, 122),  "TextMuted")
 
   local ICON_COINS    = "rbxassetid://10709811110"
   local ICON_TROPHY   = "rbxassetid://10747363809"
@@ -234,7 +233,7 @@ return function(Atlas)
     true,
     14
   )
-  homeUI.farm_efficiency = makeCardText(effCard, 4, "Field 0% | Travel 0% | Conv 0% | Stuck 0", 11, Enum.Font.RobotoMono, C_TEXT_SEC, false, 15)
+  homeUI.farm_efficiency = makeCardText(effCard, 4, "Field 0% | Travel 0% | Conv 0% | Stuck 0", 10, Enum.Font.RobotoMono, C_TEXT_SEC, false, 15)
 
   local function syncEfficiencyVisuals()
     local txt = tostring((homeUI.farm_efficiency and homeUI.farm_efficiency.Text) or "")
@@ -282,7 +281,7 @@ return function(Atlas)
   -- === Right Column: Master Control Center ===
   local masterSec = Atlas.UI.AddSection("Master Control", leftCol, rightCol)
 
-  local engineCard, engineHdr = makeStudioCard(masterSec.Box, "CardEngineStatus", 0, ICON_SHIELD, "AUTOMATION ENGINE", 72, C_ACCENT, 76)
+  local engineCard, engineHdr = makeStudioCard(masterSec.Box, "CardEngineStatus", -10, ICON_SHIELD, "AUTOMATION ENGINE", 72, C_ACCENT, 76)
   local statusPill = makePillBadge(engineHdr, Color3.fromRGB(20, 52, 42), C_SUCCESS, "RUNNING", 76, Enum.Font.GothamBold)
   local statusDesc = makeCardText(
     engineCard,
@@ -363,7 +362,7 @@ return function(Atlas)
 
   Atlas.UI.AddDivider(masterSec, 6)
 
-  local shortcutsCard = makeStudioCard(masterSec.Box, "CardShortcuts", 0, ICON_COMPASS, "QUICK SHORTCUTS", 88, C_CYAN)
+  local shortcutsCard = makeStudioCard(masterSec.Box, "CardShortcuts", 999, ICON_COMPASS, "QUICK SHORTCUTS", 88, C_CYAN)
   local menuKeyName = (Atlas.Config and Atlas.Config.vars and type(Atlas.Config.vars.menukey) == "string" and Atlas.Config.vars.menukey ~= "")
     and Atlas.Config.vars.menukey
     or "RightControl"
@@ -393,7 +392,7 @@ return function(Atlas)
     "<font color=\"#34D399\"><b>Config</b></font>  Presets, Movement & Studio Accent",
     11,
     Enum.Font.Gotham,
-    C_TEXT_MUTED,
+    C_TEXT_SEC,
     true,
     15
   )

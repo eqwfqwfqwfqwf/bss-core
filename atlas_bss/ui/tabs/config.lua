@@ -791,6 +791,7 @@ return function(Atlas)
     mkRow.Name = "MenuKeyRow"
     mkRow.BackgroundTransparency = 1
     mkRow.BorderSizePixel = 0
+    mkRow.LayoutOrder = 999
     mkRow.Size = UDim2.new(1, rightInset, 0, 26)
     mkRow.Parent = uiSec.Box
 

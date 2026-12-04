@@ -27,7 +27,6 @@ return function(Atlas)
   local C_SUCCESS    = th("Success",       Color3.fromRGB(52, 211, 153),  "Success")
   local C_TEXT_PRI   = th("TextPrimary",   Color3.fromRGB(243, 245, 249), "TextPrimary")
   local C_TEXT_SEC   = th("TextSecondary", Color3.fromRGB(139, 149, 167), "TextSecondary")
-  local C_TEXT_MUTED = th("TextMuted",     Color3.fromRGB(92, 102, 122),  "TextMuted")
 
   local function onOptionChanged()
     if Atlas.State.AutoProgApplying then
@@ -98,16 +97,16 @@ return function(Atlas)
       end
     end
   end, cfg, "enabled")
-  progUI.hive_color = Atlas.UI.AddDropdown("Target Hive Color", coreSec, { "Blue", "Red" }, nil, onOptionChanged, cfg, "hive_color", { Width = 200 })
+  progUI.hive_color = Atlas.UI.AddDropdown("Target Hive Color", coreSec, { "Blue", "Red" }, nil, onOptionChanged, cfg, "hive_color", { Width = 250 })
   progUI.target_bees = Atlas.UI.AddSlider("Target Bees", coreSec, onOptionChanged, 5, 50, cfg, "target_bees", { Left = true })
   progUI.target_level = Atlas.UI.AddSlider("Target Bee Level", coreSec, onOptionChanged, 8, 18, cfg, "target_level", { Left = true })
-  progUI.first_petal = Atlas.UI.AddDropdown("First Spirit Petal", coreSec, { "Petal Belt", "Petal Wand" }, nil, onOptionChanged, cfg, "first_petal", { Width = 200 })
-  progUI.after_goal = Atlas.UI.AddDropdown("After Goal Reached", coreSec, { "Farm", "Stop" }, nil, onOptionChanged, cfg, "after_goal", { Width = 200 })
+  progUI.first_petal = Atlas.UI.AddDropdown("First Spirit Petal", coreSec, { "Petal Belt", "Petal Wand" }, nil, onOptionChanged, cfg, "first_petal", { Width = 250 })
+  progUI.after_goal = Atlas.UI.AddDropdown("After Goal Reached", coreSec, { "Farm", "Stop" }, nil, onOptionChanged, cfg, "after_goal", { Width = 250 })
   Atlas.UI.Controls.ToggleFolder(coreSec, true)
 
   -- === Left Column: Movement & AFK ===
   local moveSec = Atlas.UI.AddSection("Movement & AFK", leftCol)
-  progUI.movement_mode = Atlas.UI.AddDropdown("Movement Mode", moveSec, { "Hybrid", "Tween", "Walk" }, nil, onOptionChanged, cfg, "movement_mode", { Width = 200 })
+  progUI.movement_mode = Atlas.UI.AddDropdown("Movement Mode", moveSec, { "Hybrid", "Tween", "Walk" }, nil, onOptionChanged, cfg, "movement_mode", { Width = 250 })
   progUI.walkspeed = Atlas.UI.AddSlider("WalkSpeed", moveSec, onOptionChanged, 30, 70, cfg, "walkspeed", { Left = true })
   progUI.autorejoin = Atlas.UI.AddToggle("Auto Rejoin", moveSec, onOptionChanged, cfg, "autorejoin")
   progUI.antilag = Atlas.UI.AddToggle("Basic Anti-Lag", moveSec, onOptionChanged, cfg, "antilag")
@@ -340,7 +339,7 @@ return function(Atlas)
     local c2 = makeCard("CardNow", 2, ICON_ACTIVITY, "NOW & WHY", 76, C_SUCCESS)
     progUI.action_now = makeText(c2, 2, "Now: Idle", 12, Enum.Font.GothamBold, C_TEXT_PRI, true, 16)
     progUI.action_why = makeText(c2, 3, "Why: Enable Auto Progression to start", 11, Enum.Font.Gotham, C_TEXT_SEC, true, 15)
-    progUI.action_last = makeText(c2, 4, "Last: —", 10.5, Enum.Font.RobotoMono, C_TEXT_MUTED, true, 14)
+    progUI.action_last = makeText(c2, 4, "Last: —", 10.5, Enum.Font.RobotoMono, C_TEXT_SEC, true, 14)
 
     -- 3. Saving For / Next Goal Card
     local c3, h3, gIco = makeCard("CardGoal", 3, ICON_TARGET, "SAVING FOR", 92, C_ACCENT_SFT, 58)
