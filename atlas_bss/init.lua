@@ -8,16 +8,77 @@
 
 local CUSTOM_BASE = ...
 
-local function isHttpUrl(s)
-  return type(s) == "string" and (string.sub(s, 1, 7) == "http://" or string.sub(s, 1, 8) == "https://")
+local function isSafeHttpUrl(s)
+  if type(s) ~= "string" or #s == 0 or #s > 2048 then
+    return false
+  end
+  if string.find(s, "[%c%s\\]") then
+    return false
+  end
+  if string.sub(s, 1, 8) == "https://" then
+    return #s > 8
+  end
+  if string.sub(s, 1, 7) == "http://" then
+    local host = string.match(s, "^http://([^/:]+)")
+    return host == "localhost" or host == "127.0.0.1"
+  end
+  return false
+end
+
+local function sanitizeBaseDir(s)
+  if type(s) ~= "string" or #s == 0 or #s > 512 then
+    return nil
+  end
+  if string.find(s, "[%c]") then
+    return nil
+  end
+  local norm = (s:gsub("\\", "/"):gsub("/+$", ""))
+  if #norm == 0 or string.find(norm, "^%.%.$") or string.find(norm, "^%.%./") or string.find(norm, "/%.%./") or string.find(norm, "/%.%.$") then
+    return nil
+  end
+  return norm
+end
+
+local function sanitizeRelPath(relPath)
+  if type(relPath) ~= "string" or #relPath == 0 or #relPath > 256 then
+    return nil
+  end
+  if string.find(relPath, "[%c%s%?%#:]") then
+    return nil
+  end
+  local norm = (relPath:gsub("\\", "/"))
+  if string.sub(norm, 1, 1) == "/" or string.find(norm, "//", 1, true) then
+    return nil
+  end
+  if norm == ".." or string.find(norm, "^%.%./") or string.find(norm, "/%.%./") or string.find(norm, "/%.%.$") then
+    return nil
+  end
+  if not (string.sub(norm, -4) == ".lua" or string.sub(norm, -5) == ".luau") then
+    return nil
+  end
+  return norm
+end
+
+local function safeIsFile(path)
+  if type(isfile) ~= "function" then
+    return false
+  end
+  local ok, res = pcall(isfile, path)
+  return ok and res == true
 end
 
 local function detectBaseDir()
-  if type(CUSTOM_BASE) == "string" and #CUSTOM_BASE > 0 and not isHttpUrl(CUSTOM_BASE) then
-    return (CUSTOM_BASE:gsub("/+$", ""))
+  if type(CUSTOM_BASE) == "string" and #CUSTOM_BASE > 0 and not isSafeHttpUrl(CUSTOM_BASE) then
+    local clean = sanitizeBaseDir(CUSTOM_BASE)
+    if clean then
+      return clean
+    end
   end
-  if type(__ATLAS_BASE_DIR) == "string" and #__ATLAS_BASE_DIR > 0 and not isHttpUrl(__ATLAS_BASE_DIR) then
-    return (__ATLAS_BASE_DIR:gsub("/+$", ""))
+  if type(__ATLAS_BASE_DIR) == "string" and #__ATLAS_BASE_DIR > 0 and not isSafeHttpUrl(__ATLAS_BASE_DIR) then
+    local clean = sanitizeBaseDir(__ATLAS_BASE_DIR)
+    if clean then
+      return clean
+    end
   end
   if type(isfile) == "function" then
     local candidates = {
@@ -27,7 +88,7 @@ local function detectBaseDir()
       "workspace/atlas_bss",
     }
     for _, dir in ipairs(candidates) do
-      if isfile(dir .. "/core/runtime.lua") then
+      if safeIsFile(dir .. "/core/runtime.lua") then
         return dir
       end
     end
@@ -38,27 +99,32 @@ end
 local DEFAULT_REMOTE_BASE = "https://raw.githubusercontent.com/eqwfqwfqwfqwf/bss-core/main/atlas_bss"
 local BASE_DIR = detectBaseDir()
 local REMOTE_BASE = nil
-if isHttpUrl(CUSTOM_BASE) then
+if isSafeHttpUrl(CUSTOM_BASE) then
   REMOTE_BASE = CUSTOM_BASE:gsub("/+$", "")
-elseif not (type(__ATLAS_LOADFILE) == "function" or (type(isfile) == "function" and isfile(BASE_DIR .. "/core/runtime.lua"))) then
-  if isHttpUrl(_G.__ATLAS_REMOTE_BASE) then
+elseif not (type(__ATLAS_LOADFILE) == "function" or safeIsFile(BASE_DIR .. "/core/runtime.lua")) then
+  if isSafeHttpUrl(_G.__ATLAS_REMOTE_BASE) then
     REMOTE_BASE = _G.__ATLAS_REMOTE_BASE:gsub("/+$", "")
-  elseif isHttpUrl(DEFAULT_REMOTE_BASE) then
+  elseif isSafeHttpUrl(DEFAULT_REMOTE_BASE) then
     REMOTE_BASE = DEFAULT_REMOTE_BASE:gsub("/+$", "")
   end
 end
 local moduleCache = {}
+local moduleLoaded = {}
 
 local function loadModule(relPath)
-  if moduleCache[relPath] ~= nil then
-    return moduleCache[relPath]
+  local safeRel = sanitizeRelPath(relPath)
+  if not safeRel then
+    error("[Atlas] Invalid module path: " .. tostring(relPath))
   end
-  local fullPath = BASE_DIR .. "/" .. relPath
+  if moduleLoaded[safeRel] then
+    return moduleCache[safeRel]
+  end
+  local fullPath = BASE_DIR .. "/" .. safeRel
   local chunk, err
   if type(__ATLAS_LOADFILE) == "function" then
-    chunk, err = __ATLAS_LOADFILE(fullPath, relPath)
+    chunk, err = __ATLAS_LOADFILE(fullPath, safeRel)
   elseif REMOTE_BASE and type(loadstring) == "function" then
-    local url = REMOTE_BASE .. "/" .. relPath
+    local url = REMOTE_BASE .. "/" .. safeRel
     local delays = { 0.35, 0.8, 1.5 }
     for attempt = 1, 4 do
       local okGet, src = pcall(function() return game:HttpGet(url) end)
@@ -67,7 +133,7 @@ local function loadModule(relPath)
         if string.sub(trimmed, 1, 1) == "<" or string.sub(trimmed, 1, 14) == "404: Not Found" then
           err = "HttpGet returned error page for " .. url .. " (attempt " .. attempt .. "/4)"
         else
-          local c, cErr = loadstring(src, "@" .. relPath)
+          local c, cErr = loadstring(src, "@" .. safeRel)
           if c then
             chunk, err = c, nil
             break
@@ -83,10 +149,19 @@ local function loadModule(relPath)
       end
     end
   elseif type(readfile) == "function" and type(loadstring) == "function" then
-    local src = readfile(fullPath)
-    chunk, err = loadstring(src, "@" .. relPath)
+    local okRead, src = pcall(readfile, fullPath)
+    if okRead and type(src) == "string" and #src > 0 then
+      chunk, err = loadstring(src, "@" .. safeRel)
+    else
+      err = "readfile failed for " .. fullPath .. ": " .. tostring(src)
+    end
   elseif type(loadfile) == "function" then
-    chunk, err = loadfile(fullPath)
+    local okLoad, c, cErr = pcall(loadfile, fullPath)
+    if okLoad then
+      chunk, err = c, cErr
+    else
+      err = "loadfile threw for " .. fullPath .. ": " .. tostring(c)
+    end
   else
     error("[Atlas] No loadfile/readfile/HttpGet available to load " .. fullPath)
   end
@@ -94,16 +169,20 @@ local function loadModule(relPath)
     error("[Atlas] Failed to load module '" .. fullPath .. "': " .. tostring(err))
   end
   local res = chunk()
-  moduleCache[relPath] = res
+  moduleCache[safeRel] = res
+  moduleLoaded[safeRel] = true
   return res
 end
 
 local _nowLoad = (type(os) == "table" and type(os.clock) == "function") and os.clock() or 0
-if _G.__ATLAS_LOADING and (_nowLoad - _G.__ATLAS_LOADING) < 45 then
-  if type(warn) == "function" then
-    warn("[Atlas] Loader already in progress; skipping duplicate execution")
+if type(_G.__ATLAS_LOADING) == "number" then
+  local _elapsedLoad = _nowLoad - _G.__ATLAS_LOADING
+  if _elapsedLoad >= 0 and _elapsedLoad < 45 then
+    if type(warn) == "function" then
+      warn("[Atlas] Loader already in progress; skipping duplicate execution")
+    end
+    return _G.__ATLAS
   end
-  return _G.__ATLAS
 end
 _G.__ATLAS_LOADING = _nowLoad
 
@@ -217,13 +296,13 @@ local function bootAtlas()
   do
     local _res = table.pack(mod_startup(Atlas))
     if Atlas.UI and Atlas.UI.MainFrame then
-      Atlas.UI.MainFrame.Visible = true
+      pcall(function() Atlas.UI.MainFrame.Visible = true end)
     end
     if _res[1] == "__ATLAS_STOP__" then if _res.n > 1 then return table.unpack(_res, 2, _res.n) end return Atlas end
   end
 
   if Atlas.UI and Atlas.UI.MainFrame then
-    Atlas.UI.MainFrame.Visible = true
+    pcall(function() Atlas.UI.MainFrame.Visible = true end)
   end
   return Atlas
 end

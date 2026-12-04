@@ -8,29 +8,38 @@ return function(Atlas)
   local _R, _RT = Atlas._R, Atlas.Runtime
   local _toU32 = _RT._toU32
 
-  local v7, v9, v11, ok, v114
+  local v7, v9
   Atlas.Modules.CanPurchase = function(p1, p2, p3)
-    local v2, k, v, v6
-    v2 = Atlas.ClientStatCache(p1.ItemPackages.GetCost, p2, p3)
-    if v2 then
-      v6 = ipairs
-      if not v2[1] then
-        v2 = { v2 }
-      end
-      for k, v in v6(v2) do
-        v2 = v.Category == "Honey"
-        if v2 and Atlas.Player.LocalPlayer.CoreStats.Honey.Value < v.Amount then
-          return
-        elseif v.Category ~= "Honey" then
-          if not Atlas.ClientStatCache(p1.ItemPackages.PlayerHas, v, p3) then
-            return
+    if not (p1 and p1.ItemPackages and type(p1.ItemPackages.GetCost) == "function") then
+      return nil
+    end
+    local okCost, cost = pcall(Atlas.ClientStatCache, p1.ItemPackages.GetCost, p2, p3)
+    if not okCost or type(cost) ~= "table" then
+      return nil
+    end
+    local list = cost[1] and cost or { cost }
+    local lp = Atlas.Player and Atlas.Player.LocalPlayer
+    local cs = lp and (lp:FindFirstChild("CoreStats") or lp.CoreStats)
+    local honeyObj = cs and (cs:FindFirstChild("Honey") or cs.Honey)
+    local curHoney = (honeyObj and type(honeyObj.Value) == "number") and honeyObj.Value or 0
+    for _, item in ipairs(list) do
+      if type(item) == "table" then
+        if item.Category == "Honey" then
+          local amt = tonumber(item.Amount) or 0
+          if curHoney < amt then
+            return nil
           end
+        elseif type(p1.ItemPackages.PlayerHas) == "function" then
+          local okHas, hasItem = pcall(Atlas.ClientStatCache, p1.ItemPackages.PlayerHas, item, p3)
+          if not (okHas and hasItem) then
+            return nil
+          end
+        else
+          return nil
         end
       end
-      return true
-    else
-      return
     end
+    return true
   end
   Atlas.Config = {
     vars = {
@@ -661,189 +670,232 @@ return function(Atlas)
     farm_snail = false,
     do_beesmas = false,
   }
-  Atlas.Utils.MergeConfig = function(p1)
-    local k, v, k2, v2, k3, v3, v10, v11, v12
-    for k, v in pairs(Atlas.Config) do
-      if k == "autoprog" then
-        continue
-      end
-      v11 = p1[k]
-      k2 = k ~= "beesmas"
-      if k2 then
-        if type(v11) == "table" then
-          for k2, v2 in pairs(v) do
-            v12 = v11[k2]
-            if v12 ~= nil then
-              k3 = type(v2) ~= "table"
-              if k3 or type(v12) ~= "table" then
-                v[k2] = v12
-              else
-                for k3, v3 in pairs(v2) do
-                  v10 = v12[k3]
-                  if v10 ~= nil then
-                    v2[k3] = v10
-                  end
-                end
-              end
-            end
-          end
-        end
-      else
-        k2 = Atlas.State.IsBeesmas
-        if k2 then
-          if type(v11) == "table" then
-            for k2, v2 in pairs(v) do
-              v12 = v11[k2]
-              if v12 ~= nil then
-                k3 = type(v2) ~= "table"
-                if k3 or type(v12) ~= "table" then
-                  v[k2] = v12
-                else
-                  for k3, v3 in pairs(v2) do
-                    v10 = v12[k3]
-                    if v10 ~= nil then
-                      v2[k3] = v10
-                    end
-                  end
-                end
-              end
-            end
-          end
-        end
-      end
+  local RESERVED_CONFIG_NAMES = {
+    default = true,
+    autoprog = true,
+    manual_backup = true,
+    session = true,
+  }
+  local function sanitizeConfigName(name, allowReserved)
+    if type(name) ~= "string" then
+      return nil
     end
-    return
+    local trimmed = string.match(name, "^%s*(.-)%s*$") or ""
+    if #trimmed == 0 or #trimmed > 80 then
+      return nil
+    end
+    if string.find(trimmed, "[%c/\\:%*%?\"<>|]") or string.find(trimmed, "..", 1, true) then
+      return nil
+    end
+    if string.sub(trimmed, 1, 1) == "." or string.sub(trimmed, -1) == "." then
+      return nil
+    end
+    if not allowReserved and RESERVED_CONFIG_NAMES[string.lower(trimmed)] then
+      return nil
+    end
+    return trimmed
   end
-  Atlas.Utils.SaveConfig = function()
-    if Atlas.State.SuppressConfigSave or Atlas.State.AutoProgLocked or type(Atlas.State.ConfigName) ~= "string" or Atlas.State.ConfigName == "" or not Atlas.Config then
+  Atlas.Utils.SanitizeConfigName = sanitizeConfigName
+
+  local function safeIsFolder(path)
+    if type(isfolder) ~= "function" then
+      return false
+    end
+    local ok, res = pcall(isfolder, path)
+    return ok and res == true
+  end
+  local function safeMakeFolder(path)
+    if type(makefolder) == "function" then
+      pcall(makefolder, path)
+    end
+  end
+  local function ensureConfigDir()
+    if not safeIsFolder("atlas1") then
+      safeMakeFolder("atlas1")
+    end
+  end
+  local function safeIsFile(path)
+    if type(isfile) ~= "function" then
+      return false
+    end
+    local ok, res = pcall(isfile, path)
+    return ok and res == true
+  end
+  local function safeReadFile(path)
+    if type(readfile) ~= "function" then
+      return nil
+    end
+    local ok, res = pcall(readfile, path)
+    if ok and type(res) == "string" then
+      return res
+    end
+    return nil
+  end
+  local function safeWriteFile(path, content)
+    if type(writefile) ~= "function" then
+      return false
+    end
+    ensureConfigDir()
+    local ok = pcall(writefile, path, content)
+    return ok == true
+  end
+  local function isFiniteNumber(n)
+    return type(n) == "number" and n == n and n ~= math.huge and n ~= -math.huge
+  end
+  local function mergeSection(dst, src, depth)
+    if depth > 6 then
       return
     end
-    pcall(function()
-      writefile("atlas1/" .. Atlas.State.ConfigName .. ".json", Atlas.Services.HttpService:JSONEncode(Atlas.Config))
-    end)
+    for k, dstVal in pairs(dst) do
+      local srcVal = src[k]
+      if srcVal ~= nil then
+        local dstType = type(dstVal)
+        local srcType = type(srcVal)
+        if dstType == "table" then
+          if srcType == "table" then
+            mergeSection(dstVal, srcVal, depth + 1)
+          end
+        elseif dstType == "number" then
+          if isFiniteNumber(srcVal) then
+            dst[k] = srcVal
+          elseif srcType == "string" and isFiniteNumber(tonumber(srcVal)) then
+            dst[k] = srcVal
+          end
+        elseif dstType == "string" then
+          if srcType == "string" then
+            dst[k] = srcVal
+          end
+        elseif dstVal == true then
+          if srcType == "boolean" then
+            dst[k] = srcVal
+          end
+        else
+          -- Default is `false` (toggle or unset table/string/number sentinel)
+          if srcType == "table" then
+            dst[k] = (Atlas.Utils and Atlas.Utils.DeepCopy) and Atlas.Utils.DeepCopy(srcVal) or srcVal
+          elseif srcType == "boolean" or srcType == "string" or isFiniteNumber(srcVal) then
+            dst[k] = srcVal
+          end
+        end
+      end
+    end
+  end
+  Atlas.Utils.MergeConfig = function(p1)
+    if type(p1) ~= "table" or type(Atlas.Config) ~= "table" then
+      return
+    end
+    for k, v in pairs(Atlas.Config) do
+      if k == "autoprog" or (k == "beesmas" and not Atlas.State.IsBeesmas) then
+        continue
+      end
+      local incoming = p1[k]
+      if type(v) == "table" and type(incoming) == "table" then
+        mergeSection(v, incoming, 1)
+      end
+    end
+  end
+  Atlas.Utils.SaveConfig = function()
+    if Atlas.State.SuppressConfigSave or Atlas.State.AutoProgLocked or not Atlas.Config then
+      return
+    end
+    local safeName = sanitizeConfigName(Atlas.State.ConfigName, false)
+    if not safeName then
+      return
+    end
+    local okEnc, encoded = pcall(Atlas.Services.HttpService.JSONEncode, Atlas.Services.HttpService, Atlas.Config)
+    if okEnc and type(encoded) == "string" then
+      safeWriteFile("atlas1/" .. safeName .. ".json", encoded)
+    end
   end
   Atlas.Utils.SaveAutoProgConfig = function()
     if not (Atlas.Config and Atlas.Config.autoprog) then
       return
     end
-    pcall(function()
-      writefile("atlas1/autoprog.json", Atlas.Services.HttpService:JSONEncode(Atlas.Config.autoprog))
-    end)
+    local okEnc, encoded = pcall(Atlas.Services.HttpService.JSONEncode, Atlas.Services.HttpService, Atlas.Config.autoprog)
+    if okEnc and type(encoded) == "string" then
+      safeWriteFile("atlas1/autoprog.json", encoded)
+    end
   end
   Atlas.Utils.LoadAutoProgConfig = function()
     if not (Atlas.Config and Atlas.Config.autoprog) then
       return
     end
-    if type(isfile) == "function" and isfile("atlas1/autoprog.json") and type(readfile) == "function" then
-      local raw = readfile("atlas1/autoprog.json")
-      local okDec, decoded = pcall(Atlas.Services.HttpService.JSONDecode, Atlas.Services.HttpService, raw)
-      if okDec and type(decoded) == "table" then
-        for k, v in pairs(Atlas.Config.autoprog) do
-          if decoded[k] ~= nil and type(decoded[k]) == type(v) then
-            Atlas.Config.autoprog[k] = decoded[k]
+    if safeIsFile("atlas1/autoprog.json") then
+      local raw = safeReadFile("atlas1/autoprog.json")
+      if raw and #raw > 0 then
+        local okDec, decoded = pcall(Atlas.Services.HttpService.JSONDecode, Atlas.Services.HttpService, raw)
+        if okDec and type(decoded) == "table" then
+          for k, v in pairs(Atlas.Config.autoprog) do
+            local nv = decoded[k]
+            if nv ~= nil and type(nv) == type(v) then
+              if type(v) ~= "number" or isFiniteNumber(nv) then
+                Atlas.Config.autoprog[k] = nv
+              end
+            end
           end
         end
       end
     end
   end
-  if not isfolder("atlas1") then
-    makefolder("atlas1")
-  end
-  Atlas.State.ConfigName = Atlas.Config
-  writefile("atlas1/default.json", Atlas.Services.HttpService:JSONEncode(Atlas.State.ConfigName))
+  ensureConfigDir()
   do
-    local _subInit_1 = if isfile("atlas1-" .. Atlas.Player.LocalPlayer.Name .. ".json") then 67024 else 17737
-    local _pc_1 = _subInit_1
-    while _pc_1 and _pc_1 ~= 67446 do
-      if _pc_1 <= 67024 then
-        if _pc_1 <= 49918 then
-          if _pc_1 <= 49914 then
-            if _pc_1 <= 17737 then
-              if isfile("atlas1/Preset 1.json") then
-                _pc_1 = 73378
+    local okDef, encodedDef = pcall(Atlas.Services.HttpService.JSONEncode, Atlas.Services.HttpService, Atlas.Config)
+    if okDef and type(encodedDef) == "string" then
+      safeWriteFile("atlas1/default.json", encodedDef)
+    end
+  end
+  do
+    local activePreset = nil
+    local playerName = Atlas.Player and Atlas.Player.LocalPlayer and tostring(Atlas.Player.LocalPlayer.Name or "") or ""
+    local safePlayer = (playerName:gsub("[^%w_%-]", ""))
+    local ptrPath = (#safePlayer > 0) and ("atlas1-" .. safePlayer .. ".json") or nil
+    if ptrPath and safeIsFile(ptrPath) then
+      local rawPtr = safeReadFile(ptrPath)
+      if rawPtr then
+        local cleanPtr = string.match(rawPtr, "^%s*(.-)%s*$") or ""
+        local basePtr = (cleanPtr:gsub("%.json$", ""))
+        local safePreset = sanitizeConfigName(basePtr, false)
+        if safePreset then
+          local presetPath = "atlas1/" .. safePreset .. ".json"
+          if safeIsFile(presetPath) then
+            local rawCfg = safeReadFile(presetPath)
+            if rawCfg then
+              local okDec, decoded = pcall(Atlas.Services.HttpService.JSONDecode, Atlas.Services.HttpService, rawCfg)
+              if okDec and type(decoded) == "table" then
+                Atlas.Utils.MergeConfig(decoded)
+                activePreset = safePreset
               else
-                _pc_1 = 73369
+                warn("[Atlas.Config] Corrupted config " .. presetPath .. ": " .. tostring(decoded))
+                safeWriteFile(presetPath .. ".bak", rawCfg)
               end
-            else
-              if Atlas.State.ConfigName then
-                _pc_1 = 49943
-              else
-                _pc_1 = 17737
-              end
-            end
-          else
-            v114 = readfile("atlas1/" .. v11)
-            Atlas.State.ConfigName = Atlas.Services.HttpService.JSONDecode
-            ok, Atlas.State.ConfigName = pcall(Atlas.State.ConfigName, Atlas.Services.HttpService, v114)
-            if ok then
-              _pc_1 = 49914
-            else
-              _pc_1 = 49934
             end
           end
-        else
-          if _pc_1 <= 49943 then
-            if _pc_1 <= 49934 then
-              warn(Atlas.State.ConfigName)
-              writefile("atlas1/" .. v11 .. ".bak", v114)
-              _pc_1 = 17737
-            else
-              _R[10] = string.gsub(v11, ".json", "")
-              Atlas.Utils.MergeConfig(Atlas.State.ConfigName)
-              if _R[10] then
-                _pc_1 = 67446
-              else
-                _pc_1 = 17737
-              end
-            end
+        end
+      end
+    end
+    if not activePreset then
+      activePreset = "Preset 1"
+      local p1Path = "atlas1/Preset 1.json"
+      if safeIsFile(p1Path) then
+        local rawP1 = safeReadFile(p1Path)
+        if rawP1 then
+          local okDec, decoded = pcall(Atlas.Services.HttpService.JSONDecode, Atlas.Services.HttpService, rawP1)
+          if okDec and type(decoded) == "table" then
+            Atlas.Utils.MergeConfig(decoded)
           else
-            v11 = readfile("atlas1-" .. Atlas.Player.LocalPlayer.Name .. ".json")
-            if isfile("atlas1/" .. v11) then
-              _pc_1 = 49918
-            else
-              _pc_1 = 17737
-            end
+            warn("[Atlas.Config] Corrupted Preset 1.json: " .. tostring(decoded))
+            safeWriteFile(p1Path .. ".bak", rawP1)
           end
         end
       else
-        if _pc_1 <= 73378 then
-          if _pc_1 <= 73369 then
-            if _pc_1 <= 73365 then
-              Atlas.Utils.MergeConfig(Atlas.State.ConfigName)
-              _R[10] = "Preset 1"
-              _pc_1 = 67446
-            else
-              writefile("atlas1/Preset 1.json", Atlas.Services.HttpService:JSONEncode(Atlas.Config))
-              _R[10] = "Preset 1"
-              _pc_1 = 67446
-            end
-          else
-            v114 = readfile("atlas1/Preset 1.json")
-            Atlas.State.ConfigName = Atlas.Services.HttpService.JSONDecode
-            ok, Atlas.State.ConfigName = pcall(Atlas.State.ConfigName, Atlas.Services.HttpService, v114)
-            if ok then
-              _pc_1 = 73388
-            else
-              _pc_1 = 73390
-            end
-          end
-        else
-          if _pc_1 <= 73388 then
-            _R[10] = "Preset 1"
-            if Atlas.State.ConfigName then
-              _pc_1 = 73365
-            else
-              _pc_1 = 67446
-            end
-          else
-            warn(Atlas.State.ConfigName)
-            writefile("atlas1/Preset 1.json.bak", v114)
-            _R[10] = "Preset 1"
-            _pc_1 = 67446
-          end
+        local okEnc, encoded = pcall(Atlas.Services.HttpService.JSONEncode, Atlas.Services.HttpService, Atlas.Config)
+        if okEnc and type(encoded) == "string" then
+          safeWriteFile(p1Path, encoded)
         end
       end
     end
+    _R[10] = activePreset
+    Atlas.State.ConfigName = activePreset
   end
   _R[74] = not Atlas.State.IsBeesmas
   if _R[74] then
@@ -851,7 +903,11 @@ return function(Atlas)
     Atlas.Config.autoquest.gummybear = false
     Atlas.Config.autoquest.stickbug = false
     Atlas.Config.autoquest.xmas = false
-    writefile("atlas1/" .. _R[10] .. ".json", Atlas.Services.HttpService:JSONEncode(Atlas.Config))
+    local safeActive = sanitizeConfigName(_R[10], false) or "Preset 1"
+    local okEnc, encoded = pcall(Atlas.Services.HttpService.JSONEncode, Atlas.Services.HttpService, Atlas.Config)
+    if okEnc and type(encoded) == "string" then
+      safeWriteFile("atlas1/" .. safeActive .. ".json", encoded)
+    end
   end
   if _isTouchMobile and Atlas.Config and Atlas.Config.misc then
     Atlas.Config.misc.mobiletoggle = true

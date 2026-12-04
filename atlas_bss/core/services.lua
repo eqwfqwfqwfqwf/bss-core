@@ -5,8 +5,7 @@
 -- ============================================================================
 
 return function(Atlas, ...)
-  local _R, _uv, _RT = Atlas._R, Atlas._uv, Atlas.Runtime
-  local _openUpv, _closeUpv = _RT._openUpv, _RT._closeUpv
+  local _R, _RT = Atlas._R, Atlas.Runtime
 
   local coreGui, now, starterGui, loadingScreenGui
   _R[6] = table.pack(...)
@@ -31,7 +30,16 @@ return function(Atlas, ...)
   Atlas.Services.RunService = Atlas.Services.GetService("RunService")
   Atlas.Services.Lighting = Atlas.Services.GetService("Lighting")
   Atlas.Services.Players = Atlas.Services.GetService("Players")
+  do
+    local lpDeadline = os.clock() + 15
+    while not Atlas.Services.Players.LocalPlayer and os.clock() < lpDeadline do
+      task.wait(0.1)
+    end
+  end
   Atlas.Player.LocalPlayer = Atlas.Services.Players.LocalPlayer
+  if not Atlas.Player.LocalPlayer then
+    return "__ATLAS_STOP__"
+  end
   do
     local pg = Atlas.Player.LocalPlayer:FindFirstChildOfClass("PlayerGui") or Atlas.Player.LocalPlayer:WaitForChild("PlayerGui", 15)
     local loadStart = os.clock()
@@ -53,39 +61,58 @@ return function(Atlas, ...)
       end
     end
   end
+  local function sanitizeUrlSegment(seg)
+    local s = tostring(seg or "")
+    s = (s:gsub("^/+", ""))
+    if string.find(s, "[%c%s\\]") or string.find(s, "..", 1, true) then
+      return ""
+    end
+    return s
+  end
+  local function isValidOverrideUrl(u, allowWs)
+    if type(u) ~= "string" or #u == 0 or #u > 1024 or string.find(u, "[%c%s\\]") then
+      return false
+    end
+    if allowWs then
+      return string.sub(u, 1, 6) == "wss://" or string.sub(u, 1, 5) == "ws://"
+    end
+    if string.sub(u, 1, 8) == "https://" then
+      return true
+    end
+    if string.sub(u, 1, 7) == "http://" then
+      local host = string.match(u, "^http://([^/:]+)")
+      return host == "localhost" or host == "127.0.0.1"
+    end
+    return false
+  end
   Atlas.Runtime.GetUrl = function(p1, p2)
-    local v1
-    if p1 ~= "rewrite.lua" and p1 ~= "hivehub.lua" then
+    local cleanSeg = sanitizeUrlSegment(p1)
+    if cleanSeg ~= "rewrite.lua" and cleanSeg ~= "hivehub.lua" then
       if p2 then
-        if _G.websocketurl then
-          v1 = _G.websocketurl .. "/" .. p1
-          if v1 then
-            return v1
-          end
+        if isValidOverrideUrl(_G.websocketurl, true) then
+          return (_G.websocketurl:gsub("/+$", "")) .. "/" .. cleanSeg
         end
-        return "ws://88.99.190.15:8080/" .. p1
+        return "ws://88.99.190.15:8080/" .. cleanSeg
       else
-        if _G.weburl then
-          v1 = _G.weburl .. "/" .. p1
-          if v1 then
-            return v1
-          end
+        if isValidOverrideUrl(_G.weburl, false) then
+          return (_G.weburl:gsub("/+$", "")) .. "/" .. cleanSeg
         end
-        return "https://chris12089.github.io/atlas/" .. p1
+        return "https://chris12089.github.io/atlas/" .. cleanSeg
       end
     else
-      if _G.githuburl then
-        v1 = _G.githuburl .. "/" .. p1
-        if v1 then
-          return v1
-        end
+      if isValidOverrideUrl(_G.githuburl, false) and string.sub(_G.githuburl, 1, 8) == "https://" then
+        return (_G.githuburl:gsub("/+$", "")) .. "/" .. cleanSeg
       end
-      return "https://raw.githubusercontent.com/Chris12089/atlasbss/main/" .. p1
+      return "https://raw.githubusercontent.com/Chris12089/atlasbss/main/" .. cleanSeg
     end
+  end
+  local function compareTaskPriority(a, b)
+    return a.priority < b.priority
   end
   if game.PlaceId ~= 15579077077 then
     if game.PlaceId ~= 1537690962 then
-      return "__ATLAS_STOP__", starterGui:SetCore("SendNotification", { Title = "Warning", Text = "You're not in Bee Swarm Simulator.", Duration = 5 })
+      pcall(starterGui.SetCore, starterGui, "SendNotification", { Title = "Warning", Text = "You're not in Bee Swarm Simulator.", Duration = 5 })
+      return "__ATLAS_STOP__"
     else
       _R[72] = game.PlaceId
       Atlas.TaskManager = {
@@ -96,81 +123,57 @@ return function(Atlas, ...)
         priority = {},
         lastpriority = 0,
         Add = function(p1, p2, p3, p4, p5, p6)
-          local v9
-          if p4 then
-            p4 = "fallback"
-          else
-            p4 = "queue"
+          local bucketName = p4 and "fallback" or "queue"
+          local bucket = p1[bucketName]
+          local existingPrio = p2 ~= nil and p1.priority[p2] or nil
+          if existingPrio then
+            for _, entry in ipairs(bucket) do
+              if entry.name == p2 then
+                entry.fn = p3
+                entry.taskname = p5
+                entry.skipconditions = p6
+                return
+              end
+            end
           end
-          v9 = p1.lastpriority + 1
-          p1.priority[p2] = v9
-          p1.lastpriority = v9
-          table.insert(p1[p4], {
+          local nextPrio = p1.lastpriority + 1
+          p1.priority[p2] = nextPrio
+          p1.lastpriority = nextPrio
+          table.insert(bucket, {
             name = p2,
             taskname = p5,
             skipconditions = p6,
-            priority = v9,
+            priority = nextPrio,
             fn = p3,
           })
-          p3 = function(p1, p2)
-            return p1.priority < p2.priority
+          local n = #bucket
+          if n > 1 and bucket[n].priority < bucket[n - 1].priority then
+            table.sort(bucket, compareTaskPriority)
           end
-          table.sort(p1[p4], p3)
           return
         end,
         Cancel = function(p1, p2, p3, p4, p5, p6)
-          local v2, v4
           local suppressProgCancel = (Atlas.State and Atlas.State.AutoProgSuppressCancel == true and p4 and p4.name == "progression" and p2 ~= "progression")
-          if p6 then
-            v2 = p1.tasks
-            if p3 then
-              v4 = p3
-            else
-              v4 = nil
-            end
-            v2[p2] = v4
-            if suppressProgCancel then
-              return
-            end
-            if p4 then
-              if not p1.context[p5] then
-                if p3 then
-                  if p1.priority[p2] <= p4.priority then
-                    p1.context[p5] = true
-                    return
-                  elseif p3 then
-                    return
-                  end
-                end
-                if not (p4.name ~= p2 or p1.priority[p2] ~= p4.priority) then
-                  p1.context[p5] = true
-                  return
-                end
-              end
-            end
-            return
-          else
-            if suppressProgCancel then
-              return
-            end
-            if p4 then
-              if not p1.context[p5] then
-                if p3 then
-                  if p1.priority[p2] <= p4.priority then
-                    p1.context[p5] = true
-                    return
-                  elseif p3 then
-                    return
-                  end
-                end
-                if not (p4.name ~= p2 or p1.priority[p2] ~= p4.priority) then
-                  p1.context[p5] = true
-                  return
-                end
-              end
-            end
+          if p6 and p2 ~= nil then
+            p1.tasks[p2] = p3 and p3 or nil
+          end
+          if suppressProgCancel then
             return
           end
+          if p4 and p5 ~= nil and p1.context and not p1.context[p5] then
+            local reqPrio = p2 ~= nil and p1.priority[p2] or nil
+            local curPrio = p4.priority
+            if p3 then
+              if reqPrio ~= nil and curPrio ~= nil and reqPrio <= curPrio then
+                p1.context[p5] = true
+              end
+              return
+            end
+            if p4.name == p2 and (reqPrio == nil or curPrio == nil or reqPrio == curPrio) then
+              p1.context[p5] = true
+            end
+          end
+          return
         end,
       }
       do
@@ -216,7 +219,9 @@ return function(Atlas, ...)
       Atlas.UI.ScreenGui = Instance.new("ScreenGui")
       Atlas.UI.ScreenGui.ResetOnSpawn = false
       Atlas.UI.ScreenGui.DisplayOrder = 10
-      Atlas.UI.ScreenGui.ScreenInsets = Enum.ScreenInsets.None
+      pcall(function()
+        Atlas.UI.ScreenGui.ScreenInsets = Enum.ScreenInsets.None
+      end)
       coreGui = nil
       if type(gethui) == "function" then
         local okHui, resHui = pcall(gethui)
@@ -245,20 +250,23 @@ return function(Atlas, ...)
       Atlas.UI.Templates = {}
       Atlas.UI.ActiveBeeSelect = nil
       _R[6] = nil
-      coreGui = (function(_u1_1)
-        return function(p1, p2)
-          local uIPadding, v2, v3, v4, label, icon, label2
-          if _u1_1[1][_u1_1[2]] then
-            pcall(function() _u1_1[1][_u1_1[2]]:Destroy() end)
-            _u1_1[1][_u1_1[2]] = nil
+      do
+        local activeToast = nil
+        Atlas.UI.Notify = function(p1, p2)
+          if activeToast then
+            pcall(function() activeToast:Destroy() end)
+            activeToast = nil
           end
           local titleStr = tostring(p1 or "")
           local bodyStr = tostring(p2 or "")
-          uIPadding, v2 = string.gsub(bodyStr, "\n", " ")
+          local flatBody, lineCount = string.gsub(bodyStr, "\n", " ")
           if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.log then
-            pcall(Atlas.UI.Console.log, titleStr .. ":", uIPadding)
+            pcall(Atlas.UI.Console.log, titleStr .. ":", flatBody)
           end
-          icon = Instance.new("ImageLabel")
+          if not (Atlas.UI and Atlas.UI.ScreenGui and Atlas.UI.ScreenGui.Parent) then
+            return
+          end
+          local icon = Instance.new("ImageLabel")
           icon.BackgroundTransparency = 1
           icon.AnchorPoint = Vector2.new(1, 1)
           icon.SliceCenter = Rect.new(512, 512, 512, 512)
@@ -267,52 +275,55 @@ return function(Atlas, ...)
           icon.ImageColor3 = Color3.new(0.003921568859368563, 0.003921568859368563, 0.003921568859368563)
           icon.ImageTransparency = 0.3
           icon.Position = UDim2.new(1, -8, 1, -8)
-          uIPadding = UDim2.fromOffset
-          v4 = (v2 >= 1) and 270 or 250
-          local boxHeight = (v2 <= 0) and 64 or math.min(64 + v2 * 20, 160)
-          icon.Size = uIPadding(v4, boxHeight)
-          uIPadding = Instance.new("UIPadding")
-          uIPadding.PaddingLeft = UDim.new(0, 7)
-          uIPadding.Parent = icon
-          label2 = Instance.new("TextLabel")
-          label2.BackgroundTransparency = 1
-          label2.Font = Enum.Font.GothamBold
-          label2.TextColor3 = Color3.new(1, 1, 1)
-          label2.TextSize = 14
-          label2.TextXAlignment = Enum.TextXAlignment.Left
-          label2.Text = titleStr
-          label2.Position = UDim2.fromOffset(10, 7.5)
-          label2.Size = UDim2.new(0, v4 - 20, 0, 20)
-          label2.Parent = icon
-          label = Instance.new("TextLabel")
-          label.BackgroundTransparency = 1
-          label.Font = Enum.Font.GothamSemibold
-          label.TextColor3 = Color3.new(1, 1, 1)
-          label.TextSize = 13
-          label.TextWrapped = true
-          label.TextXAlignment = Enum.TextXAlignment.Left
-          label.TextYAlignment = Enum.TextYAlignment.Top
-          label.Text = bodyStr
-          label.Position = UDim2.fromOffset(10, 32)
-          label.Size = UDim2.new(0, v4 - 20, 0, boxHeight - 38)
-          label.Parent = icon
-          _u1_1[1][_u1_1[2]] = icon
-          icon.Parent = Atlas.UI.ScreenGui
-          v3 = function()
-            if icon and icon.Parent then
-              pcall(function() icon:Destroy() end)
-            end
-            if _u1_1[1][_u1_1[2]] == icon then
-              _u1_1[1][_u1_1[2]] = nil
+          local boxWidth = (lineCount >= 1) and 270 or 250
+          local boxHeight = (lineCount <= 0) and 64 or math.min(64 + lineCount * 20, 160)
+          icon.Size = UDim2.fromOffset(boxWidth, boxHeight)
+          local uiPadding = Instance.new("UIPadding")
+          uiPadding.PaddingLeft = UDim.new(0, 7)
+          uiPadding.Parent = icon
+          local titleLbl = Instance.new("TextLabel")
+          titleLbl.BackgroundTransparency = 1
+          titleLbl.Font = Enum.Font.GothamBold
+          titleLbl.TextColor3 = Color3.new(1, 1, 1)
+          titleLbl.TextSize = 14
+          titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+          titleLbl.Text = titleStr
+          titleLbl.Position = UDim2.fromOffset(10, 7.5)
+          titleLbl.Size = UDim2.new(0, boxWidth - 20, 0, 20)
+          titleLbl.Parent = icon
+          local bodyLbl = Instance.new("TextLabel")
+          bodyLbl.BackgroundTransparency = 1
+          bodyLbl.Font = Enum.Font.GothamSemibold
+          bodyLbl.TextColor3 = Color3.new(1, 1, 1)
+          bodyLbl.TextSize = 13
+          bodyLbl.TextWrapped = true
+          bodyLbl.TextXAlignment = Enum.TextXAlignment.Left
+          bodyLbl.TextYAlignment = Enum.TextYAlignment.Top
+          bodyLbl.Text = bodyStr
+          bodyLbl.Position = UDim2.fromOffset(10, 32)
+          bodyLbl.Size = UDim2.new(0, boxWidth - 20, 0, boxHeight - 38)
+          bodyLbl.Parent = icon
+          activeToast = icon
+          local okParent = pcall(function()
+            icon.Parent = Atlas.UI.ScreenGui
+          end)
+          if not okParent then
+            pcall(function() icon:Destroy() end)
+            if activeToast == icon then
+              activeToast = nil
             end
             return
           end
-          task.delay(4, v3)
-          return
+          task.delay(4, function()
+            if icon and icon.Parent then
+              pcall(function() icon:Destroy() end)
+            end
+            if activeToast == icon then
+              activeToast = nil
+            end
+          end)
         end
-      end)(_openUpv(_uv, _R, 6))
-      _closeUpv(_uv, _R, 6)
-      Atlas.UI.Notify = coreGui
+      end
       Atlas.UI.Elements = { uicolor = {} }
       Atlas.Player.SyncCharacter = function(char)
         local lp = Atlas.Player and Atlas.Player.LocalPlayer
@@ -320,20 +331,21 @@ return function(Atlas, ...)
         if not c or not c.Parent then
           return nil, nil, nil
         end
+        local changed = (Atlas.Player.Character ~= c)
         Atlas.Player.Character = c
         local hum = c:FindFirstChildOfClass("Humanoid") or c:FindFirstChild("Humanoid")
         local hrp = c:FindFirstChild("HumanoidRootPart")
-        if hum then
+        if hum or changed then
           Atlas.Player.Humanoid = hum
         end
-        if hrp then
+        if hrp or changed then
           Atlas.Player.HRP = hrp
-          if not (Atlas.State and Atlas.State.InTween) then
-            local ap = hrp:FindFirstChild("AlignPosition")
-            if ap then pcall(function() ap:Destroy() end) end
-            local ao = hrp:FindFirstChild("AlignOrientation")
-            if ao then pcall(function() ao:Destroy() end) end
-          end
+        end
+        if hrp and not (Atlas.State and Atlas.State.InTween) then
+          local ap = hrp:FindFirstChild("AlignPosition")
+          if ap then pcall(function() ap:Destroy() end) end
+          local ao = hrp:FindFirstChild("AlignOrientation")
+          if ao then pcall(function() ao:Destroy() end) end
         end
         return c, hum, hrp
       end
@@ -347,9 +359,13 @@ return function(Atlas, ...)
             Atlas.Player.SyncCharacter(liveChar)
           end
         end
+        local curChar = Atlas.Player.Character
         local hum = Atlas.Player.Humanoid
         local hrp = Atlas.Player.HRP
-        return hum ~= nil and hrp ~= nil and hum.Parent ~= nil and hrp.Parent ~= nil and hum.Health > 0
+        if not curChar or not curChar.Parent or not hum or not hrp then
+          return false
+        end
+        return hum.Parent == curChar and hrp.Parent == curChar and hum.Health > 0
       end
       Atlas.Player.WaitForAliveCharacter = function(timeoutSec, avoidChar)
         local maxWait = tonumber(timeoutSec) or 15
@@ -374,11 +390,14 @@ return function(Atlas, ...)
         local c = lp.Character
         if c and c.Parent then
           local _, hum, hrp = Atlas.Player.SyncCharacter(c)
-          return hum ~= nil and hrp ~= nil and hum.Health > 0
+          return hum ~= nil and hrp ~= nil and hum.Parent == c and hrp.Parent == c and hum.Health > 0
         end
         return false
       end
       Atlas.Player.ResetCharacter = function(timeoutSec)
+        if not (Atlas.Player.Humanoid and Atlas.Player.Humanoid.Parent) then
+          Atlas.Player.SyncCharacter()
+        end
         local oldChar = Atlas.Player.Character
         if Atlas.Player.Humanoid and Atlas.Player.Humanoid.Parent and Atlas.Player.Humanoid.Health > 0 then
           pcall(function() Atlas.Player.Humanoid.Health = 0 end)
@@ -400,6 +419,7 @@ return function(Atlas, ...)
       end
     end
   else
-    return "__ATLAS_STOP__", loadstring(game:HttpGet(Atlas.Runtime.GetUrl("hivehub.lua")))()
+    pcall(starterGui.SetCore, starterGui, "SendNotification", { Title = "Warning", Text = "Hive Hub is not supported in this build.", Duration = 5 })
+    return "__ATLAS_STOP__"
   end
 end

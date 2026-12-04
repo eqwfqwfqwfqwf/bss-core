@@ -20,20 +20,29 @@ return function(Atlas)
     local v = getUpv(fn, idx)
     return v ~= nil and v or {}
   end
-  local function safeModTable(upvFn, upvIdx, fallbackFn)
+  local function safeModTable(upvFn, upvIdx, fallbackFn, mod)
     local v = getUpv(upvFn, upvIdx)
     if type(v) == "table" and (next(v) ~= nil or getmetatable(v) ~= nil) then
       return v
     end
     if type(fallbackFn) == "function" then
       local ok, res = pcall(fallbackFn)
+      if ok and type(res) == "table" and (next(res) ~= nil or mod == nil) then
+        return res
+      end
+      if mod ~= nil then
+        local ok2, res2 = pcall(fallbackFn, mod)
+        if ok2 and type(res2) == "table" then
+          return res2
+        end
+      end
       if ok and type(res) == "table" then
         return res
       end
     end
     return {}
   end
-  local function safeModProxy(upvFn, upvIdx, getterFn)
+  local function safeModProxy(upvFn, upvIdx, getterFn, mod)
     local v = getUpv(upvFn, upvIdx)
     if type(v) == "table" and (next(v) ~= nil or getmetatable(v) ~= nil) then
       return v
@@ -51,6 +60,13 @@ return function(Atlas)
           rawset(self, k, res)
           return res
         end
+        if mod ~= nil then
+          local ok2, res2 = pcall(getterFn, mod, k)
+          if ok2 and res2 ~= nil then
+            rawset(self, k, res2)
+            return res2
+          end
+        end
         return nil
       end,
     })
@@ -58,9 +74,9 @@ return function(Atlas)
   local function safeMod(mod, methodName, idx, isProxy)
     local fn = type(mod) == "table" and mod[methodName] or nil
     if isProxy then
-      return safeModProxy(fn, idx, fn)
+      return safeModProxy(fn, idx, fn, mod)
     end
-    return safeModTable(fn, idx, fn)
+    return safeModTable(fn, idx, fn, mod)
   end
   local function safeLvlToBond(beeStatsMod)
     local fn = type(beeStatsMod) == "table" and beeStatsMod.LvlToTotalBond or nil
@@ -72,6 +88,9 @@ return function(Atlas)
     if type(fn) == "function" then
       for lvl = 1, 25 do
         local ok, res = pcall(fn, lvl)
+        if not (ok and type(res) == "number") and beeStatsMod ~= nil then
+          ok, res = pcall(fn, beeStatsMod, lvl)
+        end
         if ok and type(res) == "number" then
           tbl[lvl] = res
         end
@@ -79,8 +98,21 @@ return function(Atlas)
     end
     return tbl
   end
+  local function safeReq(getter)
+    local ok, res = pcall(getter)
+    if ok then
+      return res
+    end
+    return nil
+  end
+  local function safeField(tbl, key)
+    if type(tbl) == "table" then
+      return tbl[key]
+    end
+    return nil
+  end
 
-  local v7, v8
+  local v7
   if Atlas.Player.WaitForAliveCharacter and not (Atlas.Player.Character and Atlas.Player.Character:FindFirstChild("Humanoid") and Atlas.Player.Character:FindFirstChild("HumanoidRootPart")) then
     Atlas.Player.WaitForAliveCharacter(15)
   end
@@ -88,317 +120,308 @@ return function(Atlas)
     Atlas.Player.Humanoid = Atlas.Player.Character:FindFirstChild("Humanoid") or Atlas.Player.Character:WaitForChild("Humanoid", 15)
     Atlas.Player.HRP = Atlas.Player.Character:FindFirstChild("HumanoidRootPart") or Atlas.Player.Character:WaitForChild("HumanoidRootPart", 15)
   end
+  local NUM_SUFFIXES = { "k", "M", "B", "T", "Qd", "Qn", "Sx", "Sp", "O", "N" }
   Atlas.Utils.FormatNumber = function(p1)
-    local v4, v5, v6, v7, v16, v18
-    v4 = math.round(p1)
-    if v4 ~= 0 then
-      v16 = v4 < 0
-      v18 = math.abs(v4)
-      if v18 < 1000 then
-        return tostring(v18)
-      else
-        v4 = {
-          "k",
-          "M",
-          "B",
-          "T",
-          "Qd",
-          "Qn",
-          "Sx",
-          "Sp",
-          "O",
-          "N",
-        }
-        v5 = 0
-        v6 = ""
-        if 999 < v18 then
-          while true do
-            v5 = v5 + 1
-            v18 = v18 / 1000
-            v7 = math.floor(v18 * 100) / 100
-            p1 = v4[v5]
-            if not p1 then
-              p1 = "?"
-            end
-            v6 = v7 .. p1
-            if 999 < v18 then
-              continue
-            end
-            break
-          end
-        end
-        if v16 then
-          v4 = "-" .. v6
-          if v4 then
-            return v4
-          end
-        end
-        return v6
-      end
-    else
+    if type(p1) ~= "number" or p1 ~= p1 then
       return "0"
     end
+    if p1 == math.huge then
+      return "inf"
+    elseif p1 == -math.huge then
+      return "-inf"
+    end
+    local rounded = math.round(p1)
+    if rounded == 0 then
+      return "0"
+    end
+    local isNeg = rounded < 0
+    local mag = math.abs(rounded)
+    if mag < 1000 then
+      return isNeg and ("-" .. tostring(mag)) or tostring(mag)
+    end
+    local idx = 0
+    local out = ""
+    while mag > 999 and idx < 100 do
+      idx = idx + 1
+      mag = mag / 1000
+      local trimmed = math.floor(mag * 100) / 100
+      out = trimmed .. (NUM_SUFFIXES[idx] or "?")
+    end
+    return isNeg and ("-" .. out) or out
   end
   Atlas.Utils.WaitUntil = function(p1, p2)
-    local i
+    if type(p1) ~= "table" then
+      return nil
+    end
     for i = #p1, 1, -1 do
       if p1[i] == p2 then
         return true
       end
     end
-    return
+    return nil
+  end
+  local function logConsoleError(...)
+    if Atlas.UI and Atlas.UI.Console and type(Atlas.UI.Console.error) == "function" then
+      pcall(Atlas.UI.Console.error, ...)
+    end
   end
   Atlas.Utils.HttpRequest = function(p1, p2)
-    local v1, v2, v3, v5, v21, v22
-    v1 = pcall
-    v2 = request
-    if not v2 then
-      v2 = http_request
+    if type(p1) ~= "table" or type(p1.Url) ~= "string" then
+      logConsoleError(p2 or "[HttpRequest]", "Invalid request payload")
+      return nil
     end
-    v21, v22 = v1(v2, p1)
-    if v21 then
-      if v22 then
-        if v22.Success then
-          if v22.StatusCode ~= 200 then
-            if v22.StatusCode == 204 then
-              if v21 then
-                if v22 then
-                  return v22.Body, v22.StatusCode
-                else
-                  return
-                end
-              else
-                Atlas.UI.Console.error(v22)
-                return
-              end
-            end
-          elseif v21 then
-            if v22 then
-              return v22.Body, v22.StatusCode
-            else
-              return
-            end
-          else
-            Atlas.UI.Console.error(v22)
-            return
-          end
-        end
-        if p2 then
-          if v22.Headers and (v22.Headers["Content-Type"] and string.find(v22.Headers["Content-Type"], "text/html", 1, true)) then
-            if p2 then
-              Atlas.UI.Console.error(p2, v22.StatusCode)
-              return
-            end
-          else
-            v1 = Atlas.UI.Console.error
-            v3 = v22.StatusCode
-            v5 = v22.Body
-            if not v5 then
-              v5 = v22.StatusMessage
-            end
-            v1(p2, v3, "-", v5)
-            return
-          end
-        end
-        return
-      end
-      if v21 then
-        if v22 then
-          return v22.Body, v22.StatusCode
-        else
-          return
-        end
+    local url = p1.Url
+    if string.find(url, "[%c]") or not (string.sub(url, 1, 8) == "https://" or string.sub(url, 1, 7) == "http://") then
+      logConsoleError(p2 or "[HttpRequest]", "Blocked invalid URL scheme")
+      return nil
+    end
+    local reqFn = request or http_request or (type(syn) == "table" and syn.request) or (type(http) == "table" and http.request)
+    if type(reqFn) ~= "function" then
+      logConsoleError(p2 or "[HttpRequest]", "No HTTP request function available")
+      return nil
+    end
+    local ok, resp = pcall(reqFn, p1)
+    if not ok then
+      logConsoleError(resp)
+      return nil
+    end
+    if type(resp) ~= "table" then
+      return nil
+    end
+    if resp.Success and (resp.StatusCode == 200 or resp.StatusCode == 204) then
+      return resp.Body, resp.StatusCode
+    end
+    if p2 then
+      local headers = type(resp.Headers) == "table" and resp.Headers or nil
+      local ct = headers and (headers["Content-Type"] or headers["content-type"])
+      if type(ct) == "string" and string.find(ct, "text/html", 1, true) then
+        logConsoleError(p2, resp.StatusCode)
+      else
+        logConsoleError(p2, resp.StatusCode, "-", resp.Body or resp.StatusMessage)
       end
     end
-    Atlas.UI.Console.error(v22)
-    return
+    return nil
+  end
+  local function deepCopyImpl(src, seen)
+    if type(src) ~= "table" then
+      return src
+    end
+    if seen[src] then
+      return seen[src]
+    end
+    local copy = {}
+    seen[src] = copy
+    for k, v in pairs(src) do
+      copy[k] = (type(v) == "table") and deepCopyImpl(v, seen) or v
+    end
+    return copy
   end
   Atlas.Utils.DeepCopy = function(p1)
-    local k, v, v5
-    v5 = {}
-    for k, v in pairs(p1) do
-      if type(v) ~= "table" then
-        v5[k] = v
-      else
-        v5[k] = Atlas.Utils.DeepCopy(v)
-      end
+    if type(p1) ~= "table" then
+      return p1
     end
-    return v5
+    return deepCopyImpl(p1, {})
   end
   Atlas.ThreadManager = {
     list = {},
-    Add = function(p1, p2, p3)
-      local v2, v3
+    Add = function(p1, p2, p3, ...)
+      if type(p3) ~= "function" then
+        return
+      end
       if p2 ~= nil and p1.list[p2] then
         p1:Cancel(p2)
       end
-      v3 = function(...)
+      local finished = false
+      local spawnedCo = nil
+      local function runner(...)
         local selfCo = coroutine.running()
-        local varargs = table.pack(...)
-        local ok, res
-        ok, res = pcall(p3, table.unpack(table.pack(table.unpack(varargs, 1, varargs.n)), 1, (table.pack(table.unpack(varargs, 1, varargs.n))).n))
-        if p1.list[p2] == selfCo then
+        spawnedCo = selfCo
+        if p2 ~= nil then
+          p1.list[p2] = selfCo
+        end
+        local ok, res = pcall(p3, ...)
+        finished = true
+        if p2 ~= nil and p1.list[p2] == selfCo then
           p1.list[p2] = nil
         end
         if p2 == "farm" and Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.fileLog then
-          Atlas.UI.Console.fileLog("Farm", "farm thread ended: ok=" .. tostring(ok) .. " err=" .. tostring(res))
+          pcall(Atlas.UI.Console.fileLog, "Farm", "farm thread ended: ok=" .. tostring(ok) .. " err=" .. tostring(res))
         end
-        if ok then
-          return
-        else
+        if not ok then
           if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.error then
-            Atlas.UI.Console.error(res)
+            pcall(Atlas.UI.Console.error, res)
           else
             warn(res)
           end
-          return
         end
       end
-      v2 = task.spawn(v3)
-      if v2 then
-        if coroutine.status(v2) ~= "dead" then
-          p1.list[p2] = v2
-          return
-        else
-          return
+      local co = task.spawn(runner, ...)
+      if p2 ~= nil and not finished and co and (type(co) ~= "thread" or coroutine.status(co) ~= "dead") then
+        if p1.list[p2] == nil or p1.list[p2] == spawnedCo then
+          p1.list[p2] = co
         end
-      else
-        return
       end
     end,
     Get = function(p1, p2)
+      if p2 == nil then
+        return nil
+      end
       return p1.list[p2]
     end,
     Cancel = function(p1, p2)
-      local v1, v4
-      v1 = p1.list[p2]
-      if v1 then
-        v4 = function()
-          task.cancel(v1)
-          return
-        end
-        pcall(v4)
+      if p2 == nil then
+        return
+      end
+      local co = p1.list[p2]
+      if co then
         p1.list[p2] = nil
-        return
-      else
-        return
+        pcall(task.cancel, co)
       end
     end,
   }
   Atlas.ConnectionManager = {
     list = {},
     Add = function(p1, p2, p3)
-      local v1, v4
-      v1 = p1.list[p2]
-      if v1 and v1 ~= p3 then
-        v4 = function()
-          v1:Disconnect()
-          return
-        end
-        pcall(v4)
+      if p2 == nil then
+        return
+      end
+      local prev = p1.list[p2]
+      if prev and prev ~= p3 then
+        pcall(prev.Disconnect, prev)
       end
       p1.list[p2] = p3
-      return
     end,
     Get = function(p1, p2)
+      if p2 == nil then
+        return nil
+      end
       return p1.list[p2]
     end,
   }
   _R[73] = bit32.bxor(_R[177], 417982608)
   Atlas.ConnectionManager.Cancel = function(p1, p2)
-    local v1, v5
-    v1 = p1.list[p2]
-    if v1 then
-      v5 = function()
-        v1:Disconnect()
-        return
-      end
-      pcall(v5)
+    if p2 == nil then
+      return
+    end
+    local conn = p1.list[p2]
+    if conn then
       p1.list[p2] = nil
-      return
-    else
-      return
+      pcall(conn.Disconnect, conn)
     end
   end
-  local _bqTypesMod = require(Atlas.Services.ReplicatedStorage.Beequips.BeequipTypes)
+  local rs = Atlas.Services.ReplicatedStorage
+  local _bqTypesMod = safeReq(function() return require(rs.Beequips.BeequipTypes) end)
+  local _hivesMod = safeReq(function() return require(rs.Activatables.Hives) end)
+  local _toysMod = safeReq(function() return require(rs.Activatables.Toys) end)
+  local _npcsMod = safeReq(function() return require(rs.NPCs) end)
+  local _questsMod = safeReq(function() return require(rs.Quests) end)
+  local _amuletsMod = safeReq(function() return require(rs.Amulets) end)
+  local _beeMutMod = safeReq(function() return require(rs.BeeStats.BeeMutations) end)
+  local _flyingEntMod = safeReq(function() return require(rs.LocalFlyingEntity) end)
+  local _npcTypesTbl = safeMod(_npcsMod, "Get", 1, true)
+  if type(_npcTypesTbl) == "table" and next(_npcTypesTbl) == nil and getmetatable(_npcTypesTbl) ~= nil then
+    -- Pre-seed NPCTypes on mobile/Android executors lacking debug.getupvalue so pairs(NPCTypes) works
+    local npcsFolder = workspace and workspace:FindFirstChild("NPCs")
+    if npcsFolder and type(npcsFolder.GetChildren) == "function" then
+      local okCh, children = pcall(npcsFolder.GetChildren, npcsFolder)
+      if okCh and type(children) == "table" then
+        for _, ch in ipairs(children) do
+          if ch and type(ch.Name) == "string" then
+            local _ = _npcTypesTbl[ch.Name]
+          end
+        end
+      end
+    end
+    for _, knownNpc in ipairs({
+      "Black Bear", "Brown Bear", "Bucko Bee", "Dapper Bear", "Gummy Bear", "Gummy Bear 2",
+      "Honey Bee", "Mother Bear", "Onett", "Panda Bear", "Polar Bear", "Riley Bee",
+      "Robo Bear", "Science Bear", "Spirit Bear", "Stick Bug", "Wind Shrine", "Bubble Bee Man 6", "Bee Bear"
+    }) do
+      local _ = _npcTypesTbl[knownNpc]
+    end
+  end
   Atlas.Modules = {
-    Hives = require(Atlas.Services.ReplicatedStorage.Activatables.Hives).ButtonEffect,
-    HivesText = require(Atlas.Services.ReplicatedStorage.Activatables.Hives).ButtonText,
-    NPCsButton = require(Atlas.Services.ReplicatedStorage.Activatables.NPCs).ButtonEffect,
-    Shops = require(Atlas.Services.ReplicatedStorage.Activatables.Shops).ButtonEffect,
-    Toys = require(Atlas.Services.ReplicatedStorage.Activatables.Toys).ButtonEffect,
-    LocalCollect = require(Atlas.Services.ReplicatedStorage.Collectors.LocalCollect).Run,
-    StatModifiers = require(Atlas.Services.ReplicatedStorage.StatModifiers),
-    StatTools = require(Atlas.Services.ReplicatedStorage.StatTools),
-    StatReqs = require(Atlas.Services.ReplicatedStorage.StatReqs).Check,
-    StickerStack = require(Atlas.Services.ReplicatedStorage.StickerStack),
-    StickerStackMachine = require(Atlas.Services.ReplicatedStorage.StickerStack.StickerStackMachine),
-    CyclingShopTools = require(Atlas.Services.ReplicatedStorage.ShopTools.CyclingShopTools),
-    Badges = require(Atlas.Services.ReplicatedStorage.Badges),
-    NPCs = require(Atlas.Services.ReplicatedStorage.NPCs),
-    Quests = require(Atlas.Services.ReplicatedStorage.Quests),
-    ItemPackages = require(Atlas.Services.ReplicatedStorage.ItemPackages),
-    GateManager = require(Atlas.Services.ReplicatedStorage.GateManager).UpdateGateColors,
-    RoboBearGuiClose = require(Atlas.Services.ReplicatedStorage.Gui.RoboBearGui).ClosePromptBox,
-    CameraTools = require(Atlas.Services.ReplicatedStorage.CameraTools),
-    CameraCutScenes = require(Atlas.Services.ReplicatedStorage.CameraTools.CameraCutScenes).ZoomDisplay,
-    MemoryMatch = require(Atlas.Services.ReplicatedStorage.Gui.MemoryMatch).RegisterTileSelected,
-    MemoryMatchManager = require(Atlas.Services.ReplicatedStorage.MemoryMatchManager).SetActiveGame,
-    RewardsPopUp = require(Atlas.Services.ReplicatedStorage.Gui.RewardsPopUp),
-    Amulets = require(Atlas.Services.ReplicatedStorage.Amulets).ModsDescription,
-    BeeMutations = require(Atlas.Services.ReplicatedStorage.BeeStats.BeeMutations).Description,
-    Buffs = require(Atlas.Services.ReplicatedStorage.Buffs),
-    RBCUpgradeTypes = safeMod(require(Atlas.Services.ReplicatedStorage.RBCUpgrades), "GetUpgrades", 2),
-    MemoryMatchGameTypes = require(Atlas.Services.ReplicatedStorage.MemoryMatchGameTypes),
-    WaxTypes = safeMod(require(Atlas.Services.ReplicatedStorage.WaxTypes), "ByID", 1, true),
-    BlenderRecipes = safeMod(require(Atlas.Services.ReplicatedStorage.BlenderRecipes), "Get", 1, true),
-    StickerTypes = safeMod(require(Atlas.Services.ReplicatedStorage.Stickers.StickerTypes), "GetTypes", 1),
-    CosmeticTypes = safeMod(require(Atlas.Services.ReplicatedStorage.CosmeticTypes), "GetTypes", 1),
-    AmuletTypes = safeMod(require(Atlas.Services.ReplicatedStorage.Amulets), "GetTypeDef", 1, true),
-    NPCTypes = safeMod(require(Atlas.Services.ReplicatedStorage.NPCs), "Get", 1, true),
-    QuestTypes = safeMod(require(Atlas.Services.ReplicatedStorage.Quests), "Get", 1, true),
-    TaskTypes = safeMod(require(Atlas.Services.ReplicatedStorage.Quests), "GetTaskTypes", 1),
-    FlyingEntities = safeGetUpv(require(Atlas.Services.ReplicatedStorage.LocalFlyingEntity).Destroy, 3),
-    FlyingEntitiesRaw = safeGetUpv(require(Atlas.Services.ReplicatedStorage.LocalFlyingEntity).new, 1),
-    PlanterTypes = safeMod(require(Atlas.Services.ReplicatedStorage.PlanterTypes), "GetTypes", 1),
-    MonsterTypes = safeMod(require(Atlas.Services.ReplicatedStorage.MonsterTypes), "GetTypes", 1),
-    LvlToBond = safeLvlToBond(require(Atlas.Services.ReplicatedStorage.BeeStats)),
-    HiddenStickers = safeGetUpv(require(Atlas.Services.ReplicatedStorage.Stickers.HiddenStickers).ClientInit, 1),
-    BeeMutationTypes = safeMod(require(Atlas.Services.ReplicatedStorage.BeeStats.BeeMutations), "GetMutationTypes", 1),
-    BeeStatModsTypes = safeMod(require(Atlas.Services.ReplicatedStorage.BeeStats.BeeStatMods), "GetTypes", 1),
+    Hives = safeField(_hivesMod, "ButtonEffect"),
+    HivesText = safeField(_hivesMod, "ButtonText"),
+    NPCsButton = safeField(safeReq(function() return require(rs.Activatables.NPCs) end), "ButtonEffect"),
+    Shops = safeField(safeReq(function() return require(rs.Activatables.Shops) end), "ButtonEffect"),
+    Toys = safeField(_toysMod, "ButtonEffect"),
+    LocalCollect = safeField(safeReq(function() return require(rs.Collectors.LocalCollect) end), "Run"),
+    StatModifiers = safeReq(function() return require(rs.StatModifiers) end),
+    StatTools = safeReq(function() return require(rs.StatTools) end),
+    StatReqs = safeField(safeReq(function() return require(rs.StatReqs) end), "Check"),
+    StickerStack = safeReq(function() return require(rs.StickerStack) end),
+    StickerStackMachine = safeReq(function() return require(rs.StickerStack.StickerStackMachine) end),
+    CyclingShopTools = safeReq(function() return require(rs.ShopTools.CyclingShopTools) end),
+    Badges = safeReq(function() return require(rs.Badges) end),
+    NPCs = _npcsMod,
+    Quests = _questsMod,
+    ItemPackages = safeReq(function() return require(rs.ItemPackages) end),
+    GateManager = safeField(safeReq(function() return require(rs.GateManager) end), "UpdateGateColors"),
+    RoboBearGuiClose = safeField(safeReq(function() return require(rs.Gui.RoboBearGui) end), "ClosePromptBox"),
+    CameraTools = safeReq(function() return require(rs.CameraTools) end),
+    CameraCutScenes = safeField(safeReq(function() return require(rs.CameraTools.CameraCutScenes) end), "ZoomDisplay"),
+    MemoryMatch = safeField(safeReq(function() return require(rs.Gui.MemoryMatch) end), "RegisterTileSelected"),
+    MemoryMatchManager = safeField(safeReq(function() return require(rs.MemoryMatchManager) end), "SetActiveGame"),
+    RewardsPopUp = safeReq(function() return require(rs.Gui.RewardsPopUp) end),
+    Amulets = safeField(_amuletsMod, "ModsDescription"),
+    BeeMutations = safeField(_beeMutMod, "Description"),
+    Buffs = safeReq(function() return require(rs.Buffs) end),
+    RBCUpgradeTypes = safeMod(safeReq(function() return require(rs.RBCUpgrades) end), "GetUpgrades", 2),
+    MemoryMatchGameTypes = safeReq(function() return require(rs.MemoryMatchGameTypes) end),
+    WaxTypes = safeMod(safeReq(function() return require(rs.WaxTypes) end), "ByID", 1, true),
+    BlenderRecipes = safeMod(safeReq(function() return require(rs.BlenderRecipes) end), "Get", 1, true),
+    StickerTypes = safeMod(safeReq(function() return require(rs.Stickers.StickerTypes) end), "GetTypes", 1),
+    CosmeticTypes = safeMod(safeReq(function() return require(rs.CosmeticTypes) end), "GetTypes", 1),
+    AmuletTypes = safeMod(_amuletsMod, "GetTypeDef", 1, true),
+    NPCTypes = _npcTypesTbl,
+    QuestTypes = safeMod(_questsMod, "Get", 1, true),
+    TaskTypes = safeMod(_questsMod, "GetTaskTypes", 1),
+    FlyingEntities = safeGetUpv(safeField(_flyingEntMod, "Destroy"), 3),
+    FlyingEntitiesRaw = safeGetUpv(safeField(_flyingEntMod, "new"), 1),
+    PlanterTypes = safeMod(safeReq(function() return require(rs.PlanterTypes) end), "GetTypes", 1),
+    MonsterTypes = safeMod(safeReq(function() return require(rs.MonsterTypes) end), "GetTypes", 1),
+    LvlToBond = safeLvlToBond(safeReq(function() return require(rs.BeeStats) end)),
+    HiddenStickers = safeGetUpv(safeField(safeReq(function() return require(rs.Stickers.HiddenStickers) end), "ClientInit"), 1),
+    BeeMutationTypes = safeMod(_beeMutMod, "GetMutationTypes", 1),
+    BeeStatModsTypes = safeMod(safeReq(function() return require(rs.BeeStats.BeeStatMods) end), "GetTypes", 1),
     BeequipTypes = safeMod(_bqTypesMod, "GetTypes", 1),
-    EggTypes = safeMod(require(Atlas.Services.ReplicatedStorage.EggTypes), "GetTypes", 1),
-    BeeTypes = safeMod(require(Atlas.Services.ReplicatedStorage.BeeTypes), "GetTypes", 1),
+    EggTypes = safeMod(safeReq(function() return require(rs.EggTypes) end), "GetTypes", 1),
+    BeeTypes = safeMod(safeReq(function() return require(rs.BeeTypes) end), "GetTypes", 1),
   }
-  Atlas.GameModules.ClientStatCache = require(Atlas.Services.ReplicatedStorage.ClientStatCache)
-  Atlas.GameModules.BuffTile = require(Atlas.Services.ReplicatedStorage.Gui.TileDisplay.BuffTile)
-  Atlas.GameModules.ClientMonsterTools = require(Atlas.Services.ReplicatedStorage.ClientMonsterTools)
-  Atlas.GameModules.CheckNearbyPlanters = require(Atlas.Services.ReplicatedStorage.LocalPlanters).CheckForNearbyHarvestablePlanters
-  Atlas.GameModules.ToyButtonText = require(Atlas.Services.ReplicatedStorage.Activatables.Toys).ButtonText
+  Atlas.GameModules.ClientStatCache = safeReq(function() return require(rs.ClientStatCache) end)
+  Atlas.GameModules.BuffTile = safeReq(function() return require(rs.Gui.TileDisplay.BuffTile) end)
+  Atlas.GameModules.ClientMonsterTools = safeReq(function() return require(rs.ClientMonsterTools) end)
+  Atlas.GameModules.CheckNearbyPlanters = safeField(safeReq(function() return require(rs.LocalPlanters) end), "CheckForNearbyHarvestablePlanters")
+  Atlas.GameModules.ToyButtonText = safeField(_toysMod, "ButtonText")
   Atlas.GameModules.BeequipTypesMod = _bqTypesMod
   do
-    local okCE, modCE = pcall(function()
-      return require(Atlas.Services.ReplicatedStorage.Beequips.BeequipCaseEntry)
-    end)
-    if okCE and type(modCE) == "table" then
+    local modCE = safeReq(function() return require(rs.Beequips.BeequipCaseEntry) end)
+    if type(modCE) == "table" then
       Atlas.GameModules.BeequipCaseEntry = modCE
     end
-    local okBF, modBF = pcall(function()
-      return require(Atlas.Services.ReplicatedStorage.Beequips.BeequipFile)
-    end)
-    if okBF and type(modBF) == "table" then
+    local modBF = safeReq(function() return require(rs.Beequips.BeequipFile) end)
+    if type(modBF) == "table" then
       Atlas.GameModules.BeequipFile = modBF
     end
-    local okBQ, modBQ = pcall(function()
-      return require(Atlas.Services.ReplicatedStorage.Beequips)
-    end)
-    if okBQ and type(modBQ) == "table" then
+    local modBQ = safeReq(function() return require(rs.Beequips) end)
+    if type(modBQ) == "table" then
       Atlas.GameModules.BeequipsMod = modBQ
     end
   end
-  Atlas.State.IsBeesmas = Atlas.Services.GetService("ReplicatedFirst").IsBeesmas.Value
-  Atlas.Events = Atlas.Services.ReplicatedStorage.Events
+  do
+    local okBm, isBm = pcall(function()
+      local rf = Atlas.Services.GetService("ReplicatedFirst")
+      local bmVal = rf and (rf:FindFirstChild("IsBeesmas") or rf.IsBeesmas)
+      return bmVal and bmVal.Value == true
+    end)
+    Atlas.State.IsBeesmas = (okBm and isBm == true) or false
+  end
+  Atlas.Events = rs.Events
   v7 = function(p1, ...)
+    if not Atlas.State or Atlas.State.SyncCounter == nil then
+      return nil
+    end
     local callArgs = table.pack(...)
     local v9, v10, v12, v14
     Atlas.State.SyncCounter = Atlas.State.SyncCounter + 1
@@ -456,11 +479,16 @@ return function(Atlas)
     end
     local co = task.spawn(v3, table.unpack(callArgs, 1, callArgs.n))
     if not v12 then
-      Atlas.ThreadManager.list[v14] = co
+      if Atlas.ThreadManager and Atlas.ThreadManager.list then
+        Atlas.ThreadManager.list[v14] = co
+      end
       local cscStart = os.clock()
       while not v12 do
-        if not Atlas.State or not Atlas.State.SyncCounter or not Atlas.ThreadManager then
-          return
+        if not Atlas.State or Atlas.State.SyncCounter == nil or not Atlas.ThreadManager then
+          if type(co) == "thread" then
+            pcall(task.cancel, co)
+          end
+          return nil
         end
         if type(co) == "thread" and coroutine.status(co) == "dead" then
           Atlas.ThreadManager.list[v14] = nil
@@ -487,7 +515,7 @@ return function(Atlas)
         end
         task.wait()
       end
-      if Atlas.ThreadManager then
+      if Atlas.ThreadManager and Atlas.ThreadManager.list then
         Atlas.ThreadManager.list[v14] = nil
       end
     end
@@ -500,35 +528,33 @@ return function(Atlas)
     return v10
   end
   Atlas.ClientStatCache = (_RT and _RT.newCClosure) and _RT.newCClosure(v7) or (type(newcclosure) == "function" and newcclosure(v7) or v7)
-  v7 = 0
-  if v7 < 5 then
-    while true do
-      v8 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Update)
-      if v8 then
-        v8 = type(getUpv(Atlas.GameModules.CheckNearbyPlanters, 1)) == "table"
+  local hasIntrospect = (_RT and _RT.hasGetUpvalue and _RT.hasGetUpvalue()) or type(getconnections) == "function" or type(get_signal_cons) == "function"
+  for _ = 1, 5 do
+    local okUpd, updRes = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache and Atlas.GameModules.ClientStatCache.Update)
+    if okUpd and updRes then
+      if not hasIntrospect then
+        break
+      end
+      local plantersReady = (not (_RT and _RT.hasGetUpvalue and _RT.hasGetUpvalue()))
+        or type(getUpv(Atlas.GameModules.CheckNearbyPlanters, 1)) == "table"
+      local hasDlgConn = true
+      if type(getconnections) == "function" or type(get_signal_cons) == "function" then
+        hasDlgConn = false
         local _dlg = Atlas.State and Atlas.State.GuiRefs and Atlas.State.GuiRefs.Dialog
         local _btnOv = _dlg and _dlg:FindFirstChild("ButtonOverlay")
-        local okDlg, dlgConns = false, nil
         if _btnOv then
-          okDlg, dlgConns = pcall(getconnections, _btnOv.MouseButton1Click)
-        end
-        local hasDlgConn = okDlg and type(dlgConns) == "table" and dlgConns[1] and dlgConns[1].Function ~= nil
-        if not (v8 and hasDlgConn) then
-          task.wait(0.1)
-          v7 = v7 + 1
-          if v7 < 5 then
-            continue
+          local okSig, clickSig = pcall(function() return _btnOv.MouseButton1Click end)
+          if okSig and clickSig then
+            local dlgConns = _RT and _RT.getConnections and _RT.getConnections(clickSig) or {}
+            hasDlgConn = type(dlgConns) == "table" and dlgConns[1] ~= nil and dlgConns[1].Function ~= nil
           end
         end
-      else
-        task.wait(0.1)
-        v7 = v7 + 1
-        if v7 < 5 then
-          continue
-        end
       end
-      break
+      if plantersReady and hasDlgConn then
+        break
+      end
     end
+    task.wait(0.1)
   end
   return
 end

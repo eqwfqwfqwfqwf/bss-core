@@ -6,12 +6,14 @@
 local Runtime = {}
 
 function Runtime._toU32(x)
+  if type(x) ~= "number" then return 0 end
   local r = x % 4294967296
   if r ~= r then return 0 end
   return r - r % 1
 end
 
 function Runtime._mul32(a, b)
+  if type(a) ~= "number" or type(b) ~= "number" then return 0 end
   local ua, ub = bit32.band(a, 0xFFFFFFFF), bit32.band(b, 0xFFFFFFFF)
   local al, ah = bit32.band(ua, 0xFFFF), bit32.rshift(ua, 16)
   local bl, bh = bit32.band(ub, 0xFFFF), bit32.rshift(ub, 16)
@@ -41,7 +43,9 @@ function Runtime._closeUpv(uv, R, slot)
 end
 
 function Runtime._newCell(v)
-  return { nil, 3, v }
+  local c = { nil, 3, v }
+  c[1] = c
+  return c
 end
 
 function Runtime._prepGenIter(iter, state, ctrl)
@@ -70,13 +74,19 @@ function Runtime.cloneRef(obj)
 end
 
 function Runtime.newCClosure(fn)
-  if type(newcclosure) == "function" then
-    return newcclosure(fn)
+  if type(fn) == "function" and type(newcclosure) == "function" then
+    local ok, res = pcall(newcclosure, fn)
+    if ok and type(res) == "function" then
+      return res
+    end
   end
   return fn
 end
 
 function Runtime.getUpvalue(fn, idx)
+  if type(fn) ~= "function" or type(idx) ~= "number" then
+    return nil
+  end
   if type(debug) == "table" and type(debug.getupvalue) == "function" then
     local ok, res = pcall(debug.getupvalue, fn, idx)
     if ok then
@@ -89,15 +99,31 @@ function Runtime.getUpvalue(fn, idx)
       return res
     end
   end
+  if type(debug) == "table" and type(debug.getupvalues) == "function" then
+    local ok, tbl = pcall(debug.getupvalues, fn)
+    if ok and type(tbl) == "table" then
+      return tbl[idx]
+    end
+  end
+  if type(getupvalues) == "function" then
+    local ok, tbl = pcall(getupvalues, fn)
+    if ok and type(tbl) == "table" then
+      return tbl[idx]
+    end
+  end
   return nil
 end
 
 function Runtime.hasGetUpvalue()
-  return (type(debug) == "table" and type(debug.getupvalue) == "function")
+  return (type(debug) == "table" and (type(debug.getupvalue) == "function" or type(debug.getupvalues) == "function"))
     or type(getupvalue) == "function"
+    or type(getupvalues) == "function"
 end
 
 function Runtime.isFunctionHooked(Atlas, fn)
+  if fn == nil then
+    return false
+  end
   if type(isfunctionhooked) == "function" then
     local ok, res = pcall(isfunctionhooked, fn)
     if ok then
@@ -108,8 +134,11 @@ function Runtime.isFunctionHooked(Atlas, fn)
 end
 
 function Runtime.hookFunction(orig, rep)
-  if type(hookfunction) == "function" then
-    return hookfunction(orig, rep)
+  if type(orig) == "function" and type(rep) == "function" and type(hookfunction) == "function" then
+    local ok, res = pcall(hookfunction, orig, rep)
+    if ok and type(res) == "function" then
+      return res
+    end
   end
   return orig
 end
@@ -119,14 +148,30 @@ function Runtime.hasHookFunction()
 end
 
 function Runtime.getConnections(sig)
-  if sig == nil or type(getconnections) ~= "function" then
+  if sig == nil then
     return {}
   end
-  local ok, conns = pcall(getconnections, sig)
+  local fn = type(getconnections) == "function" and getconnections
+    or (type(get_signal_cons) == "function" and get_signal_cons)
+    or nil
+  if not fn then
+    return {}
+  end
+  local ok, conns = pcall(fn, sig)
   if ok and type(conns) == "table" then
     return conns
   end
   return {}
+end
+
+local function safeReadProp(obj, key)
+  local ok, val = pcall(function()
+    return obj[key]
+  end)
+  if ok then
+    return val
+  end
+  return nil
 end
 
 function Runtime.fireSignal(sig, ...)
@@ -143,14 +188,21 @@ function Runtime.fireSignal(sig, ...)
   local fired = false
   for _, c in ipairs(conns) do
     if type(c) == "table" or type(c) == "userdata" then
-      local okFire = false
-      if type(c.Fire) == "function" then
-        okFire = pcall(c.Fire, c, ...)
-      elseif type(c.Function) == "function" then
-        okFire = pcall(c.Function, ...)
-      end
-      if okFire then
-        fired = true
+      local connActive = safeReadProp(c, "Connected")
+      if connActive ~= false then
+        local okFire = false
+        local fireMethod = safeReadProp(c, "Fire")
+        if type(fireMethod) == "function" then
+          okFire = pcall(fireMethod, c, ...)
+        else
+          local fnProp = safeReadProp(c, "Function")
+          if type(fnProp) == "function" then
+            okFire = pcall(fnProp, ...)
+          end
+        end
+        if okFire then
+          fired = true
+        end
       end
     end
   end
@@ -167,7 +219,13 @@ function Runtime.clickButton(btn, containerToClose, waitSec)
       return false
     end
     local ok, closed = pcall(function()
-      return containerToClose.Parent == nil or containerToClose.Visible == false
+      if containerToClose.Parent == nil then
+        return true
+      end
+      if type(containerToClose.IsA) == "function" and containerToClose:IsA("LayerCollector") then
+        return containerToClose.Enabled == false
+      end
+      return containerToClose.Visible == false
     end)
     return ok and closed == true
   end
@@ -232,13 +290,12 @@ function Runtime.clickButton(btn, containerToClose, waitSec)
     local conns = Runtime.getConnections(sig)
     for _, c in ipairs(conns) do
       if type(c) == "table" or type(c) == "userdata" then
-        local okAct, connActive = pcall(function()
-          return c.Connected
-        end)
-        if not (okAct and connActive == false) then
+        local connActive = safeReadProp(c, "Connected")
+        if connActive ~= false then
           local okFire = false
-          if type(c.Fire) == "function" then
-            okFire = pcall(c.Fire, c)
+          local fireMethod = safeReadProp(c, "Fire")
+          if type(fireMethod) == "function" then
+            okFire = pcall(fireMethod, c)
             if okFire then
               fired = true
             end
@@ -246,13 +303,16 @@ function Runtime.clickButton(btn, containerToClose, waitSec)
               return true
             end
           end
-          if (not okFire or (containerToClose ~= nil and not isClosed())) and type(c.Function) == "function" then
-            local okFn = pcall(c.Function)
-            if okFn then
-              fired = true
-            end
-            if isClosed() then
-              return true
+          if not okFire or (containerToClose ~= nil and not isClosed()) then
+            local fnProp = safeReadProp(c, "Function")
+            if type(fnProp) == "function" then
+              local okFn = pcall(fnProp)
+              if okFn then
+                fired = true
+              end
+              if isClosed() then
+                return true
+              end
             end
           end
         end
@@ -307,26 +367,24 @@ function Runtime.clickButton(btn, containerToClose, waitSec)
   local okGuiSvc, guiSvc = pcall(function()
     return game:GetService("GuiService")
   end)
-  if okVim and vim and type(vim.SendMouseButtonEvent) == "function" then
-    local okPos, pos = pcall(function()
-      return btn.AbsolutePosition
-    end)
-    local okSz, size = pcall(function()
-      return btn.AbsoluteSize
-    end)
-    if okPos and okSz and pos and size and type(pos.X) == "number" and type(pos.Y) == "number" and type(size.X) == "number" and type(size.Y) == "number" and size.X > 0 and size.Y > 0 then
+  local sendMouseBtn = (okVim and vim) and safeReadProp(vim, "SendMouseButtonEvent") or nil
+  if type(sendMouseBtn) == "function" then
+    local pos = safeReadProp(btn, "AbsolutePosition")
+    local size = safeReadProp(btn, "AbsoluteSize")
+    if pos and size and type(pos.X) == "number" and type(pos.Y) == "number" and type(size.X) == "number" and type(size.Y) == "number" and size.X > 0 and size.Y > 0 then
       local insetX, insetY = 0, 0
-      if okGuiSvc and guiSvc and type(guiSvc.GetGuiInset) == "function" then
-        local okIn, topLeft = pcall(guiSvc.GetGuiInset, guiSvc)
+      local getInset = (okGuiSvc and guiSvc) and safeReadProp(guiSvc, "GetGuiInset") or nil
+      if type(getInset) == "function" then
+        local okIn, topLeft = pcall(getInset, guiSvc)
         if okIn and topLeft and type(topLeft.X) == "number" and type(topLeft.Y) == "number" then
           insetX, insetY = topLeft.X, topLeft.Y
         end
       end
       local cx = math.floor(pos.X + size.X * 0.5 + insetX)
       local cy = math.floor(pos.Y + size.Y * 0.5 + insetY)
-      pcall(vim.SendMouseButtonEvent, vim, cx, cy, 0, true, game, 1)
+      pcall(sendMouseBtn, vim, cx, cy, 0, true, game, 1)
       task.wait(0.05)
-      pcall(vim.SendMouseButtonEvent, vim, cx, cy, 0, false, game, 1)
+      pcall(sendMouseBtn, vim, cx, cy, 0, false, game, 1)
       if containerToClose == nil then
         return true
       end
@@ -337,16 +395,17 @@ function Runtime.clickButton(btn, containerToClose, waitSec)
   end
 
   -- Phase 3: Engine-native GuiService.SelectedObject + Return key
-  if okGuiSvc and guiSvc and okVim and vim and type(vim.SendKeyEvent) == "function" and Enum and Enum.KeyCode and Enum.KeyCode.Return then
+  local sendKeyEvt = (okVim and vim) and safeReadProp(vim, "SendKeyEvent") or nil
+  if okGuiSvc and guiSvc and type(sendKeyEvt) == "function" and Enum and Enum.KeyCode and Enum.KeyCode.Return then
     local okPrev, prevSel = pcall(function()
       return guiSvc.SelectedObject
     end)
     pcall(function()
       guiSvc.SelectedObject = btn
     end)
-    pcall(vim.SendKeyEvent, vim, true, Enum.KeyCode.Return, false, game)
+    pcall(sendKeyEvt, vim, true, Enum.KeyCode.Return, false, game)
     task.wait(0.05)
-    pcall(vim.SendKeyEvent, vim, false, Enum.KeyCode.Return, false, game)
+    pcall(sendKeyEvt, vim, false, Enum.KeyCode.Return, false, game)
     pcall(function()
       guiSvc.SelectedObject = okPrev and prevSel or nil
     end)

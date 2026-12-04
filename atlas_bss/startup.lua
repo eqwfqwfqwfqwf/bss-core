@@ -16,59 +16,102 @@ return function(Atlas)
       Atlas.UI.Controls.ToggleSwitch(p1.home.stop_everything, true)
     end
     if Atlas.UI.ActiveBeeSelect then
-      Atlas.UI.ActiveBeeSelect[1]:Destroy()
+      if Atlas.UI.ActiveBeeSelect[1] then
+        pcall(function() Atlas.UI.ActiveBeeSelect[1]:Destroy() end)
+      end
       Atlas.UI.ActiveBeeSelect = nil
+    end
+    local function getHoneyStatObj()
+      local lp = Atlas.Player and Atlas.Player.LocalPlayer
+      local cs = lp and (lp:FindFirstChild("CoreStats") or lp.CoreStats)
+      return cs and (cs:FindFirstChild("Honey") or cs.Honey) or nil
+    end
+    local function getServerUptimeSec()
+      if workspace then
+        local st = workspace:FindFirstChild("ServerTime")
+        if st and type(st.Value) == "number" then
+          return st.Value
+        end
+        local sst = workspace:FindFirstChild("ServerStartTime")
+        if sst and type(sst.Value) == "number" and sst.Value > 0 then
+          local osT = workspace:FindFirstChild("OsTime")
+          local nowUnix = (osT and type(osT.Value) == "number" and osT.Value > 0) and osT.Value or os.time()
+          return math.max(0, nowUnix - sst.Value)
+        end
+      end
+      return 0
     end
     if p1 and p1.home and not (keepSession and Atlas.ThreadManager:Get("stats")) then
       Atlas.State.SessionStartTime = os.clock()
-      Atlas.State.SessionStartHoney = Atlas.Player.LocalPlayer.CoreStats.Honey.Value
-      Atlas.UI.Console.clear()
-      Atlas.UI.Console.log("Started")
+      local startHoneyObj = getHoneyStatObj()
+      Atlas.State.SessionStartHoney = (startHoneyObj and type(startHoneyObj.Value) == "number") and startHoneyObj.Value or 0
+      if Atlas.UI.Console and Atlas.UI.Console.clear then
+        pcall(Atlas.UI.Console.clear)
+      end
+      if Atlas.UI.Console and Atlas.UI.Console.log then
+        pcall(Atlas.UI.Console.log, "Started")
+      end
       Atlas.ThreadManager:Cancel("stats")
       v32 = function()
-        local v2, v9, v10, v11, v13, v14, v16, v17, v19
-        v2 = p1.home
-        v9 = Atlas.Player.LocalPlayer.CoreStats.Honey
-        v10 = workspace.ServerTime
-        v11 = v2.uptime
-        v13 = v2.server_uptime
-        v14 = v2.session_honey
-        v16 = v2.honey_per_hour
-        while true do
-          v17 = os.clock() - Atlas.State.SessionStartTime
-          v19 = v9.Value - Atlas.State.SessionStartHoney
-          local _srvSec = type(v10.Value) == "number" and v10.Value or 0
-          local _honey = type(v19) == "number" and v19 or 0
-          v11.Text = "Uptime: " .. string.format("%02i:%02i:%02i", math.floor(v17 / 60 / 60), math.floor(v17 / 60 % 60), math.floor(v17 % 60))
-          v13.Text = "Server Uptime: " .. string.format("%02i:%02i:%02i", math.floor(_srvSec / 60 / 60), math.floor(_srvSec / 60 % 60), math.floor(_srvSec % 60))
-          v14.Text = "Session Honey: " .. Atlas.Utils.FormatNumber(_honey)
-          v16.Text = "Honey Per Hour: " .. Atlas.Utils.FormatNumber(_honey / math.max(v17, 0.001) * 3600)
-          do
-            local ft = Atlas.State and Atlas.State.FarmTelemetry
-            local rate, fPct, tPct, cPct, aborts = 0, 0, 0, 0, 0
-            if ft then
-              rate = math.max(0, math.floor((ft.pollenRate or 0) + 0.5))
-              local tot = (ft.fieldTime or 0) + (ft.travelTime or 0) + (ft.convertTime or 0)
-              if tot > 0 then
-                fPct = math.floor((ft.fieldTime or 0) / tot * 100 + 0.5)
-                tPct = math.floor((ft.travelTime or 0) / tot * 100 + 0.5)
-                cPct = math.max(0, 100 - fPct - tPct)
-              end
-              aborts = ft.stuckAborts or 0
+        local homeUi = p1.home
+        local honeyObj = getHoneyStatObj()
+        local lblUptime = homeUi.uptime
+        local lblSrvUptime = homeUi.server_uptime
+        local lblSessHoney = homeUi.session_honey
+        local lblHph = homeUi.honey_per_hour
+        while Atlas.UI and Atlas.UI.ScreenGui and Atlas.UI.ScreenGui.Parent do
+          local elapsed = math.max(0, os.clock() - (Atlas.State.SessionStartTime or os.clock()))
+          if not (honeyObj and honeyObj.Parent) then
+            honeyObj = getHoneyStatObj()
+          end
+          local curHoney = (honeyObj and type(honeyObj.Value) == "number") and honeyObj.Value or (Atlas.State.SessionStartHoney or 0)
+          local sessHoney = curHoney - (Atlas.State.SessionStartHoney or 0)
+          local srvSec = getServerUptimeSec()
+          if lblUptime then
+            lblUptime.Text = "Uptime: " .. string.format("%02i:%02i:%02i", math.floor(elapsed / 3600), math.floor(elapsed / 60 % 60), math.floor(elapsed % 60))
+          end
+          if lblSrvUptime then
+            lblSrvUptime.Text = "Server Uptime: " .. string.format("%02i:%02i:%02i", math.floor(srvSec / 3600), math.floor(srvSec / 60 % 60), math.floor(srvSec % 60))
+          end
+          if lblSessHoney then
+            lblSessHoney.Text = "Session Honey: " .. Atlas.Utils.FormatNumber(sessHoney)
+          end
+          if lblHph then
+            lblHph.Text = "Honey Per Hour: " .. Atlas.Utils.FormatNumber(sessHoney / math.max(elapsed, 0.001) * 3600)
+          end
+          local ft = Atlas.State and Atlas.State.FarmTelemetry
+          local rate, fPct, tPct, cPct, aborts = 0, 0, 0, 0, 0
+          if ft then
+            rate = math.max(0, math.floor((ft.pollenRate or 0) + 0.5))
+            local tot = (ft.fieldTime or 0) + (ft.travelTime or 0) + (ft.convertTime or 0)
+            if tot > 0 then
+              fPct = math.floor((ft.fieldTime or 0) / tot * 100 + 0.5)
+              tPct = math.floor((ft.travelTime or 0) / tot * 100 + 0.5)
+              cPct = math.max(0, 100 - fPct - tPct)
             end
-            if v2.pollen_per_sec then
-              v2.pollen_per_sec.Text = "Pollen/s: " .. Atlas.Utils.FormatNumber(rate) .. "/s"
-            end
-            if v2.farm_efficiency then
-              v2.farm_efficiency.Text = string.format("Field %d%% | Travel %d%% | Conv %d%% | Stuck %d", fPct, tPct, cPct, aborts)
-            end
+            aborts = ft.stuckAborts or 0
+          end
+          if homeUi.pollen_per_sec then
+            homeUi.pollen_per_sec.Text = "Pollen/s: " .. Atlas.Utils.FormatNumber(rate) .. "/s"
+          end
+          if homeUi.farm_efficiency then
+            homeUi.farm_efficiency.Text = string.format("Field %d%% | Travel %d%% | Conv %d%% | Stuck %d", fPct, tPct, cPct, aborts)
           end
           task.wait(1)
         end
       end
       Atlas.ThreadManager:Add("stats", v32)
     end
-    local _okApply, _errApply = pcall(function()
+    local function applySection(sectionName, fn)
+      local okSec, errSec = pcall(fn)
+      if not okSec then
+        warn("[Atlas.ConfigApply:" .. sectionName .. "]", errSec)
+        if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.error then
+          pcall(Atlas.UI.Console.error, "[ConfigApply:" .. sectionName .. "]", errSec)
+        end
+      end
+    end
+    if p1 and p1.farming then applySection("farming", function()
     v8 = p1.farming
     v9 = Atlas.Config.puffshrooms
     v10 = Atlas.Config.autofarm
@@ -79,7 +122,7 @@ return function(Atlas)
     v16 = Atlas.Config.misc
     for i = 1, 3 do
       local fName = v10["field" .. i]
-      if not Atlas.State.FieldTokens[fName] and not (i > 1 and fName == "None") then
+      if not (Atlas.State.FieldTokens and fName and Atlas.State.FieldTokens[fName]) and not (i > 1 and fName == "None") then
         v10["field" .. i] = (i == 1) and "Dandelion Field" or "None"
       end
     end
@@ -183,6 +226,8 @@ return function(Atlas)
     Atlas.UI.Controls.SetDropdown(v8.badgesbl, v10.badgesbl)
     Atlas.UI.Controls.SetDropdown(v8.badgesp, v10.badgesp)
     Atlas.UI.Controls.ToggleSwitch(v8.badgesclaim, v10.badgesclaim)
+    end) end
+    if p1 and p1.combat then applySection("combat", function()
     i = p1.combat
     v5 = Atlas.Config.combat
     v6 = Atlas.Config.amulet
@@ -234,9 +279,13 @@ return function(Atlas)
     Atlas.UI.Controls.ToggleSwitch(i.snail, v5.snail)
     Atlas.UI.Controls.ToggleSwitch(i.snailamulet, v6.snail)
     Atlas.UI.Controls.ToggleSwitch(i.snailold, v6.snailold)
+    end) end
+    if p1 and p1.quests then
+      local savedQuestEnabled = Atlas.Config.autoquest.enabled
+      applySection("quests", function()
     i = p1.quests
     v5 = Atlas.Config.autoquest
-    v6 = v5.enabled
+    v6 = savedQuestEnabled
     v5.enabled = true
     Atlas.UI.Controls.SetDropdown(i.bestbluefield, v5.bestbluefield)
     Atlas.UI.Controls.SetDropdown(i.bestredfield, v5.bestredfield)
@@ -290,6 +339,10 @@ return function(Atlas)
     Atlas.UI.Controls.SetDropdown(i.rjbl, v5.rjbl)
     Atlas.UI.Controls.ToggleSwitch(i.enabled, v6)
     Atlas.UI.Controls.SetDropdown(i.claim, v5.claim)
+      end)
+      Atlas.Config.autoquest.enabled = savedQuestEnabled
+    end
+    if p1 and p1.planters then applySection("planters", function()
     v14 = p1.planters
     v15 = Atlas.Config.planters
     Atlas.UI.Controls.ToggleSwitch(v14.enabled, v15.enabled)
@@ -361,6 +414,10 @@ return function(Atlas)
     Atlas.UI.Controls.SetDropdown(i.swirledp, v5.swirledp)
     Atlas.UI.Controls.ToggleSwitch(i.caustic, v5.caustic)
     Atlas.UI.Controls.SetDropdown(i.causticp, v5.causticp)
+    end) end
+    if p1 and p1.toys then
+      local savedToysEnabled = Atlas.Config.toys.enabled
+      applySection("toys", function()
     v8 = p1.toys
     i = Atlas.Config.dispensers
     v5 = Atlas.Config.memorymatch
@@ -370,7 +427,7 @@ return function(Atlas)
     v10 = Atlas.Config.misc
     v11 = Atlas.Config.toys
     v12 = Atlas.Config.hive
-    v14 = v11.enabled
+    v14 = savedToysEnabled
     v11.enabled = true
     if Atlas.State.IsBeesmas then
       Atlas.UI.Controls.ToggleSwitch(v8.beesmasfeast, i2.beesmasfeast)
@@ -471,6 +528,10 @@ return function(Atlas)
     Atlas.UI.Controls.ToggleSwitch(v8.enabled, v14)
     Atlas.UI.Controls.ToggleSwitch(v8.interrupt, v11.interrupt)
     Atlas.UI.Controls.SetDropdown(v8.intwhitelist, v11.intwhitelist)
+      end)
+      Atlas.Config.toys.enabled = savedToysEnabled
+    end
+    if p1 and p1.rbc then applySection("rbc", function()
     v8 = p1.rbc
     v9 = Atlas.Config.amulet
     v10 = Atlas.Config.rbc
@@ -525,6 +586,8 @@ return function(Atlas)
     Atlas.UI.Controls.SetDropdown(v8.whitetool, v10.whitetool)
     Atlas.UI.Controls.ToggleSwitch(v8.amulet, v9.cog)
     Atlas.UI.Controls.ToggleSwitch(v8.amuletold, v9.cogold)
+    end) end
+    if p1 and p1.webhook then applySection("webhook", function()
     i = p1.webhook
     v5 = Atlas.Config.webhook
     Atlas.State.Gates.inventory = Atlas.Webhooks.getinventory()
@@ -548,17 +611,27 @@ return function(Atlas)
     Atlas.UI.Controls.SetTextBox(i.graphurl, v5.graphurl)
     Atlas.UI.Controls.ToggleSwitch(i.dashboard, v5.dashboard)
     Atlas.UI.Controls.SetTextBox(i.key, v5.key)
+    end) end
+    if p1 and p1.config then applySection("config", function()
     v18 = p1.config
     v20 = Atlas.Config.vars
     if v20.movement == "Tween" then
       v20.cannon = false
       v20.jumpshortcuts = false
     end
-    if 90 < v20.walkspeed then
+    if type(v20.walkspeed) ~= "number" or v20.walkspeed ~= v20.walkspeed then
+      v20.walkspeed = 45
+    elseif v20.walkspeed > 90 then
       v20.walkspeed = 90
+    elseif v20.walkspeed < 1 then
+      v20.walkspeed = 1
     end
-    if 12 < v20.tweenspeed and not _G.unlocktween then
+    if type(v20.tweenspeed) ~= "number" or v20.tweenspeed ~= v20.tweenspeed then
+      v20.tweenspeed = 6
+    elseif v20.tweenspeed > 12 and not _G.unlocktween then
       v20.tweenspeed = 12
+    elseif v20.tweenspeed < 1 then
+      v20.tweenspeed = 1
     end
     Atlas.UI.Controls.ToggleSwitch(v18.cannon, v20.cannon)
     Atlas.UI.Controls.ToggleSwitch(v18.jumpshortcuts, v20.jumpshortcuts)
@@ -583,44 +656,45 @@ return function(Atlas)
       return {}
     end)
     if _okList and type(_cfgFiles) == "table" then
-      for i2, v8 in ipairs(_cfgFiles) do
-        v10 = string.gsub(tostring(v8), "\\", "/")
-        if v10 ~= "atlas1/default.json" and v10 ~= "atlas1/autoprog.json" and v10 ~= "atlas1/manual_backup.json" then
-          if string.find(v10, ".json", 1, true) then
-            v6 = Atlas.UI.Controls.AddDropdownItem
-            v15 = v18.config
-            v16 = v18.settingsfolder
-            v5 = string.gsub
-            v11 = string.gsub(v10, "atlas1/", "")
-            v12 = ".json"
-            v13 = ""
-            v6(v15, v16, v5(v11, v12, v13))
+      local seenPresets = {}
+      for _, rawEntry in ipairs(_cfgFiles) do
+        local norm = (tostring(rawEntry):gsub("\\", "/"))
+        if not string.find(norm, "..", 1, true) then
+          local fname = string.match(norm, "([^/]+)$") or norm
+          if string.sub(fname, -5) == ".json" then
+            local base = string.sub(fname, 1, -6)
+            local safeBase = (Atlas.Utils and Atlas.Utils.SanitizeConfigName) and Atlas.Utils.SanitizeConfigName(base, false) or base
+            if safeBase and not seenPresets[safeBase] then
+              seenPresets[safeBase] = true
+              Atlas.UI.Controls.AddDropdownItem(v18.config, v18.settingsfolder, safeBase)
+            end
           end
         end
       end
     end
     Atlas.UI.Controls.SetDropdown(v18.config, Atlas.State.ConfigName)
     Atlas.UI.Controls.SetTextBox(v18.title, v20.title)
-    i = v20.title
-    v5 = not i
-    if i then
-      if v20.title == "" then
-        v18.title.Callback("Atlas v1.2")
-      end
-    elseif v5 then
+    if (not v20.title or v20.title == "") and v18.title and type(v18.title.Callback) == "function" then
       v18.title.Callback("Atlas v1.2")
     end
     Atlas.UI.Controls.SetTextBox(v18.background, v20.background)
     Atlas.UI.Controls.SetTextBox(v18.scale, v20.scale)
-    i = v18.color
-    v5 = type(v20.color) == "table"
-    if v5 then
-      v5 = Color3.fromHSV(unpack(v20.color))
+    if type(v18.color) == "function" then
+      local cVal = false
+      if type(v20.color) == "table" and type(v20.color[1]) == "number" and type(v20.color[2]) == "number" and type(v20.color[3]) == "number" then
+        cVal = Color3.fromHSV(
+          math.clamp(v20.color[1], 0, 1),
+          math.clamp(v20.color[2], 0, 1),
+          math.clamp(v20.color[3], 0, 1)
+        )
+      end
+      v18.color(cVal)
     end
-    i(v5)
     if v18.menukey and v18.menukey.SetKey then
       v18.menukey.SetKey(v20.menukey or "RightControl")
     end
+    end) end
+    if p1 and p1.debug then applySection("debug", function()
     v8 = p1.debug
     i = Atlas.Config.autofarm
     v6 = Atlas.Config.misc
@@ -656,14 +730,8 @@ return function(Atlas)
     Atlas.UI.Controls.ToggleSwitch(v8.enabled, v9.enabled)
     Atlas.UI.Controls.ToggleSwitch(v8.combococonuts, v9.combococonuts)
     Atlas.UI.Controls.ToggleSwitch(v8.showers, v9.showers)
-    end)
+    end) end
     Atlas.State.SuppressConfigSave = nil
-    if not _okApply then
-      warn("[Atlas.ConfigApply]", _errApply)
-      if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.error then
-        pcall(Atlas.UI.Console.error, "[ConfigApply]", _errApply)
-      end
-    end
     Atlas.Utils.SaveConfig()
     if p1 and p1.home and p1.home.stop_everything then
       Atlas.UI.Controls.ToggleSwitch(p1.home.stop_everything, not p2, true)

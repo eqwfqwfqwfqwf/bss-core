@@ -1,2 +1,35 @@
 local BASE = "https://raw.githubusercontent.com/eqwfqwfqwfqwf/bss-core/main/atlas_bss"
-return assert(loadstring(game:HttpGet(BASE .. "/init.lua"), "@init.lua"))(BASE)
+if type(loadstring) ~= "function" then
+  error("[Atlas] Executor missing loadstring")
+end
+local url = BASE .. "/init.lua"
+local delays = { 0.35, 0.8, 1.5 }
+local chunk, lastErr
+for attempt = 1, 4 do
+  local okGet, src = pcall(function()
+    return game:HttpGet(url)
+  end)
+  if okGet and type(src) == "string" and #src > 0 then
+    local trimmed = string.match(src, "^%s*(.-)%s*$") or src
+    if string.sub(trimmed, 1, 1) == "<" or string.sub(trimmed, 1, 14) == "404: Not Found" then
+      lastErr = "HttpGet returned error page for " .. url .. " (attempt " .. attempt .. "/4)"
+    else
+      local c, cErr = loadstring(src, "@init.lua")
+      if c then
+        chunk, lastErr = c, nil
+        break
+      else
+        lastErr = "Compile/truncated download for " .. url .. " (attempt " .. attempt .. "/4): " .. tostring(cErr)
+      end
+    end
+  else
+    lastErr = "HttpGet failed for " .. url .. " (attempt " .. attempt .. "/4): " .. tostring(src)
+  end
+  if attempt < 4 and type(task) == "table" and type(task.wait) == "function" then
+    task.wait(delays[attempt] or 1)
+  end
+end
+if not chunk then
+  error("[Atlas] Failed to load init.lua: " .. tostring(lastErr))
+end
+return chunk(BASE)
