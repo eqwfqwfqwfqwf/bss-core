@@ -4,8 +4,6 @@
 -- ============================================================================
 
 return function(Atlas)
-  local _R, _uv, _RT = Atlas._R, Atlas._uv, Atlas.Runtime
-
   local MAX_WEBHOOK_URL_LEN = 2048
   local MAX_API_KEY_LEN = 256
   local RATE_LIMIT_WINDOW_SEC = 5

@@ -890,55 +890,57 @@ function M.registerToysAndShrine(Atlas)
       if taskObj then
         taskObj.priority = 0
       end
-      if name ~= "Stockings" then
-        local csStart = os.clock()
-        local csMaxWait = (name == "Beesmas Feast") and 10 or 5
-        local activeCutscene = nil
-        while not ctx.cancelled and os.clock() - csStart < csMaxWait and Atlas.Services.RunService.Heartbeat:Wait() do
-          local csList = Atlas.Runtime.getUpvalue(Atlas.Modules.CameraCutScenes, 3)
-          local cs = type(csList) == "table" and csList[1] or nil
-          if cs and not cs.Completed and ((name ~= "Beesmas Feast" or cs.ShowDur == 0.41) and os.time() - (tonumber(cs.StartTick) or 0) < 5) then
-            activeCutscene = cs
+      pcall(function()
+        if name ~= "Stockings" then
+          local csStart = os.clock()
+          local csMaxWait = (name == "Beesmas Feast") and 10 or 5
+          local activeCutscene = nil
+          while not ctx.cancelled and os.clock() - csStart < csMaxWait and Atlas.Services.RunService.Heartbeat:Wait() do
+            local csList = Atlas.Runtime.getUpvalue(Atlas.Modules.CameraCutScenes, 3)
+            local cs = type(csList) == "table" and csList[1] or nil
+            if cs and not cs.Completed and ((name ~= "Beesmas Feast" or cs.ShowDur == 0.41) and os.time() - (tonumber(cs.StartTick) or 0) < 5) then
+              activeCutscene = cs
+              break
+            end
+          end
+          if activeCutscene then
+            local waitDone = os.clock()
+            while not ctx.cancelled and not activeCutscene.Completed and os.clock() - waitDone < 5 do
+              Atlas.Services.RunService.Heartbeat:Wait()
+            end
+          end
+        end
+
+        local hrp = Atlas.Player and Atlas.Player.HRP
+        local lootOpts = {
+          origin = hrp and hrp.Position or toySpec.Position,
+          range = 25,
+          loot = true,
+          loot2 = true,
+          ignoreflower = true,
+          ignorefield = true,
+          ignoremask = true,
+          ignoremats = true,
+          ignoreprio = true,
+          ignorestatus = true,
+        }
+        if name ~= "Onett's Lid Art" then
+          lootOpts.ignoreheight = true
+        end
+        local lootStart = os.clock()
+        local lastToken = nil
+        while not ctx.cancelled and os.clock() - lootStart < 5 and Atlas.Services.RunService.Heartbeat:Wait() do
+          if Atlas.Features.SetTaskContext("toys", lootOpts) then
+            if name == "Stockings" then
+              task.wait(0.25)
+            end
+            lastToken = os.clock()
+          end
+          if lastToken and os.clock() - lastToken > 0.25 then
             break
           end
         end
-        if activeCutscene then
-          local waitDone = os.clock()
-          while not ctx.cancelled and not activeCutscene.Completed and os.clock() - waitDone < 5 do
-            Atlas.Services.RunService.Heartbeat:Wait()
-          end
-        end
-      end
-
-      local hrp = Atlas.Player and Atlas.Player.HRP
-      local lootOpts = {
-        origin = hrp and hrp.Position or toySpec.Position,
-        range = 25,
-        loot = true,
-        loot2 = true,
-        ignoreflower = true,
-        ignorefield = true,
-        ignoremask = true,
-        ignoremats = true,
-        ignoreprio = true,
-        ignorestatus = true,
-      }
-      if name ~= "Onett's Lid Art" then
-        lootOpts.ignoreheight = true
-      end
-      local lootStart = os.clock()
-      local lastToken = nil
-      while not ctx.cancelled and os.clock() - lootStart < 5 and Atlas.Services.RunService.Heartbeat:Wait() do
-        if Atlas.Features.SetTaskContext("toys", lootOpts) then
-          if name == "Stockings" then
-            task.wait(0.25)
-          end
-          lastToken = os.clock()
-        end
-        if lastToken and os.clock() - lastToken > 0.25 then
-          break
-        end
-      end
+      end)
       restorePriority()
       return ctx.cancelled and true or nil
     end
@@ -955,23 +957,25 @@ function M.registerToysAndShrine(Atlas)
       if sproutMap then
         sproutMap["6087969886"] = true
       end
-      local lootOpts = {
-        loot = true,
-        ignoremask = true,
-        ignoremats = true,
-        ignoreconvert = true,
-        ignorestatus = true,
-      }
-      local startClock = os.clock()
-      local lastToken = nil
-      while not ctx.cancelled and os.clock() - startClock < 35 and Atlas.Services.RunService.Heartbeat:Wait() do
-        if Atlas.Features.SetTaskContext("toys", lootOpts) then
-          lastToken = os.clock()
+      pcall(function()
+        local lootOpts = {
+          loot = true,
+          ignoremask = true,
+          ignoremats = true,
+          ignoreconvert = true,
+          ignorestatus = true,
+        }
+        local startClock = os.clock()
+        local lastToken = nil
+        while not ctx.cancelled and os.clock() - startClock < 35 and Atlas.Services.RunService.Heartbeat:Wait() do
+          if Atlas.Features.SetTaskContext("toys", lootOpts) then
+            lastToken = os.clock()
+          end
+          if lastToken and os.clock() - lastToken > 4 then
+            break
+          end
         end
-        if lastToken and os.clock() - lastToken > 4 then
-          break
-        end
-      end
+      end)
       if sproutMap then
         sproutMap["6087969886"] = prevSnowflake
       end
@@ -984,24 +988,26 @@ function M.registerToysAndShrine(Atlas)
       if taskObj and Atlas.TaskManager.priority and Atlas.TaskManager.priority.puffshrooms then
         taskObj.priority = Atlas.TaskManager.priority.puffshrooms
       end
-      local lootOpts = {
-        loot = true,
-        loot2 = true,
-        ignoremask = true,
-        ignoremats = true,
-        ignoreconvert = true,
-        ignorestatus = true,
-      }
-      local startClock = os.clock()
-      local lastToken = nil
-      while not ctx.cancelled and os.clock() - startClock < 35 and Atlas.Services.RunService.Heartbeat:Wait() do
-        if Atlas.Features.SetTaskContext("toys", lootOpts) then
-          lastToken = os.clock()
+      pcall(function()
+        local lootOpts = {
+          loot = true,
+          loot2 = true,
+          ignoremask = true,
+          ignoremats = true,
+          ignoreconvert = true,
+          ignorestatus = true,
+        }
+        local startClock = os.clock()
+        local lastToken = nil
+        while not ctx.cancelled and os.clock() - startClock < 35 and Atlas.Services.RunService.Heartbeat:Wait() do
+          if Atlas.Features.SetTaskContext("toys", lootOpts) then
+            lastToken = os.clock()
+          end
+          if lastToken and os.clock() - lastToken > 4 then
+            break
+          end
         end
-        if lastToken and os.clock() - lastToken > 4 then
-          break
-        end
-      end
+      end)
       restorePriority()
       return ctx.cancelled and true or nil
     elseif string.find(name, "Memory Match", 1, true) then
@@ -1618,39 +1624,41 @@ function M.registerToysAndShrine(Atlas)
     end
     _nextShrineCheck = os.clock() + 3600
     pcall(function()
-      Atlas.Events.WindShrineDonation:InvokeServer(donateItem, donateAmt)
-    end)
-    task.wait(0.5)
-    pcall(function()
-      Atlas.Events.WindShrineTrigger:FireServer()
-    end)
-    task.wait(0.5)
+      pcall(function()
+        Atlas.Events.WindShrineDonation:InvokeServer(donateItem, donateAmt)
+      end)
+      task.wait(0.5)
+      pcall(function()
+        Atlas.Events.WindShrineTrigger:FireServer()
+      end)
+      task.wait(0.5)
 
-    local lootOpts = {
-      origin = shrinePos,
-      range = 50,
-      loot = true,
-      loot2 = true,
-      ignoreprio = true,
-      ignoreflower = true,
-      ignorefield = true,
-      ignoremask = true,
-      ignoremats = true,
-      ignoreconvert = true,
-      ignoresprinklers = true,
-      ignoreavoidmobs = true,
-      ignorestatus = true,
-    }
-    local startClock = os.clock()
-    local lastToken = nil
-    while not ctx.cancelled and os.clock() - startClock < 8 and Atlas.Services.RunService.Heartbeat:Wait() do
-      if Atlas.Features.SetTaskContext("windshrine", lootOpts) then
-        lastToken = os.clock()
+      local lootOpts = {
+        origin = shrinePos,
+        range = 50,
+        loot = true,
+        loot2 = true,
+        ignoreprio = true,
+        ignoreflower = true,
+        ignorefield = true,
+        ignoremask = true,
+        ignoremats = true,
+        ignoreconvert = true,
+        ignoresprinklers = true,
+        ignoreavoidmobs = true,
+        ignorestatus = true,
+      }
+      local startClock = os.clock()
+      local lastToken = nil
+      while not ctx.cancelled and os.clock() - startClock < 8 and Atlas.Services.RunService.Heartbeat:Wait() do
+        if Atlas.Features.SetTaskContext("windshrine", lootOpts) then
+          lastToken = os.clock()
+        end
+        if lastToken and os.clock() - lastToken > 1 then
+          break
+        end
       end
-      if lastToken and os.clock() - lastToken > 1 then
-        break
-      end
-    end
+    end)
     if taskObj then
       taskObj.priority = savedPriority or (Atlas.TaskManager.priority and Atlas.TaskManager.priority.windshrine) or taskObj.priority
     end

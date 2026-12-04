@@ -701,9 +701,7 @@ function M.registerClaimQuests(Atlas)
 end
 
 function M.registerQuestPriority(Atlas)
-  local _R = Atlas._R
-
-  -- Verified against combat.lua:2247-2272 and mob_shop_1994.json spawners
+  -- Verified against combat.lua and mob_shop_1994.json spawners
   local MOB_SPAWNERS = {
     { spawner = "WerewolfCave",     monster = "Werewolf",     field = "Cactus Field",      reqBees = 15 },
     { spawner = "ForestMantis1",    monster = "Mantis",       field = "Pine Tree Forest",  reqBees = 15 },
@@ -885,16 +883,16 @@ function M.registerQuestPriority(Atlas)
               if Atlas.Features.DoToy(ctx, { Name = item.Toy, Position = plat.Position }) then
                 return true
               end
-            end
-          end
-          if string.find(item.Toy, "Cannon", 1, true) then
-            local t0 = os.clock()
-            while not (ctx and ctx.cancelled) and (os.clock() - t0) < 4 do
-              local hrp = Atlas.Player and Atlas.Player.HRP
-              if not hrp or hrp.AssemblyLinearVelocity.Magnitude <= 0.1 then
-                break
+              if string.find(item.Toy, "Cannon", 1, true) then
+                local t0 = os.clock()
+                while not (ctx and ctx.cancelled) and (os.clock() - t0) < 4 do
+                  local hrp = Atlas.Player and Atlas.Player.HRP
+                  if not hrp or hrp.AssemblyLinearVelocity.Magnitude <= 0.1 then
+                    break
+                  end
+                  Atlas.Services.RunService.Heartbeat:Wait()
+                end
               end
-              Atlas.Services.RunService.Heartbeat:Wait()
             end
           end
         end
@@ -902,12 +900,10 @@ function M.registerQuestPriority(Atlas)
     end
   end
 
-  Atlas.TaskManager:Add("questspriority", task_Questspriority, _R[5], "questspriority", { "passive" })
+  Atlas.TaskManager:Add("questspriority", task_Questspriority, nil, "questspriority", { "passive" })
 end
 
 function M.registerQuestFarming(Atlas)
-  local _R = Atlas._R
-
   -- === Task: planterfield ===
   local function task_Planterfield()
     local activePlanters = (Atlas.Features and Atlas.Features.GetActivePlanters) and Atlas.Features.GetActivePlanters()
@@ -957,7 +953,7 @@ function M.registerQuestFarming(Atlas)
       return
     end
   end
-  Atlas.TaskManager:Add("planterfield", task_Planterfield, _R[5], "planterfield")
+  Atlas.TaskManager:Add("planterfield", task_Planterfield, nil, "planterfield")
 
   Atlas.State.Timers.quests = function()
     local aqCfg = Atlas.Config and Atlas.Config.autoquest or {}
@@ -1145,7 +1141,7 @@ function M.registerQuestFarming(Atlas)
     end
   end
 
-  Atlas.TaskManager:Add("quests", task_Quests, _R[5], "quests")
+  Atlas.TaskManager:Add("quests", task_Quests, nil, "quests")
 end
 
 return M

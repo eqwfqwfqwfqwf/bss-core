@@ -670,11 +670,18 @@ return function(Atlas)
     farm_snail = false,
     do_beesmas = false,
   }
+  local DEFAULT_CONFIG_SCHEMA = (Atlas.Utils and Atlas.Utils.DeepCopy) and Atlas.Utils.DeepCopy(Atlas.Config) or nil
+
   local RESERVED_CONFIG_NAMES = {
     default = true,
     autoprog = true,
     manual_backup = true,
     session = true,
+  }
+  local WIN_RESERVED_DEVICE_NAMES = {
+    con = true, prn = true, aux = true, nul = true,
+    com1 = true, com2 = true, com3 = true, com4 = true, com5 = true, com6 = true, com7 = true, com8 = true, com9 = true,
+    lpt1 = true, lpt2 = true, lpt3 = true, lpt4 = true, lpt5 = true, lpt6 = true, lpt7 = true, lpt8 = true, lpt9 = true,
   }
   local function sanitizeConfigName(name, allowReserved)
     if type(name) ~= "string" then
@@ -690,7 +697,12 @@ return function(Atlas)
     if string.sub(trimmed, 1, 1) == "." or string.sub(trimmed, -1) == "." then
       return nil
     end
-    if not allowReserved and RESERVED_CONFIG_NAMES[string.lower(trimmed)] then
+    local lowerTrimmed = string.lower(trimmed)
+    local baseStem = string.match(lowerTrimmed, "^([^%.]+)") or lowerTrimmed
+    if WIN_RESERVED_DEVICE_NAMES[baseStem] then
+      return nil
+    end
+    if not allowReserved and RESERVED_CONFIG_NAMES[lowerTrimmed] then
       return nil
     end
     return trimmed
@@ -742,20 +754,24 @@ return function(Atlas)
   local function isFiniteNumber(n)
     return type(n) == "number" and n == n and n ~= math.huge and n ~= -math.huge
   end
-  local function mergeSection(dst, src, depth)
+  local function mergeSection(dst, src, schema, depth)
     if depth > 6 then
       return
     end
-    for k, dstVal in pairs(dst) do
+    local refTbl = type(schema) == "table" and schema or dst
+    for k, schemaVal in pairs(refTbl) do
       local srcVal = src[k]
       if srcVal ~= nil then
-        local dstType = type(dstVal)
+        local schemaType = type(schemaVal)
         local srcType = type(srcVal)
-        if dstType == "table" then
+        if schemaType == "table" then
           if srcType == "table" then
-            mergeSection(dstVal, srcVal, depth + 1)
+            if type(dst[k]) ~= "table" then
+              dst[k] = (Atlas.Utils and Atlas.Utils.DeepCopy) and Atlas.Utils.DeepCopy(schemaVal) or {}
+            end
+            mergeSection(dst[k], srcVal, schemaVal, depth + 1)
           end
-        elseif dstType == "number" then
+        elseif schemaType == "number" then
           if isFiniteNumber(srcVal) then
             dst[k] = srcVal
           elseif srcType == "string" then
@@ -764,16 +780,17 @@ return function(Atlas)
               dst[k] = parsed
             end
           end
-        elseif dstType == "string" then
+        elseif schemaType == "string" then
           if srcType == "string" then
             dst[k] = srcVal
           end
-        elseif dstVal == true then
+        elseif schemaVal == true then
           if srcType == "boolean" then
             dst[k] = srcVal
           end
         else
-          -- Default is `false` (toggle or unset table/string/number sentinel)
+          -- Schema default is `false` (toggle or unset table/string/number sentinel):
+          -- always replace cleanly so switching presets resets/swaps maps & values.
           if srcType == "table" then
             dst[k] = (Atlas.Utils and Atlas.Utils.DeepCopy) and Atlas.Utils.DeepCopy(srcVal) or srcVal
           elseif srcType == "boolean" or srcType == "string" or isFiniteNumber(srcVal) then
@@ -793,7 +810,7 @@ return function(Atlas)
       end
       local incoming = p1[k]
       if type(v) == "table" and type(incoming) == "table" then
-        mergeSection(v, incoming, 1)
+        mergeSection(v, incoming, DEFAULT_CONFIG_SCHEMA and DEFAULT_CONFIG_SCHEMA[k], 1)
       end
     end
     -- Never let legacy hidden toys.prog from old presets silently arm Auto Progression when AutoProg is OFF

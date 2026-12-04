@@ -838,7 +838,7 @@ function M.initCore(Atlas)
             if t.Color == rbcCfg.preset then
               desiredColor = { t.Color, 1 }
             elseif t.Color == "White" then
-              if not desiredColor or desiredColor[2] < 2 then
+              if not desiredColor or desiredColor[2] > 2 then
                 desiredColor = { t.Color, 2 }
               end
             elseif t.Color and not desiredColor then
@@ -849,7 +849,7 @@ function M.initCore(Atlas)
               if type(presetFields) == "table" and presetFields[t.Zone] then
                 desiredField = { t.Zone, 1 }
               elseif type(trackers.whitefieldsmap) == "table" and trackers.whitefieldsmap[t.Zone] then
-                if not desiredField or desiredField[2] < 2 then
+                if not desiredField or desiredField[2] > 2 then
                   desiredField = { t.Zone, 2 }
                 end
               elseif not desiredField then
@@ -1288,8 +1288,8 @@ function M.registerStart(Atlas)
       return true
     end
     Atlas.UI.Console.error("Failed to open Robo Bear dialog")
-    if Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.rbc and Atlas.UI.Elements.rbc.enabled then
-      Atlas.UI.Controls.ToggleSwitch(Atlas.UI.Elements.rbc.enabled, false)
+    if Atlas.UI and Atlas.UI.Controls and Atlas.UI.Elements and Atlas.UI.Elements.rbc and Atlas.UI.Elements.rbc.enabled then
+      pcall(Atlas.UI.Controls.ToggleSwitch, Atlas.UI.Elements.rbc.enabled, false)
     end
     return
   end

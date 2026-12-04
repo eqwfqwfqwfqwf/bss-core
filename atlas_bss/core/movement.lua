@@ -83,9 +83,8 @@ return function(Atlas)
     [8549774025] = false,
   }
   _R[247] = 93590827
-  built = 0
   _R[1] = _toU32(_R[1] + _R[247])
-  Atlas.State.CurrentFieldPart = _R[5]
+  Atlas.State.CurrentFieldPart = nil
   Atlas.State.CurrentFieldPos = nil
   Atlas.State.CurrentField = nil
   Atlas.State.CurrentFieldSize = nil
@@ -189,17 +188,23 @@ return function(Atlas)
     if not hum or not hum.Parent or hum.Health <= 0 then
       return false
     end
+    local okFn, moveFn = pcall(function()
+      return hum.Move
+    end)
+    if not okFn or type(moveFn) ~= "function" then
+      return false
+    end
     if type(dx) ~= "number" or type(dz) ~= "number" then
-      hum:Move(Vector3.new(0, 0, 0), false)
+      pcall(moveFn, hum, Vector3.new(0, 0, 0), false)
       return true
     end
     local dSq = dx * dx + dz * dz
     if dSq ~= dSq or dSq == math.huge or dSq < 1e-4 then
-      hum:Move(Vector3.new(0, 0, 0), false)
+      pcall(moveFn, hum, Vector3.new(0, 0, 0), false)
       return true
     end
     local inv = 1 / math.sqrt(dSq)
-    hum:Move(Vector3.new(dx * inv, 0, dz * inv), false)
+    pcall(moveFn, hum, Vector3.new(dx * inv, 0, dz * inv), false)
     return true
   end
 
@@ -2514,6 +2519,7 @@ return function(Atlas)
     end
     task.wait(0.2)
     if not Atlas.Player.IsAlive() or (ctx and ctx.cancelled) then
+      pcall(Atlas.Movement.ShiftLockHelper, false, ctx)
       return
     end
     if Atlas.Movement.ShiftLockHelper(false, ctx) then

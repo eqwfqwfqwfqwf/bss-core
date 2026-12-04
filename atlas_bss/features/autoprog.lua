@@ -1548,10 +1548,6 @@ return function(Atlas)
   end
   AutoProg.ComputeHoneyLedger = computeHoneyLedger
 
-  local function computeReservedHoney(tel, st, stats, cfg)
-    return computeEconomyPlan(tel, st, stats, cfg).reserved
-  end
-
   local function isStorylineBearDone(bearName, stats)
     if session.completedClaimBears[bearName] then
       return true
@@ -2448,6 +2444,7 @@ return function(Atlas)
     local prevSupCancel = Atlas.State.AutoProgSuppressCancel
     Atlas.State.SuppressConfigSave = true
     Atlas.State.AutoProgSuppressCancel = true
+    local okDiff, diffErr = pcall(function()
 
     local function syncCtrl(tabKey, uiKey, cfgSec, cfgKey, kind, skipCb)
       local newVal = desired[cfgSec] and desired[cfgSec][cfgKey]
@@ -2751,9 +2748,13 @@ return function(Atlas)
     syncCtrl("toys", "fieldsbl", "boosters", "fieldsbl", "dropdown")
     syncCtrl("toys", "allowed", "boosters", "allowed", "dropdown")
     syncCtrl("toys", "boosters", "boosters", "enabled", "toggle")
+    end)
 
     Atlas.State.SuppressConfigSave = prevSuppress
     Atlas.State.AutoProgSuppressCancel = prevSupCancel
+    if not okDiff then
+      error(diffErr)
+    end
   end
 
   -- === Enable / Disable Autonomous Mode ===
@@ -2789,28 +2790,33 @@ return function(Atlas)
       -- Preserve user's Webhook & UI visual preferences, override gameplay completely
       local prevSupCancel = Atlas.State.AutoProgSuppressCancel
       Atlas.State.AutoProgSuppressCancel = true
-      if Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.config and Atlas.UI.Elements.config.movement and Atlas.Config.vars and Atlas.Config.vars.movement ~= desired.vars.movement then
-        local prevSup = Atlas.State.SuppressConfigSave
-        Atlas.State.SuppressConfigSave = true
-        pcall(Atlas.UI.Controls.SetDropdown, Atlas.UI.Elements.config.movement, desired.vars.movement)
-        Atlas.State.SuppressConfigSave = prevSup
-      end
-      mergeDesiredIntoConfig(desired)
-      if type(desired.autoquest.claim) == "table" then
-        for bearName, isOn in pairs(desired.autoquest.claim) do
-          if isOn then
-            session.appliedClaimBears[bearName] = true
+      local okApply, applyErr = pcall(function()
+        if Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.config and Atlas.UI.Elements.config.movement and Atlas.Config.vars and Atlas.Config.vars.movement ~= desired.vars.movement then
+          local prevSup = Atlas.State.SuppressConfigSave
+          Atlas.State.SuppressConfigSave = true
+          pcall(Atlas.UI.Controls.SetDropdown, Atlas.UI.Elements.config.movement, desired.vars.movement)
+          Atlas.State.SuppressConfigSave = prevSup
+        end
+        mergeDesiredIntoConfig(desired)
+        if type(desired.autoquest.claim) == "table" then
+          for bearName, isOn in pairs(desired.autoquest.claim) do
+            if isOn then
+              session.appliedClaimBears[bearName] = true
+            end
           end
         end
-      end
-      Atlas.Config.toys.prog = true
+        Atlas.Config.toys.prog = true
 
-      if Atlas.ConfigApply and Atlas.UI and Atlas.UI.Elements then
-        Atlas.ConfigApply(Atlas.UI.Elements, true, true)
-      else
-        AutoProg.ApplyDiff(desired)
-      end
+        if Atlas.ConfigApply and Atlas.UI and Atlas.UI.Elements then
+          Atlas.ConfigApply(Atlas.UI.Elements, true, true)
+        else
+          AutoProg.ApplyDiff(desired)
+        end
+      end)
       Atlas.State.AutoProgSuppressCancel = prevSupCancel
+      if not okApply then
+        error(applyErr)
+      end
 
       session.lastAppliedSig = computeDesiredSignature(desired, st)
       session.nextWake = nil

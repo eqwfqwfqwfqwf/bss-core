@@ -476,6 +476,9 @@ return function(Atlas)
         v10 = packed[2]
       end
       v12 = true
+      if Atlas.ThreadManager and Atlas.ThreadManager.list and Atlas.ThreadManager.list[v14] == coroutine.running() then
+        Atlas.ThreadManager.list[v14] = nil
+      end
     end
     local co = task.spawn(v3, table.unpack(callArgs, 1, callArgs.n))
     if not v12 then

@@ -4,8 +4,6 @@
 -- ============================================================================
 
 return function(Atlas)
-  local _R = Atlas._R
-
   local PRIORITY_BEES = { Digital = 1, Tabby = 2, Crimson = 3 }
   local PRIORITY_RARITIES = {
     Event = 4,
@@ -811,7 +809,7 @@ return function(Atlas)
       Atlas.TaskManager.tasks.hive = nil
     end
   end
-  Atlas.TaskManager:Add("hive", task_Hive, _R[5], "hive")
+  Atlas.TaskManager:Add("hive", task_Hive, nil, "hive")
 
   -- === Auto Moon Amulet ===
   local function waitForTrackerUpdate(ctx, trackerKey, maxSec)

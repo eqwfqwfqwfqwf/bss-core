@@ -49,6 +49,43 @@ local function normalizePlanterKey(name)
   return name .. "Planter"
 end
 
+-- Resolves live BSS PlanterTypes defs keyed by short name ("Petal", "Red Clay", "Plenty")
+-- as well as egg/display keys ("PetalPlanter", "Red ClayPlanter", "The Planter Of Plenty").
+local function lookupPlanterDef(pt, pType)
+  if type(pt) ~= "table" or pType == nil then
+    return nil
+  end
+  local def = pt[pType]
+  if type(def) == "table" then
+    return def
+  end
+  if type(pType) == "string" then
+    if pType == "The Planter Of Plenty" then
+      return (type(pt.Plenty) == "table" and pt.Plenty)
+        or (type(pt.PlentyPlanter) == "table" and pt.PlentyPlanter)
+        or nil
+    end
+    local stripped = string.gsub(pType, "%s*Planter$", "")
+    if stripped ~= pType and type(pt[stripped]) == "table" then
+      return pt[stripped]
+    end
+    local norm = normalizePlanterKey(pType)
+    if norm ~= pType and type(pt[norm]) == "table" then
+      return pt[norm]
+    end
+  end
+  return nil
+end
+
+local function getPlanterMaxGrowth(Atlas, pType)
+  local pt = Atlas.Modules and Atlas.Modules.PlanterTypes
+  local def = lookupPlanterDef(pt, pType)
+  if type(def) == "table" and type(def.MaxGrowth) == "number" and def.MaxGrowth > 0 then
+    return def.MaxGrowth
+  end
+  return 7200
+end
+
 function M.initData(Atlas)
   Atlas.State.PlanterData = {
     comforting = { "Pine Tree Forest", "Bamboo Field", "Dandelion Field" },
@@ -309,17 +346,6 @@ function M.initData(Atlas)
     return false
   end
 
-  local function getPlanterMaxGrowth(pType)
-    local pt = Atlas.Modules and Atlas.Modules.PlanterTypes
-    if type(pt) == "table" and pType ~= nil then
-      local def = pt[pType] or pt[normalizePlanterKey(pType)]
-      if type(def) == "table" and type(def.MaxGrowth) == "number" and def.MaxGrowth > 0 then
-        return def.MaxGrowth
-      end
-    end
-    return 7200
-  end
-
   Atlas.State.PlanterData.timer = function(p1, p2, p3)
     if type(p1) ~= "table" or not Atlas.Config then
       return
@@ -345,7 +371,7 @@ function M.initData(Atlas)
     local pCfg = Atlas.Config.planters
     if not isQuestPlanter and type(pCfg) == "table" then
       if pCfg.method == "Nectar" and type(pCfg.nectar) == "table" and pCfg.nectar.harvestaftertime then
-        local maxG = getPlanterMaxGrowth(p1.Type)
+        local maxG = getPlanterMaxGrowth(Atlas, p1.Type)
         local remHours = (tonumber(pCfg.nectar.timetoharvest) or 0) - (growthPct * maxG / 3600)
         remainingSec = remHours < 0 and 0 or (remHours * 3600)
       elseif pCfg.method == "Cycles" and type(pCfg.cycles) == "table" and pCfg.cycles.lastcycle then
@@ -410,28 +436,15 @@ function M.registerTasks(Atlas)
     return nil
   end
 
-  local function getPlanterMaxGrowth(pType)
-    local pt = Atlas.Modules and Atlas.Modules.PlanterTypes
-    if type(pt) == "table" and pType ~= nil then
-      local def = pt[pType] or pt[normalizePlanterKey(pType)]
-      if type(def) == "table" and type(def.MaxGrowth) == "number" and def.MaxGrowth > 0 then
-        return def.MaxGrowth
-      end
-    end
-    return 7200
-  end
-
   local function getPlanterNectarHours(pType, nectarTitle)
     local pt = Atlas.Modules and Atlas.Modules.PlanterTypes
-    if type(pt) == "table" and pType ~= nil then
-      local def = pt[pType] or pt[normalizePlanterKey(pType)]
-      if type(def) == "table" and type(def.MaxGrowth) == "number" then
-        local mult = 1
-        if type(def.NectarMultipliers) == "table" and type(def.NectarMultipliers[nectarTitle]) == "number" then
-          mult = def.NectarMultipliers[nectarTitle]
-        end
-        return (def.MaxGrowth / 3600) * mult
+    local def = lookupPlanterDef(pt, pType)
+    if type(def) == "table" and type(def.MaxGrowth) == "number" and def.MaxGrowth > 0 then
+      local mult = 1
+      if type(def.NectarMultipliers) == "table" and type(def.NectarMultipliers[nectarTitle]) == "number" then
+        mult = def.NectarMultipliers[nectarTitle]
       end
+      return (def.MaxGrowth / 3600) * mult
     end
     return 2
   end
@@ -565,64 +578,69 @@ function M.registerTasks(Atlas)
       return ret
     end
 
-    local startWait = os.clock()
-    pl.Collected = true
-    Atlas.Events.PlanterModelCollect:FireServer(pl.ActorID)
-    while pl.Active and os.clock() - startWait < 10 do
-      Atlas.Services.RunService.Heartbeat:Wait()
-      local hum = Atlas.Player and Atlas.Player.Humanoid
-      if hum and hum.Health == 0 then
-        ctx.cancelled = nil
-      elseif ctx.cancelled then
-        if pl.Active then
-          pl.Collected = nil
+    local okHarvest = pcall(function()
+      local startWait = os.clock()
+      pl.Collected = true
+      Atlas.Events.PlanterModelCollect:FireServer(pl.ActorID)
+      while pl.Active and os.clock() - startWait < 10 do
+        Atlas.Services.RunService.Heartbeat:Wait()
+        local hum = Atlas.Player and Atlas.Player.Humanoid
+        if hum and hum.Health == 0 then
+          ctx.cancelled = nil
+        elseif ctx.cancelled then
+          if pl.Active then
+            pl.Collected = nil
+          end
+          return
         end
-        return finish(true)
       end
-    end
 
-    if pl.Active then
+      if pl.Active then
+        pl.Collected = nil
+        _harvestFailCooldown[hKey] = os.clock() + 60
+        Atlas.UI.Console.warn("Failed to harvest", displayName, "in", fieldName)
+        return
+      end
+
+      _harvestFailCooldown[hKey] = nil
+      if Atlas.Webhooks and Atlas.Webhooks.stats then
+        Atlas.Webhooks.stats["Total Planters"] = (Atlas.Webhooks.stats["Total Planters"] or 0) + 1
+      end
+      if fieldName and Atlas.Movement.GetFieldAtPos then
+        Atlas.Movement.GetFieldAtPos(fieldName)
+      end
+
+      local lootStart = os.clock()
+      local lastTokenClock = nil
+      local lootOpts = {
+        loot = true,
+        loot2 = true,
+        ignoreflower = true,
+        ignoremats = true,
+        ignoreconvert = true,
+        ignorestatus = true,
+      }
+      local setTaskCtx = Atlas.Features.SetTaskContext
+      while os.clock() - lootStart < 8 and Atlas.Services.RunService.Heartbeat:Wait() do
+        local hum = Atlas.Player and Atlas.Player.Humanoid
+        if hum and hum.Health == 0 then
+          ctx.cancelled = nil
+          lastTokenClock = os.clock() + 300
+          lootStart = os.clock() - 12
+        elseif ctx.cancelled then
+          return
+        else
+          if setTaskCtx and setTaskCtx("planters", lootOpts) then
+            lastTokenClock = os.clock()
+          end
+          if lastTokenClock and (os.clock() - lastTokenClock > 0.25) then
+            break
+          end
+        end
+      end
+    end)
+    if not okHarvest and pl.Active then
       pl.Collected = nil
-      _harvestFailCooldown[hKey] = os.clock() + 60
-      Atlas.UI.Console.warn("Failed to harvest", displayName, "in", fieldName)
-      return finish(true)
-    end
-
-    _harvestFailCooldown[hKey] = nil
-    if Atlas.Webhooks and Atlas.Webhooks.stats then
-      Atlas.Webhooks.stats["Total Planters"] = (Atlas.Webhooks.stats["Total Planters"] or 0) + 1
-    end
-    if fieldName and Atlas.Movement.GetFieldAtPos then
-      Atlas.Movement.GetFieldAtPos(fieldName)
-    end
-
-    local lootStart = os.clock()
-    local lastTokenClock = nil
-    local lootOpts = {
-      loot = true,
-      loot2 = true,
-      ignoreflower = true,
-      ignoremats = true,
-      ignoreconvert = true,
-      ignorestatus = true,
-    }
-    local setTaskCtx = Atlas.Features.SetTaskContext
-    while os.clock() - lootStart < 8 and Atlas.Services.RunService.Heartbeat:Wait() do
-      local hum = Atlas.Player and Atlas.Player.Humanoid
-      if hum and hum.Health == 0 then
-        ctx.cancelled = nil
-        lastTokenClock = os.clock() + 300
-        lootStart = os.clock() - 12
-      elseif ctx.cancelled then
-        return finish(true)
-      else
-        if setTaskCtx and setTaskCtx("planters", lootOpts) then
-          lastTokenClock = os.clock()
-        end
-        if lastTokenClock and (os.clock() - lastTokenClock > 0.25) then
-          break
-        end
-      end
     end
 
     return finish(true)
@@ -759,7 +777,7 @@ function M.registerTasks(Atlas)
           return true
         end
       else
-        local maxG = getPlanterMaxGrowth(pl.Type)
+        local maxG = getPlanterMaxGrowth(Atlas, pl.Type)
         if growthPct * maxG / 3600 >= (tonumber(cfgObj.timetoharvest) or 0) then
           return true
         end
@@ -1349,7 +1367,7 @@ function M.registerTasks(Atlas)
     _nextCheckTime = nil
     local pCfg = Atlas.Config and Atlas.Config.planters
     local aq = Atlas.Config and Atlas.Config.autoquest
-    local enablePlanters = (pCfg and pCfg.enabled) or (aq and aq.planters) or false
+    local enablePlanters = (pCfg and pCfg.enabled) or (aq and aq.enabled and aq.planters) or false
     if Atlas.TaskManager and type(Atlas.TaskManager.Cancel) == "function" then
       Atlas.TaskManager:Cancel("planters", enablePlanters, Atlas.TaskManager.task1, "cancelled", true)
       local enableFarmField = false
