@@ -71,8 +71,8 @@ return function(Atlas)
     local pad = Instance.new("UIPadding")
     pad.PaddingTop = UDim.new(0, 8)
     pad.PaddingBottom = UDim.new(0, 8)
-    pad.PaddingLeft = UDim.new(0, 10)
-    pad.PaddingRight = UDim.new(0, 10)
+    pad.PaddingLeft = UDim.new(0, 8)
+    pad.PaddingRight = UDim.new(0, 8)
     pad.Parent = card
 
     local list = Instance.new("UIListLayout")
@@ -233,7 +233,7 @@ return function(Atlas)
     true,
     14
   )
-  homeUI.farm_efficiency = makeCardText(effCard, 4, "Field 0% | Travel 0% | Conv 0% | Stuck 0", 10, Enum.Font.RobotoMono, C_TEXT_SEC, false, 15)
+  homeUI.farm_efficiency = makeCardText(effCard, 4, "Field 0% | Travel 0% | Conv 0% | Stuck 0", 9, Enum.Font.RobotoMono, C_TEXT_SEC, false, 14)
 
   local function syncEfficiencyVisuals()
     local txt = tostring((homeUI.farm_efficiency and homeUI.farm_efficiency.Text) or "")
