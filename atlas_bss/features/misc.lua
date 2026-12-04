@@ -7,9 +7,6 @@
 local M = {}
 
 function M.registerProgression(Atlas)
-  local _RT = Atlas.Runtime
-  local _prepGenIter = _RT._prepGenIter
-
   local task_Progression, task_Hiddenstickers
   local nextWake = nil
   local sessionState = {
@@ -616,6 +613,9 @@ function M.registerProgression(Atlas)
     table.clear(sessionState.warnedOnce)
     sessionState.autoJellyDisabled = false
     sessionState.blenderClaimCooldown = 0
+    if Atlas.State then
+      Atlas.State._suppressBlenderGui = nil
+    end
     local active = (Atlas.Config.autoprog and Atlas.Config.autoprog.enabled) or (Atlas.Config.toys and Atlas.Config.toys.prog)
     Atlas.TaskManager:Cancel("progression", active, Atlas.TaskManager.task1, "cancelled", true)
     return
@@ -674,9 +674,12 @@ function M.registerProgression(Atlas)
       end
       return beeCount >= 20 and gooBadge >= 2
     elseif shopName == "LavaShop" then
-      return Atlas.Config.vars.movement == "Tween"
+      return Atlas.Config and Atlas.Config.vars and Atlas.Config.vars.movement == "Tween"
     elseif shopName == "CoconutShop" then
-      return beeCount >= 35 and not Atlas.Features.IsMonsterReady("CoconutCrab")
+      local crabReady = Atlas.Features
+        and type(Atlas.Features.IsMonsterReady) == "function"
+        and Atlas.Features.IsMonsterReady("CoconutCrab")
+      return beeCount >= 35 and not crabReady
     elseif shopName == "DapperPlanterShop" then
       return beeCount >= 10 and gates.DapperShop == true
     elseif shopName == "BadgeBearersGuild" then
@@ -718,10 +721,15 @@ function M.registerProgression(Atlas)
   end
 
   local function travelToShop(ctx, shopName)
+    local shops = Atlas.Data and Atlas.Data.Shops
     if shopName == "GummyBearShop" then
-      return Atlas.Movement.SpecialActions["Glue Dispenser"](ctx, Atlas.Data.Shops.GummyBearShop)
+      local special = Atlas.Movement and Atlas.Movement.SpecialActions and Atlas.Movement.SpecialActions["Glue Dispenser"]
+      if type(special) ~= "function" or not (shops and shops.GummyBearShop) then
+        return false
+      end
+      return special(ctx, shops.GummyBearShop)
     end
-    local dest = Atlas.Data.Shops[shopName]
+    local dest = shops and shops[shopName]
     if not dest then
       Atlas.UI.Console.error("Auto Progression: unknown shop coordinates for", shopName)
       return false
@@ -734,7 +742,7 @@ function M.registerProgression(Atlas)
       return
     end
     Atlas.Data.ShopItems.shopitems = {}
-    local shopsFolder = workspace:FindFirstChild("Shops") or workspace.Shops
+    local shopsFolder = workspace and (workspace:FindFirstChild("Shops") or workspace.Shops)
     if not shopsFolder then
       return
     end
@@ -744,6 +752,19 @@ function M.registerProgression(Atlas)
     if not okShops or type(shopChildren) ~= "table" then
       return
     end
+    local function indexShopEntry(key, shopName)
+      if type(key) ~= "string" or #key == 0 then
+        return
+      end
+      Atlas.Data.ShopItems.shopitems[key] = shopName
+      local compactPlanter = string.gsub(key, " Planter$", "Planter")
+      if compactPlanter ~= key then
+        Atlas.Data.ShopItems.shopitems[compactPlanter] = shopName
+      end
+      if key == "The Planter Of Plenty" then
+        Atlas.Data.ShopItems.shopitems["PlentyPlanter"] = shopName
+      end
+    end
     for _, shop in ipairs(shopChildren) do
       local itemsFolder = shop:FindFirstChild("Items")
       if itemsFolder then
@@ -752,14 +773,18 @@ function M.registerProgression(Atlas)
         end)
         if okItems and type(itemChildren) == "table" then
           for _, itemObj in ipairs(itemChildren) do
-            local rawName = itemObj.Name
-            Atlas.Data.ShopItems.shopitems[rawName] = shop.Name
-            local compactPlanter = string.gsub(rawName, " Planter$", "Planter")
-            if compactPlanter ~= rawName then
-              Atlas.Data.ShopItems.shopitems[compactPlanter] = shop.Name
+            -- Live BSS shops (e.g. LavaShop -> Part[ItemType="Demon Mask"], Petal Shop -> Petal Planter[ItemType="PetalPlanter"])
+            -- store canonical package names in an ItemType StringValue child.
+            local okType, itemTypeVal = pcall(function()
+              local child = itemObj:FindFirstChild("ItemType")
+              return child and child.Value
+            end)
+            if okType and type(itemTypeVal) == "string" and #itemTypeVal > 0 then
+              indexShopEntry(itemTypeVal, shop.Name)
             end
-            if rawName == "The Planter Of Plenty" then
-              Atlas.Data.ShopItems.shopitems["PlentyPlanter"] = shop.Name
+            local rawName = itemObj.Name
+            if rawName ~= "Part" or not (okType and type(itemTypeVal) == "string" and #itemTypeVal > 0) then
+              indexShopEntry(rawName, shop.Name)
             end
           end
         end
@@ -824,6 +849,9 @@ function M.registerProgression(Atlas)
   end
 
   local function setAutoJellySettings(stats, desired)
+    if type(stats) ~= "table" then
+      return
+    end
     desired = type(desired) == "table" and desired or {}
     if not stats.Settings then
       stats.Settings = {}
@@ -841,10 +869,13 @@ function M.registerProgression(Atlas)
         return
       end
     end
+    local settingsEv = Atlas.Events and Atlas.Events.PlayerSettingsEvent
     for _, settingName in ipairs(AUTO_JELLY_SETTINGS) do
       local targetBool = desired[settingName] == true
       if stats.Settings[settingName] ~= targetBool then
-        Atlas.Events.PlayerSettingsEvent:FireServer(settingName, targetBool)
+        if settingsEv and settingsEv.FireServer then
+          pcall(settingsEv.FireServer, settingsEv, settingName, targetBool)
+        end
         stats.Settings[settingName] = targetBool
       end
     end
@@ -890,8 +921,13 @@ function M.registerProgression(Atlas)
         return false, "cancelled"
       end
     end
+    local constructEv = Atlas.Events and Atlas.Events.ConstructHiveCellFromEgg
+    if not (constructEv and constructEv.InvokeServer) then
+      Atlas.UI.Console.error("Auto Progression: ConstructHiveCellFromEgg remote unavailable")
+      return false, "no_remote"
+    end
     local okCall, remCount, ok, newHoneycomb, newDiscovered, newEggUses =
-      pcall(Atlas.Events.ConstructHiveCellFromEgg.InvokeServer, Atlas.Events.ConstructHiveCellFromEgg, x, y, eggType, 1, false)
+      pcall(constructEv.InvokeServer, constructEv, x, y, eggType, 1, false)
     -- If server returned 0 remaining without success (e.g. Auto-Jelly exhausted stock), sync cleanly without fake Error
     if okCall and not ok and type(remCount) == "number" and remCount <= 0 then
       if stats.Eggs then
@@ -908,7 +944,7 @@ function M.registerProgression(Atlas)
         return false, "cancelled"
       end
       okCall, remCount, ok, newHoneycomb, newDiscovered, newEggUses =
-        pcall(Atlas.Events.ConstructHiveCellFromEgg.InvokeServer, Atlas.Events.ConstructHiveCellFromEgg, x, y, eggType, 1, false)
+        pcall(constructEv.InvokeServer, constructEv, x, y, eggType, 1, false)
       if okCall and not ok and type(remCount) == "number" and remCount <= 0 then
         if stats.Eggs then
           stats.Eggs[eggType] = 0
@@ -934,13 +970,17 @@ function M.registerProgression(Atlas)
       if not isBatch then
         pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
       end
-      Atlas.ClientStatCache(Atlas.Modules.GateManager)
+      if Atlas.Modules and Atlas.Modules.GateManager then
+        pcall(Atlas.ClientStatCache, Atlas.Modules.GateManager)
+      end
       if Atlas.Features and type(Atlas.Features.SyncBeeCountAndFields) == "function" then
         pcall(Atlas.Features.SyncBeeCountAndFields, stats)
       else
-        local updatedCount = Atlas.ClientStatCache(Atlas.Modules.StatTools.CountBees, stats)
-        if type(updatedCount) == "number" then
-          Atlas.Player.BeeCount = updatedCount
+        if Atlas.Modules and Atlas.Modules.StatTools and Atlas.Modules.StatTools.CountBees then
+          local okCnt, updatedCount = pcall(Atlas.ClientStatCache, Atlas.Modules.StatTools.CountBees, stats)
+          if okCnt and type(updatedCount) == "number" then
+            Atlas.Player.BeeCount = updatedCount
+          end
         end
         if Atlas.Features and type(Atlas.Features.RefreshFieldData) == "function" then
           pcall(Atlas.Features.RefreshFieldData)
@@ -962,6 +1002,15 @@ function M.registerProgression(Atlas)
     return false, "invoke_failed"
   end
 
+  local function invokeItemPackage(action, pkg)
+    local ev = Atlas.Events and Atlas.Events.ItemPackageEvent
+    if not (ev and ev.InvokeServer) then
+      return false
+    end
+    local ok, res = pcall(ev.InvokeServer, ev, action, pkg)
+    return ok and res
+  end
+
   local function ensureRoyalJelly(ctx, stats)
     local ownedRJ = (stats.Eggs and stats.Eggs.RoyalJelly) or 0
     if ownedRJ > 0 then
@@ -969,6 +1018,10 @@ function M.registerProgression(Atlas)
     end
     local honey = getHoney()
     if honey < 1000000 then
+      return false
+    end
+    local shopPos = Atlas.Data and Atlas.Data.Shops and Atlas.Data.Shops.RoyalJellyShop
+    if not shopPos then
       return false
     end
     local cfg = Atlas.Data.ShopItems.ProgressionConfig
@@ -984,14 +1037,14 @@ function M.registerProgression(Atlas)
     end
     local pkg = { Category = "Eggs", Type = "RoyalJelly", Amount = buyAmount }
     Atlas.UI.Console.status(nil, "Auto Progression: Buying", buyAmount .. "x Royal Jelly")
-    if not Atlas.Movement.WalkTo(ctx, Atlas.Data.Shops.RoyalJellyShop, "Royal Jelly Shop") then
+    if not Atlas.Movement.WalkTo(ctx, shopPos, "Royal Jelly Shop") then
       return "cancelled"
     end
     task.wait(0.25)
-    if Atlas.Events.ItemPackageEvent:InvokeServer("Purchase", pkg) then
+    if invokeItemPackage("Purchase", pkg) then
       task.wait(0.25)
-      local fresh = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Update)
-      if type(fresh) == "table" and fresh.Eggs then
+      local okFresh, fresh = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
+      if okFresh and type(fresh) == "table" and fresh.Eggs then
         stats.Eggs = fresh.Eggs
       end
       return ((stats.Eggs and stats.Eggs.RoyalJelly) or 0) > 0
@@ -1132,10 +1185,13 @@ function M.registerProgression(Atlas)
         end
         sessionState.codesTried[lowerCode] = true
         Atlas.UI.Console.status(nil, "Redeeming code:", code)
-        Atlas.Events.PromoCodeEvent:FireServer(code)
+        local promoEv = Atlas.Events and Atlas.Events.PromoCodeEvent
+        if promoEv and promoEv.FireServer then
+          pcall(promoEv.FireServer, promoEv, code)
+        end
         task.wait(0.5)
-        local fresh = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Update)
-        if type(fresh) == "table" and type(fresh.Codes) == "table" then
+        local okFresh, fresh = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
+        if okFresh and type(fresh) == "table" and type(fresh.Codes) == "table" then
           stats.Codes = fresh.Codes
           collectRedeemedCodes(fresh.Codes, redeemed)
         else
@@ -1175,27 +1231,30 @@ function M.registerProgression(Atlas)
             continue
           end
           local toyName = beeName .. " Bee Claimer"
-          local toysFolder = workspace:FindFirstChild("Toys") or workspace.Toys
+          local toysFolder = workspace and (workspace:FindFirstChild("Toys") or workspace.Toys)
           local toy = toysFolder and toysFolder:FindFirstChild(toyName)
-          if toy and toy:FindFirstChild("Platform") then
-            local btnText, btnColor = Atlas.ClientStatCache(Atlas.GameModules.ToyButtonText, Atlas.Player.LocalPlayer, toy)
-            if btnText and btnColor ~= "Red" then
+          local platform = toy and toy:FindFirstChild("Platform")
+          if toy and platform and Atlas.GameModules and Atlas.GameModules.ToyButtonText then
+            local okBtn, btnText, btnColor = pcall(Atlas.ClientStatCache, Atlas.GameModules.ToyButtonText, Atlas.Player.LocalPlayer, toy)
+            if okBtn and btnText and btnColor ~= "Red" then
               Atlas.UI.Console.status(nil, "Claiming", beeName, "Bee")
-              if not Atlas.Movement.WalkTo(ctx, toy.Platform.Position, toyName) then
+              if not Atlas.Movement.WalkTo(ctx, platform.Position, toyName) then
                 return "restart"
               end
-              btnText, btnColor = Atlas.ClientStatCache(Atlas.GameModules.ToyButtonText, Atlas.Player.LocalPlayer, toy)
-              if btnText and btnColor ~= "Red" then
-                Atlas.ClientStatCache(Atlas.Modules.Toys, Atlas.Player.LocalPlayer, toy)
+              okBtn, btnText, btnColor = pcall(Atlas.ClientStatCache, Atlas.GameModules.ToyButtonText, Atlas.Player.LocalPlayer, toy)
+              if okBtn and btnText and btnColor ~= "Red" then
+                if Atlas.Modules and Atlas.Modules.Toys then
+                  pcall(Atlas.ClientStatCache, Atlas.Modules.Toys, Atlas.Player.LocalPlayer, toy)
+                end
                 local startedAt = os.clock()
                 while not ctx.cancelled and (os.clock() - startedAt) < 5 do
                   Atlas.Services.RunService.Heartbeat:Wait()
-                  btnText, btnColor = Atlas.ClientStatCache(Atlas.GameModules.ToyButtonText, Atlas.Player.LocalPlayer, toy)
-                  if not btnText or btnColor == "Red" then
+                  okBtn, btnText, btnColor = pcall(Atlas.ClientStatCache, Atlas.GameModules.ToyButtonText, Atlas.Player.LocalPlayer, toy)
+                  if not okBtn or not btnText or btnColor == "Red" then
                     break
                   end
                 end
-                Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Update)
+                pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
                 return "restart"
               end
             end
@@ -1205,24 +1264,31 @@ function M.registerProgression(Atlas)
           end
         else
           local pkg = { Category = "Eggs", Type = eggKey, Amount = 1 }
-          if Atlas.Modules:CanPurchase(pkg, stats) then
+          local okCan, canBuy = pcall(function()
+            return Atlas.Modules and Atlas.Modules.CanPurchase and Atlas.Modules:CanPurchase(pkg, stats)
+          end)
+          local eventShopPos = Atlas.Data and Atlas.Data.Shops and Atlas.Data.Shops.EventShop
+          if okCan and canBuy and eventShopPos then
             Atlas.UI.Console.status(nil, "Buying", beeName, "Bee Egg")
-            if not Atlas.Movement.WalkTo(ctx, Atlas.Data.Shops.EventShop, "Event Egg Shop") then
+            if not Atlas.Movement.WalkTo(ctx, eventShopPos, "Event Egg Shop") then
               return "restart"
             end
             task.wait(0.25)
-            if Atlas.Events.ItemPackageEvent:InvokeServer("Purchase", pkg) then
+            if invokeItemPackage("Purchase", pkg) then
               task.wait(0.25)
-              Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Update)
+              pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
               return "restart"
             else
               Atlas.UI.Console.error("Failed to buy", beeName, "Bee Egg")
               return true
             end
           else
-            local cost = Atlas.ClientStatCache(Atlas.Modules.ItemPackages.GetCost, pkg, stats)
+            local okCost, cost = false, nil
+            if Atlas.Modules and Atlas.Modules.ItemPackages and Atlas.Modules.ItemPackages.GetCost then
+              okCost, cost = pcall(Atlas.ClientStatCache, Atlas.Modules.ItemPackages.GetCost, pkg, stats)
+            end
             local reqLine = "<font color=\"#ff6040\">500x Ticket</font>"
-            if type(cost) == "table" then
+            if okCost and type(cost) == "table" then
               local cEntry = cost[1] or cost
               if type(cEntry) == "table" and cEntry.Amount then
                 reqLine = "<font color=\"#ff6040\">" .. tostring(cEntry.Amount) .. "x " .. getEggDisplayName(cEntry.Type, cEntry.Category) .. "</font>"
@@ -1267,7 +1333,9 @@ function M.registerProgression(Atlas)
           if not Atlas.Movement.WalkTo(ctx, platform.Position, npcName) then
             return "restart"
           end
-          Atlas.ClientStatCache(Atlas.Modules.NPCsButton, Atlas.Player.LocalPlayer, npcModel)
+          if Atlas.Modules and Atlas.Modules.NPCsButton then
+            pcall(Atlas.ClientStatCache, Atlas.Modules.NPCsButton, Atlas.Player.LocalPlayer, npcModel)
+          end
           local waitStart = os.clock()
           while not ctx.cancelled and not dialog.Visible and (os.clock() - waitStart) < 2 do
             Atlas.Services.RunService.Heartbeat:Wait()
@@ -1289,7 +1357,7 @@ function M.registerProgression(Atlas)
                 local presentBtn = nil
                 local cancelBtn = nil
                 for _, child in ipairs(optionFrame:GetChildren()) do
-                  if child:IsA("TextButton") and child.Visible then
+                  if child:IsA("TextButton") and child.Visible and type(child.Text) == "string" then
                     if string.find(child.Text, "Present", 1, true) then
                       presentBtn = child
                     elseif string.find(child.Text, "Cancel", 1, true) or string.find(child.Text, "Nevermind", 1, true) then
@@ -1300,23 +1368,23 @@ function M.registerProgression(Atlas)
                 if presentBtn then
                   Atlas.UI.Console.status(nil, "Auto Progression: Giving Present to", npcName)
                   if Atlas.Runtime.clickButton then
-                    Atlas.Runtime.clickButton(presentBtn, optionFrame, 0.15)
-                  else
-                    Atlas.ClientStatCache(Atlas.Runtime.fireSignal, presentBtn.MouseButton1Click)
+                    pcall(Atlas.Runtime.clickButton, presentBtn, optionFrame, 0.15)
+                  elseif Atlas.Runtime.fireSignal then
+                    pcall(Atlas.ClientStatCache, Atlas.Runtime.fireSignal, presentBtn.MouseButton1Click)
                   end
                   gavePresent = true
                 elseif cancelBtn then
                   if Atlas.Runtime.clickButton then
-                    Atlas.Runtime.clickButton(cancelBtn, optionFrame, 0.15)
-                  else
-                    Atlas.ClientStatCache(Atlas.Runtime.fireSignal, cancelBtn.MouseButton1Click)
+                    pcall(Atlas.Runtime.clickButton, cancelBtn, optionFrame, 0.15)
+                  elseif Atlas.Runtime.fireSignal then
+                    pcall(Atlas.ClientStatCache, Atlas.Runtime.fireSignal, cancelBtn.MouseButton1Click)
                   end
                   break
                 else
                   break
                 end
-              elseif incOk and incCtrl then
-                Atlas.ClientStatCache(incCtrl.Invoke, incCtrl)
+              elseif incOk and incCtrl and incCtrl.Invoke then
+                pcall(Atlas.ClientStatCache, incCtrl.Invoke, incCtrl)
               else
                 break
               end
@@ -1325,7 +1393,7 @@ function M.registerProgression(Atlas)
             sessionState.presentDone[npcName] = true
             if gavePresent then
               task.wait(0.3)
-              Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Update)
+              pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
               return "restart"
             end
           end
@@ -1381,20 +1449,24 @@ function M.registerProgression(Atlas)
         end
 
         local basicPkg = { Category = "Eggs", Type = "Basic", Amount = 1 }
-        local rawCost = Atlas.ClientStatCache(Atlas.Modules.ItemPackages.GetCost, basicPkg, stats)
-        local costEntry = (type(rawCost) == "table") and (rawCost[1] or rawCost) or nil
+        local okRaw, rawCost = false, nil
+        if Atlas.Modules and Atlas.Modules.ItemPackages and Atlas.Modules.ItemPackages.GetCost then
+          okRaw, rawCost = pcall(Atlas.ClientStatCache, Atlas.Modules.ItemPackages.GetCost, basicPkg, stats)
+        end
+        local costEntry = okRaw and (type(rawCost) == "table") and (rawCost[1] or rawCost) or nil
         local eggCost = (type(costEntry) == "table" and type(costEntry.Amount) == "number") and costEntry.Amount or nil
         if eggCost then
           uiState.hiveSlotText = "Next hive slot: " .. Atlas.Utils.FormatNumber(eggCost) .. " Honey"
-          if getHoney() >= eggCost then
+          local basicShopPos = Atlas.Data and Atlas.Data.Shops and Atlas.Data.Shops.BasicEggShop
+          if basicShopPos and getHoney() >= eggCost then
             Atlas.UI.Console.status(nil, "Auto Progression: Buying Basic Egg (" .. Atlas.Utils.FormatNumber(eggCost) .. " honey)")
-            if not Atlas.Movement.WalkTo(ctx, Atlas.Data.Shops.BasicEggShop, "Basic Egg Shop") then
+            if not Atlas.Movement.WalkTo(ctx, basicShopPos, "Basic Egg Shop") then
               return "restart"
             end
             task.wait(0.25)
-            if Atlas.Events.ItemPackageEvent:InvokeServer("Purchase", basicPkg) then
+            if invokeItemPackage("Purchase", basicPkg) then
               task.wait(0.25)
-              Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Update)
+              pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
               return "restart"
             else
               Atlas.UI.Console.error("Auto Progression: Failed to buy Basic Egg")
@@ -1411,20 +1483,26 @@ function M.registerProgression(Atlas)
     if type(slotCfg) == "table" and slotCfg.Category and slotCfg.Type then
       local shopName = slotCfg.Shop or "Mountaintop"
       local slotPkg = { Category = slotCfg.Category, Type = slotCfg.Type, Amount = slotCfg.Amount or 1 }
-      local rawCost = Atlas.ClientStatCache(Atlas.Modules.ItemPackages.GetCost, slotPkg, stats)
-      local costEntry = (type(rawCost) == "table") and (rawCost[1] or rawCost) or nil
+      local okSlotCost, rawCost = false, nil
+      if Atlas.Modules and Atlas.Modules.ItemPackages and Atlas.Modules.ItemPackages.GetCost then
+        okSlotCost, rawCost = pcall(Atlas.ClientStatCache, Atlas.Modules.ItemPackages.GetCost, slotPkg, stats)
+      end
+      local costEntry = okSlotCost and (type(rawCost) == "table") and (rawCost[1] or rawCost) or nil
       if type(costEntry) == "table" and type(costEntry.Amount) == "number" then
         uiState.hiveSlotText = "Next hive slot: " .. Atlas.Utils.FormatNumber(costEntry.Amount) .. " Honey"
       end
-      if canAccessShop(shopName, stats) and Atlas.Modules:CanPurchase(slotPkg, stats) then
+      local okCanSlot, canBuySlot = pcall(function()
+        return Atlas.Modules and Atlas.Modules.CanPurchase and Atlas.Modules:CanPurchase(slotPkg, stats)
+      end)
+      if canAccessShop(shopName, stats) and okCanSlot and canBuySlot then
         Atlas.UI.Console.status(nil, "Auto Progression: Buying Hive Slot", beeCount + 1)
         if not travelToShop(ctx, shopName) then
           return "restart"
         end
         task.wait(0.25)
-        if Atlas.Events.ItemPackageEvent:InvokeServer("Purchase", slotPkg) then
+        if invokeItemPackage("Purchase", slotPkg) then
           task.wait(0.25)
-          Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Update)
+          pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
           return "restart"
         else
           Atlas.UI.Console.error("Auto Progression: Failed to buy Hive Slot")
@@ -1571,8 +1649,11 @@ function M.registerProgression(Atlas)
             if category == "planters" then
               pkg.Amount = 1
             end
-            local rawCosts = Atlas.ClientStatCache(Atlas.Modules.ItemPackages.GetCost, pkg, stats)
-            if type(rawCosts) == "table" then
+            local okCosts, rawCosts = false, nil
+            if Atlas.Modules and Atlas.Modules.ItemPackages and Atlas.Modules.ItemPackages.GetCost then
+              okCosts, rawCosts = pcall(Atlas.ClientStatCache, Atlas.Modules.ItemPackages.GetCost, pkg, stats)
+            end
+            if okCosts and type(rawCosts) == "table" then
               local costs = rawCosts[1] and rawCosts or { rawCosts }
               local honey = getHoney()
               local reqLines = {}
@@ -1591,7 +1672,11 @@ function M.registerProgression(Atlas)
                   else
                     local display = getEggDisplayName(cost.Type, cost.Category)
                     local amt = cost.Amount or 1
-                    if Atlas.ClientStatCache(Atlas.Modules.ItemPackages.PlayerHas, cost, stats) then
+                    local okHas, hasIt = false, false
+                    if Atlas.Modules.ItemPackages.PlayerHas then
+                      okHas, hasIt = pcall(Atlas.ClientStatCache, Atlas.Modules.ItemPackages.PlayerHas, cost, stats)
+                    end
+                    if okHas and hasIt then
                       table.insert(reqLines, "<font color=\"#5aff5a\">" .. tostring(amt) .. "x " .. display .. "</font>")
                     else
                       table.insert(reqLines, "<font color=\"#ff6040\">" .. tostring(amt) .. "x " .. display .. "</font>")
@@ -1616,9 +1701,6 @@ function M.registerProgression(Atlas)
                 table.insert(toBuyByShop[shopName], pkg)
                 return nil
               else
-                if toBuyByShop[shopName] then
-                  continue
-                end
                 setProgressLabels(uiState, "Next item: " .. itemName, "Requirements:\n" .. table.concat(reqLines, "\n"))
                 return step.blocking and true or nil
               end
@@ -1718,6 +1800,9 @@ function M.registerProgression(Atlas)
   end
 
   local function closeBlenderGuiSafely()
+    if Atlas.State then
+      Atlas.State._suppressBlenderGui = nil
+    end
     local lp = Atlas.Player and Atlas.Player.LocalPlayer
     local pg = lp and lp:FindFirstChild("PlayerGui")
     local sg = pg and pg:FindFirstChild("ScreenGui")
@@ -1752,10 +1837,11 @@ function M.registerProgression(Atlas)
   end
 
   local function defaultBlenderStart(ctx, recipeName, count, useTickets)
-    local toysFolder = workspace:FindFirstChild("Toys") or workspace.Toys
+    local toysFolder = workspace and (workspace:FindFirstChild("Toys") or workspace.Toys)
     local blenderToy = toysFolder and toysFolder:FindFirstChild("Blender")
     local blenderPlat = blenderToy and blenderToy:FindFirstChild("Platform")
-    local targetPos = (blenderPlat and (blenderPlat.Position + Vector3.new(0, 3, 0))) or Atlas.Data.Shops.BadgeBearersGuild
+    local guildPos = Atlas.Data and Atlas.Data.Shops and Atlas.Data.Shops.BadgeBearersGuild
+    local targetPos = (blenderPlat and (blenderPlat.Position + Vector3.new(0, 3, 0))) or guildPos
     if not targetPos then
       return false
     end
@@ -1763,16 +1849,16 @@ function M.registerProgression(Atlas)
       return false
     end
     task.wait(0.25)
-    local blenderCmd = Atlas.Events and Atlas.Events:FindFirstChild("BlenderCommand") or (Atlas.Events and Atlas.Events.BlenderCommand)
-    if not blenderCmd then
+    local blenderCmd = Atlas.Events and (Atlas.Events:FindFirstChild("BlenderCommand") or Atlas.Events.BlenderCommand)
+    if not (blenderCmd and blenderCmd.InvokeServer) then
       Atlas.UI.Console.error("Auto Progression: BlenderCommand remote unavailable")
       return false
     end
-    local newState = blenderCmd:InvokeServer("PlaceOrder", {
+    local okOrder, newState = pcall(blenderCmd.InvokeServer, blenderCmd, "PlaceOrder", {
       Recipe = recipeName,
       Count = count,
     })
-    if not newState then
+    if not okOrder or not newState then
       Atlas.UI.Console.error("Auto Progression: Blender PlaceOrder failed for", recipeName)
       return false
     end
@@ -1781,7 +1867,7 @@ function M.registerProgression(Atlas)
     end
     if useTickets == true then
       task.wait(0.25)
-      blenderCmd:InvokeServer("SpeedUpOrder")
+      pcall(blenderCmd.InvokeServer, blenderCmd, "SpeedUpOrder")
     end
     return true
   end
@@ -2408,8 +2494,8 @@ function M.registerProgression(Atlas)
     end
     nextWake = nil
 
-    local stats = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get)
-    if type(stats) ~= "table" then
+    local okStats, stats = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get)
+    if not okStats or type(stats) ~= "table" then
       nextWake = os.clock() + 1
       return
     end
@@ -2476,9 +2562,9 @@ function M.registerProgression(Atlas)
         Atlas.UI.Console.status(nil, "Buying", pkg.Type, "from", shopName)
         if travelToShop(ctx, shopName) then
           task.wait(0.25)
-          if Atlas.Events.ItemPackageEvent:InvokeServer("Purchase", pkg) then
+          if invokeItemPackage("Purchase", pkg) then
             task.wait(0.25)
-            Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Update)
+            pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
             return true
           else
             Atlas.UI.Console.error("Failed to buy", pkg.Type, "from", shopName)
@@ -2533,9 +2619,9 @@ function M.registerProgression(Atlas)
                 equipCat = "Accessory"
               end
               task.wait(0.25)
-              if Atlas.Events.ItemPackageEvent:InvokeServer("Equip", { Type = bestName, Category = equipCat }) then
+              if invokeItemPackage("Equip", { Type = bestName, Category = equipCat }) then
                 task.wait(0.25)
-                Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Update)
+                pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
                 return true
               else
                 Atlas.UI.Console.error("Failed to equip", bestName)
@@ -2561,72 +2647,103 @@ function M.registerProgression(Atlas)
 
   -- === Task: hiddenstickers ===
   task_Hiddenstickers = function(ctx)
-    local k, v, v3, pos, v6, now, v9
-    if Atlas.Config.vars.movement ~= "Tween" then
-      Atlas.UI.Controls.ToggleSwitch(Atlas.UI.Elements.toys.hiddenstickers, false)
+    if not (Atlas.Config and Atlas.Config.vars and Atlas.Config.vars.movement == "Tween") then
+      local toggleEl = Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.toys and Atlas.UI.Elements.toys.hiddenstickers
+      if toggleEl and Atlas.UI.Controls and Atlas.UI.Controls.ToggleSwitch then
+        Atlas.UI.Controls.ToggleSwitch(toggleEl, false)
+      end
+      return
+    end
+
+    local hiddenList = Atlas.Modules and Atlas.Modules.HiddenStickers
+    if type(hiddenList) ~= "table" then
+      return
+    end
+
+    local hrp = Atlas.Player and Atlas.Player.HRP
+    local char = Atlas.Player and Atlas.Player.Character
+    if not (hrp and hrp.Position) then
+      return
+    end
+    local hasSeeker = char ~= nil and char:FindFirstChild("Sticker-Seeker") ~= nil
+
+    local stickerCooldown = Atlas.State._hiddenStickerCooldown
+    if not stickerCooldown then
+      stickerCooldown = setmetatable({}, { __mode = "k" })
+      Atlas.State._hiddenStickerCooldown = stickerCooldown
+    end
+
+    local nowSticker = os.clock()
+    local bestSticker = nil
+    local bestDistSq = math.huge
+    local skippedAny = false
+
+    for _, sticker in ipairs(hiddenList) do
+      if ctx and ctx.cancelled then
+        return true
+      end
+      if type(sticker) == "table" then
+        if stickerCooldown[sticker] and nowSticker < stickerCooldown[sticker] then
+          skippedAny = true
+        elseif sticker.Type == "Seeker" and not hasSeeker then
+          skippedAny = true
+        elseif sticker.Part and sticker.Part.Position and (typeof(sticker.Part) ~= "Instance" or sticker.Part.Parent ~= nil) then
+          local pos = sticker.Part.Position
+          local dx = pos.X - hrp.Position.X
+          local dz = pos.Z - hrp.Position.Z
+          local distSq = dx * dx + dz * dz
+          if distSq < bestDistSq then
+            bestSticker = sticker
+            bestDistSq = distSq
+          end
+        end
+      end
+    end
+
+    if bestSticker then
+      Atlas.UI.Console.log("Found hidden sticker:", bestSticker.Type)
+      local part = bestSticker.Part
+      if not (part and part.Position and (typeof(part) ~= "Instance" or part.Parent ~= nil)) then
+        return true
+      end
+      if Atlas.Movement.WalkTo(ctx, part.Position) then
+        local clickStart = os.clock()
+        local curHrp = Atlas.Player and Atlas.Player.HRP
+        local cd = nil
+        if part then
+          local okCd, foundCd = pcall(function()
+            if type(part.FindFirstChild) == "function" then
+              return part:FindFirstChild("ClickDetector")
+            end
+            return part.ClickDetector
+          end)
+          if okCd then
+            cd = foundCd
+          end
+        end
+        if type(fireclickdetector) == "function" and cd and curHrp and curHrp.Position then
+          pcall(Atlas.ClientStatCache, fireclickdetector, cd, (curHrp.Position - part.Position).Magnitude)
+        end
+        while not (ctx and ctx.cancelled) and part and part.Parent and (os.clock() - clickStart) < 1 do
+          Atlas.Services.RunService.Heartbeat:Wait()
+        end
+        if not (ctx and ctx.cancelled) and part and part.Parent then
+          stickerCooldown[bestSticker] = os.clock() + 300
+          return
+        end
+        return true
+      else
+        if not (ctx and ctx.cancelled) then
+          stickerCooldown[bestSticker] = os.clock() + 300
+          return
+        end
+        return true
+      end
+    elseif skippedAny then
       return
     else
-      local _stickerCooldown = Atlas.State._hiddenStickerCooldown
-      if not _stickerCooldown then
-        _stickerCooldown = setmetatable({}, { __mode = "k" })
-        Atlas.State._hiddenStickerCooldown = _stickerCooldown
-      end
-      local _nowSticker = os.clock()
-      k, v, v3 = ipairs(Atlas.Modules.HiddenStickers)
-      v6 = nil
-      now = nil
-      local found = false
-      for k, v in k, v, v3 do
-        if ctx.cancelled then
-          return true
-        elseif _stickerCooldown[v] and _nowSticker < _stickerCooldown[v] then
-          found = true
-        elseif v.Type ~= "Seeker" or Atlas.Player.Character:FindFirstChild("Sticker-Seeker") then
-          pos = v.Part.Position
-          v9 = pos.X - Atlas.Player.HRP.Position.X
-          pos = pos.Z - Atlas.Player.HRP.Position.Z
-          pos = v9 * v9 + pos * pos
-          if v6 then
-            if pos < now then
-              v6 = v
-              now = pos
-            end
-          else
-            v6 = v
-            now = pos
-          end
-        else
-          found = true
-        end
-      end
-      if v6 then
-        Atlas.UI.Console.log("Found hidden sticker:", v6.Type)
-        if Atlas.Movement.WalkTo(ctx, v6.Part.Position) then
-          now = os.clock()
-          if type(fireclickdetector) == "function" and v6.Part and v6.Part:FindFirstChild("ClickDetector") then
-            pcall(Atlas.ClientStatCache, fireclickdetector, v6.Part.ClickDetector, ((Atlas.Player.HRP.Position - v6.Part.Position)).magnitude)
-          end
-          while not (ctx.cancelled or not (v6.Part.Parent and os.clock() - now < 1)) do
-            Atlas.Services.RunService.Heartbeat:Wait()
-          end
-          if not ctx.cancelled and v6.Part and v6.Part.Parent then
-            _stickerCooldown[v6] = os.clock() + 300
-            return
-          end
-          return true
-        else
-          if not ctx.cancelled then
-            _stickerCooldown[v6] = os.clock() + 300
-            return
-          end
-          return true
-        end
-      elseif found then
-        return
-      else
-        Atlas.TaskManager.tasks.hiddenstickers = nil
-        return
-      end
+      Atlas.TaskManager.tasks.hiddenstickers = nil
+      return
     end
   end
   Atlas.TaskManager:Add("hiddenstickers", task_Hiddenstickers, nil, "hiddenstickers")
@@ -2634,78 +2751,79 @@ function M.registerProgression(Atlas)
 end
 
 function M.registerBadges(Atlas)
-  local _R, _uv, _RT = Atlas._R, Atlas._uv, Atlas.Runtime
-  local _openUpv, _closeUpv, _prepGenIter = _RT._openUpv, _RT._closeUpv, _RT._prepGenIter
+  local activeBadge = nil
 
-  local v6, v7, v13, task_Badges
-  _R[12] = nil
-  v13 = function()
-    local packed, k, v11, v14
-    v14 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get)
-    packed = table.pack(Atlas.ClientStatCache(Atlas.Modules.Badges.GetSets))
-    for k in pairs(table.unpack(packed, 1, packed.n)) do
-      v11 = Atlas.ClientStatCache(Atlas.Modules.Badges.GetSetData, k, v14)
-      if v11 and v11.NextTier and not (v11.PercentProgress ~= 1) then
-        Atlas.UI.Console.log("Claiming", v11.TierName)
-        Atlas.Events.BadgeEvent:FireServer("Collect", k)
-        task.wait(0.5)
-      end
-    end
-    return
-  end
-  Atlas.State.Timers.badgesclaim = (function(_c1_1)
-    return function(p1)
-      local v35
-      if p1 then
-        if Atlas.ThreadManager:Get("badges") then
-          if p1 then
-            return
-          end
-        else
-          v35 = function()
-            local v2, v5, v7, v9
-            v5 = Atlas.Config.autofarm
-            v7 = v9
-            while Atlas.Services.RunService.Heartbeat:Wait() do
-              v2 = not v7
-              if v7 then
-                if os.clock() > v7 then
-                  if v5.enabled and (Atlas.State.IsRunning and Atlas.TaskManager.task1 and Atlas.TaskManager.priority.rare < Atlas.TaskManager.task1.priority) then
-                    v7 = os.clock() + 2
-                    _c1_1()
-                  end
-                end
-              elseif v2 then
-                if v5.enabled and (Atlas.State.IsRunning and Atlas.TaskManager.task1 and Atlas.TaskManager.priority.rare < Atlas.TaskManager.task1.priority) then
-                  v7 = os.clock() + 2
-                  _c1_1()
-                end
-              end
-            end
-            return
-          end
-          Atlas.ThreadManager:Add("badges", v35)
-          return
-        end
-      end
-      Atlas.ThreadManager:Cancel("badges")
-      return
-    end
-  end)(v13)
-  Atlas.State.Timers.badges = (function(_u1_1)
-    return function()
-      _u1_1[1][_u1_1[2]] = nil
-      Atlas.TaskManager:Cancel("badges", Atlas.Config.autofarm.badges, Atlas.TaskManager.task1, "cancelled", true)
-      return
-    end
-  end)(_openUpv(_uv, _R, 12))
-  v6 = {
+  local TIER_NAMES = {
     "Cadet",
     "Hotshot",
     "Ace",
     "Master",
     "Grandmaster",
   }
+
+  local function formatTierName(tier)
+    local idx = (tonumber(tier) or 0) + 1
+    return TIER_NAMES[idx] or ("Tier " .. tostring(idx))
+  end
+
+  local function claimReadyBadges()
+    local csc = Atlas.GameModules and Atlas.GameModules.ClientStatCache
+    local badgesMod = Atlas.Modules and Atlas.Modules.Badges
+    local badgeEv = Atlas.Events and Atlas.Events.BadgeEvent
+    if not (csc and csc.Get and badgesMod and badgesMod.GetSets and badgesMod.GetSetData and badgeEv and badgeEv.FireServer) then
+      return
+    end
+    local okStats, stats = pcall(Atlas.ClientStatCache, csc.Get)
+    if not okStats or type(stats) ~= "table" then
+      return
+    end
+    local okSets, sets = pcall(Atlas.ClientStatCache, badgesMod.GetSets)
+    if not okSets or type(sets) ~= "table" then
+      return
+    end
+    for badgeKey in pairs(sets) do
+      local okData, data = pcall(Atlas.ClientStatCache, badgesMod.GetSetData, badgeKey, stats)
+      if okData and type(data) == "table" and data.NextTier and data.PercentProgress == 1 then
+        Atlas.UI.Console.log("Claiming", data.TierName or badgeKey)
+        pcall(badgeEv.FireServer, badgeEv, "Collect", badgeKey)
+        task.wait(0.5)
+      end
+    end
+  end
+
+  Atlas.State.Timers.badgesclaim = function(enabled)
+    if enabled then
+      if Atlas.ThreadManager:Get("badges") then
+        return
+      end
+      Atlas.ThreadManager:Add("badges", function()
+        local cfg = Atlas.Config.autofarm
+        local nextClaimAt = 0
+        while Atlas.Services.RunService.Heartbeat:Wait() do
+          if Atlas.UI and Atlas.UI.ScreenGui and not Atlas.UI.ScreenGui.Parent then
+            break
+          end
+          local now = os.clock()
+          if now >= nextClaimAt then
+            local task1 = Atlas.TaskManager and Atlas.TaskManager.task1
+            local rarePrio = Atlas.TaskManager and Atlas.TaskManager.priority and Atlas.TaskManager.priority.rare
+            if cfg and cfg.enabled and Atlas.State.IsRunning and task1 and rarePrio and rarePrio < task1.priority then
+              nextClaimAt = now + 2
+              claimReadyBadges()
+            end
+          end
+        end
+      end)
+      return
+    end
+    Atlas.ThreadManager:Cancel("badges")
+  end
+
+  Atlas.State.Timers.badges = function()
+    activeBadge = nil
+    Atlas.TaskManager:Cancel("badges", Atlas.Config.autofarm.badges, Atlas.TaskManager.task1, "cancelled", true)
+  end
+
   local function isBadgeFieldBlockedByBoss(fieldName)
     if fieldName == "Coconut Field" and Atlas.Features and type(Atlas.Features.IsMonsterReady) == "function" and Atlas.Features.IsMonsterReady("CoconutCrab") then
       return true
@@ -2718,322 +2836,156 @@ function M.registerBadges(Atlas)
     end
     return false
   end
-  v7 = (function(_u1_1, _c1_2)
-    return function(ctx, p2)
-      local v1, k, v3, v4, v5, v6, v7, v13, v14, v15, v16
-      local skippedByBoss = false
-      local _forStack = {}
-      local _pc = 214
-      while _pc do
-        if _pc <= 155 then
-          if _pc <= 116 then
-            if _pc <= 82 then
-              if _pc <= 12 then
-                if _pc <= 1 then
-                  v13 = Atlas.Config.autofarm
-                  k, v3, v4 = pairs(Atlas.State.FieldTokens)
-                  v14 = nil
-                  v15 = nil
-                  v16 = nil
-                  skippedByBoss = false
-                  table.insert(_forStack, _prepGenIter(k, v3, v4))
-                  _pc = 193
-                else
-                  if isBadgeFieldBlockedByBoss(k) then
-                    local _bName = string.gsub(string.gsub(string.gsub(k, " Field", ""), " Patch", ""), " Forest", "")
-                    local _bData = Atlas.ClientStatCache(Atlas.Modules.Badges.GetSetData, _bName, p2)
-                    if not _bData or ((_bData.PercentProgress or 0) < 1 and (_bData.LastTier or 0) < 5) then
-                      skippedByBoss = true
-                    end
-                    _pc = 193
-                  else
-                    v5 = string.gsub(string.gsub(string.gsub(k, " Field", ""), " Patch", ""), " Forest", "")
-                    v6 = Atlas.ClientStatCache(Atlas.Modules.Badges.GetSetData, v5, p2)
-                    if v6 then
-                      _pc = 146
-                    else
-                      _pc = 144
-                    end
-                  end
-                end
-              else
-                if _pc <= 31 then
-                  Atlas.Movement.GetFieldAtPos(_u1_1[1][_u1_1[2]].field, true)
-                  _pc = 82
-                else
-                  Atlas.UI.Console.status(true, "Farming", _c1_2[_u1_1[1][_u1_1[2]].tier + 1], _u1_1[1][_u1_1[2]].name, "Badge", "(" .. math.floor(_u1_1[1][_u1_1[2]].progress * 1000) / 10 .. "%)")
-                  _u1_1[1][_u1_1[2]].time = os.clock()
-                  return "farm"
-                end
-              end
-            else
-              if _pc <= 110 then
-                if _pc <= 96 then
-                  _u1_1[1][_u1_1[2]] = v14
-                  if _u1_1[1][_u1_1[2]].field ~= Atlas.State.CurrentField then
-                    _pc = 31
-                  else
-                    _pc = 82
-                  end
-                else
-                  return true
-                end
-              else
-                if _pc <= 111 then
-                  if not skippedByBoss and Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.farming and Atlas.UI.Elements.farming.badges then
-                    Atlas.UI.Controls.ToggleSwitch(Atlas.UI.Elements.farming.badges, false)
-                  end
-                  return
-                else
-                  if v5 then
-                    _pc = 12
-                  else
-                    _pc = 193
-                  end
-                end
-              end
-            end
-          else
-            if _pc <= 144 then
-              if _pc <= 138 then
-                if _pc <= 126 then
-                  v14.tier = v7
-                  v14.progress = v6.PercentProgress
-                  v14.field = k
-                  v14.name = v5
-                  v16 = v6.CurrentAmount
-                  v15 = v6.GoalAmount
-                  _pc = 193
-                else
-                  v14 = {}
-                  v7 = v6.LastTier
-                  if v7 then
-                    _pc = 126
-                  else
-                    _pc = 173
-                  end
-                end
-              else
-                if _pc <= 141 then
-                  v1 = v13.badgesp == "Highest Level"
-                  if v1 then
-                    _pc = 149
-                  else
-                    _pc = 176
-                  end
-                else
-                  v1 = v6
-                  if v1 then
-                    _pc = 168
-                  else
-                    _pc = 193
-                  end
-                end
-              end
-            else
-              if _pc <= 149 then
-                if _pc <= 146 then
-                  v1 = v6.PercentProgress < 1
-                  if v1 then
-                    _pc = 168
-                  else
-                    _pc = 193
-                  end
-                else
-                  v7 = v6.LastTier
-                  if v7 then
-                    _pc = 186
-                  else
-                    _pc = 183
-                  end
-                end
-              else
-                if _pc <= 152 then
-                  v7 = 0
-                  _pc = 155
-                else
-                  v1 = v7 < v14.tier
-                  if v1 then
-                    _pc = 138
-                  else
-                    _pc = 170
-                  end
-                end
-              end
-            end
+
+  local function fieldToBadgeName(fieldName)
+    return (string.gsub(string.gsub(string.gsub(fieldName, " Field", ""), " Patch", ""), " Forest", ""))
+  end
+
+  local function pickBadgeField(ctx, stats)
+    local badgesMod = Atlas.Modules and Atlas.Modules.Badges
+    if not (badgesMod and badgesMod.GetSetData) then
+      return
+    end
+    if type(stats) ~= "table" then
+      local csc = Atlas.GameModules and Atlas.GameModules.ClientStatCache
+      if not (csc and csc.Get) then
+        return
+      end
+      local okS, fetched = pcall(Atlas.ClientStatCache, csc.Get)
+      if not okS or type(fetched) ~= "table" then
+        return
+      end
+      stats = fetched
+    end
+
+    local fieldTokens = Atlas.State and Atlas.State.FieldTokens
+    if type(fieldTokens) ~= "table" then
+      return
+    end
+
+    local cfg = Atlas.Config.autofarm or {}
+    local blacklist = cfg.badgesbl
+    local priorityMode = cfg.badgesp
+
+    local best = nil
+    local bestGoal = 0
+    local bestCurrent = 0
+    local skippedByBoss = false
+
+    for fieldName in pairs(fieldTokens) do
+      if ctx and ctx.cancelled then
+        return true
+      end
+      if not (blacklist and blacklist[fieldName]) then
+        local badgeName = fieldToBadgeName(fieldName)
+        if isBadgeFieldBlockedByBoss(fieldName) then
+          local okB, bData = pcall(Atlas.ClientStatCache, badgesMod.GetSetData, badgeName, stats)
+          if not okB or type(bData) ~= "table" or ((bData.PercentProgress or 0) < 1 and (bData.LastTier or 0) < 5) then
+            skippedByBoss = true
           end
         else
-          if _pc <= 186 then
-            if _pc <= 173 then
-              if _pc <= 168 then
-                if _pc <= 158 then
-                  v7 = v6.LastTier
-                  if v7 then
-                    _pc = 155
-                  else
-                    _pc = 152
-                  end
-                else
-                  v1 = not v14
-                  if v14 then
-                    _pc = 141
-                  else
-                    _pc = 182
-                  end
-                end
-              else
-                if _pc <= 170 then
-                  v1 = v13.badgesp == "Lowest Pollen Needed"
-                  if v1 and v6.GoalAmount - v6.CurrentAmount < v15 - v16 then
-                    _pc = 138
-                  else
-                    _pc = 193
-                  end
-                else
-                  v7 = 0
-                  _pc = 126
-                end
-              end
-            else
-              if _pc <= 182 then
-                if _pc <= 176 then
-                  v1 = v13.badgesp == "Lowest Level"
-                  if v1 then
-                    _pc = 158
-                  else
-                    _pc = 170
-                  end
-                else
-                  if v1 then
-                    _pc = 138
-                  else
-                    _pc = 176
-                  end
-                end
-              else
-                if _pc <= 183 then
-                  v7 = 0
-                  _pc = 186
-                else
-                  v1 = v7 > v14.tier
-                  if v1 then
-                    _pc = 138
-                  else
-                    _pc = 176
-                  end
-                end
-              end
+          local okData, data = pcall(Atlas.ClientStatCache, badgesMod.GetSetData, badgeName, stats)
+          if okData and type(data) == "table" and type(data.PercentProgress) == "number" and data.PercentProgress < 1 then
+            local tier = tonumber(data.LastTier) or 0
+            local goal = tonumber(data.GoalAmount) or 0
+            local current = tonumber(data.CurrentAmount) or 0
+            local take = false
+            if not best then
+              take = true
+            elseif priorityMode == "Highest Level" then
+              take = tier > best.tier
+            elseif priorityMode == "Lowest Level" then
+              take = tier < best.tier
+            elseif priorityMode == "Lowest Pollen Needed" then
+              take = (goal - current) < (bestGoal - bestCurrent)
             end
-          else
-            if _pc <= 201 then
-              if _pc <= 195 then
-                if _pc <= 193 then
-                  local _lf = _forStack[#_forStack]
-                  local _gv0 = _lf.iter(_lf.state, _lf.ctrl)
-                  if _gv0 ~= nil then
-                    _lf.ctrl = _gv0
-                    k = _gv0
-                    _pc = 195
-                  else
-                    _pc = 204
-                  end
-                else
-                  if ctx.cancelled then
-                    _pc = 110
-                  else
-                    _pc = 201
-                  end
-                end
-              else
-                if _pc <= 197 then
-                  if not v13.badgesbl[k] then
-                    _pc = 12
-                  else
-                    _pc = 193
-                  end
-                else
-                  v1 = v13.badgesbl
-                  v5 = not v1
-                  if v1 then
-                    _pc = 197
-                  else
-                    _pc = 116
-                  end
-                end
-              end
-            else
-              if _pc <= 214 then
-                if _pc <= 204 then
-                  table.remove(_forStack)
-                  if v14 then
-                    _pc = 96
-                  else
-                    _pc = 111
-                  end
-                else
-                  if p2 then
-                    _pc = 1
-                  else
-                    _pc = 232
-                  end
-                end
-              else
-                p2 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get)
-                _pc = 1
-              end
+            if take then
+              best = {
+                tier = tier,
+                progress = data.PercentProgress,
+                field = fieldName,
+                name = badgeName,
+              }
+              bestGoal = goal
+              bestCurrent = current
             end
           end
         end
       end
     end
-  end)(_openUpv(_uv, _R, 12), v6)
+
+    if best then
+      activeBadge = best
+      if activeBadge.field ~= Atlas.State.CurrentField then
+        Atlas.Movement.GetFieldAtPos(activeBadge.field, true)
+      end
+      Atlas.UI.Console.status(
+        true,
+        "Farming",
+        formatTierName(activeBadge.tier),
+        activeBadge.name,
+        "Badge",
+        "(" .. math.floor((activeBadge.progress or 0) * 1000) / 10 .. "%)"
+      )
+      activeBadge.time = os.clock()
+      return "farm"
+    end
+
+    if not skippedByBoss and Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.farming and Atlas.UI.Elements.farming.badges then
+      Atlas.UI.Controls.ToggleSwitch(Atlas.UI.Elements.farming.badges, false)
+    end
+    return
+  end
 
   -- === Task: badges ===
-  task_Badges = (function(_u1_1, _c1_2, _c1_3)
-    return function(p1)
-      local v1, v2, v4, v11
-      v4 = v11
-      if _u1_1[1][_u1_1[2]] and isBadgeFieldBlockedByBoss(_u1_1[1][_u1_1[2]].field) then
-        _u1_1[1][_u1_1[2]] = nil
-      end
-      if _u1_1[1][_u1_1[2]] then
-        v4 = nil
-        if 0.25 < os.clock() - _u1_1[1][_u1_1[2]].time then
-          v4 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get)
-          v1 = Atlas.ClientStatCache(Atlas.Modules.Badges.GetSetData, _u1_1[1][_u1_1[2]].name, v4)
-          if v1 then
-            if v1.PercentProgress < 1 then
-              v2 = v1.LastTier
-              if not v2 then
-                v2 = 0
-              end
-              if v2 ~= _u1_1[1][_u1_1[2]].tier then
-                _u1_1[1][_u1_1[2]] = nil
-              else
-                _u1_1[1][_u1_1[2]].time = os.clock()
-                _u1_1[1][_u1_1[2]].progress = v1.PercentProgress
-              end
+  local function task_Badges(ctx)
+    local cachedStats = nil
+    if activeBadge and isBadgeFieldBlockedByBoss(activeBadge.field) then
+      activeBadge = nil
+    end
+    if activeBadge and (os.clock() - (activeBadge.time or 0)) > 0.25 then
+      local csc = Atlas.GameModules and Atlas.GameModules.ClientStatCache
+      local badgesMod = Atlas.Modules and Atlas.Modules.Badges
+      if csc and csc.Get and badgesMod and badgesMod.GetSetData then
+        local okS, st = pcall(Atlas.ClientStatCache, csc.Get)
+        if okS and type(st) == "table" then
+          cachedStats = st
+          local okD, data = pcall(Atlas.ClientStatCache, badgesMod.GetSetData, activeBadge.name, cachedStats)
+          if okD and type(data) == "table" and type(data.PercentProgress) == "number" and data.PercentProgress < 1 then
+            local curTier = tonumber(data.LastTier) or 0
+            if curTier ~= activeBadge.tier then
+              activeBadge = nil
             else
-              _u1_1[1][_u1_1[2]] = nil
+              activeBadge.time = os.clock()
+              activeBadge.progress = data.PercentProgress
             end
           else
-            _u1_1[1][_u1_1[2]] = nil
+            activeBadge = nil
           end
         end
-      end
-      if _u1_1[1][_u1_1[2]] then
-        if _u1_1[1][_u1_1[2]].field ~= Atlas.State.CurrentField then
-          Atlas.Movement.GetFieldAtPos(_u1_1[1][_u1_1[2]].field, true)
-        end
-        Atlas.UI.Console.status(true, "Farming", _c1_2[_u1_1[1][_u1_1[2]].tier + 1], _u1_1[1][_u1_1[2]].name, "Badge", "(" .. math.floor(_u1_1[1][_u1_1[2]].progress * 1000) / 10 .. "%)")
-        return "farm"
       else
-        return _c1_3(p1, v4)
+        activeBadge = nil
       end
     end
-  end)(_openUpv(_uv, _R, 12), v6, v7)
+
+    if activeBadge then
+      if activeBadge.field ~= Atlas.State.CurrentField then
+        Atlas.Movement.GetFieldAtPos(activeBadge.field, true)
+      end
+      Atlas.UI.Console.status(
+        true,
+        "Farming",
+        formatTierName(activeBadge.tier),
+        activeBadge.name,
+        "Badge",
+        "(" .. math.floor((activeBadge.progress or 0) * 1000) / 10 .. "%)"
+      )
+      return "farm"
+    end
+    return pickBadgeField(ctx, cachedStats)
+  end
+
   Atlas.TaskManager:Add("badges", task_Badges, nil, "badges")
-  _closeUpv(_uv, _R, 12)
   return
 end
 

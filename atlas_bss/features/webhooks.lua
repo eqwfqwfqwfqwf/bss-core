@@ -1,15 +1,540 @@
 -- ============================================================================
 -- Atlas BSS :: features/webhooks.lua
 -- Discord webhooks, inventory/honey reports, WebSocket client & Gumtune dashboard integration
--- Source: Atlas BSS (exact decompiled logic from Stage 3 IR, zero invented code)
 -- ============================================================================
 
 return function(Atlas)
   local _R, _uv, _RT = Atlas._R, Atlas._uv, Atlas.Runtime
-  local _openUpv, _closeUpv, _prepGenIter = _RT._openUpv, _RT._closeUpv, _RT._prepGenIter
 
-  local v9, v10
+  local MAX_WEBHOOK_URL_LEN = 2048
+  local MAX_API_KEY_LEN = 256
+  local RATE_LIMIT_WINDOW_SEC = 5
+  local RATE_LIMIT_MAX_REQUESTS = 5
+  local DISCORD_HOSTS = {
+    ["discord.com"] = true,
+    ["discordapp.com"] = true,
+    ["ptb.discord.com"] = true,
+    ["canary.discord.com"] = true,
+  }
+  local NECTAR_NAMES = {
+    "Comforting",
+    "Motivating",
+    "Satisfying",
+    "Refreshing",
+    "Invigorating",
+  }
+  local BADGE_TIERS = {
+    "Cadet",
+    "Hotshot",
+    "Ace",
+    "Master",
+    "Grandmaster",
+  }
+  local DRIVE_NAMES = {
+    "Red Drive",
+    "White Drive",
+    "Blue Drive",
+    "Glitched Drive",
+  }
+  local STATIC_BUFF_KEYS = {
+    "clock",
+    "blessing",
+    "bloat",
+    "tideblessing",
+    "mondo",
+  }
+
+  local _rateTimestamps = {}
+  local _sendingHoney = false
+  local _sendingDashboard = false
+  local _sendingGraph = false
+
+  local function trimString(s)
+    if type(s) ~= "string" then
+      return ""
+    end
+    return string.match(s, "^%s*(.-)%s*$") or ""
+  end
+
+  local function safeExecutorName()
+    if type(identifyexecutor) == "function" then
+      local ok, name = pcall(identifyexecutor)
+      if ok and type(name) == "string" and name ~= "" then
+        return name
+      end
+    end
+    return "Executor"
+  end
+
+  local function safeJsonEncode(tbl)
+    local http = Atlas.Services and Atlas.Services.HttpService
+    if not http or type(http.JSONEncode) ~= "function" then
+      return nil, "HttpService.JSONEncode unavailable"
+    end
+    local ok, encoded = pcall(http.JSONEncode, http, tbl)
+    if ok and type(encoded) == "string" then
+      return encoded, nil
+    end
+    return nil, tostring(encoded)
+  end
+
+  local function safeJsonDecode(raw)
+    if type(raw) ~= "string" or raw == "" then
+      return nil, "empty JSON input"
+    end
+    local http = Atlas.Services and Atlas.Services.HttpService
+    if not http or type(http.JSONDecode) ~= "function" then
+      return nil, "HttpService.JSONDecode unavailable"
+    end
+    local ok, decoded = pcall(http.JSONDecode, http, raw)
+    if ok then
+      return decoded, nil
+    end
+    return nil, tostring(decoded)
+  end
+
+  local function safeCallStat(fn, ...)
+    if type(fn) ~= "function" then
+      return false, nil
+    end
+    if type(Atlas.ClientStatCache) == "function" then
+      return pcall(Atlas.ClientStatCache, fn, ...)
+    end
+    return pcall(fn, ...)
+  end
+
+  local function safeConsoleError(...)
+    if Atlas.UI and Atlas.UI.Console and type(Atlas.UI.Console.error) == "function" then
+      pcall(Atlas.UI.Console.error, ...)
+    end
+  end
+
+  local function safeConsoleWarn(...)
+    if Atlas.UI and Atlas.UI.Console and type(Atlas.UI.Console.warn) == "function" then
+      pcall(Atlas.UI.Console.warn, ...)
+    end
+  end
+
+  local function safeConsoleLog(...)
+    if Atlas.UI and Atlas.UI.Console and type(Atlas.UI.Console.log) == "function" then
+      pcall(Atlas.UI.Console.log, ...)
+    end
+  end
+
+  local function isScreenGuiAlive()
+    return Atlas.UI ~= nil and Atlas.UI.ScreenGui ~= nil and Atlas.UI.ScreenGui.Parent ~= nil
+  end
+
+  local function getFiniteNumber(val, fallback)
+    if type(val) == "number" and val == val and val ~= math.huge and val ~= -math.huge then
+      return val
+    end
+    return fallback or 0
+  end
+
+  local function redactSecrets(msg)
+    local s = tostring(msg or "")
+    s = string.gsub(s, "([?&]api_key=)[^&%s]+", "%1[REDACTED]")
+    s = string.gsub(s, "(https?://[^/%s]+/api/webhooks/%d+/)[^/%s?&]+", "%1[REDACTED]")
+    local cfgKey = Atlas.Config and Atlas.Config.webhook and Atlas.Config.webhook.key
+    if type(cfgKey) == "string" and #cfgKey >= 4 then
+      local escaped = string.gsub(cfgKey, "([%^%$%(%)%%%.%[%]%*%+%-%?])", "%%%1")
+      s = string.gsub(s, escaped, "[REDACTED]")
+    end
+    return s
+  end
+
+  local function isBlockedHost(host)
+    if type(host) ~= "string" or host == "" then
+      return true
+    end
+    -- Reject IPv6 brackets, invalid characters, consecutive/leading/trailing dots or hyphens
+    if string.find(host, "[", 1, true) or string.find(host, "]", 1, true) then
+      return true
+    end
+    if not string.match(host, "^[a-z0-9%.%-]+$") then
+      return true
+    end
+    if string.sub(host, 1, 1) == "." or string.sub(host, -1) == "." or string.find(host, "..", 1, true) then
+      return true
+    end
+    if string.sub(host, 1, 1) == "-" or string.sub(host, -1) == "-" then
+      return true
+    end
+    -- Must be an FQDN with at least one dot (blocks localhost, metadata, bare hostnames, decimal/hex integer IPs)
+    if not string.find(host, ".", 1, true) then
+      return true
+    end
+    -- Block local/internal domains and DNS metadata aliases
+    if host == "localhost"
+      or string.sub(host, -10) == ".localhost"
+      or string.sub(host, -6) == ".local"
+      or string.sub(host, -9) == ".internal"
+      or string.sub(host, -4) == ".lan"
+      or string.sub(host, -5) == ".arpa"
+      or host == "metadata.goog" then
+      return true
+    end
+    -- Block raw numeric/octal/hex IPv4 literals (TLD must be alphabetic, >= 2 chars)
+    local tld = string.match(host, "%.([^%.]+)$")
+    if not tld or #tld < 2 or not string.match(tld, "^[a-z]+$") then
+      return true
+    end
+    -- Explicitly verify no dotted-quad private/loopback/link-local IP slipped through
+    local a, b, c, d = string.match(host, "^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
+    if a then
+      local oa, ob, oc, od = tonumber(a), tonumber(b), tonumber(c), tonumber(d)
+      if not oa or not ob or not oc or not od or oa > 255 or ob > 255 or oc > 255 or od > 255 then
+        return true
+      end
+      if oa == 0 or oa == 10 or oa == 127 or oa >= 224
+        or (oa == 169 and ob == 254)
+        or (oa == 172 and ob >= 16 and ob <= 31)
+        or (oa == 192 and ob == 168)
+        or (oa == 100 and ob >= 64 and ob <= 127) then
+        return true
+      end
+      return true
+    end
+    return false
+  end
+
+  local function validateWebhookUrl(url)
+    if type(url) ~= "string" then
+      return false, "Webhook URL is missing"
+    end
+    local cleaned = trimString(url)
+    if cleaned == "" then
+      return false, "Webhook URL is empty"
+    end
+    if #cleaned > MAX_WEBHOOK_URL_LEN then
+      return false, "Webhook URL exceeds maximum length"
+    end
+    if string.find(cleaned, "[%c%s]") then
+      return false, "Webhook URL contains whitespace or control characters"
+    end
+    local scheme, rest = string.match(cleaned, "^([Hh][Tt][Tt][Pp][Ss])://(.+)$")
+    if not scheme or not rest then
+      return false, "Webhook URL must use https://"
+    end
+    local normalized = "https://" .. rest
+    local authority, pathAndQuery = string.match(rest, "^([^/%?#]+)(.*)$")
+    if not authority or authority == "" then
+      return false, "Webhook URL missing host"
+    end
+    if string.find(authority, "@", 1, true) or string.find(authority, "\\", 1, true) then
+      return false, "Webhook URL authority contains forbidden characters"
+    end
+    local host, portStr = string.match(authority, "^([^:]+):(.*)$")
+    if host then
+      local port = tonumber(portStr)
+      if not port or portStr ~= tostring(math.floor(port)) or port < 1 or port > 65535 then
+        return false, "Webhook URL has invalid port"
+      end
+    else
+      host = authority
+    end
+    host = string.lower(host)
+    if isBlockedHost(host) then
+      return false, "Webhook URL host is blocked or not a public domain"
+    end
+    if DISCORD_HOSTS[host] then
+      if portStr and portStr ~= "443" then
+        return false, "Discord webhook URL must use standard HTTPS port"
+      end
+      if not string.match(pathAndQuery or "", "^/api/webhooks/%d+/[%w_%-]+") then
+        return false, "Discord webhook URL must match /api/webhooks/<id>/<token>"
+      end
+    end
+    return true, normalized
+  end
+
+  local function validateApiKey(key)
+    if type(key) ~= "string" then
+      return false, "API key is missing"
+    end
+    local cleaned = trimString(key)
+    if cleaned == "" then
+      return false, "API key is empty"
+    end
+    if #cleaned > MAX_API_KEY_LEN then
+      return false, "API key exceeds maximum length"
+    end
+    if string.find(cleaned, "[%c%s&?#/\\:]") then
+      return false, "API key contains invalid characters"
+    end
+    return true, cleaned
+  end
+
+  local function validateWsUrl(url)
+    if type(url) ~= "string" then
+      return false, "WebSocket URL is missing"
+    end
+    local cleaned = trimString(url)
+    if cleaned == "" or #cleaned > MAX_WEBHOOK_URL_LEN or string.find(cleaned, "[%c%s]") then
+      return false, "WebSocket URL is invalid"
+    end
+    local scheme = string.match(cleaned, "^([Ww][Ss][Ss]?)://")
+    if not scheme then
+      return false, "WebSocket URL must use ws:// or wss://"
+    end
+    return true, cleaned
+  end
+
+  local function acquireRateSlot()
+    local now = os.clock()
+    local writeIdx = 1
+    for i = 1, #_rateTimestamps do
+      if now - _rateTimestamps[i] < RATE_LIMIT_WINDOW_SEC then
+        _rateTimestamps[writeIdx] = _rateTimestamps[i]
+        writeIdx = writeIdx + 1
+      end
+    end
+    for i = writeIdx, #_rateTimestamps do
+      _rateTimestamps[i] = nil
+    end
+    if #_rateTimestamps >= RATE_LIMIT_MAX_REQUESTS then
+      return false
+    end
+    table.insert(_rateTimestamps, now)
+    return true
+  end
+
+  local function safeWsSend(sock, payload)
+    if not sock then
+      return false
+    end
+    local data = payload
+    if type(payload) == "table" then
+      local encoded, encErr = safeJsonEncode(payload)
+      if not encoded then
+        safeConsoleWarn("WebSocket JSON encode failed:", redactSecrets(encErr))
+        return false
+      end
+      data = encoded
+    end
+    if type(data) ~= "string" then
+      return false
+    end
+    local ok, err = pcall(function()
+      sock:Send(data)
+    end)
+    if not ok then
+      safeConsoleWarn("WebSocket send failed:", redactSecrets(err))
+      return false
+    end
+    return true
+  end
+
+  local function safeHttpPost(url, headers, bodyObj, errLabel, checkRate)
+    if checkRate and not acquireRateSlot() then
+      safeConsoleWarn("Webhook rate limit reached; dropping request")
+      return nil
+    end
+    local bodyStr = bodyObj
+    if type(bodyObj) == "table" then
+      local encoded, encErr = safeJsonEncode(bodyObj)
+      if not encoded then
+        safeConsoleError(errLabel or "HTTP JSON encode failed:", redactSecrets(encErr))
+        return nil
+      end
+      bodyStr = encoded
+    end
+    if not (Atlas.Utils and type(Atlas.Utils.HttpRequest) == "function") then
+      return nil
+    end
+    return Atlas.Utils.HttpRequest({
+      Method = "POST",
+      Url = url,
+      Headers = headers,
+      Body = bodyStr,
+    }, errLabel)
+  end
+
+  local function getCoreStatValue(statName)
+    local lp = Atlas.Player and Atlas.Player.LocalPlayer
+    local cs = lp and lp:FindFirstChild("CoreStats")
+    local stat = cs and cs:FindFirstChild(statName)
+    if stat and type(stat.Value) == "number" then
+      return getFiniteNumber(stat.Value, 0)
+    end
+    return 0
+  end
+
+  local function getMeterLabelText(meterName)
+    local lp = Atlas.Player and Atlas.Player.LocalPlayer
+    local pg = lp and lp:FindFirstChild("PlayerGui")
+    local sg = pg and pg:FindFirstChild("ScreenGui")
+    local hud = sg and sg:FindFirstChild("MeterHUD")
+    local meter = hud and hud:FindFirstChild(meterName)
+    local bar = meter and meter:FindFirstChild("Bar")
+    local lbl = bar and bar:FindFirstChild("PerSecLabel")
+    if lbl and type(lbl.Text) == "string" then
+      return lbl.Text
+    end
+    return "0/s"
+  end
+
+  local function getNectarScale(nectarName)
+    local buffTile = Atlas.GameModules and Atlas.GameModules.BuffTile
+    if not (buffTile and type(buffTile.GetBuffTile) == "function") then
+      return nil
+    end
+    local ok, tile = safeCallStat(buffTile.GetBuffTile, nectarName .. " Nectar")
+    if not ok or not tile or not tile.Obj then
+      return nil
+    end
+    local bg = tile.Obj:FindFirstChild("BG")
+    local bar = bg and bg:FindFirstChild("Bar")
+    if bar and bar.Size and bar.Size.Y and type(bar.Size.Y.Scale) == "number" then
+      return getFiniteNumber(bar.Size.Y.Scale, 0)
+    end
+    return nil
+  end
+
+  local function getActivePlantersSafe()
+    if Atlas.Features and type(Atlas.Features.GetActivePlanters) == "function" then
+      local ok, res = pcall(Atlas.Features.GetActivePlanters)
+      if ok and type(res) == "table" then
+        return res
+      end
+    end
+    if Atlas.Runtime and type(Atlas.Runtime.getUpvalue) == "function" and Atlas.GameModules and Atlas.GameModules.CheckNearbyPlanters then
+      local res = Atlas.Runtime.getUpvalue(Atlas.GameModules.CheckNearbyPlanters, 1)
+      if type(res) == "table" then
+        return res
+      end
+    end
+    return {}
+  end
+
+  local function getOwnHiveBalloonPollen()
+    local lp = Atlas.Player and Atlas.Player.LocalPlayer
+    local spawnPos = lp and lp:FindFirstChild("SpawnPos")
+    local spawnVal = spawnPos and spawnPos.Value
+    if not spawnVal then
+      return nil
+    end
+    local spawnX = spawnVal.Position.X
+    local balloons = workspace:FindFirstChild("Balloons")
+    local hiveBalloons = balloons and balloons:FindFirstChild("HiveBalloons")
+    if not hiveBalloons then
+      return nil
+    end
+    for _, b in ipairs(hiveBalloons:GetChildren()) do
+      local root = b:FindFirstChild("BalloonRoot")
+      if root and root.Position and math.abs(root.Position.X - spawnX) < 0.5 then
+        local body = b:FindFirstChild("BalloonBody")
+        local attach = body and body:FindFirstChild("GuiAttach")
+        local gui = attach and attach:FindFirstChild("Gui")
+        local bar = gui and gui:FindFirstChild("Bar")
+        local lbl = bar and bar:FindFirstChild("TextLabel")
+        if lbl and type(lbl.Text) == "string" then
+          local cleaned = string.gsub(lbl.Text, ",", "")
+          local num = tonumber(cleaned)
+          if num then
+            return num
+          end
+        end
+      end
+    end
+    return nil
+  end
+
+  local function formatBeequipData(bqObj, statsCache, getmodifierFn)
+    if type(bqObj) ~= "table" then
+      return nil
+    end
+    local bq = bqObj
+    if type(bqObj.FetchBeequip) == "function" then
+      local okFetch, fetched = safeCallStat(bqObj.FetchBeequip, bqObj, statsCache)
+      if not okFetch or type(fetched) ~= "table" then
+        return nil
+      end
+      bq = fetched
+    end
+    local bqTypes = Atlas.Modules and Atlas.Modules.BeequipTypes
+    local bqDef = bqTypes and bq.T ~= nil and bqTypes[bq.T]
+    if type(bqDef) ~= "table" then
+      return nil
+    end
+    local okMod, baseMods, hiveMods, abilities = safeCallStat(bq.GenerateModifiers, bq)
+    if not okMod then
+      baseMods, hiveMods, abilities = nil, nil, nil
+    end
+    local waxes = {}
+    if type(bq.W) == "table" then
+      local waxTypes = Atlas.Modules and Atlas.Modules.WaxTypes
+      for _, w in ipairs(bq.W) do
+        if type(w) == "table" and w[1] ~= nil then
+          local wt = waxTypes and waxTypes[w[1]]
+          local wName = (type(wt) == "table" and wt.Name) and tostring(wt.Name) or tostring(w[1])
+          table.insert(waxes, { wax_type = wName .. " Wax", success = w[2] })
+        end
+      end
+    end
+    local statsList = {}
+    if type(baseMods) == "table" then
+      local statModTypes = Atlas.Modules and Atlas.Modules.BeeStatModsTypes
+      for _, m in pairs(baseMods) do
+        if type(m) == "table" and m.Stat ~= nil then
+          local stDef = statModTypes and statModTypes[m.Stat]
+          if type(stDef) == "table" and type(stDef.Desc) == "function" then
+            local okD, desc = safeCallStat(stDef.Desc, m)
+            if okD and type(desc) == "string" then
+              local modSym, modVal = getmodifierFn(desc, getFiniteNumber(m.Value, 0), stDef.Op)
+              table.insert(statsList, {
+                stat_name = string.match(desc, "%s(.+)") or desc,
+                value = math.round(getFiniteNumber(modVal, 0) * 1000) / 1000,
+                modifier = modSym,
+              })
+            end
+          end
+        end
+      end
+    end
+    if type(abilities) == "table" then
+      for _, ab in ipairs(abilities) do
+        if type(ab) == "table" and ab[1] ~= nil then
+          table.insert(statsList, { stat_name = "+Ability: " .. tostring(ab[1]), value = 0, modifier = "+" })
+        end
+      end
+    end
+    if type(hiveMods) == "table" then
+      local smDesc = Atlas.Modules and Atlas.Modules.StatModifiers and Atlas.Modules.StatModifiers.Description
+      if type(smDesc) == "function" then
+        for _, hm in ipairs(hiveMods) do
+          if type(hm) == "table" then
+            local okD, desc = safeCallStat(smDesc, hm)
+            if okD and type(desc) == "string" then
+              local modSym, modVal = getmodifierFn(desc, getFiniteNumber(hm.Value, 0), hm.Op)
+              table.insert(statsList, {
+                hive_bonus = true,
+                stat_name = string.match(desc, "%s(.+)") or desc,
+                value = math.round(getFiniteNumber(modVal, 0) * 1000) / 1000,
+                modifier = modSym,
+              })
+            end
+          end
+        end
+      end
+    end
+    local rawPot = math.round(getFiniteNumber(bq.Q, 0) * 5 * 1000) / 1000
+    local reqLvl = (type(bqDef.Requirements) == "table" and bqDef.Requirements.Lvl) or 1
+    return {
+      name = bqDef.DisplayName or tostring(bq.T),
+      level = reqLvl,
+      limit = bqDef.EquipLimit or 1,
+      potential = rawPot > 5 and 5 or rawPot,
+      stats = statsList,
+      waxes = waxes,
+    }
+  end
+
   Atlas.Webhooks = {
+    ValidateWebhookUrl = validateWebhookUrl,
+    ValidateApiKey = validateApiKey,
+    RedactSecrets = redactSecrets,
     emojis = {
       nectars = {
         Comforting = "<:Comforting:1281650571295719465>",
@@ -53,7 +578,12 @@ return function(Atlas)
         ["Stump Field"] = "<:Stump:1291117917261266985>",
         ["Sunflower Field"] = "<:Sunflower:1291117957660807300>",
       },
-      drives = { "<:RedDrive:1324186975573508126>", "<:WhiteDrive:1324187006598905876>", "<:BlueDrive:1324186900382351421>", "<:GlitchedDrive:1324186946313912381>" },
+      drives = {
+        "<:RedDrive:1324186975573508126>",
+        "<:WhiteDrive:1324187006598905876>",
+        "<:BlueDrive:1324186900382351421>",
+        "<:GlitchedDrive:1324186946313912381>",
+      },
       bq = {
         ["Autumn Sunhat"] = "<:AutumnSunhat:1348657007359561768>",
         Bandage = "<:Bandage:1348657008995471523>",
@@ -183,3571 +713,1697 @@ return function(Atlas)
       Oil = "rares",
     },
     Send = function(p1, p2, p3)
-      local v1, v3, v4, v6, v12, v19, v20
-      v6 = {
-        Method = "POST",
-        Url = Atlas.Config.webhook.url,
-        Headers = { ["Content-Type"] = "application/json" },
-      }
-      v3 = Atlas.Services.HttpService
-      v19 = v3
-      v1 = v3.JSONEncode
-      v20 = { username = "Atlas BSS", avatar_url = Atlas.Runtime.GetUrl("icon.png") }
-      v3 = {}
-      v4 = { description = p2 }
-      v12 = {}
-      if p3 then
-        p3 = " - " .. identifyexecutor()
-        if not p3 then
-          p3 = ""
-        end
-      else
-        p3 = ""
+      local rawUrl = Atlas.Config and Atlas.Config.webhook and Atlas.Config.webhook.url
+      local okUrl, validUrl = validateWebhookUrl(rawUrl)
+      if not okUrl then
+        safeConsoleWarn("Blocked invalid webhook URL:", validUrl)
+        return
       end
-      v12.name = p1 .. p3
-      v12.icon_url = Atlas.Runtime.GetUrl("icon.png")
-      v4.author = v12
-      v3[1] = v4
-      v20.embeds = v3
-      v6.Body = v1(v19, v20)
-      Atlas.Utils.HttpRequest(v6, "Failed to send webhook:")
+      local title = tostring(p1 or "Atlas BSS")
+      local desc = tostring(p2 or "")
+      if #desc > 4000 then
+        desc = string.sub(desc, 1, 3997) .. "..."
+      end
+      local suffix = p3 and (" - " .. safeExecutorName()) or ""
+      local iconUrl = Atlas.Runtime and Atlas.Runtime.GetUrl and Atlas.Runtime.GetUrl("icon.png") or nil
+      local payload = {
+        username = "Atlas BSS",
+        avatar_url = iconUrl,
+        embeds = {
+          {
+            description = desc,
+            author = {
+              name = title .. suffix,
+              icon_url = iconUrl,
+            },
+          },
+        },
+      }
+      safeHttpPost(validUrl, { ["Content-Type"] = "application/json" }, payload, "Failed to send webhook:", true)
       return
     end,
     getinventory = function(p1)
-      local k, v, v4, v7, v9
-      v9 = {}
-      v7 = pairs
-      if not p1 then
-        p1 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, "Eggs")
-      end
-      for k, v in v7(p1) do
-        v4 = Atlas.Modules.EggTypes[k]
-        if v4 and not (v4.Hidden or v4.System or v4.HideRow or not (v4.DisplayName and not (v4.PlanterTypeDef or not (0 < v)))) then
-          v9[v4.DisplayName] = v
+      local inv = {}
+      local eggs = p1
+      if type(eggs) ~= "table" then
+        local csc = Atlas.GameModules and Atlas.GameModules.ClientStatCache
+        if csc and type(csc.Get) == "function" then
+          local ok, res = safeCallStat(csc.Get, nil, "Eggs")
+          if ok and type(res) == "table" then
+            eggs = res
+          end
         end
       end
-      return v9
+      if type(eggs) ~= "table" then
+        return inv
+      end
+      local eggTypes = Atlas.Modules and Atlas.Modules.EggTypes
+      if type(eggTypes) ~= "table" then
+        return inv
+      end
+      for k, v in pairs(eggs) do
+        local def = eggTypes[k]
+        if type(def) == "table"
+          and not def.Hidden
+          and not def.System
+          and not def.HideRow
+          and def.DisplayName
+          and not def.PlanterTypeDef
+          and type(v) == "number"
+          and v > 0 then
+          inv[def.DisplayName] = v
+        end
+      end
+      return inv
     end,
     split = function(p1, p2, p3, p4)
-      local k, v, v3, i, item, i2, item2, v12, v25
-      k, v, v3 = ipairs(p1.embeds)
-      v12 = 0
-      for k, v in k, v, v3 do
-        if v.description then
-          v12 = v12 + #v.description
-        end
+      if type(p1) ~= "table" or type(p2) ~= "table" or type(p3) ~= "string" then
+        return
       end
-      for i, item in ipairs(p1.embeds) do
-        for i2, item2 in ipairs(item.fields) do
-          v12 = v12 + #item2.value
-        end
+      if type(p1.embeds) ~= "table" then
+        p1.embeds = {}
       end
-      k = string.split(p3, "\n")
-      v = #p1.embeds + 1
-      v25 = {}
-      v3 = 1
-      i = 0
-      while true do
-        if v3 <= #k then
-          if v12 + i + #k[v3] + 1 < 3800 then
-            table.insert(v25, k[v3])
-            i = i + #k[v3]
-            v3 = v3 + 1
-          else
-            v3 = table.insert
-            i = {
-              author = { name = p4, icon_url = Atlas.Runtime.GetUrl("icon.png") },
-              description = "```" .. table.concat(v25, "\n") .. "```",
-            }
-            v3(p2, i)
-            return
+      local existingLen = 0
+      for _, emb in ipairs(p1.embeds) do
+        if type(emb) == "table" then
+          if type(emb.description) == "string" then
+            existingLen = existingLen + #emb.description
           end
-        elseif 0 < #v25 then
-          p1.embeds[v] = {
-              author = { name = p4, icon_url = Atlas.Runtime.GetUrl("icon.png") },
-              description = "```" .. table.concat(v25, "\n") .. "```",
-            }
-          return
-        else
-          return
+          if type(emb.fields) == "table" then
+            for _, field in ipairs(emb.fields) do
+              if type(field) == "table" and type(field.value) == "string" then
+                existingLen = existingLen + #field.value
+              end
+            end
+          end
         end
       end
+      local lines = string.split(p3, "\n")
+      local iconUrl = Atlas.Runtime and Atlas.Runtime.GetUrl and Atlas.Runtime.GetUrl("icon.png") or nil
+      local authorName = tostring(p4 or "Items")
+      local firstTargetIsPrimary = existingLen < 3600
+      local budget = firstTargetIsPrimary and (3800 - existingLen) or 3800
+      if budget < 200 then
+        firstTargetIsPrimary = false
+        budget = 3800
+      end
+      local chunk = {}
+      local chunkLen = 0
+      local overflowCount = 0
+      local maxOverflow = 10
+
+      local function flushChunk(toPrimary)
+        if #chunk == 0 then
+          return
+        end
+        local embed = {
+          author = { name = authorName, icon_url = iconUrl },
+          description = "```" .. table.concat(chunk, "\n") .. "```",
+        }
+        if toPrimary then
+          p1.embeds[#p1.embeds + 1] = embed
+        elseif overflowCount < maxOverflow then
+          overflowCount = overflowCount + 1
+          table.insert(p2, embed)
+        end
+        chunk = {}
+        chunkLen = 0
+      end
+
+      local usedPrimary = false
+      for _, line in ipairs(lines) do
+        if #line > 3700 then
+          line = string.sub(line, 1, 3697) .. "..."
+        end
+        local needed = #line + (#chunk > 0 and 1 or 0)
+        if chunkLen + needed >= budget and #chunk > 0 then
+          if firstTargetIsPrimary and not usedPrimary then
+            flushChunk(true)
+            usedPrimary = true
+          else
+            flushChunk(false)
+          end
+          budget = 3800
+        end
+        table.insert(chunk, line)
+        chunkLen = chunkLen + needed
+      end
+      if #chunk > 0 then
+        if firstTargetIsPrimary and not usedPrimary then
+          flushChunk(true)
+        else
+          flushChunk(false)
+        end
+      end
+      return
     end,
-    items = function(p1, p2)
-      local k, v3, v4, k2, v8, k3, v14, v15, v16, v18, i
-      v8 = p1.getinventory()
-      v14 = Atlas.State.Gates.inventory
-      v18 = {
+    items = function(p1)
+      local current = p1.getinventory()
+      local baseline = (Atlas.State and Atlas.State.Gates and type(Atlas.State.Gates.inventory) == "table")
+        and Atlas.State.Gates.inventory
+        or {}
+      local buckets = {
         eggs = {},
         treats = {},
         waxes = {},
         rares = {},
         others = {},
       }
-      v15 = {}
-      v16 = {}
-      for k in pairs(v8) do
-        v15[k] = true
+      local allKeys = {}
+      for k in pairs(current) do
+        allKeys[k] = true
       end
-      for k2 in pairs(v14) do
-        v15[k2] = true
+      for k in pairs(baseline) do
+        allKeys[k] = true
       end
-      for k3 in pairs(v15) do
-        k = v8[k3]
-        if not k then
-          k = 0
-        end
-        v3 = v14[k3]
-        if not v3 then
-          v3 = 0
-        end
-        v4 = k - v3
-        if v4 ~= 0 then
-          k2 = p1.category_map[k3]
-          if not k2 then
-            k = string.find(k3, "Egg", 1, true)
-            if k then
-              k2 = "eggs"
+      for k in pairs(allKeys) do
+        local curVal = type(current[k]) == "number" and current[k] or 0
+        local oldVal = type(baseline[k]) == "number" and baseline[k] or 0
+        local diff = curVal - oldVal
+        if diff ~= 0 then
+          local cat = p1.category_map[k]
+          if not cat then
+            if string.find(k, "Egg", 1, true) then
+              cat = "eggs"
+            elseif string.find(k, "Jelly", 1, true) and not string.find(k, "Bean", 1, true) then
+              cat = "eggs"
+            elseif k == "Turpentine" or string.find(k, "Wax", 1, true) then
+              cat = "waxes"
             else
-              k = string.find(k3, "Jelly", 1, true)
-              if k and not string.find(k3, "Bean", 1, true) then
-                k2 = "eggs"
-              elseif k3 ~= "Turpentine" then
-                k2 = "others"
-                if string.find(k3, "Wax", 1, true) then
-                  k2 = "waxes"
+              cat = "others"
+            end
+          end
+          table.insert(buckets[cat], k .. ": " .. diff)
+        end
+      end
+      local sections = {}
+      local order = {
+        { id = "eggs", label = "Eggs" },
+        { id = "treats", label = "Treats" },
+        { id = "waxes", label = "Waxes" },
+        { id = "rares", label = "Rares" },
+        { id = "others", label = "Others" },
+      }
+      for _, info in ipairs(order) do
+        local list = buckets[info.id]
+        if #list > 0 then
+          table.sort(list)
+          table.insert(sections, info.label .. ":\n" .. table.concat(list, "\n"))
+        end
+      end
+      if #sections > 0 then
+        return table.concat(sections, "\n\n")
+      end
+      return false
+    end,
+    honey = (function(isMonsterReady)
+      return function(p1, p2)
+        if p2 and not (Atlas.Config and Atlas.Config.webhook and Atlas.Config.webhook.enabled) then
+          return
+        end
+        if Atlas.State and Atlas.State.Gates and Atlas.State.Gates.disconnect then
+          return
+        end
+        local rawUrl = Atlas.Config and Atlas.Config.webhook and Atlas.Config.webhook.url
+        local okUrl, validUrl = validateWebhookUrl(rawUrl)
+        if not okUrl then
+          if not p2 then
+            safeConsoleWarn("Invalid webhook URL:", validUrl)
+          end
+          return
+        end
+        if _sendingHoney then
+          return
+        end
+        _sendingHoney = true
+        local okRun, runErr = pcall(function()
+          local startTime = (Atlas.State and type(Atlas.State.SessionStartTime) == "number") and Atlas.State.SessionStartTime or os.clock()
+          local elapsed = os.clock() - startTime
+          if elapsed <= 0 then
+            elapsed = 1
+          end
+          local curHoney = getCoreStatValue("Honey")
+          local startHoney = (Atlas.State and type(Atlas.State.SessionStartHoney) == "number") and Atlas.State.SessionStartHoney or curHoney
+          local sessionHoney = curHoney - startHoney
+          local honeyImageData = {
+            honey = math.floor(curHoney),
+            pollen = math.floor(getCoreStatValue("Pollen")),
+            backpack = math.floor(getCoreStatValue("Capacity")),
+            honeypersec = getMeterLabelText("HoneyMeter"),
+            pollenpersec = getMeterLabelText("PollenMeter"),
+          }
+          local iconUrl = Atlas.Runtime and Atlas.Runtime.GetUrl and Atlas.Runtime.GetUrl("icon.png") or nil
+          local fmtNum = (Atlas.Utils and Atlas.Utils.FormatNumber) or tostring
+          local payload = {
+            username = "Atlas BSS",
+            avatar_url = iconUrl,
+            embeds = {
+              {
+                fields = {
+                  { name = "Honey Per Hour:", value = fmtNum(sessionHoney / elapsed * 3600), inline = true },
+                  { name = "Session Honey:", value = fmtNum(sessionHoney), inline = true },
+                  {
+                    name = "Uptime:",
+                    value = string.format("%02i:%02i:%02i", math.floor(elapsed / 3600), math.floor(elapsed / 60 % 60), math.floor(elapsed % 60)),
+                    inline = true,
+                  },
+                },
+                author = {
+                  name = (p2 and "Honey Update" or "Webhook Test") .. " - " .. safeExecutorName(),
+                  icon_url = iconUrl,
+                },
+                image = { url = "attachment://image.png" },
+              },
+            },
+          }
+          local fields = payload.embeds[1].fields
+          local overflowEmbeds = {}
+
+          if Atlas.Config.webhook.nectars then
+            local lines = {}
+            for _, nectarName in ipairs(NECTAR_NAMES) do
+              local emoji = p1.emojis.nectars[nectarName] or nectarName
+              local scale = getNectarScale(nectarName)
+              if scale then
+                local secs = math.max(0, scale * 24 * 60 * 60)
+                table.insert(lines, emoji .. " " .. string.format("%02i:%02i:%02i", math.floor(secs / 3600), math.floor(secs / 60 % 60), math.floor(secs % 60)))
+              end
+            end
+            if #lines > 0 then
+              table.insert(fields, { name = "Nectars:", value = table.concat(lines, "\n"), inline = true })
+            end
+          end
+
+          if Atlas.Config.webhook.planters then
+            local lines = {}
+            local fieldEmojis = p1.emojis.fields
+            local planterEmojis = p1.emojis.planters
+            local nectarEmojis = p1.emojis.nectars
+            local planterData = Atlas.State and Atlas.State.PlanterData
+            local rawHelper = Atlas.Movement and Atlas.Movement.RawHelper
+            for _, pl in ipairs(getActivePlantersSafe()) do
+              if type(pl) == "table" and pl.IsMine and pl.Pos and pl.PotModel and rawHelper then
+                local fieldName = rawHelper(pl.Pos)
+                if fieldName then
+                  local potName = pl.PotModel.Name
+                  local prefix = fieldEmojis[fieldName] or (fieldName .. " ")
+                  if Atlas.Config.planters and Atlas.Config.planters.method == "Nectar" and type(planterData) == "table" then
+                    for _, nName in ipairs(NECTAR_NAMES) do
+                      local nFields = planterData[string.lower(nName)]
+                      if type(nFields) == "table" and table.find(nFields, fieldName) then
+                        if nectarEmojis[nName] then
+                          prefix = prefix .. nectarEmojis[nName]
+                        end
+                        break
+                      end
+                    end
+                  end
+                  local pEmoji = planterEmojis[potName] or (" " .. potName)
+                  local tStr = (type(planterData) == "table" and type(planterData.timer) == "function")
+                    and tostring(planterData.timer(pl) or "")
+                    or ""
+                  table.insert(lines, prefix .. pEmoji .. " " .. tStr)
                 end
-              else
-                k2 = "waxes"
+              end
+            end
+            if #lines > 0 then
+              table.insert(fields, { name = "Planters:", value = table.concat(lines, "\n"), inline = true })
+            end
+          end
+
+          if Atlas.Config.webhook.balloon then
+            local buffTile = Atlas.GameModules and Atlas.GameModules.BuffTile
+            local okB, _, stacks = safeCallStat(buffTile and buffTile.GetBuffInfo, "Balloon Blessing")
+            local blessingStr = (okB and stacks ~= nil) and ("x" .. tostring(stacks)) or "x0"
+            local balloonPollen = getOwnHiveBalloonPollen() or 0
+            table.insert(fields, {
+              name = "Balloon:",
+              value = "Pollen: " .. fmtNum(balloonPollen) .. "\nBlessing: " .. blessingStr,
+              inline = true,
+            })
+          end
+
+          if Atlas.Config.webhook.drives then
+            local lines = {}
+            local driveEmojis = p1.emojis.drives
+            local csc = Atlas.GameModules and Atlas.GameModules.ClientStatCache
+            local okD, counts = safeCallStat(csc and csc.Get, nil, { "MiscInfo", "DBDrives", "Counts" })
+            if okD and type(counts) == "table" then
+              for idx, count in ipairs(counts) do
+                local emoji = driveEmojis[idx]
+                if emoji and type(count) == "number" then
+                  local clamped = count > 500 and 500 or count
+                  table.insert(lines, emoji .. " x" .. clamped)
+                end
+              end
+              if #lines > 0 then
+                table.insert(fields, { name = "Drives:", value = table.concat(lines, "\n"), inline = true })
               end
             end
           end
-          table.insert(v18[k2], k3 .. ": " .. v4)
-        end
-      end
-      k = {}
-      p1 = k
-      p1[1] = { id = "eggs", label = "Eggs" }
-      p1[2] = { id = "treats", label = "Treats" }
-      p1[3] = { id = "waxes", label = "Waxes" }
-      p1[4] = { id = "rares", label = "Rares" }
-      p1[5] = { id = "others", label = "Others" }
-      for i, p1 in ipairs(k) do
-        v3 = v18[p1.id]
-        if 0 < #v3 then
-          table.sort(v3)
-          table.insert(v16, p1.label .. ":\n" .. table.concat(v3, "\n"))
-        end
-      end
-      k2 = #v16 > 0
-      if k2 then
-        k = table.concat(v16, "\n\n")
-        return k
-      else
-        return k2
-      end
-    end,
-    honey = (function(_c1_1)
-      return function(p1, p2)
-        local v, now, v8, v9, v10, i, item, v13, k, v2, v16, i2
-        local item2, v19, k2, v21, name, k3, v3, v25, v26, item3, v28, v31
-        local v32, v34, v35, v36, v38, v41
-        if p2 and not Atlas.Config.webhook.enabled then
-          return
-        else
-          if Atlas.Config.webhook.url ~= "" then
-            if Atlas.State.Gates.disconnect then
-              return
-            else
-              now = os.clock() - Atlas.State.SessionStartTime
-              if now == 0 then
-                now = 1
-              end
-              v8 = Atlas.Player.LocalPlayer.CoreStats.Honey.Value - Atlas.State.SessionStartHoney
-              v41 = {
-                honey = math.floor(Atlas.Player.LocalPlayer.CoreStats.Honey.Value),
-                pollen = math.floor(Atlas.Player.LocalPlayer.CoreStats.Pollen.Value),
-                backpack = math.floor(Atlas.Player.LocalPlayer.CoreStats.Capacity.Value),
-                honeypersec = Atlas.Player.LocalPlayer.PlayerGui.ScreenGui.MeterHUD.HoneyMeter.Bar.PerSecLabel.Text,
-                pollenpersec = Atlas.Player.LocalPlayer.PlayerGui.ScreenGui.MeterHUD.PollenMeter.Bar.PerSecLabel.Text,
-              }
-              v31 = { username = "Atlas BSS", avatar_url = Atlas.Runtime.GetUrl("icon.png"), webhook = Atlas.Config.webhook.url }
-              v16 = {}
-              i2 = {}
-              item = {}
-              v13 = { name = "Honey Per Hour:", value = Atlas.Utils.FormatNumber(v8 / now * 3600), inline = true }
-              k = { name = "Session Honey:", value = Atlas.Utils.FormatNumber(v8), inline = true }
-              v2 = { name = "Uptime:", value = string.format("%02i:%02i:%02i", math.floor(now / 60 / 60), math.floor(now / 60 % 60), math.floor(now % 60)), inline = true }
-              v = item
-              v[1] = v13
-              v[2] = k
-              v[3] = v2
-              i2.fields = item
-              now = {}
-              if p2 then
-                p2 = "Honey Update"
-              else
-                p2 = "Webhook Test"
-              end
-              now.name = p2 .. " - " .. identifyexecutor()
-              now.icon_url = Atlas.Runtime.GetUrl("icon.png")
-              i2.author = now
-              i2.image = { url = "attachment://image.png" }
-              p2 = v16
-              p2[1] = i2
-              v31.embeds = v16
-              v34 = v31.embeds[1].fields
-              v32 = {}
-              if Atlas.Config.webhook.nectars then
-                k = {}
-                for p2, v in pairs(p1.emojis.nectars) do
-                  v8 = Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffTile, p2 .. " Nectar")
-                  if v8 then
-                    v8 = v8.Obj:FindFirstChild("BG")
-                    if v8 then
-                      v8 = v8.Bar.Size.Y.Scale * 24 * 60 * 60
-                      table.insert(k, v .. " " .. string.format("%02i:%02i:%02i", math.floor(v8 / 60 / 60), math.floor(v8 / 60 % 60), math.floor(v8 % 60)))
-                    end
+
+          if type(isMonsterReady) == "function" then
+            local okM, ready = pcall(isMonsterReady, "StumpSnail")
+            local snails = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.stumpsnail
+            if okM and ready and type(snails) == "table" then
+              local lpName = Atlas.Player and Atlas.Player.LocalPlayer and Atlas.Player.LocalPlayer.Name
+              for snail in pairs(snails) do
+                if snail and snail.Parent then
+                  local target = snail:FindFirstChild("Target")
+                  local hum = snail:FindFirstChild("Humanoid")
+                  if target and target.Value and target.Value.Name == lpName and hum then
+                    table.insert(fields, { name = "Stump Snail:", value = fmtNum(hum.Health), inline = true })
+                    break
                   end
                 end
-                if 0 < #k then
-                  v9 = table.insert
-                  v10 = { name = "Nectars:", value = table.concat(k, "\n"), inline = true }
-                  v9(v34, v10)
-                end
-              end
-              if Atlas.Config.webhook.planters then
-                item2 = {}
-                p2 = p1.emojis
-                v19 = p2.fields
-                k2 = p2.planters
-                v21 = p2.nectars
-                v9 = (Atlas.Features and Atlas.Features.GetActivePlanters) and Atlas.Features.GetActivePlanters()
-                  or Atlas.Runtime.getUpvalue(Atlas.GameModules.CheckNearbyPlanters, 1)
-                for v8, v9 in ipairs(type(v9) == "table" and v9 or {}) do
-                  if v9.IsMine then
-                    now = Atlas.Movement.RawHelper(v9.Pos)
-                    if now then
-                      name = v9.PotModel.Name
-                      k3 = v19[now]
-                      if not k3 then
-                        k3 = now .. " "
-                      end
-                      if Atlas.Config.planters.method == "Nectar" then
-                        p2 = {}
-                        item = p2
-                        item[1] = "Comforting"
-                        item[2] = "Motivating"
-                        item[3] = "Satisfying"
-                        item[4] = "Refreshing"
-                        item[5] = "Invigorating"
-                        for i, item in ipairs(p2) do
-                          if table.find(Atlas.State.PlanterData[string.lower(item)], now) then
-                            p2 = v21[item]
-                            if p2 then
-                              k3 = k3 .. p2
-                            end
-                          else
-                            continue
-                          end
-                          break
-                        end
-                      end
-                      p2 = table.insert
-                      v = k2[name]
-                      if not v then
-                        v = " " .. name
-                      end
-                      p2(item2, k3 .. v .. " " .. Atlas.State.PlanterData.timer(v9))
-                    end
-                  end
-                end
-                if 0 < #item2 then
-                  v9 = table.insert
-                  v10 = { name = "Planters:", value = table.concat(item2, "\n"), inline = true }
-                  v9(v34, v10)
-                end
-              end
-              if Atlas.Config.webhook.balloon then
-                p2, v = Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Balloon Blessing")
-                k, v2, v16 = ipairs(workspace.Balloons.HiveBalloons:GetChildren())
-                i = 0
-                for k, v2 in k, v2, v16 do
-                  if v2.BalloonRoot.Position.X == Atlas.Player.LocalPlayer.SpawnPos.Value.Position.X then
-                    now = string.gsub(v2.BalloonBody.GuiAttach.Gui.Bar.TextLabel.Text, ",", "")
-                    i = tonumber(now)
-                    if not i then
-                      i = 0
-                    end
-                  end
-                end
-                p2 = table.insert
-                now = { name = "Balloon:" }
-                v10 = Atlas.Utils.FormatNumber(i)
-                if v then
-                  v = "x" .. v
-                  if not v then
-                    v = "x0"
-                  end
-                else
-                  v = "x0"
-                end
-                now.value = "Pollen: " .. v10 .. "\nBlessing: " .. v
-                now.inline = true
-                p2(v34, now)
-              end
-              if Atlas.Config.webhook.drives then
-                v9 = {}
-                now = p1.emojis.drives
-                p2 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, { "MiscInfo", "DBDrives", "Counts" })
-                if p2 then
-                  for i2, item2 in ipairs(p2) do
-                    p2 = table.insert
-                    v = now[i2]
-                    v10 = item2 > 500
-                    if v10 then
-                      v10 = 500
-                      if not v10 then
-                        v10 = item2
-                      end
-                    else
-                      v10 = item2
-                    end
-                    p2(v9, v .. " x" .. v10)
-                  end
-                  if 0 < #v9 then
-                    v10 = table.insert
-                    i = { name = "Drives:", value = table.concat(v9, "\n"), inline = true }
-                    v10(v34, i)
-                  end
-                end
-              end
-              if _c1_1("StumpSnail") then
-                for k2 in pairs(Atlas.State.Trackers.stumpsnail) do
-                  v26 = k2:FindFirstChild("Target")
-                  if v26 and v26.Value and not (v26.Value.Name ~= Atlas.Player.LocalPlayer.Name) then
-                    p2 = table.insert
-                    v = { name = "Stump Snail:", value = Atlas.Utils.FormatNumber(k2.Humanoid.Health), inline = true }
-                    p2(v34, v)
-                  else
-                    continue
-                  end
-                  break
-                end
-              end
-              if Atlas.Config.webhook.dappershop then
-                v9 = {}
-                now = p1.emojis.bq
-                k3, v3, v25 = pairs(Atlas.ClientStatCache(Atlas.Modules.CyclingShopTools.GetCache))
-                v10 = nil
-                for k3, v3 in k3, v3, v25 do
-                  if string.match(k3, "%d") == "1" then
-                    v10 = v3.NextUpdate
-                  end
-                  v = v3.DisplayName
-                  v8 = now[v]
-                  i = v3.Packs[1].Quality
-                  p2 = tonumber(string.match(k3, "%d"))
-                  if v8 then
-                    v8 = v8 .. " "
-                    if not v8 then
-                      v8 = ""
-                    end
-                  else
-                    v8 = ""
-                  end
-                  v9[p2] = v8 .. v .. " - " .. math.round(i * 5 * 10) / 10 .. " potential"
-                end
-                if 0 < #v9 then
-                  i = table.insert
-                  item = { name = "Dapper Shop:", value = "Resets in <t:" .. v10 .. ":R>\n" .. table.concat(v9, "\n"), inline = true }
-                  i(v34, item)
-                end
-              end
-              if not (#v34 ~= 5 and #v34 ~= 8) then
-                v = table.insert
-                now = { name = utf8.char(8203), value = utf8.char(8203), inline = true }
-                v(v34, now)
-              end
-              if Atlas.Config.webhook.items then
-                v28 = p1:items()
-                if v28 then
-                  if 1000 < #v28 then
-                    p1.split(v31, v32, v28, "Items")
-                  elseif v28 then
-                    table.insert(v34, { name = "Items:", value = "```" .. v28 .. "```", inline = false })
-                  end
-                end
-              end
-              v34, v35 = Atlas.Services.HttpService:JSONEncode({ username = v31.username, avatar_url = v31.avatar_url, embeds = v31.embeds })
-              if Atlas.Net.MainSocket then
-                v8 = math.random(1000000)
-                v38 = (function(_c2_1)
-                  return function(p1)
-                    local ok, res, v21
-                    if string.sub(p1, 1, 1) == "h" then
-                      ok, res, v21 = pcall(string.unpack, ">I8", string.sub(p1, 2))
-                      if ok and not (_c2_1 ~= res) then
-                        v35 = string.sub(p1, v21 + 1)
-                        return
-                      end
-                    end
-                    return
-                  end
-                end)(v8)
-                v36 = Atlas.Net.MainSocket.OnMessage:Connect(v38)
-                Atlas.Net.MainSocket:Send(Atlas.Services.HttpService:JSONEncode({ type = "honey_image", data = v41, id = v8 }))
-                now = os.clock()
-                while os.clock() - now < 5 and not v35 do
-                  Atlas.Services.RunService.Heartbeat:Wait()
-                end
-                v36:Disconnect()
-                if v35 then
-                  p2 = v34 .. "\n" .. "--boundary\nContent-Disposition: form-data; name=\"file[0]\"; filename=\"image.png\"\n" .. "Content-Type: image/png\n\n" .. v35 .. "\n--boundary--"
-                  v35 = Atlas.Utils.HttpRequest
-                  v35 = v35({
-                    Method = "POST",
-                    Url = Atlas.Config.webhook.url,
-                    Headers = { ["Content-Type"] = "multipart/form-data; boundary=boundary" },
-                    Body = "--boundary\nContent-Disposition: form-data; name=\"payload_json\"\n\n" .. p2,
-                  }, "Failed to send webhook:")
-                else
-                  Atlas.UI.Console.error("Failed to get honey image")
-                end
-              end
-              if not v35 and not Atlas.Utils.HttpRequest({
-                Method = "POST",
-                Url = Atlas.Config.webhook.url,
-                Headers = { ["Content-Type"] = "application/json" },
-                Body = v34,
-              }, "Failed to send webhook:") then
-                return
-              else
-                for v26, item3 in ipairs(v32) do
-                  if Atlas.Utils.HttpRequest({
-                    Method = "POST",
-                    Url = Atlas.Config.webhook.url,
-                    Headers = { ["Content-Type"] = "application/json" },
-                    Body = Atlas.Services.HttpService:JSONEncode({
-                      username = v31.username,
-                      avatar_url = v31.avatar_url,
-                      embeds = { item3 },
-                    }),
-                  }, "Failed to send webhook2:") then
-                    continue
-                  end
-                  break
-                end
-                return
               end
             end
-          else
+          end
+
+          if Atlas.Config.webhook.dappershop then
+            local cst = Atlas.Modules and Atlas.Modules.CyclingShopTools
+            local okC, cache = safeCallStat(cst and cst.GetCache)
+            if okC and type(cache) == "table" then
+              local entries = {}
+              local resetTs = nil
+              local bqEmojis = p1.emojis.bq
+              for k3, v3 in pairs(cache) do
+                if type(v3) == "table" then
+                  local slotIdx = tonumber(string.match(tostring(k3), "%d+"))
+                  if slotIdx == 1 and v3.NextUpdate then
+                    resetTs = v3.NextUpdate
+                  end
+                  local disp = v3.DisplayName
+                  local pack1 = type(v3.Packs) == "table" and v3.Packs[1]
+                  local quality = (type(pack1) == "table" and type(pack1.Quality) == "number") and pack1.Quality or nil
+                  if disp and quality and slotIdx then
+                    local icon = bqEmojis[disp] and (bqEmojis[disp] .. " ") or ""
+                    table.insert(entries, {
+                      idx = slotIdx,
+                      text = icon .. disp .. " - " .. (math.round(quality * 5 * 10) / 10) .. " potential",
+                    })
+                  end
+                end
+              end
+              if #entries > 0 then
+                table.sort(entries, function(a, b) return a.idx < b.idx end)
+                local lines = {}
+                for _, e in ipairs(entries) do
+                  table.insert(lines, e.text)
+                end
+                local header = resetTs and ("Resets in <t:" .. tostring(resetTs) .. ":R>\n") or ""
+                table.insert(fields, { name = "Dapper Shop:", value = header .. table.concat(lines, "\n"), inline = true })
+              end
+            end
+          end
+
+          if #fields == 5 or #fields == 8 then
+            table.insert(fields, { name = utf8.char(8203), value = utf8.char(8203), inline = true })
+          end
+
+          if Atlas.Config.webhook.items then
+            local diffStr = p1:items()
+            if type(diffStr) == "string" and #diffStr > 0 then
+              if #diffStr > 1000 then
+                p1.split(payload, overflowEmbeds, diffStr, "Items")
+              else
+                table.insert(fields, { name = "Items:", value = "```" .. diffStr .. "```", inline = false })
+              end
+            end
+          end
+
+          local payloadJson, encErr = safeJsonEncode(payload)
+          if not payloadJson then
+            safeConsoleError("Failed to encode honey webhook payload:", redactSecrets(encErr))
             return
           end
-        end
-      end
-    end)(Atlas.Features.IsMonsterReady),
-  }
-  _R[6] = nil
-  _R[132] = (function(_u1_1, _u1_2)
-    return function()
-      local ok, res, v4, v5, v8, now, v14, v15
-      now = os.clock()
-      ok, res = pcall(WebSocket.connect, Atlas.Runtime.GetUrl(Atlas.Player.LocalPlayer.UserId, true))
-      if Atlas.UI.ScreenGui.Parent then
-        if ok then
-          Atlas.UI.Console.log("Connected to websocket in", math.floor((os.clock() - now) * 100) / 100, "seconds")
-          Atlas.Net.MainSocket = res
-          ok = Atlas.Net.MainSocket.OnMessage
-          v5 = ok
-          v4 = ok.Connect
-          ok = function(p1)
-            local v2, v3, v4, v5, v9, v10, ok, res, v26, v27
-            if Atlas.UI.ScreenGui.Parent then
-              v2 = string.sub(p1, 1, 1)
-              if v2 ~= "{" then
-                if v2 == "g" then
-                  v3 = Atlas.Services.HttpService
-                  v26 = v3
-                  v3 = v3.JSONEncode
-                  v27 = { username = "Atlas BSS", avatar_url = Atlas.Runtime.GetUrl("icon.png") }
-                  v4 = {}
-                  v5 = {}
-                  v9 = {}
-                  if string.sub(p1, 2, 2) ~= "t" then
-                    v2 = "Atlas BSS"
-                  else
-                    v2 = "Webhook Test"
+
+          local sentWithImage = false
+          local sock = Atlas.Net and Atlas.Net.MainSocket
+          if sock and sock.OnMessage then
+            local reqId = math.random(1000000)
+            local imgBytes = nil
+            local msgConn = nil
+            local okSub, subRes = pcall(function()
+              return sock.OnMessage:Connect(function(rawMsg)
+                if type(rawMsg) == "string" and string.sub(rawMsg, 1, 1) == "h" then
+                  local okU, idVal, nextPos = pcall(string.unpack, ">I8", string.sub(rawMsg, 2))
+                  if okU and idVal == reqId and type(nextPos) == "number" then
+                    imgBytes = string.sub(rawMsg, nextPos + 1)
                   end
-                  v9.name = v2 .. " - " .. identifyexecutor()
-                  v9.icon_url = Atlas.Runtime.GetUrl("icon.png")
-                  v5.author = v9
-                  v5.image = { url = "attachment://image.png" }
-                  v4[1] = v5
-                  v27.embeds = v4
-                  Atlas.Utils.HttpRequest({
-                    Method = "POST",
-                    Url = Atlas.Config.webhook.graphurl,
-                    Headers = { ["Content-Type"] = "multipart/form-data; boundary=boundary" },
-                    Body = "--boundary\nContent-Disposition: form-data; name=\"payload_json\"\n\n" .. v3(v26, v27) .. "\n" .. "--boundary\nContent-Disposition: form-data; name=\"file[0]\"; filename=\"image.png\"\n" .. "Content-Type: image/png\n\n" .. string.sub(p1, 3) .. "\n--boundary--",
-                  }, "Failed to send graph:")
                 end
-                return
-              else
-                ok, res = pcall(Atlas.Services.HttpService.JSONDecode, Atlas.Services.HttpService, p1)
-                if ok then
-                  if res.type then
-                    if res.type ~= "error" then
-                      if res.type ~= "farm_field" then
-                        if res.type ~= "follow_stop" then
-                          if res.type ~= "followed" then
-                            if res.type ~= "online_users" or not Atlas.UI.Elements.dev then
-                              if res.type == "planter_times" then
-                                Atlas.State.PlanterData.timers = res.data
-                                Atlas.Net.MainSocket:Send(Atlas.Services.HttpService:JSONEncode({ _id = res._id, type = "ack" }))
-                              end
-                            else
-                              Atlas.UI.Elements.dev.onlineusers.Text = "Online users: " .. res.value
-                              Atlas.Net.MainSocket:Send(Atlas.Services.HttpService:JSONEncode({ _id = res._id, type = "ack" }))
-                            end
-                          else
-                            Atlas.State.Gates.followed = res.value
-                            Atlas.Net.MainSocket:Send(Atlas.Services.HttpService:JSONEncode({ _id = res._id, type = "ack" }))
-                          end
-                        else
-                          Atlas.State.Gates.following = v10
-                          Atlas.Net.MainSocket:Send(Atlas.Services.HttpService:JSONEncode({ _id = res._id, type = "ack" }))
-                        end
-                        return
-                      else
-                        Atlas.State.Gates.following = true
-                        if Atlas.TaskManager.task1 and not (Atlas.TaskManager.task1.name ~= "setfield") then
-                          Atlas.TaskManager.context.cancelled = true
-                        end
-                        if Atlas.State.FieldTokens[res.field] then
-                          if Atlas.Config.misc.followfieldsbl then
-                            if not Atlas.Config.misc.followfieldsbl[res.field] then
-                              Atlas.State.Gates.followfield = res.field
-                            end
-                          else
-                            Atlas.State.Gates.followfield = res.field
-                          end
-                        end
-                        Atlas.Net.MainSocket:Send(Atlas.Services.HttpService:JSONEncode({ _id = res._id, type = "ack" }))
-                        return
-                      end
-                    else
-                      Atlas.UI.Console.error(res.message)
-                      Atlas.Net.MainSocket:Send(Atlas.Services.HttpService:JSONEncode({ _id = res._id, type = "ack" }))
-                      return
-                    end
-                  else
-                    return
-                  end
-                else
-                  return
+              end)
+            end)
+            if okSub and subRes then
+              msgConn = subRes
+            end
+            if msgConn then
+              local sentReq = safeWsSend(sock, { type = "honey_image", data = honeyImageData, id = reqId })
+              if sentReq then
+                local waitStart = os.clock()
+                while os.clock() - waitStart < 5 and not imgBytes and Atlas.Net.MainSocket == sock do
+                  Atlas.Services.RunService.Heartbeat:Wait()
                 end
               end
+              pcall(function() msgConn:Disconnect() end)
+            end
+            if type(imgBytes) == "string" and #imgBytes > 0 then
+              local boundary = "atlas_b_" .. tostring(reqId)
+              local multipart = "--" .. boundary
+                .. "\r\nContent-Disposition: form-data; name=\"payload_json\"\r\n\r\n"
+                .. payloadJson
+                .. "\r\n--" .. boundary
+                .. "\r\nContent-Disposition: form-data; name=\"file[0]\"; filename=\"image.png\"\r\n"
+                .. "Content-Type: image/png\r\n\r\n"
+                .. imgBytes
+                .. "\r\n--" .. boundary .. "--"
+              if safeHttpPost(validUrl, { ["Content-Type"] = "multipart/form-data; boundary=" .. boundary }, multipart, "Failed to send webhook:", true) then
+                sentWithImage = true
+              end
             else
+              safeConsoleError("Failed to get honey image")
+            end
+          end
+
+          if not sentWithImage then
+            payload.embeds[1].image = nil
+            local fallbackJson = safeJsonEncode(payload)
+            if not fallbackJson or not safeHttpPost(validUrl, { ["Content-Type"] = "application/json" }, fallbackJson, "Failed to send webhook:", true) then
               return
             end
           end
-          v4(v5, ok)
-          ok = Atlas.Net.MainSocket.OnClose
-          v5 = ok
-          v4 = ok.Connect
-          ok = function()
-            if Atlas.State.Gates then
+
+          for _, extraEmbed in ipairs(overflowEmbeds) do
+            if not safeHttpPost(validUrl, { ["Content-Type"] = "application/json" }, {
+              username = payload.username,
+              avatar_url = payload.avatar_url,
+              embeds = { extraEmbed },
+            }, "Failed to send webhook2:", true) then
+              break
+            end
+          end
+        end)
+        _sendingHoney = false
+        if not okRun then
+          safeConsoleError("Honey webhook error:", redactSecrets(runErr))
+        end
+        return
+      end
+    end)(Atlas.Features and Atlas.Features.IsMonsterReady),
+  }
+
+  -- ==========================================================================
+  -- Main WebSocket Client (with backoff, generation guard, leak-free cleanup)
+  -- ==========================================================================
+  local _mainGen = 0
+  local _mainConns = {}
+
+  local function disconnectMainConns()
+    for i = #_mainConns, 1, -1 do
+      local c = _mainConns[i]
+      _mainConns[i] = nil
+      pcall(function() c:Disconnect() end)
+    end
+  end
+
+  local function closeMainSocket()
+    _mainGen = _mainGen + 1
+    disconnectMainConns()
+    local sock = Atlas.Net.MainSocket
+    Atlas.Net.MainSocket = nil
+    if sock then
+      pcall(function() sock:Close() end)
+    end
+  end
+
+  local function runMainSocketLoop(myGen)
+    if type(WebSocket) ~= "table" or type(WebSocket.connect) ~= "function" then
+      safeConsoleWarn("WebSocket API unavailable; skipping main websocket connection")
+      return
+    end
+    local backoff = 15
+    while myGen == _mainGen and isScreenGuiAlive() do
+      local userId = Atlas.Player and Atlas.Player.LocalPlayer and Atlas.Player.LocalPlayer.UserId
+      local rawWsUrl = Atlas.Runtime and Atlas.Runtime.GetUrl and Atlas.Runtime.GetUrl(userId, true)
+      local okUrl, wsUrl = validateWsUrl(rawWsUrl)
+      if not okUrl then
+        safeConsoleError("Invalid main websocket URL:", wsUrl)
+        return
+      end
+      local startClock = os.clock()
+      local okConn, sock = pcall(WebSocket.connect, wsUrl)
+      if myGen ~= _mainGen or not isScreenGuiAlive() then
+        if okConn and sock then
+          pcall(function() sock:Close() end)
+        end
+        return
+      end
+      if okConn and sock then
+        backoff = 15
+        safeConsoleLog("Connected to websocket in", math.floor((os.clock() - startClock) * 100) / 100, "seconds")
+        Atlas.Net.MainSocket = sock
+        local closed = false
+
+        local okMsg, msgConn = pcall(function()
+          return sock.OnMessage:Connect(function(rawMsg)
+            if myGen ~= _mainGen or not isScreenGuiAlive() or type(rawMsg) ~= "string" or #rawMsg == 0 then
+              return
+            end
+            local firstChar = string.sub(rawMsg, 1, 1)
+            if firstChar == "{" then
+              local decoded = safeJsonDecode(rawMsg)
+              if type(decoded) ~= "table" or type(decoded.type) ~= "string" then
+                return
+              end
+              local msgType = decoded.type
+              if msgType == "error" then
+                safeConsoleError(redactSecrets(decoded.message))
+                safeWsSend(Atlas.Net.MainSocket, { _id = decoded._id, type = "ack" })
+              elseif msgType == "farm_field" then
+                if Atlas.State and Atlas.State.Gates then
+                  Atlas.State.Gates.following = true
+                end
+                if Atlas.TaskManager and Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name == "setfield" and Atlas.TaskManager.context then
+                  Atlas.TaskManager.context.cancelled = true
+                end
+                local fieldName = decoded.field
+                if type(fieldName) == "string" and Atlas.State and Atlas.State.FieldTokens and Atlas.State.FieldTokens[fieldName] then
+                  local bl = Atlas.Config and Atlas.Config.misc and Atlas.Config.misc.followfieldsbl
+                  if not (type(bl) == "table" and bl[fieldName]) then
+                    Atlas.State.Gates.followfield = fieldName
+                  end
+                end
+                safeWsSend(Atlas.Net.MainSocket, { _id = decoded._id, type = "ack" })
+              elseif msgType == "follow_stop" then
+                if Atlas.State and Atlas.State.Gates then
+                  Atlas.State.Gates.following = nil
+                end
+                safeWsSend(Atlas.Net.MainSocket, { _id = decoded._id, type = "ack" })
+              elseif msgType == "followed" then
+                if Atlas.State and Atlas.State.Gates then
+                  Atlas.State.Gates.followed = decoded.value
+                end
+                safeWsSend(Atlas.Net.MainSocket, { _id = decoded._id, type = "ack" })
+              elseif msgType == "online_users" then
+                if Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.dev and Atlas.UI.Elements.dev.onlineusers then
+                  Atlas.UI.Elements.dev.onlineusers.Text = "Online users: " .. tostring(decoded.value or 0)
+                  safeWsSend(Atlas.Net.MainSocket, { _id = decoded._id, type = "ack" })
+                end
+              elseif msgType == "planter_times" then
+                if type(decoded.data) == "table" and Atlas.State and Atlas.State.PlanterData then
+                  Atlas.State.PlanterData.timers = decoded.data
+                end
+                safeWsSend(Atlas.Net.MainSocket, { _id = decoded._id, type = "ack" })
+              end
+            elseif firstChar == "g" and #rawMsg > 2 then
+              if not (Atlas.Config and Atlas.Config.webhook and Atlas.Config.webhook.graph) then
+                return
+              end
+              local okGUrl, validGUrl = validateWebhookUrl(Atlas.Config.webhook.graphurl)
+              if not okGUrl then
+                safeConsoleWarn("Blocked invalid graph webhook URL:", validGUrl)
+                return
+              end
+              local iconUrl = Atlas.Runtime and Atlas.Runtime.GetUrl and Atlas.Runtime.GetUrl("icon.png") or nil
+              local title = string.sub(rawMsg, 2, 2) == "t" and "Webhook Test" or "Atlas BSS"
+              local gPayloadJson = safeJsonEncode({
+                username = "Atlas BSS",
+                avatar_url = iconUrl,
+                embeds = {
+                  {
+                    author = {
+                      name = title .. " - " .. safeExecutorName(),
+                      icon_url = iconUrl,
+                    },
+                    image = { url = "attachment://image.png" },
+                  },
+                },
+              })
+              if gPayloadJson then
+                local boundary = "atlas_g_" .. tostring(math.random(1000000))
+                local body = "--" .. boundary
+                  .. "\r\nContent-Disposition: form-data; name=\"payload_json\"\r\n\r\n"
+                  .. gPayloadJson
+                  .. "\r\n--" .. boundary
+                  .. "\r\nContent-Disposition: form-data; name=\"file[0]\"; filename=\"image.png\"\r\n"
+                  .. "Content-Type: image/png\r\n\r\n"
+                  .. string.sub(rawMsg, 3)
+                  .. "\r\n--" .. boundary .. "--"
+                safeHttpPost(validGUrl, { ["Content-Type"] = "multipart/form-data; boundary=" .. boundary }, body, "Failed to send graph:", true)
+              end
+            end
+          end)
+        end)
+        if okMsg and msgConn then
+          table.insert(_mainConns, msgConn)
+        end
+
+        local okClose, closeConn = pcall(function()
+          return sock.OnClose:Connect(function()
+            if Atlas.State and Atlas.State.Gates then
               Atlas.State.Gates.followfield = nil
               Atlas.State.Gates.following = nil
               Atlas.State.Gates.followed = nil
-              if Atlas.TaskManager.task1 and not (Atlas.TaskManager.task1.name ~= "setfield") then
+              if Atlas.TaskManager and Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name == "setfield" and Atlas.TaskManager.context then
                 Atlas.TaskManager.context.cancelled = true
               end
             end
-            Atlas.Net.MainSocket = nil
-            if Atlas.UI.ScreenGui.Parent then
-              Atlas.UI.Console.warn("Connection to websocket closed")
-              if _u1_2[1][_u1_2[2]] then
-                _u1_2[1][_u1_2[2]] = nil
-                return
-              else
-                task.wait(15)
-                _u1_1[1][_u1_1[2]]()
-                return
-              end
-            else
+            if Atlas.Net.MainSocket == sock then
+              Atlas.Net.MainSocket = nil
+            end
+            closed = true
+            if myGen == _mainGen and isScreenGuiAlive() then
+              safeConsoleWarn("Connection to websocket closed")
+            end
+          end)
+        end)
+        if okClose and closeConn then
+          table.insert(_mainConns, closeConn)
+        end
+
+        local followName = Atlas.Config and Atlas.Config.misc and Atlas.Config.misc.follow
+        local followUserId = nil
+        if type(followName) == "string" and followName ~= "None" and Atlas.Services and Atlas.Services.Players then
+          local targetPlr = Atlas.Services.Players:FindFirstChild(followName)
+          if targetPlr and targetPlr.UserId then
+            followUserId = targetPlr.UserId
+          end
+        end
+        safeWsSend(sock, { type = "follow", data = followUserId })
+
+        while not closed and myGen == _mainGen and isScreenGuiAlive() and Atlas.Net.MainSocket == sock do
+          task.wait(1)
+        end
+        disconnectMainConns()
+        if Atlas.Net.MainSocket == sock then
+          Atlas.Net.MainSocket = nil
+        end
+      else
+        safeConsoleError("Failed to connect to websocket:", redactSecrets(sock))
+      end
+
+      if myGen ~= _mainGen or not isScreenGuiAlive() then
+        return
+      end
+      task.wait(backoff)
+      backoff = math.min(backoff * 2, 300)
+    end
+  end
+
+  -- Compatibility alias for legacy regression harness (proto=10200 WebSocket recovery check)
+  if Atlas._R then
+    Atlas._R[132] = function()
+      return runMainSocketLoop(_mainGen)
+    end
+  end
+
+  Atlas.Net.ToggleMain = function(enabled)
+    closeMainSocket()
+    Atlas.ThreadManager:Cancel("websocket")
+    if enabled then
+      local myGen = _mainGen
+      Atlas.ThreadManager:Add("websocket", function()
+        runMainSocketLoop(myGen)
+      end)
+    end
+    return
+  end
+
+  -- ==========================================================================
+  -- Gumtune Dashboard WebSocket Client (backoff, secret redaction, leak-free)
+  -- ==========================================================================
+  local _dashGen = 0
+  local _dashKey = nil
+  local _dashCanStart = true
+  local _dashConns = {}
+
+  local function disconnectDashConns()
+    for i = #_dashConns, 1, -1 do
+      local c = _dashConns[i]
+      _dashConns[i] = nil
+      pcall(function() c:Disconnect() end)
+    end
+  end
+
+  local function closeDashboardSocket()
+    _dashGen = _dashGen + 1
+    _dashCanStart = true
+    _dashKey = nil
+    disconnectDashConns()
+    local sock = Atlas.Net.DashboardSocket
+    Atlas.Net.DashboardSocket = nil
+    if sock then
+      pcall(function() sock:Close() end)
+    end
+  end
+
+  local function runDashboardSocketLoop(myGen, apiKey)
+    if type(WebSocket) ~= "table" or type(WebSocket.connect) ~= "function" then
+      _dashCanStart = nil
+      safeConsoleWarn("WebSocket API unavailable; skipping dashboard websocket connection")
+      return
+    end
+    local lp = Atlas.Player and Atlas.Player.LocalPlayer
+    if not lp then
+      _dashCanStart = nil
+      return
+    end
+    local uidStr = tostring(lp.UserId)
+    local headers = { ["X-API-Key"] = apiKey }
+    if not Atlas.Utils.HttpRequest({
+      Method = "GET",
+      Url = "https://api.gumtune.net/accounts/" .. uidStr,
+      Headers = headers,
+    }) then
+      if not safeHttpPost("https://api.gumtune.net/accounts", {
+        ["Content-Type"] = "application/json",
+        ["X-API-Key"] = apiKey,
+      }, {
+        roblox_account_id = uidStr,
+        roblox_account_name = lp.Name,
+      }, "Failed to create account in dashboard:", false) then
+        _dashCanStart = nil
+        return
+      end
+    end
+
+    local tierRaw = Atlas.Utils.HttpRequest({
+      Method = "GET",
+      Url = "https://api.gumtune.net/auth/api_key/me/tier",
+      Headers = headers,
+    }, "Failed to get account tier for dashboard:")
+    if not tierRaw then
+      _dashCanStart = nil
+      return
+    end
+    local tierData = safeJsonDecode(tierRaw)
+    if type(tierData) ~= "table" or not tierData.remote_control then
+      _dashCanStart = nil
+      return
+    end
+
+    local backoff = 15
+    while myGen == _dashGen and isScreenGuiAlive() do
+      local startClock = os.clock()
+      local wsUrl = "wss://api.gumtune.net/websocket/" .. uidStr .. "?api_key=" .. apiKey
+      local okConn, sock = pcall(WebSocket.connect, wsUrl)
+      if myGen ~= _dashGen or not isScreenGuiAlive() then
+        if okConn and sock then
+          pcall(function() sock:Close() end)
+        end
+        return
+      end
+      if okConn and sock then
+        backoff = 15
+        safeConsoleLog("Connected to dashboard in", math.floor((os.clock() - startClock) * 100) / 100, "seconds")
+        Atlas.Net.DashboardSocket = sock
+        local closed = false
+
+        local okMsg, msgConn = pcall(function()
+          return sock.OnMessage:Connect(function(rawMsg)
+            if myGen ~= _dashGen or not isScreenGuiAlive() or type(rawMsg) ~= "string" then
               return
             end
-          end
-          v4(v5, ok)
-          v8 = Atlas.Config.misc.follow
-          if v8 then
-            v4 = v8 ~= "None"
-            if v4 then
-              v4 = Atlas.Services.Players:FindFirstChild(v8)
-            end
-          else
-            v4 = v8
-          end
-          v5 = Atlas.Services.HttpService
-          v14 = v5
-          ok = v5.JSONEncode
-          v15 = { type = "follow" }
-          if v8 and (v8 ~= "None" and v4) then
-            v4 = v4.UserId
-            if not v4 then
-              v4 = nil
-            end
-          else
-            v4 = nil
-          end
-          v15.data = v4
-          now = ok(v14, v15)
-          Atlas.Net.MainSocket:Send(now)
-          return
-        else
-          Atlas.UI.Console.error("Failed to connect to websocket:", res)
-          task.wait(15)
-          _u1_1[1][_u1_1[2]]()
-          return
-        end
-      else
-        return
-      end
-    end
-  end)(_openUpv(_uv, _R, 132), _openUpv(_uv, _R, 6))
-  _R[7] = (function(_u1_1)
-    return function()
-      if Atlas.Net.MainSocket then
-        _u1_1[1][_u1_1[2]] = true
-        Atlas.Net.MainSocket:Close()
-        Atlas.Net.MainSocket = nil
-        return
-      else
-        return
-      end
-    end
-  end)(_openUpv(_uv, _R, 6))
-  _R[8] = (function(_c1_1, _c1_2)
-    return function(p1)
-      if p1 then
-        _c1_1()
-        Atlas.ThreadManager:Cancel("websocket")
-        Atlas.ThreadManager:Add("websocket", _c1_2)
-        return
-      else
-        Atlas.ThreadManager:Cancel("websocket")
-        _c1_1()
-        return
-      end
-    end
-  end)(_R[7], _R[132])
-  _closeUpv(_uv, _R, 6)
-  _closeUpv(_uv, _R, 132)
-  Atlas.Net.ToggleMain = _R[8]
-  _R[6] = true
-  _R[7] = nil
-  _R[8] = nil
-  _R[134] = (function(_u1_1, _u1_2, _u1_3, _u1_4)
-    return function()
-      local ok, res, v5, v6, v7, now
-      if not Atlas.Utils.HttpRequest({
-        Method = "GET",
-        Url = "https://api.gumtune.net/accounts/" .. tostring(Atlas.Player.LocalPlayer.UserId),
-        Headers = { ["X-API-Key"] = _u1_1[1][_u1_1[2]] },
-      }) then
-        v7 = {
-          Method = "POST",
-          Url = "https://api.gumtune.net/accounts",
-          Headers = { ["Content-Type"] = "application/json", ["X-API-Key"] = _u1_1[1][_u1_1[2]] },
-        }
-        v6 = Atlas.Services.HttpService
-        res = v6
-        v6 = v6.JSONEncode
-        v5 = { roblox_account_id = tostring(Atlas.Player.LocalPlayer.UserId), roblox_account_name = Atlas.Player.LocalPlayer.Name }
-        v7.Body = v6(res, v5)
-        if not Atlas.Utils.HttpRequest(v7, "Failed to create account in dashboard:") then
-          _u1_2[1][_u1_2[2]] = nil
-          return
-        end
-      end
-      v6 = Atlas.Utils.HttpRequest({
-        Method = "GET",
-        Url = "https://api.gumtune.net/auth/api_key/me/tier",
-        Headers = { ["X-API-Key"] = _u1_1[1][_u1_1[2]] },
-      }, "Failed to get account tier for dashboard:")
-      if v6 then
-        ok, res = pcall(Atlas.Services.HttpService.JSONDecode, Atlas.Services.HttpService, v6)
-        if ok then
-          if res.remote_control then
-            now = os.clock()
-            ok, res = pcall(WebSocket.connect, "wss://api.gumtune.net/websocket/" .. Atlas.Player.LocalPlayer.UserId .. "?api_key=" .. _u1_1[1][_u1_1[2]])
-            if Atlas.UI.ScreenGui.Parent then
-              if ok then
-                Atlas.UI.Console.log("Connected to dashboard in", math.floor((os.clock() - now) * 100) / 100, "seconds")
-                Atlas.Net.DashboardSocket = res
-                ok = Atlas.Net.DashboardSocket.OnMessage
-                v6 = ok
-                v5 = ok.Connect
-                ok = function(p1)
-                  local ok, res
-                  if Atlas.UI.ScreenGui.Parent then
-                    ok, res = pcall(Atlas.Services.HttpService.JSONDecode, Atlas.Services.HttpService, p1)
-                    if ok then
-                      if res.type then
-                        return
-                      else
-                        return
-                      end
-                    else
-                      return
-                    end
-                  else
-                    return
-                  end
-                end
-                v5(v6, ok)
-                ok = Atlas.Net.DashboardSocket.OnClose
-                v6 = ok
-                v5 = ok.Connect
-                ok = function()
-                  Atlas.Net.DashboardSocket = nil
-                  if Atlas.UI.ScreenGui.Parent then
-                    Atlas.UI.Console.warn("Connection to dashboard closed")
-                    if _u1_4[1][_u1_4[2]] then
-                      _u1_4[1][_u1_4[2]] = nil
-                      return
-                    else
-                      task.wait(15)
-                      _u1_3[1][_u1_3[2]]()
-                      return
-                    end
-                  else
-                    return
-                  end
-                end
-                v5(v6, ok)
-                return
-              else
-                Atlas.UI.Console.error("Failed to connect to dashboard:", res)
-                task.wait(15)
-                _u1_3[1][_u1_3[2]]()
-                return
-              end
-            else
+            local decoded = safeJsonDecode(rawMsg)
+            if type(decoded) ~= "table" or not decoded.type then
               return
             end
-          else
-            _u1_2[1][_u1_2[2]] = nil
-            return
-          end
-        else
-          _u1_2[1][_u1_2[2]] = nil
-          return
+          end)
+        end)
+        if okMsg and msgConn then
+          table.insert(_dashConns, msgConn)
+        end
+
+        local okClose, closeConn = pcall(function()
+          return sock.OnClose:Connect(function()
+            if Atlas.Net.DashboardSocket == sock then
+              Atlas.Net.DashboardSocket = nil
+            end
+            closed = true
+            if myGen == _dashGen and isScreenGuiAlive() then
+              safeConsoleWarn("Connection to dashboard closed")
+            end
+          end)
+        end)
+        if okClose and closeConn then
+          table.insert(_dashConns, closeConn)
+        end
+
+        while not closed and myGen == _dashGen and isScreenGuiAlive() and Atlas.Net.DashboardSocket == sock do
+          task.wait(1)
+        end
+        disconnectDashConns()
+        if Atlas.Net.DashboardSocket == sock then
+          Atlas.Net.DashboardSocket = nil
         end
       else
-        _u1_2[1][_u1_2[2]] = nil
+        safeConsoleError("Failed to connect to dashboard:", redactSecrets(sock))
+      end
+
+      if myGen ~= _dashGen or not isScreenGuiAlive() then
         return
       end
+      task.wait(backoff)
+      backoff = math.min(backoff * 2, 300)
     end
-  end)(_openUpv(_uv, _R, 7), _openUpv(_uv, _R, 6), _openUpv(_uv, _R, 134), _openUpv(_uv, _R, 8))
-  v9 = (function(_u1_1, _u1_2, _u1_3)
-    return function()
-      local v9
-      _u1_1[1][_u1_1[2]] = true
-      _u1_2[1][_u1_2[2]] = v9
-      if Atlas.Net.DashboardSocket then
-        _u1_3[1][_u1_3[2]] = true
-        Atlas.Net.DashboardSocket:Close()
-        Atlas.Net.DashboardSocket = nil
-        return
-      else
-        return
-      end
-    end
-  end)(_openUpv(_uv, _R, 6), _openUpv(_uv, _R, 7), _openUpv(_uv, _R, 8))
-  v10 = (function(_c1_1, _u1_2, _u1_3, _c1_4)
-    return function(p1)
-      if p1 and (Atlas.Config.webhook.dashboard and Atlas.Config.webhook.key ~= "") then
-        if Atlas.Config.webhook.key ~= _u1_2[1][_u1_2[2]] then
-          if _u1_3[1][_u1_3[2]] then
-            _c1_1()
-            _u1_2[1][_u1_2[2]] = Atlas.Config.webhook.key
-            Atlas.ThreadManager:Cancel("websocketrose")
-            Atlas.ThreadManager:Add("websocketrose", _c1_4)
-            return
-          else
-            return
-          end
-        else
-          return
-        end
-      else
+  end
+
+  Atlas.Net.ToggleDashboard = function(enabled)
+    local cfg = Atlas.Config and Atlas.Config.webhook
+    if enabled and cfg and cfg.dashboard then
+      local okKey, validKey = validateApiKey(cfg.key)
+      if not okKey then
         Atlas.ThreadManager:Cancel("websocketrose")
-        _c1_1()
+        closeDashboardSocket()
         return
       end
+      if validKey ~= _dashKey and _dashCanStart then
+        closeDashboardSocket()
+        _dashKey = validKey
+        local myGen = _dashGen
+        Atlas.ThreadManager:Cancel("websocketrose")
+        Atlas.ThreadManager:Add("websocketrose", function()
+          runDashboardSocketLoop(myGen, validKey)
+        end)
+      end
+    else
+      Atlas.ThreadManager:Cancel("websocketrose")
+      closeDashboardSocket()
     end
-  end)(v9, _openUpv(_uv, _R, 7), _openUpv(_uv, _R, 6), _R[134])
-  _closeUpv(_uv, _R, 6)
-  _closeUpv(_uv, _R, 7)
-  _closeUpv(_uv, _R, 8)
-  _closeUpv(_uv, _R, 134)
-  Atlas.Net.ToggleDashboard = v10
-  Atlas.State.Timers.dashboard = function(p1)
-    local v10
-    if p1 then
+    return
+  end
+
+  Atlas.State.Timers.dashboard = function(enabled)
+    if enabled then
       if Atlas.ThreadManager:Get("dashboard") then
-        if p1 then
-          return
-        end
-      else
-        v10 = function()
-          while true do
-            Atlas.Webhooks:dashboard()
-            task.wait(240)
-          end
-        end
-        Atlas.ThreadManager:Add("dashboard", v10)
         return
       end
+      Atlas.ThreadManager:Add("dashboard", function()
+        while isScreenGuiAlive() do
+          if Atlas.Webhooks and type(Atlas.Webhooks.dashboard) == "function" then
+            Atlas.Webhooks:dashboard()
+          end
+          task.wait(240)
+        end
+      end)
+      return
     end
     Atlas.ThreadManager:Cancel("dashboard")
     return
   end
+
   Atlas.Webhooks.getmodifier = function(p1, p2, p3)
-    local v1
-    v1 = string.find(p1, "%", 1, true)
-    if v1 then
-      if string.find(p1, "%-%d") then
-        if p2 < 1 then
-          p2 = 1 - p2
+    local desc = type(p1) == "string" and p1 or ""
+    local val = getFiniteNumber(p2, 0)
+    if string.find(desc, "%", 1, true) then
+      if string.find(desc, "%-%d") then
+        if val < 1 then
+          val = 1 - val
         end
-        return "-%", p2 * 100
-      elseif v1 then
-        if 1 < p2 then
-          p2 = p2 - 1
+        return "-%", val * 100
+      else
+        if val > 1 then
+          val = val - 1
         end
-        return "+%", p2 * 100
+        return "+%", val * 100
       end
     end
-    if p3 ~= "Mul" then
-      return "+", p2
-    else
-      return "x", p2
+    if p3 == "Mul" then
+      return "x", val
     end
+    return "+", val
   end
+
   Atlas.Webhooks.dashboard = function(p1)
-    local v2, v4, item, v6, i, v8, v9, k, v, v12, k2, v14
-    local v15, k3, v17, v18, k4, v3, v22, i2, item2, i3, item3, k5
-    local v5, i4, item4, i5, item5, k6, v7, i6, item6, i7, item7, k7
-    local v10, k8, v11, k9, k10, k11, k12, v13, k13, v16, k14, v19
-    local i8, item8, k15, v20, i9, item9, i10, item10, v86, k16, v21, i11
-    local item11, v92, k17, v23, v95, v96, v97, v98, v99, v100, v103
-    local _forStack = {}
-    local _pc = 9
-    while _pc do
-      if _pc <= 1191 then
-        if _pc <= 635 then
-          if _pc <= 408 then
-            if _pc <= 255 then
-              if _pc <= 168 then
-                if _pc <= 57 then
-                  if _pc <= 21 then
-                    if _pc <= 9 then
-                      if Atlas.Config.webhook.key ~= "" then
-                        _pc = 2023
-                      else
-                        _pc = 2027
-                      end
-                    else
-                      item = {
-                        Method = "POST",
-                        Url = "https://api.gumtune.net/accounts",
-                        Headers = { ["Content-Type"] = "application/json", ["X-API-Key"] = Atlas.Config.webhook.key },
-                      }
-                      v6 = Atlas.Services.HttpService
-                      v2 = v6.JSONEncode
-                      v95 = { roblox_account_id = tostring(Atlas.Player.LocalPlayer.UserId), roblox_account_name = Atlas.Player.LocalPlayer.Name }
-                      item.Body = v2(v6, v95)
-                      if Atlas.Utils.HttpRequest(item, "Failed to create account in dashboard:") then
-                        _pc = 31
-                      else
-                        _pc = 57
-                      end
-                    end
-                  else
-                    if _pc <= 31 then
-                      _pc = 82
-                    else
-                      return
-                    end
-                  end
-                else
-                  if _pc <= 81 then
-                    if _pc <= 73 then
-                      if Atlas.Utils.HttpRequest({
-                        Method = "GET",
-                        Url = "https://api.gumtune.net/accounts/" .. tostring(Atlas.Player.LocalPlayer.UserId),
-                        Headers = { ["X-API-Key"] = Atlas.Config.webhook.key },
-                      }) then
-                        _pc = 82
-                      else
-                        _pc = 21
-                      end
-                    else
-                      return
-                    end
-                  else
-                    if _pc <= 82 then
-                      v96 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get)
-                      Atlas.State.Gates.dashboard = true
-                      v2 = os.clock() - Atlas.State.SessionStartTime
-                      v99 = {
-                        roblox_account_id = tostring(Atlas.Player.LocalPlayer.UserId),
-                        honey = Atlas.Player.LocalPlayer.CoreStats.Honey.Value,
-                        honey_per_hour = math.floor((Atlas.Player.LocalPlayer.CoreStats.Honey.Value - Atlas.State.SessionStartHoney) / v2 * 3600),
-                        macro_uptime_seconds = math.floor(v2),
-                        planter_states = {},
-                        badges = {},
-                      }
-                      v2 = {}
-                      item = v2
-                      item[1] = "Comforting"
-                      item[2] = "Motivating"
-                      item[3] = "Satisfying"
-                      item[4] = "Refreshing"
-                      item[5] = "Invigorating"
-                      do local _i, _s, _c = ipairs(v2); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                      _pc = 177
-                    else
-                      v2 = Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffTile, item .. " Nectar")
-                      if v2 then
-                        _pc = 178
-                      else
-                        _pc = 237
-                      end
-                    end
-                  end
-                end
-              else
-                if _pc <= 237 then
-                  if _pc <= 178 then
-                    if _pc <= 177 then
-                      local _lf = _forStack[#_forStack]
-                      local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                      if _gv0 ~= nil then
-                        _lf.ctrl = _gv0
-                        v4 = _gv0
-                        item = _gv1
-                        _pc = 168
-                      else
-                        _pc = 227
-                      end
-                    else
-                      v2 = v2.Obj:FindFirstChild("BG")
-                      _pc = 237
-                    end
-                  else
-                    if _pc <= 227 then
-                      table.remove(_forStack)
-                      v8 = (Atlas.Features and Atlas.Features.GetActivePlanters) and Atlas.Features.GetActivePlanters()
-                        or Atlas.Runtime.getUpvalue(Atlas.GameModules.CheckNearbyPlanters, 1)
-                      do local _i, _s, _c = ipairs(type(v8) == "table" and v8 or {}); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                      _pc = 284
-                    else
-                      i = "nectar_" .. string.lower(item) .. "_seconds"
-                      if v2 then
-                        _pc = 255
-                      else
-                        _pc = 246
-                      end
-                    end
-                  end
-                else
-                  if _pc <= 253 then
-                    if _pc <= 246 then
-                      v2 = 0
-                      _pc = 253
-                    else
-                      v99[i] = v2
-                      _pc = 177
-                    end
-                  else
-                    v2 = math.floor(v2.Bar.Size.Y.Scale * 24 * 60 * 60)
-                    _pc = 2028
-                  end
-                end
-              end
-            else
-              if _pc <= 341 then
-                if _pc <= 301 then
-                  if _pc <= 294 then
-                    if _pc <= 284 then
-                      local _lf = _forStack[#_forStack]
-                      local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                      if _gv0 ~= nil then
-                        _lf.ctrl = _gv0
-                        i = _gv0
-                        v8 = _gv1
-                        _pc = 1977
-                      else
-                        _pc = 501
-                      end
-                    else
-                      v2 = item2
-                      _pc = 301
-                    end
-                  else
-                    if _pc <= 299 then
-                      if item2.FetchBeequip then
-                        _pc = 325
-                      else
-                        _pc = 294
-                      end
-                    else
-                      v15 = Atlas.Modules.BeequipTypes[v2.T]
-                      item11, v92, k17 = Atlas.ClientStatCache(v2.GenerateModifiers, v2)
-                      v4 = item11
-                      item = v92
-                      v6 = k17
-                      k3 = {}
-                      v17 = {}
-                      v18 = math.round(v2.Q * 5 * 1000) / 1000
-                      if v2.W then
-                        _pc = 341
-                      else
-                        _pc = 448
-                      end
-                    end
-                  end
-                else
-                  if _pc <= 325 then
-                    if _pc <= 311 then
-                      table.insert(k3, { wax_type = Atlas.Modules.WaxTypes[item3[1]].Name .. " Wax", success = item3[2] })
-                      _pc = 346
-                    else
-                      v2 = Atlas.ClientStatCache(item2.FetchBeequip, item2, v96)
-                      _pc = 301
-                    end
-                  else
-                    do local _i, _s, _c = ipairs(v2.W); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                    _pc = 346
-                  end
-                end
-              else
-                if _pc <= 372 then
-                  if _pc <= 361 then
-                    if _pc <= 346 then
-                      local _lf = _forStack[#_forStack]
-                      local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                      if _gv0 ~= nil then
-                        _lf.ctrl = _gv0
-                        i3 = _gv0
-                        item3 = _gv1
-                        _pc = 311
-                      else
-                        _pc = 1935
-                      end
-                    else
-                      v99.amulets = v8
-                      _pc = 1917
-                    end
-                  else
-                    if _pc <= 366 then
-                      local _lf = _forStack[#_forStack]
-                      local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                      if _gv0 ~= nil then
-                        _lf.ctrl = _gv0
-                        k = _gv0
-                        v = _gv1
-                        _pc = 649
-                      else
-                        _pc = 488
-                      end
-                    else
-                      local _lf = _forStack[#_forStack]
-                      local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                      if _gv0 ~= nil then
-                        _lf.ctrl = _gv0
-                        k5 = _gv0
-                        v5 = _gv1
-                        _pc = 386
-                      else
-                        _pc = 401
-                      end
-                    end
-                  end
-                else
-                  if _pc <= 401 then
-                    if _pc <= 386 then
-                      v4 = Atlas.Modules.BeeStatModsTypes[v5.Stat]
-                      i = Atlas.ClientStatCache(v4.Desc, v5)
-                      v8, v9 = p1.getmodifier(i, v5.Value, v4.Op)
-                      v4 = table.insert
-                      i3 = { stat_name = string.match(i, "%s(.+)"), value = math.round(v9 * 1000) / 1000, modifier = v8 }
-                      v4(v17, i3)
-                      _pc = 372
-                    else
-                      table.remove(_forStack)
-                      do local _i, _s, _c = ipairs(v6); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                      _pc = 437
-                    end
-                  else
-                    table.insert(v17, { stat_name = "+Ability: " .. item4[1], value = 0, modifier = "+" })
-                    _pc = 437
-                  end
-                end
-              end
-            end
-          else
-            if _pc <= 488 then
-              if _pc <= 461 then
-                if _pc <= 439 then
-                  if _pc <= 437 then
-                    if _pc <= 431 then
-                      do local _i, _s, _c = ipairs(item); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                      _pc = 438
-                    else
-                      local _lf = _forStack[#_forStack]
-                      local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                      if _gv0 ~= nil then
-                        _lf.ctrl = _gv0
-                        i4 = _gv0
-                        item4 = _gv1
-                        _pc = 408
-                      else
-                        _pc = 439
-                      end
-                    end
-                  else
-                    if _pc <= 438 then
-                      local _lf = _forStack[#_forStack]
-                      local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                      if _gv0 ~= nil then
-                        _lf.ctrl = _gv0
-                        i5 = _gv0
-                        item5 = _gv1
-                        _pc = 661
-                      else
-                        _pc = 458
-                      end
-                    else
-                      table.remove(_forStack)
-                      if item then
-                        _pc = 431
-                      else
-                        _pc = 1979
-                      end
-                    end
-                  end
-                else
-                  if _pc <= 458 then
-                    if _pc <= 448 then
-                      do local _i, _s, _c = pairs(v4); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                      _pc = 372
-                    else
-                      table.remove(_forStack)
-                      _pc = 1979
-                    end
-                  else
-                    item.limit = i
-                    i = v18 > 5
-                    if i then
-                      _pc = 467
-                    else
-                      _pc = 478
-                    end
-                  end
-                end
-              else
-                if _pc <= 478 then
-                  if _pc <= 469 then
-                    if _pc <= 467 then
-                      i = 5
-                      _pc = 2029
-                    else
-                      table.remove(_forStack)
-                      _pc = 1956
-                    end
-                  else
-                    if _pc <= 472 then
-                      item.potential = i
-                      item.stats = v17
-                      item.waxes = k3
-                      v2(v4, item)
-                      v14 = true
-                      _pc = 481
-                    else
-                      i = v18
-                      _pc = 472
-                    end
-                  end
-                else
-                  if _pc <= 482 then
-                    if _pc <= 481 then
-                      local _lf = _forStack[#_forStack]
-                      local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                      if _gv0 ~= nil then
-                        _lf.ctrl = _gv0
-                        i2 = _gv0
-                        item2 = _gv1
-                        _pc = 299
-                      else
-                        _pc = 469
-                      end
-                    else
-                      do local _i, _s, _c = ipairs(v96.Beequips[v3]); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                      _pc = 481
-                    end
-                  else
-                    table.remove(_forStack)
-                    if next(v8) then
-                      _pc = 361
-                    else
-                      _pc = 1917
-                    end
-                  end
-                end
-              end
-            else
-              if _pc <= 581 then
-                if _pc <= 544 then
-                  if _pc <= 519 then
-                    if _pc <= 501 then
-                      table.remove(_forStack)
-                      v8 = {}
-                      do local _i, _s, _c = pairs(v96.Amulets); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                      _pc = 366
-                    else
-                      item11 = "Silver"
-                      _pc = 2033
-                    end
-                  else
-                    if _pc <= 538 then
-                      item.tier = item11
-                      item.passives = v9
-                      item.stats = v18
-                      v8[v4] = item
-                      _pc = 366
-                    else
-                      item11 = string.find(v.Type, "Diamond", 1, true)
-                      if item11 then
-                        _pc = 599
-                      else
-                        _pc = 564
-                      end
-                    end
-                  end
-                else
-                  if _pc <= 564 then
-                    if _pc <= 562 then
-                      item11 = "Supreme"
-                      _pc = 2031
-                    else
-                      item11 = string.find(v.Type, "Supreme", 1, true)
-                      if item11 then
-                        _pc = 562
-                      else
-                        _pc = 595
-                      end
-                    end
-                  else
-                    item11 = string.find(v.Type, "Gold", 1, true)
-                    if item11 then
-                      _pc = 593
-                    else
-                      _pc = 544
-                    end
-                  end
-                end
-              else
-                if _pc <= 601 then
-                  if _pc <= 595 then
-                    if _pc <= 593 then
-                      item11 = "Gold"
-                      _pc = 2032
-                    else
-                      item11 = "Bronze"
-                      _pc = 538
-                    end
-                  else
-                    if _pc <= 599 then
-                      item11 = "Diamond"
-                      _pc = 2030
-                    else
-                      table.remove(_forStack)
-                      v4 = string.gsub(string.lower(k), " ", "_")
-                      item = {}
-                      item11 = string.find(v.Type, "Silver", 1, true)
-                      if item11 then
-                        _pc = 519
-                      else
-                        _pc = 581
-                      end
-                    end
-                  end
-                else
-                  if _pc <= 626 then
-                    if _pc <= 609 then
-                      table.insert(v9, string.match(k2, "Passive:%s(.+)"))
-                      _pc = 642
-                    else
-                      v4 = v.Mods[v6]
-                      v92, k17 = p1.getmodifier(k2, v4.Value, v4.Op)
-                      v6 = v6 + 1
-                      i = table.insert
-                      k3 = { name = string.match(k2, "%s(.+)"), value = math.round(k17 * 1000) / 1000, modifier = v92 }
-                      i(v18, k3)
-                      _pc = 642
-                    end
-                  else
-                    if string.find(k2, "Passive:") then
-                      _pc = 609
-                    else
-                      _pc = 626
-                    end
-                  end
-                end
-              end
-            end
-          end
-        else
-          if _pc <= 986 then
-            if _pc <= 851 then
-              if _pc <= 730 then
-                if _pc <= 708 then
-                  if _pc <= 649 then
-                    if _pc <= 642 then
-                      local _lf = _forStack[#_forStack]
-                      local _gv0 = _lf.iter(_lf.state, _lf.ctrl)
-                      if _gv0 ~= nil then
-                        _lf.ctrl = _gv0
-                        k2 = _gv0
-                        _pc = 635
-                      else
-                        _pc = 601
-                      end
-                    else
-                      v9 = {}
-                      v18 = {}
-                      k2, v14, v15 = string.gmatch(Atlas.ClientStatCache(Atlas.Modules.Amulets, v), "[^\r\n]+")
-                      v6 = 1
-                      table.insert(_forStack, _prepGenIter(k2, v14, v15))
-                      _pc = 642
-                    end
-                  else
-                    if _pc <= 661 then
-                      v4 = Atlas.ClientStatCache(Atlas.Modules.StatModifiers.Description, item5)
-                      item, v6 = p1.getmodifier(v4, item5.Value, item5.Op)
-                      k = table.insert
-                      v = { hive_bonus = true, stat_name = string.match(v4, "%s(.+)"), value = math.round(v6 * 1000) / 1000, modifier = item }
-                      k(v17, v)
-                      _pc = 438
-                    else
-                      v4 = table.insert
-                      item = v99.planter_states
-                      v6 = { field = Atlas.Movement.RawHelper(v8.Pos), name = v8.PotModel.Name, time_left_seconds = Atlas.State.PlanterData.timer(v8, nil, true) }
-                      v4(item, v6)
-                      _pc = 284
-                    end
-                  end
-                else
-                  if _pc <= 725 then
-                    if _pc <= 719 then
-                      local _lf = _forStack[#_forStack]
-                      local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                      if _gv0 ~= nil then
-                        _lf.ctrl = _gv0
-                        k6 = _gv0
-                        v7 = _gv1
-                        _pc = 730
-                      else
-                        _pc = 788
-                      end
-                    else
-                      table.remove(_forStack)
-                      if v14 then
-                        _pc = 838
-                      else
-                        _pc = 1876
-                      end
-                    end
-                  else
-                    v8 = table.insert
-                    v9 = { index = tonumber(string.match(k6, "%d")), name = v7.DisplayName, potential = math.round(v7.Packs[1].Quality * 5 * 100) / 100 }
-                    v4 = v7.Requirements
-                    if v4 then
-                      _pc = 871
-                    else
-                      _pc = 867
-                    end
-                  end
-                end
-              else
-                if _pc <= 801 then
-                  if _pc <= 755 then
-                    if _pc <= 743 then
-                      v6 = 0
-                      _pc = 755
-                    else
-                      v2 = v2((item + v6 + (os.time() - v96.LoadTime) - v8.StartTime) / (v8.Count * v4.Time), 0, 1) * v8.Count
-                      k.ready = v12(v2)
-                      v99.blender_data = k
-                      _pc = 810
-                    end
-                  else
-                    if _pc <= 788 then
-                      table.remove(_forStack)
-                      if 0 < #i then
-                        _pc = 801
-                      else
-                        _pc = 1839
-                      end
-                    else
-                      v99.dapper_bear_shop = { items = i }
-                      _pc = 1839
-                    end
-                  end
-                else
-                  if _pc <= 838 then
-                    if _pc <= 810 then
-                      i = {}
-                      v4 = table.pack(Atlas.ClientStatCache(Atlas.Modules.CyclingShopTools.GetCache))
-                      do local _i, _s, _c = pairs(table.unpack(v4, 1, v4.n)); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                      _pc = 719
-                    else
-                      v99.beequips = k2
-                      _pc = 1876
-                    end
-                  else
-                    v9.quest_requirement = v4
-                    v9.resets_at = v7.NextUpdate
-                    v8(i, v9)
-                    _pc = 719
-                  end
-                end
-              end
-            else
-              if _pc <= 927 then
-                if _pc <= 912 then
-                  if _pc <= 871 then
-                    if _pc <= 867 then
-                      v4 = 0
-                      _pc = 851
-                    else
-                      v4 = v7.Requirements[1].Amount
-                      _pc = 2034
-                    end
-                  else
-                    if _pc <= 884 then
-                      local _lf = _forStack[#_forStack]
-                      local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                      if _gv0 ~= nil then
-                        _lf.ctrl = _gv0
-                        k12 = _gv0
-                        v13 = _gv1
-                        _pc = 976
-                      else
-                        _pc = 1711
-                      end
-                    else
-                      v4 = Atlas.ClientStatCache(item7.GetTypeDef, item7)
-                      do local _i, _s, _c = ipairs(v96.Stickers.Stack.IDs); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                      _pc = 1685
-                    end
-                  end
-                else
-                  if _pc <= 924 then
-                    if _pc <= 919 then
-                      k[k11] = v2
-                      _pc = 1228
-                    else
-                      v2 = v2 - item
-                      if v2 ~= 0 then
-                        _pc = 919
-                      else
-                        _pc = 1228
-                      end
-                    end
-                  else
-                    item = 0
-                    _pc = 924
-                  end
-                end
-              else
-                if _pc <= 969 then
-                  if _pc <= 949 then
-                    if _pc <= 930 then
-                      table.remove(_forStack)
-                      _pc = 1281
-                    else
-                      v2 = v4[k11]
-                      if v2 then
-                        _pc = 1301
-                      else
-                        _pc = 1345
-                      end
-                    end
-                  else
-                    if _pc <= 968 then
-                      local _lf = _forStack[#_forStack]
-                      local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                      if _gv0 ~= nil then
-                        _lf.ctrl = _gv0
-                        k16 = _gv0
-                        v21 = _gv1
-                        _pc = 1761
-                      else
-                        _pc = 1770
-                      end
-                    else
-                      table.remove(_forStack)
-                      i = table.insert
-                      v = v103.slots
-                      k2 = {
-                        bee_type = v16.Type .. " Bee",
-                        is_gifted = v2,
-                        mutation = v8,
-                        beequip = v12,
-                        drives = k,
-                        level = v16.Lvl,
-                        x = tonumber(string.sub(k12, 2)),
-                        y = tonumber(string.sub(k13, 2)),
-                      }
-                      i(v, k2)
-                      _pc = 1463
-                    end
-                  end
-                else
-                  if _pc <= 984 then
-                    if _pc <= 976 then
-                      do local _i, _s, _c = pairs(v13); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                      _pc = 1463
-                    else
-                      item = "Blue Drive"
-                      _pc = 2036
-                    end
-                  else
-                    item = i11 == 2
-                    if item then
-                      _pc = 989
-                    else
-                      _pc = 992
-                    end
-                  end
-                end
-              end
-            end
-          else
-            if _pc <= 1090 then
-              if _pc <= 1034 then
-                if _pc <= 1030 then
-                  if _pc <= 992 then
-                    if _pc <= 989 then
-                      item = "White Drive"
-                      _pc = 2035
-                    else
-                      item = i11 == 3
-                      if item then
-                        _pc = 984
-                      else
-                        _pc = 1196
-                      end
-                    end
-                  else
-                    if _pc <= 1022 then
-                      v4, item, v6 = pairs(v16.Mutas)
-                      v8 = nil
-                      table.insert(_forStack, _prepGenIter(v4, item, v6))
-                      _pc = 968
-                    else
-                      v2 = false
-                      _pc = 1031
-                    end
-                  end
-                else
-                  if _pc <= 1032 then
-                    if _pc <= 1031 then
-                      local _lf = _forStack[#_forStack]
-                      local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                      if _gv0 ~= nil then
-                        _lf.ctrl = _gv0
-                        k17 = _gv0
-                        v23 = _gv1
-                        _pc = 1116
-                      else
-                        _pc = 969
-                      end
-                    else
-                      item = "Red Drive"
-                      _pc = 2037
-                    end
-                  else
-                    table.remove(_forStack)
-                    v99 = { roblox_account_id = tostring(Atlas.Player.LocalPlayer.UserId), inventory = v }
-                    if next(k) then
-                      _pc = 1090
-                    else
-                      _pc = 1151
-                    end
-                  end
-                end
-              else
-                if _pc <= 1071 then
-                  if _pc <= 1055 then
-                    if _pc <= 1054 then
-                      local _lf = _forStack[#_forStack]
-                      local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                      if _gv0 ~= nil then
-                        _lf.ctrl = _gv0
-                        i11 = _gv0
-                        item11 = _gv1
-                        _pc = 1071
-                      else
-                        _pc = 930
-                      end
-                    else
-                      table.remove(_forStack)
-                      _pc = 1732
-                    end
-                  else
-                    if _pc <= 1065 then
-                      table.remove(_forStack)
-                      if v96.Totals.DBQuests then
-                        _pc = 1340
-                      else
-                        _pc = 1132
-                      end
-                    else
-                      v2 = {}
-                      item = i11 == 1
-                      if item then
-                        _pc = 1032
-                      else
-                        _pc = 986
-                      end
-                    end
-                  end
-                else
-                  if _pc <= 1083 then
-                    if _pc <= 1080 then
-                      k = {}
-                      do local _i, _s, _c = ipairs(v9); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                      _pc = 1054
-                    else
-                      v8 = {}
-                      do local _i, _s, _c = pairs(v96.Totals.QuestPoolCounts); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                      _pc = 1280
-                    end
-                  else
-                    v99.changes = k
-                    _pc = 1151
-                  end
-                end
-              end
-            else
-              if _pc <= 1138 then
-                if _pc <= 1116 then
-                  if _pc <= 1105 then
-                    if _pc <= 1097 then
-                      table.remove(_forStack)
-                      do local _i, _s, _c = pairs(v9); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                      _pc = 1228
-                    else
-                      Atlas.Utils.HttpRequest({
-                        Headers = { ["Content-Type"] = "application/json", ["X-API-Key"] = Atlas.Config.webhook.key },
-                        Method = "POST",
-                        Url = "https://api.gumtune.net/hive-state",
-                        Body = Atlas.Services.HttpService:JSONEncode(v103),
-                      }, "Failed to send hive state to dashboard:")
-                      _pc = 1289
-                    end
-                  else
-                    if _pc <= 1113 then
-                      v12 = nil
-                      if v16.Equips then
-                        _pc = 1124
-                      else
-                        _pc = 1732
-                      end
-                    else
-                      if v23 ~= "Gifted" then
-                        _pc = 1030
-                      else
-                        _pc = 1326
-                      end
-                    end
-                  end
-                else
-                  if _pc <= 1132 then
-                    if _pc <= 1124 then
-                      v4, item, v6 = ipairs(v16.Equips)
-                      v12 = nil
-                      table.insert(_forStack, _prepGenIter(v4, item, v6))
-                      _pc = 1655
-                    else
-                      if next(v8) then
-                        _pc = 1337
-                      else
-                        _pc = 1349
-                      end
-                    end
-                  else
-                    v99.next_ticket_price = k17.Amount
-                    _pc = 1164
-                  end
-                end
-              else
-                if _pc <= 1174 then
-                  if _pc <= 1151 then
-                    if _pc <= 1142 then
-                      v9[k9] = true
-                      _pc = 1823
-                    else
-                      Atlas.Utils.HttpRequest({
-                        Headers = { ["Content-Type"] = "application/json", ["X-API-Key"] = Atlas.Config.webhook.key },
-                        Method = "POST",
-                        Url = "https://api.gumtune.net/inventory",
-                        Body = Atlas.Services.HttpService:JSONEncode(v99),
-                      }, "Failed to send inventory to dashboard:")
-                      v103 = { roblox_account_id = tostring(Atlas.Player.LocalPlayer.UserId), slots = {} }
-                      k = v96.Honeycomb
-                      v9 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, { "MiscInfo", "DBDrives", "Counts" })
-                      do local _i, _s, _c = pairs(k); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                      _pc = 884
-                    end
-                  else
-                    if _pc <= 1164 then
-                      Atlas.Utils.HttpRequest({
-                        Headers = { ["Content-Type"] = "application/json", ["X-API-Key"] = Atlas.Config.webhook.key },
-                        Method = "POST",
-                        Url = "https://api.gumtune.net/macro-stats",
-                        Body = Atlas.Services.HttpService:JSONEncode(v99),
-                      }, "Failed to send macro stats to dashboard:")
-                      v4 = p1.getinventory(v96.Eggs)
-                      v8 = Atlas.State.Gates.inventory
-                      k = {}
-                      v = {}
-                      v9 = {}
-                      do local _i, _s, _c = pairs(v4); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                      _pc = 1823
-                    else
-                      v99.stickers = i
-                      _pc = 1083
-                    end
-                  end
-                else
-                  if _pc <= 1188 then
-                    if _pc <= 1176 then
-                      if 0 < #i.inbox then
-                        _pc = 1174
-                      else
-                        _pc = 1083
-                      end
-                    else
-                      item = item11
-                      _pc = 1202
-                    end
-                  else
-                    item = 500
-                    _pc = 2038
-                  end
-                end
-              end
-            end
-          end
-        end
-      else
-        if _pc <= 1587 then
-          if _pc <= 1365 then
-            if _pc <= 1281 then
-              if _pc <= 1247 then
-                if _pc <= 1202 then
-                  if _pc <= 1196 then
-                    if _pc <= 1193 then
-                      item = "Glitched Drive"
-                      _pc = 1198
-                    else
-                      item = i11 == 4
-                      if item then
-                        _pc = 1193
-                      else
-                        _pc = 1198
-                      end
-                    end
-                  else
-                    if _pc <= 1198 then
-                      v2.name = item
-                      item = item11 > 500
-                      if item then
-                        _pc = 1191
-                      else
-                        _pc = 1188
-                      end
-                    else
-                      v2.count = item
-                      k[i11] = v2
-                      _pc = 1054
-                    end
-                  end
-                else
-                  if _pc <= 1211 then
-                    if _pc <= 1205 then
-                      v99.stickers = i
-                      _pc = 1083
-                    else
-                      local _lf = _forStack[#_forStack]
-                      local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                      if _gv0 ~= nil then
-                        _lf.ctrl = _gv0
-                        i6 = _gv0
-                        item6 = _gv1
-                        _pc = 1311
-                      else
-                        _pc = 1693
-                      end
-                    end
-                  else
-                    if _pc <= 1228 then
-                      local _lf = _forStack[#_forStack]
-                      local _gv0 = _lf.iter(_lf.state, _lf.ctrl)
-                      if _gv0 ~= nil then
-                        _lf.ctrl = _gv0
-                        k11 = _gv0
-                        _pc = 949
-                      else
-                        _pc = 1034
-                      end
-                    else
-                      table.remove(_forStack)
-                      do local _i, _s, _c = pairs(v8); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                      _pc = 1348
-                    end
-                  end
-                end
-              else
-                if _pc <= 1268 then
-                  if _pc <= 1263 then
-                    if _pc <= 1255 then
-                      v4 = string.gsub(k8, " 2", " ")
-                      v2 = k8 == "Polar Bear"
-                      if v2 then
-                        _pc = 1266
-                      else
-                        _pc = 1263
-                      end
-                    else
-                      v2 = 0
-                      _pc = 1270
-                    end
-                  else
-                    if _pc <= 1266 then
-                      v2 = 1
-                      _pc = 2039
-                    else
-                      if k8 ~= "Sticker-Seeker" then
-                        _pc = 1255
-                      else
-                        _pc = 1280
-                      end
-                    end
-                  end
-                else
-                  if _pc <= 1280 then
-                    if _pc <= 1270 then
-                      v8[v4] = v11 + v2
-                      _pc = 1280
-                    else
-                      local _lf = _forStack[#_forStack]
-                      local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                      if _gv0 ~= nil then
-                        _lf.ctrl = _gv0
-                        k8 = _gv0
-                        v11 = _gv1
-                        _pc = 1268
-                      else
-                        _pc = 1065
-                      end
-                    end
-                  else
-                    do local _i, _s, _c = ipairs(v16.Traits); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                    _pc = 1030
-                  end
-                end
-              end
-            else
-              if _pc <= 1331 then
-                if _pc <= 1310 then
-                  if _pc <= 1301 then
-                    if _pc <= 1289 then
-                      v103 = { roblox_account_id = tostring(Atlas.Player.LocalPlayer.UserId), stickers = {} }
-                      v23 = Atlas.ClientStatCache(Atlas.Modules.StickerStack.GetStickerStackMap, v96)
-                      do local _i, _s, _c = pairs(Atlas.Modules.StickerTypes); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                      _pc = 1413
-                    else
-                      v[k11] = v2
-                      item = v8[k11]
-                      if item then
-                        _pc = 924
-                      else
-                        _pc = 927
-                      end
-                    end
-                  else
-                    if _pc <= 1305 then
-                      k = nil
-                      if v9 then
-                        _pc = 1333
-                      else
-                        _pc = 1281
-                      end
-                    else
-                      local _lf = _forStack[#_forStack]
-                      local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                      if _gv0 ~= nil then
-                        _lf.ctrl = _gv0
-                        i7 = _gv0
-                        item7 = _gv1
-                        _pc = 912
-                      else
-                        _pc = 1680
-                      end
-                    end
-                  end
-                else
-                  if _pc <= 1326 then
-                    if _pc <= 1311 then
-                      do local _i, _s, _c = ipairs(v96.Stickers[item6]); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                      _pc = 1310
-                    else
-                      v2 = true
-                      _pc = 969
-                    end
-                  else
-                    table.remove(_forStack)
-                    _pc = 884
-                  end
-                end
-              else
-                if _pc <= 1345 then
-                  if _pc <= 1337 then
-                    if _pc <= 1333 then
-                      k = nil
-                      if v16.Type ~= "Digital" then
-                        _pc = 1281
-                      else
-                        _pc = 1080
-                      end
-                    else
-                      v99.quests_completed = v8
-                      _pc = 1349
-                    end
-                  else
-                    if _pc <= 1340 then
-                      v8["Dapper Bear"] = v96.Totals.DBQuests
-                      _pc = 1132
-                    else
-                      v2 = 0
-                      _pc = 1301
-                    end
-                  end
-                else
-                  if _pc <= 1349 then
-                    if _pc <= 1348 then
-                      local _lf = _forStack[#_forStack]
-                      local _gv0 = _lf.iter(_lf.state, _lf.ctrl)
-                      if _gv0 ~= nil then
-                        _lf.ctrl = _gv0
-                        k10 = _gv0
-                        _pc = 1820
-                      else
-                        _pc = 1097
-                      end
-                    else
-                      k17 = Atlas.ClientStatCache(Atlas.Modules.ItemPackages.GetCost, { Category = "Eggs", Type = "Ticket", Amount = 1 }, v96)
-                      if k17 then
-                        _pc = 1138
-                      else
-                        _pc = 1164
-                      end
-                    end
-                  else
-                    v9 = true
-                    _pc = 2040
-                  end
-                end
-              end
-            end
-          else
-            if _pc <= 1495 then
-              if _pc <= 1418 then
-                if _pc <= 1397 then
-                  if _pc <= 1377 then
-                    if _pc <= 1367 then
-                      item = table.insert
-                      v6 = v103.stickers
-                      i = { name = v2 }
-                      v9 = v23[v2]
-                      if v9 then
-                        _pc = 1365
-                      else
-                        _pc = 1377
-                      end
-                    else
-                      v9 = false
-                      _pc = 1429
-                    end
-                  else
-                    if _pc <= 1380 then
-                      Atlas.Utils.HttpRequest({
-                        Headers = { ["Content-Type"] = "application/json", ["X-API-Key"] = Atlas.Config.webhook.key },
-                        Method = "POST",
-                        Url = "https://api.gumtune.net/sticker-index",
-                        Body = Atlas.Services.HttpService:JSONEncode(v103),
-                      }, "Failed to send sticker index to dashboard:")
-                      return
-                    else
-                      v9 = p1.CosmeticType .. "s"
-                      _pc = 1401
-                    end
-                  end
-                else
-                  if _pc <= 1413 then
-                    if _pc <= 1401 then
-                      i.category = v9
-                      item(v6, i)
-                      _pc = 1413
-                    else
-                      local _lf = _forStack[#_forStack]
-                      local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                      if _gv0 ~= nil then
-                        _lf.ctrl = _gv0
-                        v2 = _gv0
-                        p1 = _gv1
-                        _pc = 1367
-                      else
-                        _pc = 1380
-                      end
-                    end
-                  else
-                    v9 = "Hive Stickers"
-                    _pc = 2041
-                  end
-                end
-              else
-                if _pc <= 1473 then
-                  if _pc <= 1441 then
-                    if _pc <= 1429 then
-                      i.stacked = v9
-                      v9 = p1.CosmeticType == "Sticker"
-                      if v9 then
-                        _pc = 1418
-                      else
-                        _pc = 1397
-                      end
-                    else
-                      table.remove(_forStack)
-                      table.insert(i[string.lower(item6)], { name = v4.Name, stacked = v2 })
-                      _pc = 1310
-                    end
-                  else
-                    if _pc <= 1463 then
-                      local _lf = _forStack[#_forStack]
-                      local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                      if _gv0 ~= nil then
-                        _lf.ctrl = _gv0
-                        k13 = _gv0
-                        v16 = _gv1
-                        _pc = 1113
-                      else
-                        _pc = 1331
-                      end
-                    else
-                      table.remove(_forStack)
-                      _pc = 1663
-                    end
-                  end
-                else
-                  if _pc <= 1486 then
-                    if _pc <= 1483 then
-                      table.remove(_forStack)
-                      _pc = 1608
-                    else
-                      table.insert(v15, { stat_name = "+Ability: " .. item9[1], value = 0, modifier = "+" })
-                      _pc = 1526
-                    end
-                  else
-                    table.insert(v14, { wax_type = Atlas.Modules.WaxTypes[item8[1]].Name .. " Wax", success = item8[2] })
-                    _pc = 1636
-                  end
-                end
-              end
-            else
-              if _pc <= 1549 then
-                if _pc <= 1526 then
-                  if _pc <= 1511 then
-                    if _pc <= 1504 then
-                      v12.potential = v4
-                      v12.stats = v15
-                      v12.waxes = v14
-                      _pc = 1655
-                    else
-                      v2 = Atlas.ClientStatCache(Atlas.Modules.StatModifiers.Description, item10)
-                      v97, v98 = p1.getmodifier(v2, item10.Value, item10.Op)
-                      i = table.insert
-                      v8 = { hive_bonus = true, stat_name = string.match(v2, "%s(.+)"), value = math.round(v98 * 1000) / 1000, modifier = v97 }
-                      i(v15, v8)
-                      _pc = 1568
-                    end
-                  else
-                    if _pc <= 1518 then
-                      i = Atlas.Modules.BeeStatModsTypes[v20.Stat]
-                      v2 = Atlas.ClientStatCache(i.Desc, v20)
-                      v97, v98 = p1.getmodifier(v2, v20.Value, i.Op)
-                      k = table.insert
-                      v = { stat_name = string.match(v2, "%s(.+)"), value = math.round(v98 * 1000) / 1000, modifier = v97 }
-                      k(v15, v)
-                      _pc = 1579
-                    else
-                      local _lf = _forStack[#_forStack]
-                      local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                      if _gv0 ~= nil then
-                        _lf.ctrl = _gv0
-                        i9 = _gv0
-                        item9 = _gv1
-                        _pc = 1486
-                      else
-                        _pc = 1573
-                      end
-                    end
-                  end
-                else
-                  if _pc <= 1542 then
-                    if _pc <= 1527 then
-                      v4 = 5
-                      _pc = 2042
-                    else
-                      table.remove(_forStack)
-                      do local _i, _s, _c = ipairs(item); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                      _pc = 1526
-                    end
-                  else
-                    v12.limit = v4
-                    v4 = k3 > 5
-                    if v4 then
-                      _pc = 1527
-                    else
-                      _pc = 1552
-                    end
-                  end
-                end
-              else
-                if _pc <= 1575 then
-                  if _pc <= 1568 then
-                    if _pc <= 1552 then
-                      v4 = k3
-                      _pc = 1504
-                    else
-                      local _lf = _forStack[#_forStack]
-                      local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                      if _gv0 ~= nil then
-                        _lf.ctrl = _gv0
-                        i10 = _gv0
-                        item10 = _gv1
-                        _pc = 1511
-                      else
-                        _pc = 1483
-                      end
-                    end
-                  else
-                    if _pc <= 1573 then
-                      table.remove(_forStack)
-                      if v4 then
-                        _pc = 1575
-                      else
-                        _pc = 1608
-                      end
-                    else
-                      do local _i, _s, _c = ipairs(v4); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                      _pc = 1568
-                    end
-                  end
-                else
-                  if _pc <= 1580 then
-                    if _pc <= 1579 then
-                      local _lf = _forStack[#_forStack]
-                      local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                      if _gv0 ~= nil then
-                        _lf.ctrl = _gv0
-                        k15 = _gv0
-                        v20 = _gv1
-                        _pc = 1518
-                      else
-                        _pc = 1542
-                      end
-                    else
-                      do local _i, _s, _c = ipairs(v19.W); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                      _pc = 1636
-                    end
-                  else
-                    v12.level = v4
-                    v4 = k2.EquipLimit
-                    if v4 then
-                      _pc = 1549
-                    else
-                      _pc = 1632
-                    end
-                  end
-                end
-              end
-            end
-          end
-        else
-          if _pc <= 1928 then
-            if _pc <= 1711 then
-              if _pc <= 1672 then
-                if _pc <= 1636 then
-                  if _pc <= 1622 then
-                    if _pc <= 1608 then
-                      v12 = { name = k2.DisplayName }
-                      v4 = k2.Requirements.Lvl
-                      if v4 then
-                        _pc = 1587
-                      else
-                        _pc = 1622
-                      end
-                    else
-                      v4 = 1
-                      _pc = 1587
-                    end
-                  else
-                    if _pc <= 1632 then
-                      v4 = 1
-                      _pc = 1549
-                    else
-                      local _lf = _forStack[#_forStack]
-                      local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                      if _gv0 ~= nil then
-                        _lf.ctrl = _gv0
-                        i8 = _gv0
-                        item8 = _gv1
-                        _pc = 1495
-                      else
-                        _pc = 1473
-                      end
-                    end
-                  end
-                else
-                  if _pc <= 1663 then
-                    if _pc <= 1655 then
-                      local _lf = _forStack[#_forStack]
-                      local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                      if _gv0 ~= nil then
-                        _lf.ctrl = _gv0
-                        k14 = _gv0
-                        v19 = _gv1
-                        _pc = 1672
-                      else
-                        _pc = 1055
-                      end
-                    else
-                      do local _i, _s, _c = pairs(v2); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                      _pc = 1579
-                    end
-                  else
-                    k2 = Atlas.Modules.BeequipTypes[v19.T]
-                    i10, item10, v86 = Atlas.ClientStatCache(v19.GenerateModifiers, v19)
-                    v2 = i10
-                    v4 = item10
-                    item = v86
-                    v14 = {}
-                    v15 = {}
-                    k3 = math.round(v19.Q * 5 * 1000) / 1000
-                    if v19.W then
-                      _pc = 1580
-                    else
-                      _pc = 1663
-                    end
-                  end
-                end
-              else
-                if _pc <= 1686 then
-                  if _pc <= 1683 then
-                    if _pc <= 1680 then
-                      table.remove(_forStack)
-                      _pc = 1211
-                    else
-                      v2 = true
-                      _pc = 1441
-                    end
-                  else
-                    if _pc <= 1685 then
-                      v2 = false
-                      _pc = 1686
-                    else
-                      local _lf = _forStack[#_forStack]
-                      local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                      if _gv0 ~= nil then
-                        _lf.ctrl = _gv0
-                        k7 = _gv0
-                        v10 = _gv1
-                        _pc = 1687
-                      else
-                        _pc = 1441
-                      end
-                    end
-                  end
-                else
-                  if _pc <= 1693 then
-                    if _pc <= 1687 then
-                      if v4.ID ~= v10 then
-                        _pc = 1685
-                      else
-                        _pc = 1683
-                      end
-                    else
-                      table.remove(_forStack)
-                      if 0 < #i.book then
-                        _pc = 1205
-                      else
-                        _pc = 1176
-                      end
-                    end
-                  else
-                    table.remove(_forStack)
-                    if #v103.slots > 0 then
-                      _pc = 1105
-                    else
-                      _pc = 1289
-                    end
-                  end
-                end
-              end
-            else
-              if _pc <= 1846 then
-                if _pc <= 1820 then
-                  if _pc <= 1761 then
-                    if _pc <= 1732 then
-                      v8 = nil
-                      if v16.Mutas then
-                        _pc = 1022
-                      else
-                        _pc = 1305
-                      end
-                    else
-                      v98 = Atlas.ClientStatCache(Atlas.Modules.BeeMutations, k16, v21)
-                      v99, v100 = p1.getmodifier(v98, v21, Atlas.Modules.BeeMutationTypes[k16].Op)
-                      v8 = { stat_name = string.match(v98, "%s(.+)"), value = math.round(v100 * 1000) / 1000, modifier = v99 }
-                      _pc = 968
-                    end
-                  else
-                    if _pc <= 1770 then
-                      table.remove(_forStack)
-                      _pc = 1305
-                    else
-                      v9[k10] = true
-                      _pc = 1348
-                    end
-                  end
-                else
-                  if _pc <= 1839 then
-                    if _pc <= 1823 then
-                      local _lf = _forStack[#_forStack]
-                      local _gv0 = _lf.iter(_lf.state, _lf.ctrl)
-                      if _gv0 ~= nil then
-                        _lf.ctrl = _gv0
-                        k9 = _gv0
-                        _pc = 1142
-                      else
-                        _pc = 1247
-                      end
-                    else
-                      i = { book = {}, inbox = {} }
-                      v2 = {}
-                      item6 = v2
-                      item6[1] = "Book"
-                      item6[2] = "Inbox"
-                      do local _i, _s, _c = ipairs(v2); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                      _pc = 1211
-                    end
-                  else
-                    v4 = Atlas.Modules.BlenderRecipes[v8.Recipe]
-                    k = { amount = v8.Count, item = v8.Recipe }
-                    v12 = math.floor
-                    v2 = math.clamp
-                    item = v96.PlaytimeAtLoad
-                    v6 = v96.OfflineProgressTime
-                    if v6 then
-                      _pc = 755
-                    else
-                      _pc = 743
-                    end
-                  end
-                end
-              else
-                if _pc <= 1895 then
-                  if _pc <= 1889 then
-                    if _pc <= 1876 then
-                      v8 = v96.BlenderState
-                      if v8 then
-                        _pc = 1846
-                      else
-                        _pc = 810
-                      end
-                    else
-                      v8 = v4[k17.LastTier]
-                      _pc = 2043
-                    end
-                  else
-                    if _pc <= 1892 then
-                      v8 = "Junior"
-                      _pc = 1902
-                    else
-                      k2 = { case = {}, storage = {}, inbox = {} }
-                      v2 = {}
-                      v3 = v2
-                      v3[1] = "Case"
-                      v3[2] = "Storage"
-                      v3[3] = "Inbox"
-                      k4, v3, v22 = ipairs(v2)
-                      v14 = nil
-                      table.insert(_forStack, _prepGenIter(k4, v3, v22))
-                      _pc = 1956
-                    end
-                  end
-                else
-                  if _pc <= 1917 then
-                    if _pc <= 1902 then
-                      v6.tier = v8
-                      v6.value = math.floor(k17.CurrentAmount)
-                      v6.goal = k17.GoalAmount
-                      v2(item, v6)
-                      _pc = 1928
-                    else
-                      k = Atlas.ClientStatCache(Atlas.Modules.Badges.GetSets)
-                      if k then
-                        _pc = 1969
-                      else
-                        _pc = 1895
-                      end
-                    end
-                  else
-                    local _lf = _forStack[#_forStack]
-                    local _gv0 = _lf.iter(_lf.state, _lf.ctrl)
-                    if _gv0 ~= nil then
-                      _lf.ctrl = _gv0
-                      k3 = _gv0
-                      _pc = 1939
-                    else
-                      _pc = 1950
-                    end
-                  end
-                end
-              end
-            end
-          else
-            if _pc <= 2029 then
-              if _pc <= 1979 then
-                if _pc <= 1956 then
-                  if _pc <= 1939 then
-                    if _pc <= 1935 then
-                      table.remove(_forStack)
-                      _pc = 448
-                    else
-                      k17 = Atlas.ClientStatCache(Atlas.Modules.Badges.GetSetData, k3, v96)
-                      v2 = table.insert
-                      item = v99.badges
-                      v6 = { name = k3 }
-                      v8 = k17.LastTier
-                      if v8 then
-                        _pc = 1889
-                      else
-                        _pc = 1892
-                      end
-                    end
-                  else
-                    if _pc <= 1950 then
-                      table.remove(_forStack)
-                      _pc = 1895
-                    else
-                      local _lf = _forStack[#_forStack]
-                      local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                      if _gv0 ~= nil then
-                        _lf.ctrl = _gv0
-                        k4 = _gv0
-                        v3 = _gv1
-                        _pc = 482
-                      else
-                        _pc = 725
-                      end
-                    end
-                  end
-                else
-                  if _pc <= 1977 then
-                    if _pc <= 1969 then
-                      v4 = {
-                        "Cadet",
-                        "Hotshot",
-                        "Ace",
-                        "Master",
-                        "Grandmaster",
-                      }
-                      do local _i, _s, _c = pairs(k); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                      _pc = 1928
-                    else
-                      if v8.IsMine then
-                        _pc = 708
-                      else
-                        _pc = 284
-                      end
-                    end
-                  else
-                    v2 = table.insert
-                    v4 = k2[string.lower(v3)]
-                    item = { name = v15.DisplayName }
-                    i = v15.Requirements.Lvl
-                    if i then
-                      _pc = 1986
-                    else
-                      _pc = 1992
-                    end
-                  end
-                end
-              else
-                if _pc <= 2023 then
-                  if _pc <= 1989 then
-                    if _pc <= 1986 then
-                      item.level = i
-                      i = v15.EquipLimit
-                      if i then
-                        _pc = 461
-                      else
-                        _pc = 1989
-                      end
-                    else
-                      i = 1
-                      _pc = 461
-                    end
-                  else
-                    if _pc <= 1992 then
-                      i = 1
-                      _pc = 1986
-                    else
-                      if Atlas.State.Gates.disconnect then
-                        _pc = 81
-                      else
-                        _pc = 73
-                      end
-                    end
-                  end
-                else
-                  if _pc <= 2028 then
-                    if _pc <= 2027 then
-                      return
-                    else
-                      if v2 then
-                        _pc = 253
-                      else
-                        _pc = 246
-                      end
-                    end
-                  else
-                    if i then
-                      _pc = 472
-                    else
-                      _pc = 478
-                    end
-                  end
-                end
-              end
-            else
-              if _pc <= 2036 then
-                if _pc <= 2033 then
-                  if _pc <= 2031 then
-                    if _pc <= 2030 then
-                      if item11 then
-                        _pc = 538
-                      else
-                        _pc = 564
-                      end
-                    else
-                      if item11 then
-                        _pc = 538
-                      else
-                        _pc = 595
-                      end
-                    end
-                  else
-                    if _pc <= 2032 then
-                      if item11 then
-                        _pc = 538
-                      else
-                        _pc = 544
-                      end
-                    else
-                      if item11 then
-                        _pc = 538
-                      else
-                        _pc = 581
-                      end
-                    end
-                  end
-                else
-                  if _pc <= 2035 then
-                    if _pc <= 2034 then
-                      if v4 then
-                        _pc = 851
-                      else
-                        _pc = 867
-                      end
-                    else
-                      if item then
-                        _pc = 1198
-                      else
-                        _pc = 992
-                      end
-                    end
-                  else
-                    if item then
-                      _pc = 1198
-                    else
-                      _pc = 1196
-                    end
-                  end
-                end
-              else
-                if _pc <= 2040 then
-                  if _pc <= 2038 then
-                    if _pc <= 2037 then
-                      if item then
-                        _pc = 1198
-                      else
-                        _pc = 986
-                      end
-                    else
-                      if item then
-                        _pc = 1202
-                      else
-                        _pc = 1188
-                      end
-                    end
-                  else
-                    if _pc <= 2039 then
-                      if v2 then
-                        _pc = 1270
-                      else
-                        _pc = 1263
-                      end
-                    else
-                      if v9 then
-                        _pc = 1429
-                      else
-                        _pc = 1377
-                      end
-                    end
-                  end
-                else
-                  if _pc <= 2042 then
-                    if _pc <= 2041 then
-                      if v9 then
-                        _pc = 1401
-                      else
-                        _pc = 1397
-                      end
-                    else
-                      if v4 then
-                        _pc = 1504
-                      else
-                        _pc = 1552
-                      end
-                    end
-                  else
-                    if v8 then
-                      _pc = 1902
-                    else
-                      _pc = 1892
-                    end
-                  end
-                end
-              end
-            end
-          end
-        end
-      end
-    end
-  end
-  Atlas.Webhooks.sendgraph = function(p1, p2)
-    local v4, v5, now, i, item, k, v, v12, k2, v2, k3, v17
-    local v18, i2, item2, v25, v26, v28, v30
-    if Atlas.State.Gates.disconnect then
+    if Atlas.State and Atlas.State.Gates and Atlas.State.Gates.disconnect then
       return
-    else
-      if not (Atlas.Config.webhook.graph and Atlas.Config.webhook.graphurl ~= "") then
-        if Atlas.Config.webhook.dashboard then
-          if Atlas.Config.webhook.key == "" then
-            return
-          end
-        else
+    end
+    local rawKey = Atlas.Config and Atlas.Config.webhook and Atlas.Config.webhook.key
+    local okKey, apiKey = validateApiKey(rawKey)
+    if not okKey then
+      return
+    end
+    if _sendingDashboard then
+      return
+    end
+    _sendingDashboard = true
+    local okRun, runErr = pcall(function()
+      local lp = Atlas.Player and Atlas.Player.LocalPlayer
+      if not lp then
+        return
+      end
+      local uidStr = tostring(lp.UserId)
+      local authHeaders = { ["X-API-Key"] = apiKey }
+      local jsonHeaders = { ["Content-Type"] = "application/json", ["X-API-Key"] = apiKey }
+
+      if not Atlas.Utils.HttpRequest({
+        Method = "GET",
+        Url = "https://api.gumtune.net/accounts/" .. uidStr,
+        Headers = authHeaders,
+      }) then
+        if not safeHttpPost("https://api.gumtune.net/accounts", jsonHeaders, {
+          roblox_account_id = uidStr,
+          roblox_account_name = lp.Name,
+        }, "Failed to create account in dashboard:", false) then
           return
         end
       end
-      v30 = p1.graph
-      v4 = Atlas.Player.LocalPlayer.CoreStats.Honey.Value
-      if not v30.honey_values["0"] then
-        v30.honey_values["0"] = v4
+
+      local csc = Atlas.GameModules and Atlas.GameModules.ClientStatCache
+      local okStats, statsCache = safeCallStat(csc and csc.Get)
+      if not okStats or type(statsCache) ~= "table" then
+        return
       end
-      if not v30.status_changes["0"] then
-        v30.status_changes["0"] = 3
+
+      Atlas.State.Gates.dashboard = true
+      local startTime = (Atlas.State and type(Atlas.State.SessionStartTime) == "number") and Atlas.State.SessionStartTime or os.clock()
+      local uptime = os.clock() - startTime
+      if uptime <= 0 then
+        uptime = 1
       end
-      v5 = os.time()
-      now = p1.start
-      if not now then
-        now = os.time()
-      end
-      v18 = v5 - now
-      i2 = v4 - Atlas.State.SessionStartHoney
-      v5 = v4 - v30.honey_values["0"]
-      now = Atlas.State.Gates.honey_earned
-      if not now then
-        now = 0
-      end
-      item2 = v5 > now
-      if Atlas.State.Gates.honey_average then
-        v5 = i2 / v18 * 3600 - Atlas.State.Gates.honey_average
-        if not v5 then
-          v5 = 0
-        end
-      else
-        v5 = 0
-      end
-      if v5 ~= 0 then
-        if 0 < v5 then
-          v25 = "(+" .. math.floor(v5 * 100 / math.abs(Atlas.State.Gates.honey_average)) .. "%)"
-          if not v25 then
-            v25 = "(" .. math.floor(v5 * 100 / math.abs(Atlas.State.Gates.honey_average)) .. "%)"
-          end
-        else
-          v25 = "(" .. math.floor(v5 * 100 / math.abs(Atlas.State.Gates.honey_average)) .. "%)"
-        end
-      else
-        v25 = "(+0%)"
-      end
-      Atlas.State.Gates.honey_earned = v4 - v30.honey_values["0"]
-      Atlas.State.Gates.honey_average = i2 / v18 * 3600
-      v26 = {}
-      v5 = (Atlas.Features and Atlas.Features.GetActivePlanters) and Atlas.Features.GetActivePlanters()
-        or Atlas.Runtime.getUpvalue(Atlas.GameModules.CheckNearbyPlanters, 1)
-      for v4, v5 in ipairs(type(v5) == "table" and v5 or {}) do
-        if v5.IsMine then
-          i, item = Atlas.Movement.RawHelper(v5.Pos)
-          k3 = i
-          v17 = item
-          if k3 then
-            v2 = {}
-            item = v2
-            item[1] = "Comforting"
-            item[2] = "Motivating"
-            item[3] = "Satisfying"
-            item[4] = "Refreshing"
-            item[5] = "Invigorating"
-            for i, item in ipairs(v2) do
-              if table.find(Atlas.State.PlanterData[string.lower(item)], k3) then
-                v17 = item
-              else
-                continue
-              end
-              break
-            end
-            v12 = table.insert
-            k2 = { name = v5.PotModel.Name, field = k3 }
-            if not v17 then
-              v17 = "Unknown"
-            end
-            k2.nectar = v17
-            k2.time = string.gsub(Atlas.State.PlanterData.timer(v5), " left", "")
-            v12(v26, k2)
-          end
-        end
-      end
-      i = {
-        time = os.time(),
-        status_changes = v30.status_changes,
-        honey_12h = v30.honey_12h,
-        honey_values = v30.honey_values,
-        backpack_values = v30.backpack_values,
-        static_buff_values = v30.static_buff_values,
-        buff_values = v30.buff_values,
-        gatherTime = v30.gatherTime,
-        convertTime = v30.convertTime,
-        otherTime = v30.otherTime,
-        hourGatherTime = v30.hourGatherTime,
-        hourConvertTime = v30.hourConvertTime,
-        hourOtherTime = v30.hourOtherTime,
-        session_total = i2,
-        session_time = v18,
-        hour_increase = item2,
-        honey_change = v25,
-        honey_earned = Atlas.State.Gates.honey_earned,
-        honey_average = Atlas.State.Gates.honey_average,
-        planters = v26,
-        statsold = p1.statsold,
-        stats = p1.stats,
+      local curHoney = getCoreStatValue("Honey")
+      local startHoney = (Atlas.State and type(Atlas.State.SessionStartHoney) == "number") and Atlas.State.SessionStartHoney or curHoney
+
+      local macroPayload = {
+        roblox_account_id = uidStr,
+        honey = curHoney,
+        honey_per_hour = math.floor((curHoney - startHoney) / uptime * 3600),
+        macro_uptime_seconds = math.floor(uptime),
+        planter_states = {},
+        badges = {},
       }
-      v4 = {}
-      v = v4
-      v[1] = "scorchingstar"
-      v[2] = "gummystar"
-      k, v, v12 = ipairs(v4)
-      now = "popstar"
-      for k, v in k, v, v12 do
-        v5 = i.buff_values[v]
-        if v5 then
-          for k2, v2 in pairs(v5) do
-            if 0 < v2 then
-              now = v
-            else
-              continue
-            end
-            break
-          end
-          if now == "popstar" then
-            continue
-          end
-        else
-          continue
-        end
-        break
+
+      for _, nectarName in ipairs(NECTAR_NAMES) do
+        local scale = getNectarScale(nectarName)
+        macroPayload["nectar_" .. string.lower(nectarName) .. "_seconds"] = scale and math.floor(math.max(0, scale * 24 * 60 * 60)) or 0
       end
-      if now ~= "scorchingstar" then
-        if now ~= "gummystar" then
-          i.buff_values.scorchingstar = nil
-          i.buff_values.gummystar = nil
-        else
-          i.buff_values.popstar = nil
-          i.buff_values.scorchingstar = nil
-        end
-      else
-        i.buff_values.popstar = nil
-        i.buff_values.gummystar = nil
-      end
-      i.passive = now
-      now = {}
-      for k3 in pairs(i.status_changes) do
-        table.insert(now, tonumber(k3))
-      end
-      table.sort(now)
-      for i2, item2 in ipairs(now) do
-        v4 = i.status_changes[tostring(item2)]
-        v5 = now[i2 + 1]
-        if v5 then
-          if v4 ~= 1 then
-            if v4 ~= 2 then
-              i.hourOtherTime = i.hourOtherTime + (v5 - item2)
-              i.otherTime = i.otherTime + (v5 - item2)
-            else
-              i.hourConvertTime = i.hourConvertTime + (v5 - item2)
-              i.convertTime = i.convertTime + (v5 - item2)
-            end
-          else
-            i.hourGatherTime = i.hourGatherTime + (v5 - item2)
-            i.gatherTime = i.gatherTime + (v5 - item2)
-          end
-        else
-          v5 = 3600
-          if v4 ~= 1 then
-            if v4 ~= 2 then
-              i.hourOtherTime = i.hourOtherTime + (v5 - item2)
-              i.otherTime = i.otherTime + (v5 - item2)
-            else
-              i.hourConvertTime = i.hourConvertTime + (v5 - item2)
-              i.convertTime = i.convertTime + (v5 - item2)
-            end
-          else
-            i.hourGatherTime = i.hourGatherTime + (v5 - item2)
-            i.gatherTime = i.gatherTime + (v5 - item2)
-          end
+
+      local rawHelper = Atlas.Movement and Atlas.Movement.RawHelper
+      local planterTimer = Atlas.State and Atlas.State.PlanterData and Atlas.State.PlanterData.timer
+      for _, pl in ipairs(getActivePlantersSafe()) do
+        if type(pl) == "table" and pl.IsMine and pl.Pos and pl.PotModel and rawHelper then
+          table.insert(macroPayload.planter_states, {
+            field = rawHelper(pl.Pos),
+            name = pl.PotModel.Name,
+            time_left_seconds = type(planterTimer) == "function" and planterTimer(pl, nil, true) or 0,
+          })
         end
       end
-      if p2 then
-        v30.hourGatherTime = i.hourGatherTime
-        v30.hourConvertTime = i.hourConvertTime
-        v30.hourOtherTime = i.hourOtherTime
-        v30.gatherTime = i.gatherTime
-        v30.convertTime = i.convertTime
-        v30.otherTime = i.otherTime
-      end
-      if Atlas.Config.webhook.graph and Atlas.Config.webhook.graphurl ~= "" then
-        if Atlas.Net.MainSocket then
-          v28 = (function(_c2_1)
-            return function()
-              Atlas.Net.MainSocket:Send(Atlas.Services.HttpService:JSONEncode({ type = "graph_image", test = not p2, data = _c2_1 }))
-              return
-            end
-          end)(i)
-          Atlas.ThreadManager:Add("graphsend", v28)
-        else
-          Atlas.UI.Console.error("Failed to get graph image: Not connected to websocket")
-        end
-      end
-      if Atlas.Config.webhook.dashboard and Atlas.Config.webhook.key ~= "" and Atlas.State.Gates.dashboard then
-        v28 = (function(_c2_1)
-          return function()
-            local i, item, k, v, k2, v2
-            if not _c2_1.statsold then
-              _c2_1.statsold = _c2_1.stats
-            end
-            _c2_1.buff_values = Atlas.Utils.DeepCopy(_c2_1.buff_values)
-            _c2_1.roblox_account_id = tostring(Atlas.Player.LocalPlayer.UserId)
-            _c2_1.honey_12h = {}
-            if next(v30.field) then
-              _c2_1.field = v30.field
-            end
-            if not next(_c2_1.static_buff_values) then
-              v2 = {}
-              item = v2
-              item[1] = "Comforting"
-              item[2] = "Motivating"
-              item[3] = "Satisfying"
-              item[4] = "Refreshing"
-              item[5] = "Invigorating"
-              for i, item in ipairs(v2) do
-                _c2_1.static_buff_values[string.lower(item)] = 0
+
+      -- Amulets
+      if type(statsCache.Amulets) == "table" and Atlas.Modules and type(Atlas.Modules.Amulets) == "function" then
+        local amuletsOut = {}
+        for k, v in pairs(statsCache.Amulets) do
+          if type(v) == "table" then
+            local okDesc, descText = safeCallStat(Atlas.Modules.Amulets, v)
+            local passives = {}
+            local amuletStats = {}
+            local modIdx = 1
+            if okDesc and type(descText) == "string" then
+              for line in string.gmatch(descText, "[^\r\n]+") do
+                if string.find(line, "Passive:", 1, true) then
+                  local pName = string.match(line, "Passive:%s(.+)")
+                  if pName then
+                    table.insert(passives, pName)
+                  end
+                elseif type(v.Mods) == "table" and type(v.Mods[modIdx]) == "table" then
+                  local mObj = v.Mods[modIdx]
+                  local mSym, mVal = p1.getmodifier(line, mObj.Value, mObj.Op)
+                  modIdx = modIdx + 1
+                  table.insert(amuletStats, {
+                    name = string.match(line, "%s(.+)") or line,
+                    value = math.round(getFiniteNumber(mVal, 0) * 1000) / 1000,
+                    modifier = mSym,
+                  })
+                end
               end
             end
-            for k, v in pairs(v30.buff_values2) do
-              _c2_1.buff_values[k] = v
+            local aType = tostring(v.Type or "")
+            local tier = "Bronze"
+            if string.find(aType, "Silver", 1, true) then
+              tier = "Silver"
+            elseif string.find(aType, "Gold", 1, true) then
+              tier = "Gold"
+            elseif string.find(aType, "Diamond", 1, true) then
+              tier = "Diamond"
+            elseif string.find(aType, "Supreme", 1, true) then
+              tier = "Supreme"
             end
-            for k2, v2 in pairs(_c2_1.buff_values) do
-              if not next(v2) then
-                _c2_1.buff_values[k2] = nil
+            local slug = string.gsub(string.lower(tostring(k)), " ", "_")
+            amuletsOut[slug] = { tier = tier, passives = passives, stats = amuletStats }
+          end
+        end
+        if next(amuletsOut) then
+          macroPayload.amulets = amuletsOut
+        end
+      end
+
+      -- Badges
+      if Atlas.Modules and Atlas.Modules.Badges and type(Atlas.Modules.Badges.GetSets) == "function" then
+        local okSets, badgeSets = safeCallStat(Atlas.Modules.Badges.GetSets)
+        if okSets and type(badgeSets) == "table" then
+          for bName in pairs(badgeSets) do
+            local okData, bData = safeCallStat(Atlas.Modules.Badges.GetSetData, bName, statsCache)
+            if okData and type(bData) == "table" then
+              local tierName = (bData.LastTier and BADGE_TIERS[bData.LastTier]) or "Junior"
+              table.insert(macroPayload.badges, {
+                name = bName,
+                tier = tierName,
+                value = math.floor(getFiniteNumber(bData.CurrentAmount, 0)),
+                goal = bData.GoalAmount,
+              })
+            end
+          end
+        end
+      end
+
+      -- Beequips
+      if type(statsCache.Beequips) == "table" then
+        local bqBuckets = { case = {}, storage = {}, inbox = {} }
+        local hasAnyBq = false
+        for _, cat in ipairs({ "Case", "Storage", "Inbox" }) do
+          local srcList = statsCache.Beequips[cat]
+          if type(srcList) == "table" then
+            local dstList = bqBuckets[string.lower(cat)]
+            for _, item in ipairs(srcList) do
+              local formatted = formatBeequipData(item, statsCache, p1.getmodifier)
+              if formatted then
+                table.insert(dstList, formatted)
+                hasAnyBq = true
               end
             end
-            Atlas.Utils.HttpRequest({
-              Headers = { ["Content-Type"] = "application/json", ["X-API-Key"] = Atlas.Config.webhook.key },
-              Method = "POST",
-              Url = "https://api.gumtune.net/graph",
-              Body = Atlas.Services.HttpService:JSONEncode(_c2_1),
-            }, "Failed to send graph to dashboard:")
-            return
           end
-        end)(i)
-        Atlas.ThreadManager:Add("graphsend2", v28)
+        end
+        if hasAnyBq then
+          macroPayload.beequips = bqBuckets
+        end
       end
+
+      -- Blender
+      if type(statsCache.BlenderState) == "table" then
+        local bs = statsCache.BlenderState
+        local recipe = Atlas.Modules and Atlas.Modules.BlenderRecipes and bs.Recipe ~= nil and Atlas.Modules.BlenderRecipes[bs.Recipe]
+        local count = getFiniteNumber(bs.Count, 0)
+        local rTime = type(recipe) == "table" and getFiniteNumber(recipe.Time, 0) or 0
+        local denom = count * rTime
+        if denom > 0 then
+          local elapsedBlend = getFiniteNumber(statsCache.PlaytimeAtLoad, 0)
+            + getFiniteNumber(statsCache.OfflineProgressTime, 0)
+            + (os.time() - getFiniteNumber(statsCache.LoadTime, os.time()))
+            - getFiniteNumber(bs.StartTime, 0)
+          macroPayload.blender_data = {
+            amount = count,
+            item = bs.Recipe,
+            ready = math.floor(math.clamp(elapsedBlend / denom, 0, 1) * count),
+          }
+        end
+      end
+
+      -- Dapper Bear Shop
+      if Atlas.Modules and Atlas.Modules.CyclingShopTools and type(Atlas.Modules.CyclingShopTools.GetCache) == "function" then
+        local okCache, shopCache = safeCallStat(Atlas.Modules.CyclingShopTools.GetCache)
+        if okCache and type(shopCache) == "table" then
+          local shopItems = {}
+          for k6, v7 in pairs(shopCache) do
+            if type(v7) == "table" and type(v7.Packs) == "table" and type(v7.Packs[1]) == "table" then
+              local reqAmt = (type(v7.Requirements) == "table" and type(v7.Requirements[1]) == "table" and v7.Requirements[1].Amount) or 0
+              table.insert(shopItems, {
+                index = tonumber(string.match(tostring(k6), "%d+")),
+                name = v7.DisplayName,
+                potential = math.round(getFiniteNumber(v7.Packs[1].Quality, 0) * 5 * 100) / 100,
+                quest_requirement = reqAmt,
+                resets_at = v7.NextUpdate,
+              })
+            end
+          end
+          if #shopItems > 0 then
+            macroPayload.dapper_bear_shop = { items = shopItems }
+          end
+        end
+      end
+
+      -- Stickers (O(1) stack ID lookup)
+      if type(statsCache.Stickers) == "table" then
+        local stackIds = {}
+        if type(statsCache.Stickers.Stack) == "table" and type(statsCache.Stickers.Stack.IDs) == "table" then
+          for _, sid in ipairs(statsCache.Stickers.Stack.IDs) do
+            stackIds[sid] = true
+          end
+        end
+        local stickerOut = { book = {}, inbox = {} }
+        for _, bucketName in ipairs({ "Book", "Inbox" }) do
+          local list = statsCache.Stickers[bucketName]
+          if type(list) == "table" then
+            local dst = stickerOut[string.lower(bucketName)]
+            for _, st in ipairs(list) do
+              if type(st) == "table" and type(st.GetTypeDef) == "function" then
+                local okDef, stDef = safeCallStat(st.GetTypeDef, st)
+                if okDef and type(stDef) == "table" then
+                  table.insert(dst, {
+                    name = stDef.Name,
+                    stacked = stackIds[stDef.ID] == true,
+                  })
+                end
+              end
+            end
+          end
+        end
+        if #stickerOut.book > 0 or #stickerOut.inbox > 0 then
+          macroPayload.stickers = stickerOut
+        end
+      end
+
+      -- Quests completed
+      if type(statsCache.Totals) == "table" then
+        local qCounts = {}
+        if type(statsCache.Totals.QuestPoolCounts) == "table" then
+          for qName, qVal in pairs(statsCache.Totals.QuestPoolCounts) do
+            if qName ~= "Sticker-Seeker" and type(qVal) == "number" then
+              local normName = string.gsub(tostring(qName), " 2", " ")
+              qCounts[normName] = qVal + (qName == "Polar Bear" and 1 or 0)
+            end
+          end
+        end
+        if statsCache.Totals.DBQuests then
+          qCounts["Dapper Bear"] = statsCache.Totals.DBQuests
+        end
+        if next(qCounts) then
+          macroPayload.quests_completed = qCounts
+        end
+      end
+
+      -- Next ticket price
+      if Atlas.Modules and Atlas.Modules.ItemPackages and type(Atlas.Modules.ItemPackages.GetCost) == "function" then
+        local okCost, costObj = safeCallStat(Atlas.Modules.ItemPackages.GetCost, { Category = "Eggs", Type = "Ticket", Amount = 1 }, statsCache)
+        if okCost and type(costObj) == "table" and costObj.Amount ~= nil then
+          macroPayload.next_ticket_price = costObj.Amount
+        end
+      end
+
+      safeHttpPost("https://api.gumtune.net/macro-stats", jsonHeaders, macroPayload, "Failed to send macro stats to dashboard:", false)
+
+      -- Inventory
+      local curInv = p1.getinventory(statsCache.Eggs)
+      local oldInv = (Atlas.State and Atlas.State.Gates and type(Atlas.State.Gates.inventory) == "table")
+        and Atlas.State.Gates.inventory
+        or {}
+      local invMap = {}
+      local invChanges = {}
+      local allInvKeys = {}
+      for k in pairs(curInv) do allInvKeys[k] = true end
+      for k in pairs(oldInv) do allInvKeys[k] = true end
+      for k in pairs(allInvKeys) do
+        local cVal = type(curInv[k]) == "number" and curInv[k] or 0
+        local oVal = type(oldInv[k]) == "number" and oldInv[k] or 0
+        invMap[k] = cVal
+        local delta = cVal - oVal
+        if delta ~= 0 then
+          invChanges[k] = delta
+        end
+      end
+      local invPayload = {
+        roblox_account_id = uidStr,
+        inventory = invMap,
+      }
+      if next(invChanges) then
+        invPayload.changes = invChanges
+      end
+      safeHttpPost("https://api.gumtune.net/inventory", jsonHeaders, invPayload, "Failed to send inventory to dashboard:", false)
+
+      -- Hive state
+      if type(statsCache.Honeycomb) == "table" then
+        local hivePayload = { roblox_account_id = uidStr, slots = {} }
+        local okDr, driveCounts = safeCallStat(csc and csc.Get, nil, { "MiscInfo", "DBDrives", "Counts" })
+        local mutTypes = Atlas.Modules and Atlas.Modules.BeeMutationTypes
+        for colKey, colTbl in pairs(statsCache.Honeycomb) do
+          if type(colTbl) == "table" then
+            local xCoord = tonumber(string.sub(tostring(colKey), 2))
+            for rowKey, bee in pairs(colTbl) do
+              if type(bee) == "table" and bee.Type then
+                local yCoord = tonumber(string.sub(tostring(rowKey), 2))
+                local equippedBq = nil
+                if type(bee.Equips) == "table" then
+                  for _, eq in ipairs(bee.Equips) do
+                    local fBq = formatBeequipData(eq, statsCache, p1.getmodifier)
+                    if fBq then
+                      equippedBq = fBq
+                    end
+                  end
+                end
+                local mutation = nil
+                if type(bee.Mutas) == "table" and Atlas.Modules and type(Atlas.Modules.BeeMutations) == "function" then
+                  for mKey, mVal in pairs(bee.Mutas) do
+                    local okM, mDesc = safeCallStat(Atlas.Modules.BeeMutations, mKey, mVal)
+                    local mTypeDef = mutTypes and mutTypes[mKey]
+                    if okM and type(mDesc) == "string" then
+                      local mSym, mNum = p1.getmodifier(mDesc, mVal, type(mTypeDef) == "table" and mTypeDef.Op or nil)
+                      mutation = {
+                        stat_name = string.match(mDesc, "%s(.+)") or mDesc,
+                        value = math.round(getFiniteNumber(mNum, 0) * 1000) / 1000,
+                        modifier = mSym,
+                      }
+                    end
+                  end
+                end
+                local drives = nil
+                if bee.Type == "Digital" and okDr and type(driveCounts) == "table" then
+                  drives = {}
+                  for dIdx, dCount in ipairs(driveCounts) do
+                    if type(dCount) == "number" then
+                      drives[dIdx] = {
+                        name = DRIVE_NAMES[dIdx] or ("Drive " .. tostring(dIdx)),
+                        count = dCount > 500 and 500 or dCount,
+                      }
+                    end
+                  end
+                end
+                local isGifted = false
+                if type(bee.Traits) == "table" then
+                  for _, tr in ipairs(bee.Traits) do
+                    if tr == "Gifted" then
+                      isGifted = true
+                      break
+                    end
+                  end
+                end
+                table.insert(hivePayload.slots, {
+                  bee_type = tostring(bee.Type) .. " Bee",
+                  is_gifted = isGifted,
+                  mutation = mutation,
+                  beequip = equippedBq,
+                  drives = drives,
+                  level = bee.Lvl,
+                  x = xCoord,
+                  y = yCoord,
+                })
+              end
+            end
+          end
+        end
+        if #hivePayload.slots > 0 then
+          safeHttpPost("https://api.gumtune.net/hive-state", jsonHeaders, hivePayload, "Failed to send hive state to dashboard:", false)
+        end
+      end
+
+      -- Sticker Index
+      if Atlas.Modules and type(Atlas.Modules.StickerTypes) == "table" and Atlas.Modules.StickerStack then
+        local okSM, stackMap = safeCallStat(Atlas.Modules.StickerStack.GetStickerStackMap, statsCache)
+        if not okSM or type(stackMap) ~= "table" then
+          stackMap = {}
+        end
+        local indexPayload = { roblox_account_id = uidStr, stickers = {} }
+        for stName, stDef in pairs(Atlas.Modules.StickerTypes) do
+          if type(stDef) == "table" then
+            local category = stDef.CosmeticType == "Sticker"
+              and "Hive Stickers"
+              or (tostring(stDef.CosmeticType or "Other") .. "s")
+            table.insert(indexPayload.stickers, {
+              name = stName,
+              stacked = stackMap[stName] and true or false,
+              category = category,
+            })
+          end
+        end
+        safeHttpPost("https://api.gumtune.net/sticker-index", jsonHeaders, indexPayload, "Failed to send sticker index to dashboard:", false)
+      end
+    end)
+    _sendingDashboard = false
+    if not okRun then
+      safeConsoleError("Dashboard sync error:", redactSecrets(runErr))
+    end
+    return
+  end
+
+  Atlas.Webhooks.sendgraph = function(p1, p2)
+    if type(p1) ~= "table" then
       return
     end
-  end
-  Atlas.Webhooks.graphtask = function(p1, p2)
-    local k, v37
-    if p2 then
-      if Atlas.ThreadManager:Get("graph") then
-        if p2 then
-          return
-        end
-      else
-        Atlas.TaskManager.tasks.graphstatus1 = true
-        Atlas.TaskManager.tasks.graphstatus2 = true
+    if Atlas.State and Atlas.State.Gates and Atlas.State.Gates.disconnect then
+      return
+    end
+    local cfg = Atlas.Config and Atlas.Config.webhook
+    if not cfg then
+      return
+    end
+    local okGraphUrl, validGraphUrl = validateWebhookUrl(cfg.graphurl)
+    local wantGraph = cfg.graph and okGraphUrl
+    local okKey, validKey = validateApiKey(cfg.key)
+    local wantDash = cfg.dashboard and okKey
+    if not wantGraph and not wantDash then
+      return
+    end
+    if type(p1.graph) ~= "table" then
+      if type(p1.default_graph) == "table" then
         p1.graph = Atlas.Utils.DeepCopy(p1.default_graph)
-        for k in pairs(p1.stats) do
-          p1.stats[k] = 0
-        end
-        v37 = function()
-          local v2, k2, v, v5, v7, v3, v9, k3, v4, k4, v6, i
-          local item, i2, item2, k5, v8, v28, v30, v31
-          local _forStack = {}
-          local _pc = 38
-          while _pc do
-            if _pc <= 407 then
-              if _pc <= 266 then
-                if _pc <= 208 then
-                  if _pc <= 180 then
-                    if _pc <= 175 then
-                      if _pc <= 144 then
-                        if _pc <= 38 then
-                          p1.hourstart = os.time()
-                          p1.start = os.time()
-                          v28 = -1
-                          _pc = 597
-                        else
-                          v3 = Atlas.ClientStatCache
-                          v9 = Atlas.GameModules.BuffTile.GetBuffInfo
-                          v2 = p1.buff_map[k2]
-                          if v2 then
-                            _pc = 516
-                          else
-                            _pc = 577
-                          end
-                        end
-                      else
-                        local _lf = _forStack[#_forStack]
-                        _lf.cur = _lf.cur + _lf.step
-                        if (if _lf.step <= 0 then _lf.cur >= _lf.lim else _lf.cur <= _lf.lim) then
-                          v2 = _lf.cur
-                          _pc = 556
-                        else
-                          _pc = 176
-                        end
-                      end
-                    else
-                      if _pc <= 176 then
-                        table.remove(_forStack)
-                        v28 = v30
-                        _pc = 197
-                      else
-                        k5 = Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffTile, "Flame Heat")
-                        if k5 then
-                          _pc = 229
-                        else
-                          _pc = 226
-                        end
-                      end
-                    end
-                  else
-                    if _pc <= 197 then
-                      if _pc <= 195 then
-                        if _pc <= 190 then
-                          do local _i, _s, _c = ipairs(Atlas.State.WorldObjects.morphs); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                          _pc = 512
-                        else
-                          if k3 ~= "flameheat" then
-                            _pc = 423
-                          else
-                            _pc = 180
-                          end
-                        end
-                      else
-                        v31.honey_12h["180"] = v7
-                        i = tostring(math.floor(v5 / 6))
-                        do local _i, _s, _c = pairs(v31.buff_values); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                        _pc = 531
-                      end
-                    else
-                      if _pc <= 207 then
-                        local _lf = _forStack[#_forStack]
-                        local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                        if _gv0 ~= nil then
-                          _lf.ctrl = _gv0
-                          k3 = _gv0
-                          v4 = _gv1
-                          _pc = 495
-                        else
-                          _pc = 251
-                        end
-                      else
-                        v2 = string.gsub(k3, "^%l", string.upper)
-                        _pc = 490
-                      end
-                    end
-                  end
-                else
-                  if _pc <= 229 then
-                    if _pc <= 222 then
-                      if _pc <= 220 then
-                        if _pc <= 218 then
-                          table.insert(_forStack, { kind = "num", cur = 1 - 1, lim = 180, step = 1 })
-                          _pc = 175
-                        else
-                          if k2 ~= "bear" then
-                            _pc = 144
-                          else
-                            _pc = 190
-                          end
-                        end
-                      else
-                        if k2 ~= "guiding" then
-                          _pc = 220
-                        else
-                          _pc = 430
-                        end
-                      end
-                    else
-                      if _pc <= 226 then
-                        k5 = nil
-                        _pc = 238
-                      else
-                        k5 = Atlas.ClientStatCache(Atlas.Modules.StatModifiers.ResolveModValue, k5.ScalingMod)
-                        _pc = 598
-                      end
-                    end
-                  else
-                    if _pc <= 248 then
-                      if _pc <= 238 then
-                        v4[i] = k5
-                        _pc = 207
-                      else
-                        v8 = nil
-                        _pc = 438
-                      end
-                    else
-                      if _pc <= 251 then
-                        table.remove(_forStack)
-                        v2 = {}
-                        item = v2
-                        item[1] = "clock"
-                        item[2] = "blessing"
-                        item[3] = "bloat"
-                        item[4] = "tideblessing"
-                        item[5] = "mondo"
-                        do local _i, _s, _c = ipairs(v2); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                        _pc = 303
-                      else
-                        v2 = Atlas.State.Gates.inventory.Ticket
-                        if v2 then
-                          _pc = 269
-                        else
-                          _pc = 388
-                        end
-                      end
-                    end
-                  end
-                end
-              else
-                if _pc <= 327 then
-                  if _pc <= 298 then
-                    if _pc <= 288 then
-                      if _pc <= 281 then
-                        if _pc <= 269 then
-                          p1.stats["Collected Tickets"] = item2 - v2
-                          p1:sendgraph(true)
-                          p1.hourstart = os.time()
-                          p1.statsold = {}
-                          do local _i, _s, _c = pairs(p1.stats); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                          _pc = 364
-                        else
-                          k2 = nil
-                          _pc = 386
-                        end
-                      else
-                        k2[v] = v2
-                        _pc = 319
-                      end
-                    else
-                      if _pc <= 290 then
-                        v2 = math.floor(v2.Bar.Size.Y.Scale * 100)
-                        _pc = 599
-                      else
-                        task.wait(1)
-                        _pc = 597
-                      end
-                    end
-                  else
-                    if _pc <= 319 then
-                      if _pc <= 304 then
-                        if _pc <= 303 then
-                          local _lf = _forStack[#_forStack]
-                          local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                          if _gv0 ~= nil then
-                            _lf.ctrl = _gv0
-                            i = _gv0
-                            item = _gv1
-                            _pc = 338
-                          else
-                            _pc = 409
-                          end
-                        else
-                          k2 = v31.static_buff_values
-                          v = string.lower(item2)
-                          if v2 then
-                            _pc = 290
-                          else
-                            _pc = 335
-                          end
-                        end
-                      else
-                        local _lf = _forStack[#_forStack]
-                        local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                        if _gv0 ~= nil then
-                          _lf.ctrl = _gv0
-                          i2 = _gv0
-                          item2 = _gv1
-                          _pc = 320
-                        else
-                          _pc = 420
-                        end
-                      end
-                    else
-                      if _pc <= 320 then
-                        v2 = Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffTile, item2 .. " Nectar")
-                        if v2 then
-                          _pc = 327
-                        else
-                          _pc = 304
-                        end
-                      else
-                        v2 = v2.Obj:FindFirstChild("BG")
-                        _pc = 304
-                      end
-                    end
-                  end
-                else
-                  if _pc <= 372 then
-                    if _pc <= 361 then
-                      if _pc <= 338 then
-                        if _pc <= 335 then
-                          v2 = nil
-                          _pc = 288
-                        else
-                          v2, k2 = Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, p1.buff_map[item])
-                          v2 = v31.static_buff_values
-                          if k2 then
-                            _pc = 386
-                          else
-                            _pc = 281
-                          end
-                        end
-                      else
-                        p1.statsold[k5] = v8
-                        _pc = 364
-                      end
-                    else
-                      if _pc <= 364 then
-                        local _lf = _forStack[#_forStack]
-                        local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                        if _gv0 ~= nil then
-                          _lf.ctrl = _gv0
-                          k5 = _gv0
-                          v8 = _gv1
-                          _pc = 361
-                        else
-                          _pc = 372
-                        end
-                      else
-                        table.remove(_forStack)
-                        v2 = Atlas.Utils.DeepCopy(p1.default_graph)
-                        v2.honey_12h = v31.honey_12h
-                        v2.gatherTime = v31.gatherTime
-                        v2.convertTime = v31.convertTime
-                        v2.otherTime = v31.otherTime
-                        p1.graph = v2
-                        v28 = -1
-                        _pc = 597
-                      end
-                    end
-                  else
-                    if _pc <= 388 then
-                      if _pc <= 386 then
-                        v2[item] = k2
-                        _pc = 303
-                      else
-                        v2 = 0
-                        _pc = 269
-                      end
-                    else
-                      if _pc <= 391 then
-                        item2 = 0
-                        _pc = 266
-                      else
-                        item2 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, { "Eggs", "Ticket" })
-                        if item2 then
-                          _pc = 266
-                        else
-                          _pc = 391
-                        end
-                      end
-                    end
-                  end
-                end
-              end
-            else
-              if _pc <= 495 then
-                if _pc <= 454 then
-                  if _pc <= 432 then
-                    if _pc <= 423 then
-                      if _pc <= 420 then
-                        if _pc <= 409 then
-                          table.remove(_forStack)
-                          v2 = {}
-                          item2 = v2
-                          item2[1] = "Comforting"
-                          item2[2] = "Motivating"
-                          item2[3] = "Satisfying"
-                          item2[4] = "Refreshing"
-                          item2[5] = "Invigorating"
-                          do local _i, _s, _c = ipairs(v2); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                          _pc = 319
-                        else
-                          table.remove(_forStack)
-                          if 59 < v30 then
-                            _pc = 407
-                          else
-                            _pc = 298
-                          end
-                        end
-                      else
-                        v = Atlas.ClientStatCache
-                        v5 = Atlas.GameModules.BuffTile.GetBuffInfo
-                        v2 = p1.buff_map[k3]
-                        if v2 then
-                          _pc = 490
-                        else
-                          _pc = 208
-                        end
-                      end
-                    else
-                      if _pc <= 430 then
-                        k5, v8 = Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Guiding Star Aura")
-                        if v8 then
-                          _pc = 438
-                        else
-                          _pc = 525
-                        end
-                      else
-                        table.remove(_forStack)
-                        do local _i, _s, _c = pairs(v31.buff_values2); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                        _pc = 207
-                      end
-                    end
-                  else
-                    if _pc <= 450 then
-                      if _pc <= 441 then
-                        if _pc <= 438 then
-                          v[i] = v8
-                          _pc = 531
-                        else
-                          v2 = 100
-                          _pc = 532
-                        end
-                      else
-                        v2 = nil
-                        _pc = 481
-                      end
-                    else
-                      if _pc <= 453 then
-                        v3 = nil
-                        _pc = 454
-                      else
-                        local _lf = _forStack[#_forStack]
-                        local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                        if _gv0 ~= nil then
-                          _lf.ctrl = _gv0
-                          k4 = _gv0
-                          v6 = _gv1
-                          _pc = 460
-                        else
-                          _pc = 471
-                        end
-                      end
-                    end
-                  end
-                else
-                  if _pc <= 481 then
-                    if _pc <= 469 then
-                      if _pc <= 460 then
-                        if _pc <= 458 then
-                          v2 = string.gsub(v6.BalloonBody.GuiAttach.Gui.Bar.TextLabel.Text, ",", "")
-                          v2 = tonumber(v2)
-                          if v2 then
-                            _pc = 481
-                          else
-                            _pc = 450
-                          end
-                        else
-                          if v6.BalloonRoot.Position.X ~= Atlas.Player.LocalPlayer.SpawnPos.Value.Position.X then
-                            _pc = 453
-                          else
-                            _pc = 458
-                          end
-                        end
-                      else
-                        v4[i] = nil
-                        _pc = 207
-                      end
-                    else
-                      if _pc <= 471 then
-                        table.remove(_forStack)
-                        if v3 then
-                          _pc = 207
-                        else
-                          _pc = 469
-                        end
-                      else
-                        v4[i] = v2
-                        v3 = true
-                        _pc = 471
-                      end
-                    end
-                  else
-                    if _pc <= 487 then
-                      if _pc <= 485 then
-                        v4[i] = item2
-                        _pc = 207
-                      else
-                        item2 = nil
-                        _pc = 485
-                      end
-                    else
-                      if _pc <= 490 then
-                        i2, item2 = v(v5, v2)
-                        if item2 then
-                          _pc = 485
-                        else
-                          _pc = 487
-                        end
-                      else
-                        if k3 ~= "balloonpollen" then
-                          _pc = 195
-                        else
-                          _pc = 496
-                        end
-                      end
-                    end
-                  end
-                end
-              else
-                if _pc <= 523 then
-                  if _pc <= 510 then
-                    if _pc <= 500 then
-                      if _pc <= 498 then
-                        if _pc <= 496 then
-                          v2 = table.pack(workspace.Balloons.HiveBalloons:GetChildren())
-                          do local _i, _s, _c = ipairs(table.unpack(v2, 1, v2.n)); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                          _pc = 453
-                        else
-                          table.remove(_forStack)
-                          if v2 then
-                            _pc = 510
-                          else
-                            _pc = 507
-                          end
-                        end
-                      else
-                        k3, v4 = Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, v3)
-                        v2 = v4
-                        if v2 then
-                          _pc = 498
-                        else
-                          _pc = 512
-                        end
-                      end
-                    else
-                      if _pc <= 507 then
-                        v2 = nil
-                        _pc = 510
-                      else
-                        v[i] = v2
-                        _pc = 531
-                      end
-                    end
-                  else
-                    if _pc <= 516 then
-                      if _pc <= 513 then
-                        if _pc <= 512 then
-                          v2 = nil
-                          _pc = 513
-                        else
-                          local _lf = _forStack[#_forStack]
-                          local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                          if _gv0 ~= nil then
-                            _lf.ctrl = _gv0
-                            v7 = _gv0
-                            v3 = _gv1
-                            _pc = 500
-                          else
-                            _pc = 498
-                          end
-                        end
-                      else
-                        i2, item2 = v3(v9, v2)
-                        if item2 then
-                          _pc = 523
-                        else
-                          _pc = 520
-                        end
-                      end
-                    else
-                      if _pc <= 520 then
-                        item2 = nil
-                        _pc = 523
-                      else
-                        v[i] = item2
-                        _pc = 531
-                      end
-                    end
-                  end
-                else
-                  if _pc <= 577 then
-                    if _pc <= 532 then
-                      if _pc <= 531 then
-                        if _pc <= 525 then
-                          k5, v8 = Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Guiding Star Aura+")
-                          _pc = 600
-                        else
-                          local _lf = _forStack[#_forStack]
-                          local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                          if _gv0 ~= nil then
-                            _lf.ctrl = _gv0
-                            k2 = _gv0
-                            v = _gv1
-                            _pc = 222
-                          else
-                            _pc = 432
-                          end
-                        end
-                      else
-                        v31.honey_values[tostring(v30)] = v7
-                        v31.backpack_values[tostring(v5)] = v2
-                        if math.floor(v28 / 4) < math.floor(v30 / 4) then
-                          _pc = 218
-                        else
-                          _pc = 197
-                        end
-                      end
-                    else
-                      if _pc <= 556 then
-                        v31.honey_12h[tostring(v2 - 1)] = v31.honey_12h[tostring(v2)]
-                        _pc = 175
-                      else
-                        v2 = string.gsub(k2, "^%l", string.upper)
-                        _pc = 516
-                      end
-                    end
-                  else
-                    if _pc <= 598 then
-                      if _pc <= 597 then
-                        v5 = os.time() - p1.hourstart
-                        v30 = math.floor(v5 / 60)
-                        v31 = p1.graph
-                        v7 = Atlas.Player.LocalPlayer.CoreStats.Honey.Value
-                        v2 = math.floor(Atlas.Player.LocalPlayer.CoreStats.Pollen.Value / Atlas.Player.LocalPlayer.CoreStats.Capacity.Value * 100)
-                        if 100 < v2 then
-                          _pc = 441
-                        else
-                          _pc = 532
-                        end
-                      else
-                        if k5 then
-                          _pc = 238
-                        else
-                          _pc = 226
-                        end
-                      end
-                    else
-                      if _pc <= 599 then
-                        if v2 then
-                          _pc = 288
-                        else
-                          _pc = 335
-                        end
-                      else
-                        if v8 then
-                          _pc = 438
-                        else
-                          _pc = 248
-                        end
-                      end
-                    end
-                  end
-                end
-              end
-            end
-          end
-        end
-        Atlas.ThreadManager:Add("graph", v37)
+      else
         return
       end
     end
-    if not (Atlas.Config.webhook.graph or Atlas.Config.webhook.dashboard) then
+    if _sendingGraph then
+      return
+    end
+    _sendingGraph = true
+    local okRun, runErr = pcall(function()
+      local g = p1.graph
+      if type(g.honey_values) ~= "table" then
+        g.honey_values = {}
+      end
+      if type(g.status_changes) ~= "table" then
+        g.status_changes = {}
+      end
+      local curHoney = getCoreStatValue("Honey")
+      if not g.honey_values["0"] then
+        g.honey_values["0"] = curHoney
+      end
+      if not g.status_changes["0"] then
+        g.status_changes["0"] = 3
+      end
+      local nowSec = os.time()
+      local startSec = type(p1.start) == "number" and p1.start or nowSec
+      local sessionTime = math.max(1, nowSec - startSec)
+      local startHoney = (Atlas.State and type(Atlas.State.SessionStartHoney) == "number") and Atlas.State.SessionStartHoney or curHoney
+      local sessionTotal = curHoney - startHoney
+      local honeyEarned = curHoney - getFiniteNumber(g.honey_values["0"], curHoney)
+      local prevEarned = getFiniteNumber(Atlas.State.Gates.honey_earned, 0)
+      local hourIncrease = honeyEarned > prevEarned
+      local curAvg = sessionTotal / sessionTime * 3600
+      local prevAvg = Atlas.State.Gates.honey_average
+      local pctStr = "(+0%)"
+      if type(prevAvg) == "number" and prevAvg ~= 0 then
+        local deltaAvg = curAvg - prevAvg
+        if deltaAvg ~= 0 then
+          local pct = math.floor(deltaAvg * 100 / math.abs(prevAvg))
+          pctStr = (deltaAvg > 0 and "(+" or "(") .. tostring(pct) .. "%)"
+        end
+      end
+      Atlas.State.Gates.honey_earned = honeyEarned
+      Atlas.State.Gates.honey_average = curAvg
+
+      local plantersOut = {}
+      local rawHelper = Atlas.Movement and Atlas.Movement.RawHelper
+      local planterData = Atlas.State and Atlas.State.PlanterData
+      for _, pl in ipairs(getActivePlantersSafe()) do
+        if type(pl) == "table" and pl.IsMine and pl.Pos and pl.PotModel and rawHelper then
+          local fieldName = rawHelper(pl.Pos)
+          if fieldName then
+            local nectarLabel = "Unknown"
+            if type(planterData) == "table" then
+              for _, nName in ipairs(NECTAR_NAMES) do
+                local nFields = planterData[string.lower(nName)]
+                if type(nFields) == "table" and table.find(nFields, fieldName) then
+                  nectarLabel = nName
+                  break
+                end
+              end
+            end
+            local tStr = (type(planterData) == "table" and type(planterData.timer) == "function")
+              and string.gsub(tostring(planterData.timer(pl) or ""), " left", "")
+              or ""
+            table.insert(plantersOut, {
+              name = pl.PotModel.Name,
+              field = fieldName,
+              nectar = nectarLabel,
+              time = tStr,
+            })
+          end
+        end
+      end
+
+      -- DeepCopy buff_values so filtering passive keys NEVER mutates live p1.graph.buff_values
+      local copiedBuffs = Atlas.Utils.DeepCopy(g.buff_values)
+      local copiedStatic = Atlas.Utils.DeepCopy(g.static_buff_values)
+      local graphPayload = {
+        time = nowSec,
+        status_changes = Atlas.Utils.DeepCopy(g.status_changes),
+        honey_12h = Atlas.Utils.DeepCopy(g.honey_12h),
+        honey_values = Atlas.Utils.DeepCopy(g.honey_values),
+        backpack_values = Atlas.Utils.DeepCopy(g.backpack_values),
+        static_buff_values = copiedStatic,
+        buff_values = copiedBuffs,
+        gatherTime = g.gatherTime,
+        convertTime = g.convertTime,
+        otherTime = g.otherTime,
+        hourGatherTime = g.hourGatherTime,
+        hourConvertTime = g.hourConvertTime,
+        hourOtherTime = g.hourOtherTime,
+        session_total = sessionTotal,
+        session_time = sessionTime,
+        hour_increase = hourIncrease,
+        honey_change = pctStr,
+        honey_earned = honeyEarned,
+        honey_average = curAvg,
+        planters = plantersOut,
+        statsold = p1.statsold and Atlas.Utils.DeepCopy(p1.statsold) or nil,
+        stats = Atlas.Utils.DeepCopy(p1.stats),
+      }
+
+      local passive = "popstar"
+      for _, cand in ipairs({ "scorchingstar", "gummystar" }) do
+        local series = graphPayload.buff_values[cand]
+        if type(series) == "table" then
+          for _, val in pairs(series) do
+            if type(val) == "number" and val > 0 then
+              passive = cand
+              break
+            end
+          end
+        end
+        if passive ~= "popstar" then
+          break
+        end
+      end
+      if passive == "scorchingstar" then
+        graphPayload.buff_values.popstar = nil
+        graphPayload.buff_values.gummystar = nil
+      elseif passive == "gummystar" then
+        graphPayload.buff_values.popstar = nil
+        graphPayload.buff_values.scorchingstar = nil
+      else
+        graphPayload.buff_values.scorchingstar = nil
+        graphPayload.buff_values.gummystar = nil
+      end
+      graphPayload.passive = passive
+
+      local statusKeys = {}
+      for k3 in pairs(graphPayload.status_changes) do
+        local numK = tonumber(k3)
+        if numK then
+          table.insert(statusKeys, numK)
+        end
+      end
+      table.sort(statusKeys)
+      for idx, tCur in ipairs(statusKeys) do
+        local statusVal = graphPayload.status_changes[tostring(tCur)]
+        local tNext = statusKeys[idx + 1] or 3600
+        local dt = math.max(0, tNext - tCur)
+        if statusVal == 1 then
+          graphPayload.hourGatherTime = graphPayload.hourGatherTime + dt
+          graphPayload.gatherTime = graphPayload.gatherTime + dt
+        elseif statusVal == 2 then
+          graphPayload.hourConvertTime = graphPayload.hourConvertTime + dt
+          graphPayload.convertTime = graphPayload.convertTime + dt
+        else
+          graphPayload.hourOtherTime = graphPayload.hourOtherTime + dt
+          graphPayload.otherTime = graphPayload.otherTime + dt
+        end
+      end
+
+      if p2 then
+        g.hourGatherTime = graphPayload.hourGatherTime
+        g.hourConvertTime = graphPayload.hourConvertTime
+        g.hourOtherTime = graphPayload.hourOtherTime
+        g.gatherTime = graphPayload.gatherTime
+        g.convertTime = graphPayload.convertTime
+        g.otherTime = graphPayload.otherTime
+      end
+
+      if wantGraph then
+        if Atlas.Net.MainSocket then
+          local wsSnapshot = Atlas.Utils.DeepCopy(graphPayload)
+          Atlas.ThreadManager:Add("graphsend", function()
+            safeWsSend(Atlas.Net.MainSocket, { type = "graph_image", test = not p2, data = wsSnapshot })
+          end)
+        else
+          safeConsoleError("Failed to get graph image: Not connected to websocket")
+        end
+      end
+
+      if wantDash and Atlas.State.Gates.dashboard then
+        local dashSnapshot = Atlas.Utils.DeepCopy(graphPayload)
+        local fieldCopy = Atlas.Utils.DeepCopy(g.field)
+        local buffs2Copy = Atlas.Utils.DeepCopy(g.buff_values2)
+        Atlas.ThreadManager:Add("graphsend2", function()
+          local lp = Atlas.Player and Atlas.Player.LocalPlayer
+          if not lp then
+            return
+          end
+          if not dashSnapshot.statsold then
+            dashSnapshot.statsold = dashSnapshot.stats
+          end
+          dashSnapshot.roblox_account_id = tostring(lp.UserId)
+          dashSnapshot.honey_12h = {}
+          if next(fieldCopy) then
+            dashSnapshot.field = fieldCopy
+          end
+          if not next(dashSnapshot.static_buff_values) then
+            for _, nName in ipairs(NECTAR_NAMES) do
+              dashSnapshot.static_buff_values[string.lower(nName)] = 0
+            end
+          end
+          for k, v in pairs(buffs2Copy) do
+            dashSnapshot.buff_values[k] = v
+          end
+          for k, v in pairs(dashSnapshot.buff_values) do
+            if type(v) ~= "table" or not next(v) then
+              dashSnapshot.buff_values[k] = nil
+            end
+          end
+          safeHttpPost("https://api.gumtune.net/graph", {
+            ["Content-Type"] = "application/json",
+            ["X-API-Key"] = validKey,
+          }, dashSnapshot, "Failed to send graph to dashboard:", false)
+        end)
+      end
+    end)
+    _sendingGraph = false
+    if not okRun then
+      safeConsoleError("Graph send error:", redactSecrets(runErr))
+    end
+    return
+  end
+
+  Atlas.Webhooks.graphtask = function(p1, p2)
+    if p2 then
+      if Atlas.ThreadManager:Get("graph") then
+        return
+      end
+      Atlas.TaskManager.tasks.graphstatus1 = true
+      Atlas.TaskManager.tasks.graphstatus2 = true
+      p1.graph = Atlas.Utils.DeepCopy(p1.default_graph)
+      for k in pairs(p1.stats) do
+        p1.stats[k] = 0
+      end
+      Atlas.ThreadManager:Add("graph", function()
+        p1.hourstart = os.time()
+        p1.start = os.time()
+        local lastBucket = -1
+        while isScreenGuiAlive() do
+          local elapsedSec = math.max(0, os.time() - p1.hourstart)
+          local minuteIdx = math.floor(elapsedSec / 60)
+          local g = p1.graph
+          local curHoney = getCoreStatValue("Honey")
+          local curPollen = getCoreStatValue("Pollen")
+          local curCap = getCoreStatValue("Capacity")
+          local pct = curCap > 0 and math.floor(curPollen / curCap * 100) or 0
+          if pct > 100 then
+            pct = 100
+          elseif pct < 0 then
+            pct = 0
+          end
+
+          g.honey_values[tostring(minuteIdx)] = curHoney
+          g.backpack_values[tostring(elapsedSec)] = pct
+
+          if math.floor(lastBucket / 4) < math.floor(minuteIdx / 4) then
+            for step = 1, 180 do
+              g.honey_12h[tostring(step - 1)] = g.honey_12h[tostring(step)]
+            end
+            lastBucket = minuteIdx
+          end
+          g.honey_12h["180"] = curHoney
+
+          local sampleKey = tostring(math.floor(elapsedSec / 6))
+          local buffTile = Atlas.GameModules and Atlas.GameModules.BuffTile
+          local getBuffInfo = buffTile and buffTile.GetBuffInfo
+          local getBuffTile = buffTile and buffTile.GetBuffTile
+
+          for bKey, bSeries in pairs(g.buff_values) do
+            if bKey == "guiding" then
+              local ok1, _, val = safeCallStat(getBuffInfo, "Guiding Star Aura")
+              if not (ok1 and val) then
+                local ok2, _, val2 = safeCallStat(getBuffInfo, "Guiding Star Aura+")
+                val = ok2 and val2 or nil
+              end
+              bSeries[sampleKey] = val
+            elseif bKey == "bear" then
+              local morphVal = nil
+              local morphs = Atlas.State and Atlas.State.WorldObjects and Atlas.State.WorldObjects.morphs
+              if type(morphs) == "table" then
+                for _, morphName in ipairs(morphs) do
+                  local okM, _, val = safeCallStat(getBuffInfo, morphName)
+                  if okM and val then
+                    morphVal = val
+                    break
+                  end
+                end
+              end
+              bSeries[sampleKey] = morphVal
+            else
+              local dispName = p1.buff_map[bKey] or string.gsub(bKey, "^%l", string.upper)
+              local okB, _, val = safeCallStat(getBuffInfo, dispName)
+              bSeries[sampleKey] = (okB and val) or nil
+            end
+          end
+
+          for bKey, bSeries in pairs(g.buff_values2) do
+            if bKey == "balloonpollen" then
+              bSeries[sampleKey] = getOwnHiveBalloonPollen()
+            elseif bKey == "flameheat" then
+              local heatVal = nil
+              local okT, tile = safeCallStat(getBuffTile, "Flame Heat")
+              if okT and tile and tile.ScalingMod and Atlas.Modules and Atlas.Modules.StatModifiers then
+                local okR, resolved = safeCallStat(Atlas.Modules.StatModifiers.ResolveModValue, tile.ScalingMod)
+                if okR and resolved then
+                  heatVal = resolved
+                end
+              end
+              bSeries[sampleKey] = heatVal
+            else
+              local dispName = p1.buff_map[bKey] or string.gsub(bKey, "^%l", string.upper)
+              local okB, _, val = safeCallStat(getBuffInfo, dispName)
+              bSeries[sampleKey] = (okB and val) or nil
+            end
+          end
+
+          for _, sKey in ipairs(STATIC_BUFF_KEYS) do
+            local okS, _, val = safeCallStat(getBuffInfo, p1.buff_map[sKey])
+            g.static_buff_values[sKey] = (okS and val) or nil
+          end
+
+          for _, nName in ipairs(NECTAR_NAMES) do
+            local scale = getNectarScale(nName)
+            g.static_buff_values[string.lower(nName)] = scale and math.floor(scale * 100) or nil
+          end
+
+          if minuteIdx > 59 then
+            local csc = Atlas.GameModules and Atlas.GameModules.ClientStatCache
+            local okTkt, curTickets = safeCallStat(csc and csc.Get, nil, { "Eggs", "Ticket" })
+            local curTktNum = (okTkt and type(curTickets) == "number") and curTickets or 0
+            local baseTktNum = (Atlas.State and Atlas.State.Gates and type(Atlas.State.Gates.inventory) == "table" and type(Atlas.State.Gates.inventory.Ticket) == "number")
+              and Atlas.State.Gates.inventory.Ticket
+              or 0
+            p1.stats["Collected Tickets"] = curTktNum - baseTktNum
+            p1:sendgraph(true)
+            p1.hourstart = os.time()
+            p1.statsold = {}
+            for k5, v8 in pairs(p1.stats) do
+              p1.statsold[k5] = v8
+            end
+            local nextGraph = Atlas.Utils.DeepCopy(p1.default_graph)
+            nextGraph.honey_12h = g.honey_12h
+            nextGraph.gatherTime = g.gatherTime
+            nextGraph.convertTime = g.convertTime
+            nextGraph.otherTime = g.otherTime
+            p1.graph = nextGraph
+            lastBucket = -1
+          else
+            task.wait(1)
+          end
+        end
+      end)
+      return
+    end
+    if not (Atlas.Config and Atlas.Config.webhook and (Atlas.Config.webhook.graph or Atlas.Config.webhook.dashboard)) then
       Atlas.TaskManager.tasks.graphstatus1 = nil
       Atlas.TaskManager.tasks.graphstatus2 = nil
       Atlas.ThreadManager:Cancel("graph")
