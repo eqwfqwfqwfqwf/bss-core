@@ -408,9 +408,16 @@ return function(Atlas)
         end
       end
       if type(protectedExtras) == "table" then
+        local extraNames = {}
         for k, v in pairs(protectedExtras) do
           local bName = (type(k) == "string" and v) and k or (type(v) == "string" and v or nil)
-          if bName and not counts[bName] then
+          if bName then
+            table.insert(extraNames, bName)
+          end
+        end
+        table.sort(extraNames)
+        for _, bName in ipairs(extraNames) do
+          if not counts[bName] then
             add(bName, 1)
           end
         end
@@ -464,14 +471,19 @@ return function(Atlas)
       end
 
       -- 1. Account for extra protected permanent Event bees first (never deadlocks)
-      local extraCount = 0
       if type(protectedExtras) == "table" then
+        local extraNames = {}
         for k, v in pairs(protectedExtras) do
           local bName = (type(k) == "string" and v) and k or (type(v) == "string" and v or nil)
-          if bName and not seenCore[bName] then
+          if bName then
+            table.insert(extraNames, bName)
+          end
+        end
+        table.sort(extraNames)
+        for _, bName in ipairs(extraNames) do
+          if not seenCore[bName] then
             if push(bName) then
               seenCore[bName] = true
-              extraCount = extraCount + 1
             end
           end
         end

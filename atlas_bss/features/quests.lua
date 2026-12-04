@@ -1,18 +1,18 @@
 -- ============================================================================
 -- Atlas BSS :: features/quests.lua
 -- NPC dialog engine, quest refresh/parser, auto claim quests, quest priority & active quest farming
--- Source: Atlas BSS (exact decompiled logic from Stage 3 IR, zero invented code)
 -- ============================================================================
 
 local M = {}
 
 function M.initCore(Atlas)
-  local _RT = Atlas.Runtime
-  local _prepGenIter = _RT._prepGenIter
-
   Atlas.State.Quests = {
     tasks = {},
     lastcheck = 0,
+    priority = {},
+    list = {},
+    planters = {},
+    puffshrooms = {},
     tools = {
       "Scooper",
       "Rake",
@@ -43,2048 +43,703 @@ function M.initCore(Atlas)
       Black = { "Cactus Field" },
       Yellow = { "Sunflower Field", "Pineapple Patch" },
       Grey = { "Dandelion Field", "Rose Field", "Pumpkin Patch" },
+      Gray = { "Dandelion Field", "Rose Field", "Pumpkin Patch" },
       Cyan = { "Stump Field", "Pumpkin Patch", "Pineapple Patch", "Blue Flower Field" },
       Scarlet = { "Pepper Patch", "Mountain Top Field", "Rose Field" },
       Violet = { "Rose Field", "Clover Field" },
       Merigold = { "Sunflower Field", "Mountain Top Field" },
+      Marigold = { "Sunflower Field", "Mountain Top Field" },
     },
   }
-  Atlas.State.Quests.Dialog = function(ctx, p2)
-    local i, item, packed, v11, v13, v14, v15, visible
-    local _dlgStart = os.clock()
-    local _forStack = {}
-    local _pc = 6
-    while _pc do
-      if _pc <= 84 then
-        if _pc <= 49 then
-          if _pc <= 36 then
-            if _pc <= 26 then
-              if _pc <= 6 then
-                local _pg = Atlas.Player and Atlas.Player.LocalPlayer and Atlas.Player.LocalPlayer:FindFirstChild("PlayerGui")
-                local _cam = _pg and _pg:FindFirstChild("Camera")
-                local _ctrls = _cam and _cam:FindFirstChild("Controllers")
-                local _npc = _ctrls and _ctrls:FindFirstChild("NPC")
-                v11 = _npc and _npc:FindFirstChild("IncrementDialogue")
-                v13 = p2 and p2:FindFirstChild("OptionFrame")
-                _dlgStart = os.clock()
-                v14 = Atlas.State.Quests.rbc
-                if v14 then
-                  _pc = 113
-                else
-                  _pc = 62
-                end
-              else
-                if v13 and v13.Visible then
-                  _pc = 69
-                else
-                  _pc = 146
-                end
-              end
-            else
-              if _pc <= 29 then
-                if (os.clock() - _dlgStart) > 20 or not (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
-                  _pc = 120
-                elseif p2 and p2.Visible and Atlas.Services.RunService.Heartbeat:Wait() then
-                  _pc = 47
-                else
-                  _pc = 120
-                end
-              else
-                if Atlas.Runtime.clickButton then
-                  Atlas.Runtime.clickButton(visible, v13, 0.15)
-                else
-                  Atlas.ClientStatCache(Atlas.Runtime.fireSignal, visible.MouseButton1Click)
-                end
-                _pc = 29
-              end
-            end
-          else
-            if _pc <= 47 then
-              if _pc <= 43 then
-                visible = v13.Option2.Visible
-                if visible then
-                  _pc = 71
-                else
-                  _pc = 73
-                end
-              else
-                if ctx.cancelled then
-                  _pc = 53
-                else
-                  _pc = 26
-                end
-              end
-            else
-              table.remove(_forStack)
-              _pc = 36
-            end
+
+  local EXACT_NPC_CFG = {
+    ["Mother Bear"] = "motherbear",
+    ["Panda Bear"] = "pandabear",
+    ["Science Bear"] = "sciencebear",
+    ["Dapper Bear"] = "dapperbear",
+    ["Onett"] = "onett",
+    ["Spirit Bear"] = "spiritbear",
+    ["Brown Bear"] = "brownbear",
+    ["Bucko Bee"] = "buckobee",
+    ["Riley Bee"] = "rileybee",
+    ["Honey Bee"] = "honeybee",
+    ["Polar Bear"] = "polarbear",
+    ["Stick Bug"] = "stickbug",
+  }
+
+  Atlas.State.Quests.Dialog = function(ctx, dialogGui)
+    if not dialogGui then
+      return
+    end
+    local lp = Atlas.Player and Atlas.Player.LocalPlayer
+    local pg = lp and lp:FindFirstChild("PlayerGui")
+    local cam = pg and pg:FindFirstChild("Camera")
+    local ctrls = cam and cam:FindFirstChild("Controllers")
+    local npcCtrl = ctrls and ctrls:FindFirstChild("NPC")
+    local incDialogue = npcCtrl and npcCtrl:FindFirstChild("IncrementDialogue")
+    local optFrame = dialogGui:FindFirstChild("OptionFrame")
+    local dlgStart = os.clock()
+
+    local rbcAt = Atlas.State.Quests.rbc
+    local isRbc = (type(rbcAt) == "number") and ((os.clock() - rbcAt) < 0.1)
+    local wantCancel = not isRbc
+
+    if isRbc then
+      local tb = dialogGui:FindFirstChild("TextBox")
+      local tbTxt = (tb and type(tb.Text) == "string") and tb.Text or ""
+      if not string.find(tbTxt, "BEEP", 1, true) and not string.find(tbTxt, "Welcome User", 1, true) then
+        if Atlas.UI and Atlas.UI.Controls and Atlas.UI.Elements and Atlas.UI.Elements.rbc and Atlas.UI.Elements.rbc.enabled then
+          pcall(Atlas.UI.Controls.ToggleSwitch, Atlas.UI.Elements.rbc.enabled, false)
+        end
+        wantCancel = true
+        isRbc = false
+      end
+    end
+
+    while (os.clock() - dlgStart) <= 20 do
+      if not (Atlas.Player and Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
+        return
+      end
+      if not dialogGui.Visible then
+        return
+      end
+      Atlas.Services.RunService.Heartbeat:Wait()
+      if ctx and ctx.cancelled then
+        return true
+      end
+      if optFrame and optFrame.Visible then
+        local btn = nil
+        local opt1 = optFrame:FindFirstChild("Option1")
+        local opt2 = optFrame:FindFirstChild("Option2")
+        local opt3 = optFrame:FindFirstChild("Option3")
+        if isRbc then
+          btn = opt1
+          if btn and type(btn.Text) == "string" and string.find(btn.Text, "Present", 1, true) and opt2 and opt2.Visible then
+            btn = opt2
           end
         else
-          if _pc <= 69 then
-            if _pc <= 59 then
-              if _pc <= 53 then
-                return true
-              else
-                visible = v13.Option3.Visible
-                if visible then
-                  _pc = 168
-                else
-                  _pc = 43
-                end
-              end
-            else
-              if _pc <= 62 then
-                v15 = not v14
-                if v14 and not string.find(p2.TextBox.Text, "BEEP", 1, true) and not string.find(p2.TextBox.Text, "Welcome User", 1, true) then
-                  _pc = 84
-                else
-                  _pc = 29
-                end
-              else
-                visible = not v14
-                if v14 then
-                  _pc = 189
-                else
-                  _pc = 59
-                end
-              end
-            end
+          if opt3 and opt3.Visible then
+            btn = opt3
+          elseif opt2 and opt2.Visible then
+            btn = opt2
           else
-            if _pc <= 73 then
-              if _pc <= 71 then
-                visible = v13.Option2
-                _pc = 192
-              else
-                visible = v13.Option1
-                if v15 then
-                  _pc = 151
-                else
-                  _pc = 191
+            btn = opt1
+          end
+          if wantCancel then
+            local okCh, children = pcall(optFrame.GetChildren, optFrame)
+            if okCh and type(children) == "table" then
+              for _, item in ipairs(children) do
+                if item:IsA("TextButton") and item.Visible and type(item.Text) == "string" and string.find(item.Text, "Cancel", 1, true) then
+                  btn = item
+                  break
                 end
               end
-            else
-              Atlas.UI.Controls.ToggleSwitch(Atlas.UI.Elements.rbc.enabled, false)
-              v15 = true
-              v14 = nil
-              _pc = 29
             end
           end
         end
-      else
-        if _pc <= 146 then
-          if _pc <= 130 then
-            if _pc <= 120 then
-              if _pc <= 113 then
-                v14 = os.clock() - Atlas.State.Quests.rbc < 0.1
-                _pc = 62
-              else
-                return
-              end
-            else
-              if _pc <= 121 then
-                if item:IsA("TextButton") and item.Visible and string.find(item.Text, "Cancel", 1, true) then
-                  _pc = 183
-                else
-                  _pc = 130
-                end
-              else
-                local _lf = _forStack[#_forStack]
-                local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                if _gv0 ~= nil then
-                  _lf.ctrl = _gv0
-                  i = _gv0
-                  item = _gv1
-                  _pc = 121
-                else
-                  _pc = 49
-                end
-              end
-            end
-          else
-            if _pc <= 145 then
-              if _pc <= 142 then
-                visible = v13.Option2
-                _pc = 36
-              else
-                if v15 then
-                  _pc = 151
-                else
-                  _pc = 191
-                end
-              end
-            else
-              if v11 then
-                pcall(Atlas.ClientStatCache, v11.Invoke, v11)
-              else
-                _pc = 120
-                continue
-              end
-              _pc = 29
-            end
-          end
+        if not btn then
+          return
+        end
+        if Atlas.Runtime and Atlas.Runtime.clickButton then
+          pcall(Atlas.Runtime.clickButton, btn, optFrame, 0.15)
+        elseif Atlas.Runtime and Atlas.Runtime.fireSignal and btn.MouseButton1Click then
+          pcall(Atlas.ClientStatCache, Atlas.Runtime.fireSignal, btn.MouseButton1Click)
         else
-          if _pc <= 189 then
-            if _pc <= 168 then
-              if _pc <= 151 then
-                packed = table.pack(v13:GetChildren())
-                do local _i, _s, _c = ipairs(table.unpack(packed, 1, packed.n)); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                _pc = 130
-              else
-                visible = v13.Option3
-                _pc = 193
-              end
-            else
-              if _pc <= 183 then
-                visible = item
-                _pc = 49
-              else
-                if visible then
-                  _pc = 145
-                else
-                  _pc = 73
-                end
-              end
-            end
-          else
-            if _pc <= 192 then
-              if _pc <= 191 then
-                if v14 and (string.find(visible.Text, "Present", 1, true) and v13.Option2.Visible) then
-                  _pc = 142
-                else
-                  _pc = 36
-                end
-              else
-                if visible then
-                  _pc = 145
-                else
-                  _pc = 73
-                end
-              end
-            else
-              if visible then
-                _pc = 145
-              else
-                _pc = 43
-              end
-            end
-          end
+          return
+        end
+      else
+        if incDialogue then
+          pcall(Atlas.ClientStatCache, incDialogue.Invoke, incDialogue)
+        else
+          return
         end
       end
     end
   end
-  Atlas.State.Quests.CheckNpc = function(p1, p2, p3)
-    local v2
-    if not (p1 ~= "Black Bear" or p3.Repeatable) then
-      v2 = p2.blackbear
-      if v2 then
-        return v2
+
+  Atlas.State.Quests.CheckNpc = function(npcName, cfg, questDef)
+    if type(npcName) ~= "string" or type(cfg) ~= "table" then
+      return nil
+    end
+    local isRepeatable = (type(questDef) == "table" and questDef.Repeatable == true)
+    if npcName == "Black Bear" then
+      return isRepeatable and cfg.blackbear2 or (not isRepeatable and cfg.blackbear) or nil
+    end
+    local cfgKey = EXACT_NPC_CFG[npcName]
+    if cfgKey then
+      return cfg[cfgKey] or nil
+    end
+    if string.find(npcName, "Gummy Bear", 1, true) then
+      return cfg.gummybear or nil
+    end
+    if string.find(npcName, "Bee Bear", 1, true) then
+      return cfg.beebear
+    end
+    return nil
+  end
+
+  local function hasAntMonster(tDef)
+    if type(tDef.MonsterType) == "string" and string.find(tDef.MonsterType, "Ant", 1, true) then
+      return true
+    end
+    if type(tDef.MonsterTypes) == "table" then
+      for _, m in ipairs(tDef.MonsterTypes) do
+        if type(m) == "string" and string.find(m, "Ant", 1, true) then
+          return true
+        end
       end
     end
-    if p1 == "Mother Bear" then
-      v2 = p2.motherbear
-      if v2 then
-        return v2
+    return false
+  end
+
+  Atlas.State.Quests.Refresh = function(self)
+    local okStats, stats = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get)
+    local cfg = (Atlas.Config and Atlas.Config.autoquest) or {}
+    local farmList = {}
+    local prioList = {}
+    local planterList = {}
+    local puffList = {}
+
+    local qTypes = Atlas.Modules and Atlas.Modules.QuestTypes
+    local qMod = Atlas.Modules and Atlas.Modules.Quests
+    local activeQuests = (okStats and type(stats) == "table" and type(stats.Quests) == "table") and stats.Quests.Active or nil
+    local fieldTokens = (Atlas.State and Atlas.State.FieldTokens) or {}
+    local beeCount = (Atlas.Player and tonumber(Atlas.Player.BeeCount)) or 0
+
+    if type(activeQuests) == "table" and type(qTypes) == "table" and type(qMod) == "table" and type(qMod.Progress) == "function" then
+      for _, item in ipairs(activeQuests) do
+        local qName = type(item) == "table" and item.Name or nil
+        local qDef = qName and qTypes[qName] or nil
+        if type(qDef) == "table" and not qDef.Hidden and type(qDef.NPC) == "string" and type(qDef.Tasks) == "table" then
+          local themeOk = (cfg.xmas == true and qDef.Theme == "Xmas") or (qDef.Theme ~= "Xmas")
+          if themeOk and self.CheckNpc(qDef.NPC, cfg, qDef) then
+            local okP, progList = pcall(Atlas.ClientStatCache, qMod.Progress, nil, qDef.Name or qName, stats)
+            if okP and type(progList) == "table" then
+              for taskIdx, progEntry in pairs(progList) do
+                local pct = (type(progEntry) == "table" and tonumber(progEntry[1])) or 1
+                local tDef = qDef.Tasks[taskIdx]
+                if pct < 1 and type(tDef) == "table" then
+                  local taskType = nil
+                  local tt = tDef.Type
+                  if cfg.pollen and tt == "Collect Pollen" then
+                    taskType = "Farm"
+                  elseif cfg.goo and tt == "Collect Goo" then
+                    taskType = "Goo"
+                  elseif cfg.ants and tt == "Defeat Monsters" and beeCount >= 20 and hasAntMonster(tDef) then
+                    taskType = "Ant"
+                  elseif cfg.mobs and tt == "Defeat Monsters" then
+                    taskType = "Mob"
+                  elseif cfg.dupedtokens and tt == "Collect Tokens" and tDef.Tag == "Duped Ability" then
+                    taskType = "Duped"
+                  elseif cfg.ragetokens and tt == "Collect Tokens" and tDef.Tag == "Rage" then
+                    taskType = "Rage"
+                  elseif cfg.toys and tt == "Use Toy" then
+                    taskType = "Toy"
+                  elseif cfg.memorymatch and tt == "Match Pairs" then
+                    taskType = "Match"
+                  elseif cfg.windshrine and tt == "Donate To Wind Shrine" and beeCount >= 35 then
+                    taskType = "Donate"
+                  elseif cfg.craft and tt == "Craft Ingredients" then
+                    taskType = "Craft"
+                  elseif cfg.sharebeans and tt == "Share Jelly Beans" then
+                    taskType = "Share"
+                  elseif cfg.puffshrooms and tt == "Defeat Puffshrooms" and (not tDef.Zone or fieldTokens[tDef.Zone]) then
+                    taskType = "Puffshrooms"
+                  elseif (cfg.nearblooms or cfg.petals) and tt == "Have Total" and type(tDef.Tag) == "table" and tDef.Tag[1] == "Petals" then
+                    taskType = "Blooms"
+                  elseif cfg.rj and tt == "Use Items" and tDef.Item == "RoyalJelly" then
+                    taskType = "RJ"
+                  elseif cfg.feedbees and tt == "Use Items" and tDef.Item ~= "RoyalJelly" then
+                    taskType = "Items"
+                  elseif cfg.levelbees and tt == "Have Bees" and tDef.Level then
+                    taskType = "Level"
+                  elseif cfg.planters and tt == "Collect Tokens" and type(tDef.Tag) == "string" and string.find(tDef.Tag, "Planter", 1, true) then
+                    taskType = "Planter Tokens"
+                  elseif cfg.planters and tt == "Collect Items" and tDef.Source == "Planter" then
+                    taskType = "Planter Items"
+                  elseif cfg.planters and tt == "Collect Nectar" and tDef.NectarType then
+                    taskType = "Planter Nectar"
+                  end
+
+                  if taskType then
+                    local rawDesc = tDef.Description or tDef.Desc
+                    local desc = nil
+                    if type(rawDesc) == "string" then
+                      desc = rawDesc
+                    elseif type(rawDesc) == "function" then
+                      local okD, resD = pcall(Atlas.ClientStatCache, rawDesc, stats)
+                      if okD and type(resD) == "string" then
+                        desc = resD
+                      end
+                    end
+                    if type(desc) ~= "string" then
+                      desc = tostring(tt or "")
+                    end
+
+                    local entry = {
+                      Type = taskType,
+                      Theme = qDef.Theme,
+                      Description = desc,
+                      Title = qDef.DisplayName or qDef.Name or qName,
+                    }
+
+                    if taskType == "Farm" or taskType == "Goo" then
+                      if tDef.Zone == "Ant Field" and cfg.ants and beeCount >= 20 then
+                        entry.Type = "Ant"
+                        table.insert(prioList, entry)
+                      elseif cfg.tools and type(tDef.Tag) == "string" and table.find(Atlas.State.Quests.tools, tDef.Tag) then
+                        entry.Type = "Tool"
+                        entry.Tool = tDef.Tag
+                        table.insert(prioList, entry)
+                      else
+                        local rawAmt = tDef.Amount
+                        local amt = rawAmt
+                        if type(rawAmt) == "function" then
+                          local okA, resA = pcall(Atlas.ClientStatCache, rawAmt, stats)
+                          amt = okA and resA or nil
+                        end
+                        if amt == nil and type(progEntry[3]) == "number" then
+                          amt = progEntry[3]
+                        end
+                        local numAmt = tonumber(amt)
+                        local numProg = tonumber(progEntry[2]) or (numAmt and (pct * numAmt)) or 0
+                        if tDef.Zone and fieldTokens[tDef.Zone] then
+                          entry.Type2 = "Field"
+                          entry.Field = tDef.Zone
+                          entry.Amount = amt
+                          entry.Progress = numProg
+                          entry.NPC = qDef.NPC
+                          table.insert(farmList, entry)
+                        elseif tDef.Color then
+                          entry.Type2 = "Color"
+                          entry.Color = tDef.Color
+                          entry.Amount = amt
+                          entry.Progress = numProg
+                          entry.NPC = qDef.NPC
+                          table.insert(farmList, entry)
+                        end
+                      end
+                    elseif taskType == "Duped" then
+                      if Atlas.State.Trackers and Atlas.State.Trackers.corruptedfield then
+                        entry.Field = Atlas.State.Trackers.corruptedfield
+                        entry.NPC = qDef.NPC
+                        table.insert(farmList, entry)
+                      end
+                    elseif taskType == "Blooms" then
+                      local tag = tDef.Tag
+                      local bField, bColor = nil, nil
+                      if tag[3] == "InByColor" then
+                        bField = tag[4]
+                        bColor = tag[5]
+                      elseif tag[3] == "In" then
+                        bField = tag[4]
+                      else
+                        bColor = tag[3]
+                      end
+                      if bField then
+                        if fieldTokens[bField] then
+                          entry.Field = bField
+                          entry.NPC = qDef.NPC
+                          table.insert(farmList, entry)
+                        end
+                      elseif bColor then
+                        entry.Color = bColor
+                        entry.NPC = qDef.NPC
+                        table.insert(farmList, entry)
+                      end
+                    elseif taskType == "Puffshrooms" then
+                      entry.Field = tDef.Zone
+                      table.insert(puffList, entry)
+                    elseif taskType == "Ant" or taskType == "Rage" or taskType == "Match" then
+                      table.insert(prioList, entry)
+                    elseif taskType == "Mob" then
+                      entry.MonsterType = tDef.MonsterType
+                      if type(tDef.MonsterTypes) == "table" then
+                        entry.MonsterTypes = tDef.MonsterTypes
+                        if not entry.MonsterType then
+                          entry.MonsterType = tDef.MonsterTypes[1]
+                        end
+                      end
+                      table.insert(prioList, entry)
+                    elseif taskType == "Toy" then
+                      entry.Toy = tDef.Toy
+                      table.insert(prioList, entry)
+                    elseif taskType == "Planter Tokens" then
+                      local pField, subCnt = string.gsub(tDef.Tag, "Planter In ", "")
+                      if fieldTokens[pField] then
+                        entry.Field = pField
+                      elseif subCnt == 0 then
+                        entry.Planter = tDef.Tag
+                      end
+                      table.insert(planterList, entry)
+                    elseif taskType == "Planter Items" then
+                      entry.Item = tDef.Item
+                      table.insert(planterList, entry)
+                    elseif taskType == "Planter Nectar" then
+                      entry.NectarType = tDef.NectarType
+                      entry.Progress = progEntry
+                      table.insert(planterList, entry)
+                    end
+                  end
+                end
+              end
+            end
+          end
+        end
       end
     end
-    if p1 == "Panda Bear" then
-      v2 = p2.pandabear
-      if v2 then
-        return v2
+
+    local maxBearPrio = 0
+    if cfg.bearpriority and type(cfg.bearpriority2) == "table" then
+      for _, bp in pairs(cfg.bearpriority2) do
+        if type(bp) == "table" and bp[1] and type(bp[2]) == "number" and bp[2] > maxBearPrio then
+          maxBearPrio = bp[2]
+        end
       end
     end
-    if p1 == "Science Bear" then
-      v2 = p2.sciencebear
-      if v2 then
-        return v2
+
+    if Atlas.Config and Atlas.Config.autoprog and Atlas.Config.autoprog.enabled and Atlas.Features and Atlas.Features.QuestDirector and Atlas.Features.QuestDirector.OrderQuestList then
+      local qd = Atlas.Features.QuestDirector
+      local curSnap = (qd.GetSnapshot and qd.GetSnapshot()) or Atlas.State.QuestDirector
+      if qd.ScoreFields and qd.Scan and (not curSnap or (self.lastcheck or 0) == 0 or (os.clock() - (curSnap.updatedAt or 0)) > 2) then
+        pcall(function()
+          local stNow = (okStats and type(stats) == "table") and stats or nil
+          if not stNow then
+            local okS, fetched = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get)
+            if okS and type(fetched) == "table" then
+              stNow = fetched
+            end
+          end
+          if type(stNow) == "table" then
+            local dir = Atlas.State and Atlas.State.ProgDirector
+            local apCfg = Atlas.Config.autoprog
+            local col = (apCfg and apCfg.hive_color) or "Blue"
+            local doBeesmas = (apCfg and apCfg.do_beesmas == true) and (Atlas.State.IsBeesmas == true)
+            local scanNow = qd.Scan(stNow, { do_beesmas = doBeesmas })
+            local snapNew = qd.ScoreFields(scanNow, {
+              stage = (dir and dir.stage) or 1,
+              beeCount = beeCount,
+              color = col,
+              mode = (dir and dir.mode) or "QUEST_SYNERGY",
+              stats = stNow,
+              progCfg = apCfg,
+              do_beesmas = doBeesmas,
+              farmSnail = apCfg and apCfg.farm_snail == true,
+            })
+            if snapNew and qd.ResolveBestColorFields and type(cfg) == "table" then
+              local bF, rF, wF = qd.ResolveBestColorFields(snapNew, beeCount, col)
+              if bF then cfg.bestbluefield = bF end
+              if rF then cfg.bestredfield = rF end
+              if wF then cfg.bestwhitefield = wF end
+            end
+          end
+        end)
       end
-    end
-    if p1 == "Dapper Bear" then
-      v2 = p2.dapperbear
-      if v2 then
-        return v2
-      end
-    end
-    if p1 == "Onett" then
-      v2 = p2.onett
-      if v2 then
-        return v2
-      end
-    end
-    if p1 == "Spirit Bear" then
-      v2 = p2.spiritbear
-      if v2 then
-        return v2
-      end
-    end
-    if not (p1 ~= "Black Bear" or not p3.Repeatable) then
-      v2 = p2.blackbear2
-      if v2 then
-        return v2
-      end
-    end
-    if p1 == "Brown Bear" then
-      v2 = p2.brownbear
-      if v2 then
-        return v2
-      end
-    end
-    if p1 == "Bucko Bee" then
-      v2 = p2.buckobee
-      if v2 then
-        return v2
-      end
-    end
-    if p1 == "Riley Bee" then
-      v2 = p2.rileybee
-      if v2 then
-        return v2
-      end
-    end
-    if p1 == "Honey Bee" then
-      v2 = p2.honeybee
-      if v2 then
-        return v2
-      end
-    end
-    if p1 == "Polar Bear" then
-      v2 = p2.polarbear
-      if v2 then
-        return v2
-      end
-    end
-    if p1 == "Stick Bug" then
-      v2 = p2.stickbug
-      if v2 then
-        return v2
-      end
-    end
-    if string.find(p1, "Gummy Bear", 1, true) then
-      v2 = p2.gummybear
-      if v2 then
-        return v2
-      end
-    end
-    v2 = string.find(p1, "Bee Bear", 1, true)
-    if v2 then
-      return p2.beebear
+      qd.OrderQuestList(farmList, cfg)
     else
-      return v2
+      table.sort(farmList, function(a, b)
+        if self.Current then
+          local aCur = (a.Title == self.Current.Title and a.Description == self.Current.Description)
+          local bCur = (b.Title == self.Current.Title and b.Description == self.Current.Description)
+          if aCur ~= bCur then
+            return aCur
+          end
+        end
+        local sa, sb = 0, 0
+        if cfg.bearpriority and type(cfg.bearpriority2) == "table" then
+          local ba = cfg.bearpriority2[a.NPC]
+          if type(ba) == "table" and ba[1] and type(ba[2]) == "number" then
+            sa = sa + (maxBearPrio + 1 - ba[2]) * 100
+          end
+          local bb = cfg.bearpriority2[b.NPC]
+          if type(bb) == "table" and bb[1] and type(bb[2]) == "number" then
+            sb = sb + (maxBearPrio + 1 - bb[2]) * 100
+          end
+        end
+        if a.Type == "Duped" then
+          sa = sa + 20
+        elseif a.Type2 == "Field" then
+          sa = sa + 2
+        elseif a.Type2 == "Color" then
+          sa = sa + 1
+        end
+        if b.Type == "Duped" then
+          sb = sb + 20
+        elseif b.Type2 == "Field" then
+          sb = sb + 2
+        elseif b.Type2 == "Color" then
+          sb = sb + 1
+        end
+        if a.Type == "Goo" then sa = sa + 5 end
+        if b.Type == "Goo" then sb = sb + 5 end
+        if cfg.xmasprio then
+          if a.Theme == "Xmas" then sa = sa + 10 end
+          if b.Theme == "Xmas" then sb = sb + 10 end
+        end
+        if sa ~= sb then
+          return sa > sb
+        end
+        local na, nb = tonumber(a.Amount), tonumber(b.Amount)
+        if na and nb and na ~= nb then
+          return na < nb
+        end
+        return false
+      end)
     end
-  end
-  Atlas.State.Quests.Refresh = function(p1)
-    local i, item, v3, k, v, v6, k2, v8, v9, v10, v11, v12
-    local v13, v14, v18, v20, v22, v23, v25, v27
-    local _forStack = {}
-    local _pc = 3
-    while _pc do
-      if _pc <= 433 then
-        if _pc <= 265 then
-          if _pc <= 149 then
-            if _pc <= 93 then
-              if _pc <= 64 then
-                if _pc <= 60 then
-                  if _pc <= 56 then
-                    if _pc <= 3 then
-                      v9 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get)
-                      v11 = Atlas.Config.autoquest
-                      v18 = {}
-                      v20 = {}
-                      v22 = {}
-                      v23 = {}
-                      do local _i, _s, _c = ipairs(v9.Quests.Active); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                      _pc = 911
-                    else
-                      v8 = v11.xmas
-                      if v8 then
-                        _pc = 236
-                      else
-                        _pc = 149
-                      end
-                    end
-                  else
-                    v8 = v12.Name
-                    _pc = 895
-                  end
-                else
-                  if _pc <= 63 then
-                    local _lf = _forStack[#_forStack]
-                    local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                    if _gv0 ~= nil then
-                      _lf.ctrl = _gv0
-                      k = _gv0
-                      v = _gv1
-                      _pc = 790
-                    else
-                      _pc = 873
-                    end
-                  else
-                    v27.Type = "Ant"
-                    table.insert(v20, v27)
-                    _pc = 63
-                  end
-                end
-              else
-                if _pc <= 81 then
-                  if _pc <= 77 then
-                    v8 = v25.Description
-                    if type(v8) ~= "string" then
-                      _pc = 588
-                    else
-                      _pc = 81
-                    end
-                  else
-                    k2 = v8
-                    _pc = 593
-                  end
-                else
-                  if _pc <= 83 then
-                    v27.Type2 = "Color"
-                    v27.Color = v25.Color
-                    v27.Amount = k2
-                    v27.NPC = v12.NPC
-                    table.insert(v18, v27)
-                    _pc = 63
-                  else
-                    if v27.Type ~= "Puffshrooms" then
-                      _pc = 198
-                    else
-                      _pc = 243
-                    end
-                  end
-                end
-              end
-            else
-              if _pc <= 127 then
-                if _pc <= 105 then
-                  if _pc <= 102 then
-                    if _pc <= 96 then
-                      k2 = v11.ants
-                      if k2 then
-                        _pc = 127
-                      else
-                        _pc = 248
-                      end
-                    else
-                      v8 = v25.Tag[3]
-                      if k2 then
-                        _pc = 469
-                      else
-                        _pc = 899
-                      end
-                    end
-                  else
-                    v10 = Atlas.ClientStatCache(Atlas.Modules.Quests.Progress, nil, v12.Name, v9)
-                    if v10 and type(v10) == "table" then
-                      _pc = 158
-                    else
-                      _pc = 911
-                    end
-                  end
-                else
-                  if _pc <= 113 then
-                    k2 = Atlas.Player.BeeCount >= 20
-                    if k2 and string.find(v25.MonsterType, "Ant", 1, true) then
-                      _pc = 471
-                    else
-                      _pc = 248
-                    end
-                  else
-                    k2 = v25.Type == "Defeat Monsters"
-                    _pc = 921
-                  end
-                end
-              else
-                if _pc <= 140 then
-                  if _pc <= 132 then
-                    if v27.Type then
-                      _pc = 77
-                    else
-                      _pc = 63
-                    end
-                  else
-                    table.insert(v20, v27)
-                    _pc = 63
-                  end
-                else
-                  if _pc <= 148 then
-                    if k2 then
-                      _pc = 63
-                    else
-                      _pc = 899
-                    end
-                  else
-                    v8 = v12.Theme ~= "Xmas"
-                    if v8 then
-                      _pc = 818
-                    else
-                      _pc = 911
-                    end
-                  end
-                end
-              end
-            end
-          else
-            if _pc <= 198 then
-              if _pc <= 180 then
-                if _pc <= 166 then
-                  if _pc <= 158 then
-                    if _pc <= 152 then
-                      k2 = v25.Tag[4]
-                      if k2 then
-                        _pc = 916
-                      else
-                        _pc = 102
-                      end
-                    else
-                      do local _i, _s, _c = pairs(v10); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                      _pc = 63
-                    end
-                  else
-                    v8 = not v12.Hidden
-                    if v8 then
-                      _pc = 810
-                    else
-                      _pc = 911
-                    end
-                  end
-                else
-                  if _pc <= 178 then
-                    v25 = v12.Tasks[k]
-                    v27 = {}
-                    k2 = v11.pollen
-                    if k2 and v25.Type == "Collect Pollen" then
-                      _pc = 619
-                    else
-                      _pc = 217
-                    end
-                  else
-                    v27.Type = "Mob"
-                    _pc = 132
-                  end
-                end
-              else
-                if _pc <= 188 then
-                  if _pc <= 185 then
-                    v27.Type = "Goo"
-                    _pc = 132
-                  else
-                    k2 = v25.Tag
-                    if k2 and table.find(Atlas.State.Quests.tools, v25.Tag) then
-                      _pc = 878
-                    else
-                      _pc = 869
-                    end
-                  end
-                else
-                  if _pc <= 191 then
-                    v27.Field = Atlas.State.Trackers.corruptedfield
-                    v27.NPC = v12.NPC
-                    table.insert(v18, v27)
-                    _pc = 63
-                  else
-                    if v27.Type ~= "Ant" then
-                      _pc = 569
-                    else
-                      _pc = 140
-                    end
-                  end
-                end
-              end
-            else
-              if _pc <= 243 then
-                if _pc <= 236 then
-                  if _pc <= 217 then
-                    if _pc <= 213 then
-                      v12 = Atlas.Modules.QuestTypes[item.Name]
-                      if v12 then
-                        _pc = 166
-                      else
-                        _pc = 239
-                      end
-                    else
-                      k2 = v11.goo
-                      if k2 and v25.Type == "Collect Goo" then
-                        _pc = 185
-                      else
-                        _pc = 96
-                      end
-                    end
-                  else
-                    v8 = v12.Theme == "Xmas"
-                    _pc = 920
-                  end
-                else
-                  if _pc <= 239 then
-                    v8 = v12
-                    if v8 then
-                      _pc = 810
-                    else
-                      _pc = 911
-                    end
-                  else
-                    v27.Field = v25.Zone
-                    table.insert(v23, v27)
-                    _pc = 63
-                  end
-                end
-              else
-                if _pc <= 256 then
-                  if _pc <= 248 then
-                    k2 = v11.mobs
-                    if k2 and v25.Type == "Defeat Monsters" then
-                      _pc = 180
-                    else
-                      _pc = 433
-                    end
-                  else
-                    k2 = v11.sharebeans
-                    if k2 and v25.Type == "Share Jelly Beans" then
-                      _pc = 364
-                    else
-                      _pc = 380
-                    end
-                  end
-                else
-                  if _pc <= 260 then
-                    k2 = v25.Type == "Use Items"
-                    if k2 and v25.Item ~= "RoyalJelly" then
-                      _pc = 311
-                    else
-                      _pc = 349
-                    end
-                  else
-                    v27.Type = "Blooms"
-                    _pc = 132
-                  end
-                end
-              end
-            end
-          end
-        else
-          if _pc <= 349 then
-            if _pc <= 311 then
-              if _pc <= 281 then
-                if _pc <= 275 then
-                  if _pc <= 271 then
-                    if _pc <= 268 then
-                      k2 = v25.Type == "Use Items"
-                      if k2 and v25.Item == "RoyalJelly" then
-                        _pc = 330
-                      else
-                        _pc = 328
-                      end
-                    else
-                      if Atlas.State.FieldTokens[v25.Zone] then
-                        _pc = 335
-                      else
-                        _pc = 275
-                      end
-                    end
-                  else
-                    k2 = v11.nearblooms or v11.petals
-                    if k2 then
-                      _pc = 351
-                    else
-                      _pc = 371
-                    end
-                  end
-                else
-                  if _pc <= 278 then
-                    k2 = v25.Type == "Collect Tokens"
-                    if k2 and type(v25.Tag) == "string" and string.find(v25.Tag, "Planter", 1, true) then
-                      _pc = 304
-                    else
-                      _pc = 301
-                    end
-                  else
-                    k2 = v25.Type == "Collect Items"
-                    if k2 and v25.Source == "Planter" then
-                      _pc = 298
-                    else
-                      _pc = 321
-                    end
-                  end
-                end
-              else
-                if _pc <= 301 then
-                  if _pc <= 298 then
-                    v27.Type = "Planter Items"
-                    _pc = 132
-                  else
-                    k2 = v11.planters
-                    if k2 then
-                      _pc = 281
-                    else
-                      _pc = 321
-                    end
-                  end
-                else
-                  if _pc <= 304 then
-                    v27.Type = "Planter Tokens"
-                    _pc = 132
-                  else
-                    v27.Type = "Items"
-                    _pc = 132
-                  end
-                end
-              end
-            else
-              if _pc <= 330 then
-                if _pc <= 325 then
-                  if _pc <= 323 then
-                    if _pc <= 321 then
-                      if v11.planters and not (v25.Type ~= "Collect Nectar" or not v25.NectarType) then
-                        _pc = 325
-                      else
-                        _pc = 132
-                      end
-                    else
-                      k2 = v11.planters
-                      if k2 then
-                        _pc = 278
-                      else
-                        _pc = 301
-                      end
-                    end
-                  else
-                    v27.Type = "Planter Nectar"
-                    _pc = 132
-                  end
-                else
-                  if _pc <= 328 then
-                    k2 = v11.feedbees
-                    if k2 then
-                      _pc = 260
-                    else
-                      _pc = 349
-                    end
-                  else
-                    v27.Type = "RJ"
-                    _pc = 132
-                  end
-                end
-              else
-                if _pc <= 341 then
-                  if _pc <= 335 then
-                    v27.Type = "Puffshrooms"
-                    _pc = 132
-                  else
-                    v27.Type = "Level"
-                    _pc = 132
-                  end
-                else
-                  if _pc <= 344 then
-                    if k2 then
-                      _pc = 335
-                    else
-                      _pc = 275
-                    end
-                  else
-                    k2 = v11.levelbees
-                    if k2 then
-                      _pc = 359
-                    else
-                      _pc = 323
-                    end
-                  end
-                end
-              end
-            end
-          else
-            if _pc <= 388 then
-              if _pc <= 367 then
-                if _pc <= 359 then
-                  if _pc <= 354 then
-                    if _pc <= 351 then
-                      k2 = v25.Type == "Have Total"
-                      _pc = 922
-                    else
-                      k2 = type(v25.Tag) == "table"
-                      if k2 and v25.Tag[1] == "Petals" then
-                        _pc = 265
-                      else
-                        _pc = 371
-                      end
-                    end
-                  else
-                    k2 = v25.Type == "Have Bees"
-                    _pc = 923
-                  end
-                else
-                  if _pc <= 364 then
-                    v27.Type = "Share"
-                    _pc = 132
-                  else
-                    v8 = v25.Zone
-                    k2 = not v8
-                    if v8 then
-                      _pc = 271
-                    else
-                      _pc = 344
-                    end
-                  end
-                end
-              else
-                if _pc <= 373 then
-                  if _pc <= 371 then
-                    k2 = v11.rj
-                    if k2 then
-                      _pc = 268
-                    else
-                      _pc = 328
-                    end
-                  else
-                    k2 = v25.Type == "Defeat Puffshrooms"
-                    _pc = 924
-                  end
-                else
-                  if _pc <= 380 then
-                    k2 = v11.puffshrooms
-                    if k2 then
-                      _pc = 373
-                    else
-                      _pc = 275
-                    end
-                  else
-                    k2 = v11.memorymatch
-                    if k2 and v25.Type == "Match Pairs" then
-                      _pc = 419
-                    else
-                      _pc = 401
-                    end
-                  end
-                end
-              end
-            else
-              if _pc <= 410 then
-                if _pc <= 405 then
-                  if _pc <= 401 then
-                    if _pc <= 391 then
-                      k2 = v11.craft
-                      if k2 and v25.Type == "Craft Ingredients" then
-                        _pc = 416
-                      else
-                        _pc = 256
-                      end
-                    else
-                      k2 = v11.windshrine
-                      if k2 then
-                        _pc = 410
-                      else
-                        _pc = 391
-                      end
-                    end
-                  else
-                    k2 = v11.toys
-                    if k2 and v25.Type == "Use Toy" then
-                      _pc = 407
-                    else
-                      _pc = 388
-                    end
-                  end
-                else
-                  if _pc <= 407 then
-                    v27.Type = "Toy"
-                    _pc = 132
-                  else
-                    k2 = v25.Type == "Donate To Wind Shrine"
-                    _pc = 925
-                  end
-                end
-              else
-                if _pc <= 419 then
-                  if _pc <= 416 then
-                    v27.Type = "Craft"
-                    _pc = 132
-                  else
-                    v27.Type = "Match"
-                    _pc = 132
-                  end
-                else
-                  if _pc <= 429 then
-                    v27.Type = "Donate"
-                    _pc = 132
-                  else
-                    k2 = v11.dupedtokens
-                    if k2 then
-                      _pc = 453
-                    else
-                      _pc = 456
-                    end
-                  end
-                end
-              end
-            end
-          end
-        end
-      else
-        if _pc <= 672 then
-          if _pc <= 547 then
-            if _pc <= 485 then
-              if _pc <= 456 then
-                if _pc <= 447 then
-                  if _pc <= 441 then
-                    if _pc <= 435 then
-                      k2 = v25.Type == "Collect Tokens"
-                      if k2 and v25.Tag == "Rage" then
-                        _pc = 441
-                      else
-                        _pc = 405
-                      end
-                    else
-                      v27.Type = "Rage"
-                      _pc = 132
-                    end
-                  else
-                    v27.Type = "Duped"
-                    _pc = 132
-                  end
-                else
-                  if _pc <= 453 then
-                    k2 = v25.Type == "Collect Tokens"
-                    _pc = 926
-                  else
-                    k2 = v11.ragetokens
-                    if k2 then
-                      _pc = 435
-                    else
-                      _pc = 405
-                    end
-                  end
-                end
-              else
-                if _pc <= 471 then
-                  if _pc <= 469 then
-                    if Atlas.State.FieldTokens[k2] then
-                      _pc = 919
-                    else
-                      _pc = 148
-                    end
-                  else
-                    v27.Type = "Ant"
-                    _pc = 132
-                  end
-                else
-                  if _pc <= 479 then
-                    table.insert(v20, v27)
-                    _pc = 63
-                  else
-                    if v27.Type ~= "Match" then
-                      _pc = 491
-                    else
-                      _pc = 489
-                    end
-                  end
-                end
-              end
-            else
-              if _pc <= 510 then
-                if _pc <= 506 then
-                  if _pc <= 491 then
-                    if _pc <= 489 then
-                      table.insert(v20, v27)
-                      _pc = 63
-                    else
-                      if v27.Type ~= "Mob" then
-                        _pc = 556
-                      else
-                        _pc = 567
-                      end
-                    end
-                  else
-                    v27.Item = v25.Item
-                    table.insert(v22, v27)
-                    _pc = 63
-                  end
-                else
-                  if _pc <= 508 then
-                    v27.Planter = v25.Tag
-                    _pc = 534
-                  else
-                    v27.Field = v13
-                    _pc = 534
-                  end
-                end
-              else
-                if _pc <= 532 then
-                  if _pc <= 520 then
-                    if v27.Type ~= "Planter Items" then
-                      _pc = 553
-                    else
-                      _pc = 506
-                    end
-                  else
-                    if v14 ~= 0 then
-                      _pc = 534
-                    else
-                      _pc = 508
-                    end
-                  end
-                else
-                  if _pc <= 534 then
-                    table.insert(v22, v27)
-                    _pc = 63
-                  else
-                    v27.NectarType = v25.NectarType
-                    v27.Progress = v
-                    table.insert(v22, v27)
-                    _pc = 63
-                  end
-                end
-              end
-            end
-          else
-            if _pc <= 588 then
-              if _pc <= 563 then
-                if _pc <= 559 then
-                  if _pc <= 556 then
-                    if _pc <= 553 then
-                      if v27.Type ~= "Planter Nectar" then
-                        _pc = 63
-                      else
-                        _pc = 547
-                      end
-                    else
-                      if v27.Type ~= "Toy" then
-                        _pc = 563
-                      else
-                        _pc = 561
-                      end
-                    end
-                  else
-                    v13, v14 = string.gsub(v25.Tag, "Planter In ", "")
-                    if Atlas.State.FieldTokens[v13] then
-                      _pc = 510
-                    else
-                      _pc = 532
-                    end
-                  end
-                else
-                  if _pc <= 561 then
-                    v27.Toy = v25.Toy
-                    table.insert(v20, v27)
-                    _pc = 63
-                  else
-                    if v27.Type ~= "Planter Tokens" then
-                      _pc = 520
-                    else
-                      _pc = 559
-                    end
-                  end
-                end
-              else
-                if _pc <= 569 then
-                  if _pc <= 567 then
-                    v27.MonsterType = v25.MonsterType
-                    table.insert(v20, v27)
-                    _pc = 63
-                  else
-                    if v27.Type ~= "Rage" then
-                      _pc = 485
-                    else
-                      _pc = 479
-                    end
-                  end
-                else
-                  if _pc <= 585 then
-                    k2 = v8
-                    _pc = 83
-                  else
-                    k2 = Atlas.ClientStatCache(v8, v9)
-                    _pc = 593
-                  end
-                end
-              end
-            else
-              if _pc <= 619 then
-                if _pc <= 612 then
-                  if _pc <= 605 then
-                    if _pc <= 593 then
-                      if type(k2) ~= "string" then
-                        _pc = 63
-                      else
-                        _pc = 829
-                      end
-                    else
-                      if v25.Color then
-                        _pc = 612
-                      else
-                        _pc = 63
-                      end
-                    end
-                  else
-                    v8 = v25.Amount
-                    if type(v8) ~= "function" then
-                      _pc = 585
-                    else
-                      _pc = 617
-                    end
-                  end
-                else
-                  if _pc <= 617 then
-                    k2 = Atlas.ClientStatCache(v8, v9)
-                    _pc = 83
-                  else
-                    v27.Type = "Farm"
-                    _pc = 132
-                  end
-                end
-              else
-                if _pc <= 652 then
-                  if _pc <= 639 then
-                    k = function(p1_2, p2)
-                      local v1, v3_2, v4, v5
-                      if p1.Current then
-                        local aCur = (p1_2.Title == p1.Current.Title and p1_2.Description == p1.Current.Description)
-                        local bCur = (p2.Title == p1.Current.Title and p2.Description == p1.Current.Description)
-                        if aCur ~= bCur then
-                          return aCur
-                        end
-                      end
-                      v4 = 0
-                      v5 = 0
-                      if v11.bearpriority then
-                        v4 = 0
-                        v5 = 0
-                        if v11.bearpriority2 then
-                          v3_2 = v11.bearpriority2[p1_2.NPC]
-                          v4 = 0
-                          if v3_2 then
-                            v4 = 0
-                            if v3_2[1] then
-                              v4 = 0 + (v3 + 1 - v3_2[2]) * 100
-                            end
-                          end
-                          v1 = v11.bearpriority2[p2.NPC]
-                          v5 = 0
-                          if v1 then
-                            v5 = 0
-                            if v1[1] then
-                              v5 = 0 + (v3 + 1 - v1[2]) * 100
-                            end
-                          end
-                        end
-                      end
-                      if p1_2.Type ~= "Duped" then
-                        if p1_2.Type2 == "Field" then
-                          v4 = v4 + 2
-                        elseif p1_2.Type2 == "Color" then
-                          v4 = v4 + 1
-                        end
-                      else
-                        v4 = v4 + 20
-                      end
-                      if p2.Type ~= "Duped" then
-                        if p2.Type2 ~= "Field" then
-                          if p2.Type2 == "Color" then
-                            v5 = v5 + 1
-                          end
-                        else
-                          v5 = v5 + 2
-                        end
-                      else
-                        v5 = v5 + 20
-                      end
-                      if p1_2.Type == "Goo" then
-                        v4 = v4 + 5
-                      end
-                      if p2.Type == "Goo" then
-                        v5 = v5 + 5
-                      end
-                      if v11.xmasprio then
-                        if p1_2.Theme == "Xmas" then
-                          v4 = v4 + 10
-                        end
-                        if p2.Theme == "Xmas" then
-                          v5 = v5 + 10
-                          if v5 < v4 then
-                            return true
-                          elseif v4 ~= v5 then
-                            return false
-                          elseif p1_2.Amount then
-                            if p2.Amount then
-                              return p1_2.Amount < p2.Amount
-                            else
-                              return false
-                            end
-                          else
-                            return false
-                          end
-                        end
-                      end
-                      if v5 < v4 then
-                        return true
-                      elseif v4 ~= v5 then
-                        return false
-                      elseif p1_2.Amount then
-                        if p2.Amount then
-                          return p1_2.Amount < p2.Amount
-                        else
-                          return false
-                        end
-                      else
-                        return false
-                      end
-                    end
-                    if Atlas.Config and Atlas.Config.autoprog and Atlas.Config.autoprog.enabled and Atlas.Features and Atlas.Features.QuestDirector and Atlas.Features.QuestDirector.OrderQuestList then
-                      local qd = Atlas.Features.QuestDirector
-                      local curSnap = qd.GetSnapshot and qd.GetSnapshot() or Atlas.State.QuestDirector
-                      if qd.ScoreFields and qd.Scan and (not curSnap or (p1.lastcheck or 0) == 0 or (os.clock() - (curSnap.updatedAt or 0)) > 2) then
-                        pcall(function()
-                          local okS, stNow = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get)
-                          if okS and type(stNow) == "table" then
-                            local dir = Atlas.State and Atlas.State.ProgDirector
-                            local bc = (Atlas.Player and tonumber(Atlas.Player.BeeCount)) or 0
-                            local col = (Atlas.Config.autoprog and Atlas.Config.autoprog.hive_color) or "Blue"
-                            local scanNow = qd.Scan(stNow)
-                            local snapNew = qd.ScoreFields(scanNow, {
-                              stage = (dir and dir.stage) or 1,
-                              beeCount = bc,
-                              color = col,
-                              mode = (dir and dir.mode) or "QUEST_SYNERGY",
-                              stats = stNow,
-                              progCfg = Atlas.Config.autoprog,
-                            })
-                            if snapNew and qd.ResolveBestColorFields and type(v11) == "table" then
-                              local bF, rF, wF = qd.ResolveBestColorFields(snapNew, bc, col)
-                              if bF then v11.bestbluefield = bF end
-                              if rF then v11.bestredfield = rF end
-                              if wF then v11.bestwhitefield = wF end
-                            end
-                          end
-                        end)
-                      end
-                      qd.OrderQuestList(v18, v11)
-                    else
-                      table.sort(v18, k)
-                    end
-                    v6 = function(p1, p2)
-                      if p1.Type == p2.Type then
-                        return false
-                      else
-                        return p1.Type == "Planter Items"
-                      end
-                    end
-                    table.sort(v22, v6)
-                    p1.lastcheck = os.clock()
-                    p1.priority = v20
-                    p1.list = v18
-                    p1.planters = v22
-                    p1.puffshrooms = v23
-                    return
-                  else
-                    table.remove(_forStack)
-                    _pc = 639
-                  end
-                else
-                  if _pc <= 665 then
-                    v3 = v8[2]
-                    _pc = 674
-                  else
-                    i = v8[1]
-                    if i and v8[2] > v3 then
-                      _pc = 665
-                    else
-                      _pc = 674
-                    end
-                  end
-                end
-              end
-            end
-          end
-        else
-          if _pc <= 873 then
-            if _pc <= 815 then
-              if _pc <= 790 then
-                if _pc <= 779 then
-                  if _pc <= 773 then
-                    if _pc <= 674 then
-                      local _lf = _forStack[#_forStack]
-                      local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                      if _gv0 ~= nil then
-                        _lf.ctrl = _gv0
-                        k2 = _gv0
-                        v8 = _gv1
-                        _pc = 672
-                      else
-                        _pc = 652
-                      end
-                    else
-                      do local _i, _s, _c = pairs(v11.bearpriority2); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                      _pc = 674
-                    end
-                  else
-                    k2 = v25.Tag[3] == "InByColor"
-                    if k2 then
-                      _pc = 152
-                    else
-                      _pc = 803
-                    end
-                  end
-                else
-                  if _pc <= 785 then
-                    table.remove(_forStack)
-                    v3 = 0
-                    if v11.bearpriority and v11.bearpriority2 then
-                      _pc = 773
-                    else
-                      _pc = 639
-                    end
-                  else
-                    if v[1] < 1 then
-                      _pc = 178
-                    else
-                      _pc = 63
-                    end
-                  end
-                end
-              else
-                if _pc <= 807 then
-                  if _pc <= 803 then
-                    k2 = v25.Tag[3] == "In"
-                    _pc = 927
-                  else
-                    if v27.Type ~= "Blooms" then
-                      _pc = 93
-                    else
-                      _pc = 779
-                    end
-                  end
-                else
-                  if _pc <= 810 then
-                    v8 = v12.NPC
-                    if v8 then
-                      _pc = 56
-                    else
-                      _pc = 911
-                    end
-                  else
-                    k2 = v27.Type == "Duped"
-                    if k2 and Atlas.State.Trackers.corruptedfield then
-                      _pc = 191
-                    else
-                      _pc = 807
-                    end
-                  end
-                end
-              end
-            else
-              if _pc <= 846 then
-                if _pc <= 831 then
-                  if _pc <= 829 then
-                    if _pc <= 818 then
-                      if p1.CheckNpc(v12.NPC, v11, v12) then
-                        _pc = 105
-                      else
-                        _pc = 911
-                      end
-                    else
-                      v27.Theme = v12.Theme
-                      v27.Description = k2
-                      v8 = v12.DisplayName
-                      if v8 then
-                        _pc = 895
-                      else
-                        _pc = 60
-                      end
-                    end
-                  else
-                    k2 = v25.Zone == "Ant Field"
-                    if k2 then
-                      _pc = 876
-                    else
-                      _pc = 914
-                    end
-                  end
-                else
-                  if _pc <= 834 then
-                    v8 = v25.Amount
-                    if type(v8) ~= "function" then
-                      _pc = 866
-                    else
-                      _pc = 846
-                    end
-                  else
-                    k2 = Atlas.ClientStatCache(v8, v9)
-                    _pc = 857
-                  end
-                end
-              else
-                if _pc <= 866 then
-                  if _pc <= 857 then
-                    v27.Type2 = "Field"
-                    v27.Field = v25.Zone
-                    v27.Amount = k2
-                    v27.NPC = v12.NPC
-                    table.insert(v18, v27)
-                    _pc = 63
-                  else
-                    k2 = v8
-                    _pc = 857
-                  end
-                else
-                  if _pc <= 869 then
-                    k2 = v25.Zone
-                    if k2 and Atlas.State.FieldTokens[v25.Zone] then
-                      _pc = 834
-                    else
-                      _pc = 605
-                    end
-                  else
-                    table.remove(_forStack)
-                    _pc = 911
-                  end
-                end
-              end
-            end
-          else
-            if _pc <= 919 then
-              if _pc <= 900 then
-                if _pc <= 895 then
-                  if _pc <= 878 then
-                    if _pc <= 876 then
-                      k2 = v11.ants
-                      _pc = 928
-                    else
-                      v27.Type = "Tool"
-                      v27.Tool = v25.Tag
-                      table.insert(v20, v27)
-                      _pc = 63
-                    end
-                  else
-                    v27.Title = v8
-                    k2 = v27.Type == "Farm"
-                    if k2 or v27.Type == "Goo" then
-                      _pc = 831
-                    else
-                      _pc = 815
-                    end
-                  end
-                else
-                  if _pc <= 899 then
-                    if v8 then
-                      _pc = 900
-                    else
-                      _pc = 63
-                    end
-                  else
-                    v27.Color = v8
-                    v27.NPC = v12.NPC
-                    table.insert(v18, v27)
-                    _pc = 63
-                  end
-                end
-              else
-                if _pc <= 914 then
-                  if _pc <= 911 then
-                    local _lf = _forStack[#_forStack]
-                    local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                    if _gv0 ~= nil then
-                      _lf.ctrl = _gv0
-                      i = _gv0
-                      item = _gv1
-                      _pc = 213
-                    else
-                      _pc = 785
-                    end
-                  else
-                    k2 = v11.tools
-                    if k2 then
-                      _pc = 188
-                    else
-                      _pc = 869
-                    end
-                  end
-                else
-                  if _pc <= 916 then
-                    v8 = v25.Tag[5]
-                    if k2 then
-                      _pc = 469
-                    else
-                      _pc = 899
-                    end
-                  else
-                    v27.Field = k2
-                    v27.NPC = v12.NPC
-                    table.insert(v18, v27)
-                    _pc = 63
-                  end
-                end
-              end
-            else
-              if _pc <= 924 then
-                if _pc <= 922 then
-                  if _pc <= 921 then
-                    if _pc <= 920 then
-                      if v8 then
-                        _pc = 818
-                      else
-                        _pc = 149
-                      end
-                    else
-                      if k2 then
-                        _pc = 113
-                      else
-                        _pc = 248
-                      end
-                    end
-                  else
-                    if k2 then
-                      _pc = 354
-                    else
-                      _pc = 371
-                    end
-                  end
-                else
-                  if _pc <= 923 then
-                    if k2 and v25.Level then
-                      _pc = 341
-                    else
-                      _pc = 323
-                    end
-                  else
-                    if k2 then
-                      _pc = 367
-                    else
-                      _pc = 275
-                    end
-                  end
-                end
-              else
-                if _pc <= 926 then
-                  if _pc <= 925 then
-                    if k2 and Atlas.Player.BeeCount >= 35 then
-                      _pc = 429
-                    else
-                      _pc = 391
-                    end
-                  else
-                    if k2 and v25.Tag == "Duped Ability" then
-                      _pc = 447
-                    else
-                      _pc = 456
-                    end
-                  end
-                else
-                  if _pc <= 927 then
-                    if k2 then
-                      _pc = 152
-                    else
-                      _pc = 102
-                    end
-                  else
-                    if k2 and Atlas.Player.BeeCount >= 20 then
-                      _pc = 64
-                    else
-                      _pc = 914
-                    end
-                  end
-                end
-              end
-            end
-          end
-        end
+
+    table.sort(planterList, function(a, b)
+      if a.Type == b.Type then
+        return false
       end
-    end
+      return a.Type == "Planter Items"
+    end)
+
+    self.lastcheck = os.clock()
+    self.priority = prioList
+    self.list = farmList
+    self.planters = planterList
+    self.puffshrooms = puffList
   end
-  return
 end
 
 function M.registerClaimQuests(Atlas)
-  local _RT = Atlas.Runtime
-  local _prepGenIter = _RT._prepGenIter
+  local npcFailUntil = {}
 
-  local v6, v7, task_Claimquests
-  v6 = function(p1, p2, p3)
-    local v3, v5, v11, v12
-    v11, v12 = Atlas.ClientStatCache(Atlas.Modules.NPCs.GetNextEventPhase, p1, p3)
-    v3 = p2.Events[v11]
-    if v3 and not ((v3.Type ~= "Single Quest" or v12 ~= "Start" and v12 ~= "Finish") and (v3.Type ~= "Repeat Quest" or v12 ~= "Start" and v12 ~= "Finish")) then
-      v3 = Atlas.Modules.QuestTypes[v3.Quest]
-      if v3 then
-        v5 = v3.DisplayName
-        if v5 then
-          return v5, v12
-        else
-          return v3.Name, v12
+  local function getQuestDisplayAndPhase(npcName, npcDef, stats)
+    if type(npcDef) ~= "table" then
+      return nil, nil
+    end
+    local qTypes = Atlas.Modules and Atlas.Modules.QuestTypes
+    local npcsMod = Atlas.Modules and Atlas.Modules.NPCs
+    if type(npcsMod) ~= "table" then
+      return nil, nil
+    end
+
+    if type(npcsMod.GetNextEventPhase) == "function" and type(npcDef.Events) == "table" then
+      local okN, evIdx, phase = pcall(Atlas.ClientStatCache, npcsMod.GetNextEventPhase, npcName, stats)
+      if okN and evIdx ~= nil and (phase == "Start" or phase == "Finish") then
+        local ev = npcDef.Events[evIdx]
+        if type(ev) == "table" and (ev.Type == "Single Quest" or ev.Type == "Repeat Quest") then
+          local qDef = (ev.Quest and type(qTypes) == "table") and qTypes[ev.Quest] or nil
+          if type(qDef) == "table" then
+            return qDef.DisplayName or qDef.Name, phase
+          end
+          return qDef, phase
         end
-      else
-        return v3, v12
       end
+    end
+
+    if type(npcsMod.ResolveOverrideEvent) == "function" then
+      local okO, ovEv, ovPhase = pcall(Atlas.ClientStatCache, npcsMod.ResolveOverrideEvent, npcName)
+      if okO and type(ovEv) == "table" and ovEv.Type == "Single Quest" and (ovPhase == "Start" or ovPhase == "Finish") then
+        local qDef = (ovEv.Quest and type(qTypes) == "table") and qTypes[ovEv.Quest] or nil
+        if type(qDef) == "table" then
+          return qDef.DisplayName or qDef.Name, ovPhase
+        end
+        return qDef, ovPhase
+      end
+    end
+
+    return nil, nil
+  end
+
+  local function tryClaimNpc(ctx, stats, npcName)
+    local nowClk = os.clock()
+    if (npcFailUntil[npcName] or 0) > nowClk then
+      return nil
+    end
+    local npcTypes = Atlas.Modules and Atlas.Modules.NPCTypes
+    local npcDef = type(npcTypes) == "table" and npcTypes[npcName] or nil
+    if type(npcDef) ~= "table" then
+      return nil
+    end
+    local questTitle, phase = getQuestDisplayAndPhase(npcName, npcDef, stats)
+    if not phase then
+      return nil
+    end
+    local model = npcDef.Model
+    local platform = model and model:FindFirstChild("Platform")
+    if not platform then
+      return nil
+    end
+    if questTitle then
+      local verb = (phase == "Start") and "Starting" or "Claiming"
+      Atlas.UI.Console.status(nil, "Auto Quest:", verb, questTitle, "from", npcName)
     else
-      v11, v12 = Atlas.ClientStatCache(Atlas.Modules.NPCs.ResolveOverrideEvent, p1)
-      if v11 and (v11.Type == "Single Quest" and not (v12 ~= "Start" and v12 ~= "Finish")) then
-        v3 = Atlas.Modules.QuestTypes[v11.Quest]
-        if v3 then
-          v5 = v3.DisplayName
-          if v5 then
-            return v5, v12
+      Atlas.UI.Console.status(nil, "Auto Quest: Claiming", npcName)
+    end
+    if not Atlas.Movement.WalkTo(ctx, platform.Position, npcName) then
+      return true
+    end
+    pcall(Atlas.ClientStatCache, Atlas.Modules.NPCsButton, Atlas.Player.LocalPlayer, model)
+    local t0 = os.clock()
+    local dlg = Atlas.State and Atlas.State.GuiRefs and Atlas.State.GuiRefs.Dialog
+    if not dlg then
+      local lp = Atlas.Player and Atlas.Player.LocalPlayer
+      local pg = lp and lp:FindFirstChild("PlayerGui")
+      local sg = pg and pg:FindFirstChild("ScreenGui")
+      dlg = sg and sg:FindFirstChild("NPC")
+    end
+    while not (ctx and ctx.cancelled) and (not dlg or not dlg.Visible) and (os.clock() - t0) < 2 do
+      Atlas.Services.RunService.Heartbeat:Wait()
+    end
+    if (ctx and ctx.cancelled) or (dlg and dlg.Visible) then
+      npcFailUntil[npcName] = nil
+      task.wait(0.2)
+      return true
+    end
+    npcFailUntil[npcName] = os.clock() + 30
+    Atlas.UI.Console.error("Failed to open", npcName, "dialog")
+    return nil
+  end
+
+  local function resolveBeeBearKey()
+    if Atlas.State.Quests.beebear then
+      return Atlas.State.Quests.beebear
+    end
+    local npcTypes = Atlas.Modules and Atlas.Modules.NPCTypes
+    if type(npcTypes) ~= "table" then
+      return nil
+    end
+    for k, v in pairs(npcTypes) do
+      if type(v) == "table" and v.DisplayName == "Bee Bear" and v.Alert then
+        Atlas.State.Quests.beebear = k
+        return k
+      end
+    end
+    -- Proxy-mode fallback (Android / no debug.getupvalue): probe live workspace NPCs & known Bee Bear keys
+    local wsNpcs = workspace and workspace:FindFirstChild("NPCs")
+    if wsNpcs then
+      local okCh, ch = pcall(wsNpcs.GetChildren, wsNpcs)
+      if okCh and type(ch) == "table" then
+        for _, obj in ipairs(ch) do
+          if type(obj.Name) == "string" and string.find(obj.Name, "Bee Bear", 1, true) then
+            local v = npcTypes[obj.Name]
+            if type(v) == "table" and v.DisplayName == "Bee Bear" and v.Alert then
+              Atlas.State.Quests.beebear = obj.Name
+              return obj.Name
+            end
+          end
+        end
+      end
+    end
+    for _, cand in ipairs({ "Bee Bear 2025", "Bee Bear 7", "Bee Bear 6", "Bee Bear" }) do
+      local v = npcTypes[cand]
+      if type(v) == "table" and v.DisplayName == "Bee Bear" and v.Alert then
+        Atlas.State.Quests.beebear = cand
+        return cand
+      end
+    end
+    return nil
+  end
+
+  -- === Task: claimquests ===
+  local function task_Claimquests(ctx)
+    if ctx and ctx.nointerrupt then
+      local wl = Atlas.Config and Atlas.Config.toys and Atlas.Config.toys.intwhitelist
+      if not (type(wl) == "table" and wl.Quests) then
+        return
+      end
+    end
+
+    local okS, stats = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get)
+    if not okS or type(stats) ~= "table" then
+      return
+    end
+    local claimCfg = Atlas.Config and Atlas.Config.autoquest and Atlas.Config.autoquest.claim
+    if type(claimCfg) ~= "table" then
+      return
+    end
+
+    local beeCount = (Atlas.Player and tonumber(Atlas.Player.BeeCount)) or 0
+    local gates = (Atlas.State and Atlas.State.Gates and Atlas.State.Gates.gates) or {}
+
+    for bearName, enabled in pairs(claimCfg) do
+      if enabled then
+        if bearName == "Bee Bear" then
+          local bbKey = resolveBeeBearKey()
+          if bbKey then
+            if tryClaimNpc(ctx, stats, bbKey) then
+              return true
+            end
           else
-            return v3.Name, v12
+            claimCfg[bearName] = nil
+            if Atlas.UI and Atlas.UI.Controls and Atlas.UI.Elements and Atlas.UI.Elements.quests and Atlas.UI.Elements.quests.claim then
+              pcall(Atlas.UI.Controls.SetDropdown, Atlas.UI.Elements.quests.claim, claimCfg)
+            end
           end
         else
-          return v3, v12
+          local canReach = false
+          if bearName == "Black Bear" or bearName == "Mother Bear" or bearName == "Brown Bear" then
+            canReach = true
+          elseif bearName == "Panda Bear" then
+            canReach = (beeCount >= 5)
+          elseif bearName == "Science Bear" then
+            canReach = (beeCount >= 10)
+          elseif bearName == "Dapper Bear" then
+            canReach = (beeCount >= 10) and (gates.DapperShop == true)
+          elseif bearName == "Polar Bear" or bearName == "Honey Bee" then
+            canReach = (beeCount >= 15)
+          elseif bearName == "Bucko Bee" then
+            canReach = (gates.BlueHQ == true)
+          elseif bearName == "Riley Bee" then
+            canReach = (beeCount >= 15) and (gates.RedHQ == true)
+          elseif bearName == "Onett" then
+            canReach = (beeCount >= 30)
+          elseif bearName == "Spirit Bear" then
+            canReach = (beeCount >= 35)
+          end
+          if canReach and tryClaimNpc(ctx, stats, bearName) then
+            return true
+          end
         end
-      else
-        return
       end
     end
   end
-  v7 = (function(_c1_1)
-    return function(ctx, p2, p3)
-      local v2, v3, now, v5, v6, pos, v18
-      now = Atlas.Modules.NPCTypes[p3]
-      v2, v3 = _c1_1(p3, now, p2)
-      if v3 then
-        v18 = now.Model
-        pos = v18.Platform.Position
-        if v2 then
-          p2 = Atlas.UI.Console.status
-          if v3 ~= "Start" then
-            v6 = "Claiming"
-          else
-            v6 = "Starting"
-          end
-          p2(nil, "Auto Quest:", v6, v2, "from", p3)
-        else
-          Atlas.UI.Console.status(nil, "Auto Quest: Claiming", p3)
-        end
-        if Atlas.Movement.WalkTo(ctx, pos, p3) then
-          Atlas.ClientStatCache(Atlas.Modules.NPCsButton, Atlas.Player.LocalPlayer, v18)
-          now = os.clock()
-          v5 = Atlas.State.GuiRefs.Dialog
-          while not (ctx.cancelled or (v5.Visible or not (os.clock() - now < 2))) do
-            Atlas.Services.RunService.Heartbeat:Wait()
-          end
-          if ctx.cancelled or v5.Visible then
-            task.wait(0.2)
-            return true
-          else
-            Atlas.UI.Console.error("Failed to open", p3, "dialog")
-            return
-          end
-        else
-          return true
-        end
-      else
-        return
-      end
-    end
-  end)(v6)
 
-  -- === Task: claimquests ===
-  task_Claimquests = (function(_c1_1)
-    return function(p1)
-      local k, v, k2, v33
-      local _forStack = {}
-      local _pc = 137
-      while _pc do
-        if _pc <= 91 then
-          if _pc <= 44 then
-            if _pc <= 19 then
-              if _pc <= 12 then
-                if _pc <= 5 then
-                  if _pc <= 1 then
-                    k = Atlas.Player.BeeCount >= 15
-                    _pc = 160
-                  else
-                    table.remove(_forStack)
-                    _pc = 108
-                  end
-                else
-                  if _pc <= 7 then
-                    do local _i, _s, _c = pairs(Atlas.Modules.NPCTypes); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                    _pc = 15
-                  else
-                    k = Atlas.State.Gates.gates.DapperShop
-                    _pc = 161
-                  end
-                end
-              else
-                if _pc <= 17 then
-                  if _pc <= 15 then
-                    local _lf = _forStack[#_forStack]
-                    local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                    if _gv0 ~= nil then
-                      _lf.ctrl = _gv0
-                      k = _gv0
-                      v = _gv1
-                      _pc = 97
-                    else
-                      _pc = 5
-                    end
-                  else
-                    if k2 ~= "Panda Bear" or not (5 <= Atlas.Player.BeeCount) or not _c1_1(p1, v33, k2) then
-                      _pc = 94
-                    else
-                      _pc = 145
-                    end
-                  end
-                else
-                  k = Atlas.Player.BeeCount >= 35
-                  _pc = 157
-                end
-              end
-            else
-              if _pc <= 35 then
-                if _pc <= 24 then
-                  if _pc <= 22 then
-                    if Atlas.State.Quests.beebear then
-                      _pc = 108
-                    else
-                      _pc = 7
-                    end
-                  else
-                    v33 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get)
-                    do local _i, _s, _c = pairs(type(Atlas.Config.autoquest.claim) == "table" and Atlas.Config.autoquest.claim or {}); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                    _pc = 94
-                  end
-                else
-                  k = k2 == "Black Bear"
-                  _pc = 156
-                end
-              else
-                if _pc <= 41 then
-                  if _pc <= 38 then
-                    if Atlas.Config.toys.intwhitelist then
-                      _pc = 60
-                    else
-                      _pc = 91
-                    end
-                  else
-                    k = Atlas.Player.BeeCount >= 30
-                    _pc = 152
-                  end
-                else
-                  k = k2 == "Onett"
-                  if k then
-                    _pc = 41
-                  else
-                    _pc = 85
-                  end
-                end
-              end
-            end
-          else
-            if _pc <= 77 then
-              if _pc <= 60 then
-                if _pc <= 50 then
-                  if _pc <= 46 then
-                    k = Atlas.State.Gates.gates.RedHQ
-                    _pc = 159
-                  else
-                    return true
-                  end
-                else
-                  if _pc <= 58 then
-                    k = k2 == "Science Bear"
-                    if k and Atlas.Player.BeeCount >= 10 then
-                      _pc = 70
-                    else
-                      _pc = 17
-                    end
-                  else
-                    if Atlas.Config.toys.intwhitelist.Quests then
-                      _pc = 24
-                    else
-                      _pc = 84
-                    end
-                  end
-                end
-              else
-                if _pc <= 75 then
-                  if _pc <= 70 then
-                    if _c1_1(p1, v33, k2) then
-                      _pc = 50
-                    else
-                      _pc = 94
-                    end
-                  else
-                    if k2 ~= "Bee Bear" then
-                      _pc = 89
-                    else
-                      _pc = 22
-                    end
-                  end
-                else
-                  k = Atlas.Player.BeeCount >= 15
-                  if k then
-                    _pc = 70
-                  else
-                    _pc = 104
-                  end
-                end
-              end
-            else
-              if _pc <= 85 then
-                if _pc <= 84 then
-                  if _pc <= 82 then
-                    k = k2 == "Bucko Bee"
-                    if k then
-                      _pc = 133
-                    else
-                      _pc = 58
-                    end
-                  else
-                    return
-                  end
-                else
-                  k = k2 == "Polar Bear"
-                  if k then
-                    _pc = 77
-                  else
-                    _pc = 141
-                  end
-                end
-              else
-                if _pc <= 89 then
-                  if _pc <= 87 then
-                    k = k2 == "Mother Bear"
-                    _pc = 155
-                  else
-                    k = k2 == "Brown Bear"
-                    if k then
-                      _pc = 70
-                    else
-                      _pc = 35
-                    end
-                  end
-                else
-                  return
-                end
-              end
-            end
-          end
-        else
-          if _pc <= 141 then
-            if _pc <= 111 then
-              if _pc <= 103 then
-                if _pc <= 94 then
-                  if _pc <= 92 then
-                    k = k2 == "Spirit Bear"
-                    if k then
-                      _pc = 19
-                    else
-                      _pc = 44
-                    end
-                  else
-                    local _lf = _forStack[#_forStack]
-                    local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                    if _gv0 ~= nil then
-                      _lf.ctrl = _gv0
-                      if not _gv1 then
-                        _pc = 94
-                      else
-                        k2 = _gv0
-                        _pc = 75
-                      end
-                    else
-                      _pc = 103
-                    end
-                  end
-                else
-                  if _pc <= 97 then
-                    if v.DisplayName ~= "Bee Bear" or not v.Alert then
-                      _pc = 15
-                    else
-                      _pc = 143
-                    end
-                  else
-                    return
-                  end
-                end
-              else
-                if _pc <= 108 then
-                  if _pc <= 104 then
-                    k = k2 == "Dapper Bear"
-                    if k then
-                      _pc = 111
-                    else
-                      _pc = 146
-                    end
-                  else
-                    if Atlas.State.Quests.beebear then
-                      _pc = 128
-                    else
-                      _pc = 118
-                    end
-                  end
-                else
-                  k = Atlas.Player.BeeCount >= 10
-                  _pc = 158
-                end
-              end
-            else
-              if _pc <= 128 then
-                if _pc <= 118 then
-                  if _pc <= 117 then
-                    return true
-                  else
-                    Atlas.Config.autoquest.claim[k2] = nil
-                    Atlas.UI.Controls.SetDropdown(Atlas.UI.Elements.quests.claim, Atlas.Config.autoquest.claim)
-                    _pc = 94
-                  end
-                else
-                  if _c1_1(p1, v33, Atlas.State.Quests.beebear) then
-                    _pc = 117
-                  else
-                    _pc = 94
-                  end
-                end
-              else
-                if _pc <= 137 then
-                  if _pc <= 133 then
-                    k = Atlas.State.Gates.gates.BlueHQ
-                    _pc = 153
-                  else
-                    if p1.nointerrupt then
-                      _pc = 38
-                    else
-                      _pc = 24
-                    end
-                  end
-                else
-                  k = k2 == "Honey Bee"
-                  _pc = 154
-                end
-              end
-            end
-          else
-            if _pc <= 155 then
-              if _pc <= 152 then
-                if _pc <= 145 then
-                  if _pc <= 143 then
-                    Atlas.State.Quests.beebear = k
-                    _pc = 5
-                  else
-                    return true
-                  end
-                else
-                  if _pc <= 146 then
-                    k = k2 == "Riley Bee"
-                    if k then
-                      _pc = 1
-                    else
-                      _pc = 82
-                    end
-                  else
-                    if k then
-                      _pc = 70
-                    else
-                      _pc = 85
-                    end
-                  end
-                end
-              else
-                if _pc <= 154 then
-                  if _pc <= 153 then
-                    if k then
-                      _pc = 70
-                    else
-                      _pc = 58
-                    end
-                  else
-                    if k then
-                      _pc = 77
-                    else
-                      _pc = 104
-                    end
-                  end
-                else
-                  if k then
-                    _pc = 70
-                  else
-                    _pc = 92
-                  end
-                end
-              end
-            else
-              if _pc <= 158 then
-                if _pc <= 157 then
-                  if _pc <= 156 then
-                    if k then
-                      _pc = 70
-                    else
-                      _pc = 87
-                    end
-                  else
-                    if k then
-                      _pc = 70
-                    else
-                      _pc = 44
-                    end
-                  end
-                else
-                  if k then
-                    _pc = 12
-                  else
-                    _pc = 146
-                  end
-                end
-              else
-                if _pc <= 160 then
-                  if _pc <= 159 then
-                    if k then
-                      _pc = 70
-                    else
-                      _pc = 82
-                    end
-                  else
-                    if k then
-                      _pc = 46
-                    else
-                      _pc = 82
-                    end
-                  end
-                else
-                  if k then
-                    _pc = 70
-                  else
-                    _pc = 146
-                  end
-                end
-              end
-            end
-          end
-        end
-      end
-    end
-  end)(v7)
   Atlas.TaskManager:Add("claimquests", task_Claimquests, nil, "claimquests", { "passive" })
-  return
 end
 
 function M.registerQuestPriority(Atlas)
-  local _R, _RT = Atlas._R, Atlas.Runtime
-  local _prepGenIter = _RT._prepGenIter
+  local _R = Atlas._R
 
-  local v6, v7, v8, task_Questspriority
-  v6 = {
-    MushroomBush = "Mushroom Field",
-    ["Ladybug Bush"] = "Clover Field",
-    ["Ladybug Bush 2"] = "Strawberry Field",
-    ["Ladybug Bush 3"] = "Strawberry Field",
-    ["Rhino Bush"] = "Clover Field",
-    ["Rhino Cave 1"] = "Blue Flower Field",
-    ["Rhino Cave 2"] = "Bamboo Field",
-    ["Rhino Cave 3"] = "Bamboo Field",
-    PineappleBeetle = "Pineapple Patch",
-    ["Spider Cave"] = "Spider Field",
-    PineappleMantis1 = "Pineapple Patch",
-    ForestMantis1 = "Pine Tree Forest",
-    ForestMantis2 = "Pine Tree Forest",
-    RoseBush = "Rose Field",
-    RoseBush2 = "Rose Field",
-    WerewolfCave = "Cactus Field",
+  -- Verified against combat.lua:2247-2272 and mob_shop_1994.json spawners
+  local MOB_SPAWNERS = {
+    { spawner = "WerewolfCave",     monster = "Werewolf",     field = "Cactus Field",      reqBees = 15 },
+    { spawner = "ForestMantis1",    monster = "Mantis",       field = "Pine Tree Forest",  reqBees = 15 },
+    { spawner = "ForestMantis2",    monster = "Mantis",       field = "Pine Tree Forest",  reqBees = 15 },
+    { spawner = "RoseBush",         monster = "Scorpion",     field = "Rose Field",        reqBees = 15 },
+    { spawner = "RoseBush2",        monster = "Scorpion",     field = "Rose Field",        reqBees = 15 },
+    { spawner = "PineappleMantis1", monster = "Mantis",       field = "Pineapple Patch",   reqBees = 10 },
+    { spawner = "Spider Cave",      monster = "Spider",       field = "Spider Field",      reqBees = 5  },
+    { spawner = "PineappleBeetle",  monster = "Rhino Beetle", field = "Pineapple Patch",   reqBees = 10 },
+    { spawner = "Ladybug Bush 2",   monster = "Ladybug",      field = "Strawberry Field",  reqBees = 5  },
+    { spawner = "Ladybug Bush 3",   monster = "Ladybug",      field = "Strawberry Field",  reqBees = 5  },
+    { spawner = "Rhino Cave 2",     monster = "Rhino Beetle", field = "Bamboo Field",      reqBees = 5  },
+    { spawner = "Rhino Cave 3",     monster = "Rhino Beetle", field = "Bamboo Field",      reqBees = 5  },
+    { spawner = "MushroomBush",     monster = "Ladybug",      field = "Mushroom Field",    reqBees = 0  },
+    { spawner = "Ladybug Bush",     monster = "Ladybug",      field = "Clover Field",      reqBees = 0  },
+    { spawner = "Rhino Bush",       monster = "Rhino Beetle", field = "Clover Field",      reqBees = 0  },
+    { spawner = "Rhino Cave 1",     monster = "Rhino Beetle", field = "Blue Flower Field", reqBees = 0  },
   }
-  v7 = {
+
+  local MM_ORDER = {
+    "Night Memory Match",
+    "Memory Match",
+    "Mega Memory Match",
+    "Winter Memory Match",
+    "Extreme Memory Match",
+  }
+
+  local MM_BEE_REQS = {
     ["Memory Match"] = 10,
     ["Mega Memory Match"] = 15,
     ["Winter Memory Match"] = 15,
     ["Night Memory Match"] = 30,
     ["Extreme Memory Match"] = 35,
   }
-  v8 = {
+
+  local TOY_BEE_REQS = {
     ["Blue Field Booster"] = 0,
     ["Blue Portal"] = 0,
     ["Red Field Booster"] = 15,
@@ -2095,571 +750,122 @@ function M.registerQuestPriority(Atlas)
     ["Red Cannon"] = 0,
   }
 
+  local function monsterMatchesQuest(item, mobName)
+    if item.MonsterType == mobName then
+      return true
+    end
+    if type(item.MonsterTypes) == "table" then
+      for _, m in ipairs(item.MonsterTypes) do
+        if m == mobName then
+          return true
+        end
+      end
+    end
+    return false
+  end
+
+  local isMonsterReady = Atlas.Features.IsMonsterReady
+  local checkDemonMask = Atlas.Features.CheckDemonMask
+
   -- === Task: questspriority ===
-  task_Questspriority = (function(_c1_1, _c1_2, _c1_3, _c1_4, _c1_5)
-    return function(ctx)
-      local i, item, k, v, now, i2, item2, v12, v13, v14, v16
-      local _forStack = {}
-      local _pc = 21
-      while _pc do
-        if _pc <= 388 then
-          if _pc <= 258 then
-            if _pc <= 149 then
-              if _pc <= 116 then
-                if _pc <= 106 then
-                  if _pc <= 87 then
-                    if _pc <= 21 then
-                      if 0.25 < os.clock() - Atlas.State.Quests.lastcheck then
-                        _pc = 87
-                      else
-                        _pc = 679
-                      end
-                    else
-                      Atlas.State.Quests:Refresh()
-                      _pc = 679
-                    end
-                  else
-                    local _lf = _forStack[#_forStack]
-                    local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                    if _gv0 ~= nil then
-                      _lf.ctrl = _gv0
-                      i = _gv0
-                      item = _gv1
-                      _pc = 539
-                    else
-                      _pc = 656
-                    end
-                  end
-                else
-                  if _pc <= 110 then
-                    v13 = next(item2)
-                    i2 = item2[v13]
-                    if _c1_3[v13] ~= Atlas.State.CurrentField and Atlas.Features and Atlas.Features.ShouldDeferRoutineFieldInterrupt and Atlas.Features.ShouldDeferRoutineFieldInterrupt(25) then
-                      _pc = 106
-                    elseif Atlas.State.Quests.Current ~= item then
-                      _pc = 246
-                    else
-                      _pc = 200
-                    end
-                  else
-                    i2 = v
-                    _pc = 557
-                  end
-                end
-              else
-                if _pc <= 136 then
-                  if _pc <= 132 then
-                    if _pc <= 125 then
-                      if Atlas.Features and Atlas.Features.ShouldDeferRoutineFieldInterrupt and Atlas.Features.ShouldDeferRoutineFieldInterrupt(25) then
-                        _pc = 106
-                      else
-                        k = {}
-                        item2 = k
-                        item2[1] = "Night Memory Match"
-                        item2[2] = "Memory Match"
-                        item2[3] = "Mega Memory Match"
-                        item2[4] = "Winter Memory Match"
-                        item2[5] = "Extreme Memory Match"
-                        do local _i, _s, _c = ipairs(k); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                        _pc = 424
-                      end
-                    else
-                      ctx.ignoremask = true
-                      ctx.ignoremats = true
-                      ctx.ignoreavoidmobs = true
-                      return "farm"
-                    end
-                  else
-                    return true
-                  end
-                else
-                  if _pc <= 137 then
-                    Atlas.UI.Console.status(true, "Auto Quest: Collecting rage tokens from Stump Snail", "(" .. item.Title .. ")")
-                    Atlas.Movement.GetFieldAtPos("Stump Field")
-                    Atlas.State.Quests.Current = item
-                    _pc = 149
-                  else
-                    if _c1_2(ctx, "Stump Snail") then
-                      _pc = 136
-                    else
-                      _pc = 132
-                    end
-                  end
-                end
-              end
-            else
-              if _pc <= 230 then
-                if _pc <= 200 then
-                  if _pc <= 177 then
-                    if _pc <= 162 then
-                      item2.WerewolfCave = "Werewolf"
-                      v = true
-                      _pc = 516
-                    else
-                      k = item.MonsterType == "Werewolf"
-                      _pc = 587
-                    end
-                  else
-                    Atlas.Movement.GetFieldAtPos(_c1_3[v13])
-                    if Atlas.Features.KillMob(ctx, { [v13] = i2 }, true, true) then
-                      _pc = 228
-                    else
-                      _pc = 106
-                    end
-                  end
-                else
-                  if _pc <= 228 then
-                    return true
-                  else
-                    if Atlas.State.Quests.Current ~= item then
-                      _pc = 137
-                    else
-                      _pc = 149
-                    end
-                  end
-                end
-              else
-                if _pc <= 246 then
-                  if _pc <= 242 then
-                    item2.ForestMantis2 = "Mantis"
-                    v = true
-                    _pc = 552
-                  else
-                    k = Atlas.UI.Console.status
-                    if v12 then
-                      _pc = 528
-                    else
-                      _pc = 500
-                    end
-                  end
-                else
-                  if _pc <= 257 then
-                    i2 = nil
-                    _pc = 258
-                  else
-                    local _lf = _forStack[#_forStack]
-                    local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                    if _gv0 ~= nil then
-                      _lf.ctrl = _gv0
-                      k = _gv0
-                      v = _gv1
-                      _pc = 510
-                    else
-                      _pc = 557
-                    end
-                  end
-                end
-              end
-            end
-          else
-            if _pc <= 344 then
-              if _pc <= 318 then
-                if _pc <= 284 then
-                  if _pc <= 265 then
-                    if _pc <= 262 then
-                      if _c1_1("ForestMantis1") then
-                        _pc = 562
-                      else
-                        _pc = 295
-                      end
-                    else
-                      k = Atlas.Player.BeeCount >= 15
-                      if k then
-                        _pc = 601
-                      else
-                        _pc = 552
-                      end
-                    end
-                  else
-                    v = nil
-                    if _c1_1("WerewolfCave") then
-                      _pc = 162
-                    else
-                      _pc = 516
-                    end
-                  end
-                else
-                  if _pc <= 295 then
-                    if _c1_1("ForestMantis2") then
-                      _pc = 242
-                    else
-                      _pc = 552
-                    end
-                  else
-                    k = v12
-                    _pc = 587
-                  end
-                end
-              else
-                if _pc <= 327 then
-                  if _pc <= 322 then
-                    return true
-                  else
-                    i2 = workspace.Toys[item.Toy]
-                    k, v = Atlas.ClientStatCache(Atlas.GameModules.ToyButtonText, Atlas.Player.LocalPlayer, i2)
-                    if k then
-                      _pc = 360
-                    else
-                      _pc = 478
-                    end
-                  end
-                else
-                  if _pc <= 338 then
-                    now = os.clock()
-                    _pc = 467
-                  else
-                    if item.Type ~= "Toy" then
-                      _pc = 106
-                    else
-                      _pc = 473
-                    end
-                  end
-                end
-              end
-            else
-              if _pc <= 375 then
-                if _pc <= 371 then
-                  if _pc <= 368 then
-                    if _pc <= 360 then
-                      if v ~= "Red" and Atlas.Features.DoToy(ctx, { Name = item.Toy, Position = i2.Platform.Position }) then
-                        _pc = 494
-                      else
-                        _pc = 485
-                      end
-                    else
-                      table.remove(_forStack)
-                      _pc = 106
-                    end
-                  else
-                    k = item2 ~= "Winter Memory Match"
-                    if k then
-                      _pc = 381
-                    else
-                      _pc = 373
-                    end
-                  end
-                else
-                  if _pc <= 373 then
-                    k = Atlas.State.IsBeesmas
-                    _pc = 681
-                  else
-                    k = Atlas.Player.BeeCount >= _c1_4[item2]
-                    if k then
-                      _pc = 371
-                    else
-                      _pc = 424
-                    end
-                  end
-                end
-              else
-                if _pc <= 383 then
-                  if _pc <= 381 then
-                    k = item2 ~= "Night Memory Match"
-                    if k then
-                      _pc = 388
-                    else
-                      _pc = 405
-                    end
-                  else
-                    return true
-                  end
-                else
-                  if _pc <= 384 then
-                    k = Atlas.Config.vars.movement == "Tween"
-                    if k or Atlas.Player.Humanoid.WalkSpeed <= 50 then
-                      _pc = 388
-                    else
-                      _pc = 424
-                    end
-                  else
-                    v16 = workspace.Toys[item2]
-                    v13, v14 = Atlas.ClientStatCache(Atlas.GameModules.ToyButtonText, Atlas.Player.LocalPlayer, v16)
-                    if v13 then
-                      _pc = 409
-                    else
-                      _pc = 424
-                    end
-                  end
-                end
-              end
+  local function task_Questspriority(ctx)
+    if (os.clock() - (Atlas.State.Quests.lastcheck or 0)) > 0.25 then
+      Atlas.State.Quests:Refresh()
+    end
+
+    local prioList = Atlas.State.Quests.priority
+    if type(prioList) ~= "table" then
+      return
+    end
+    local beeCount = (Atlas.Player and tonumber(Atlas.Player.BeeCount)) or 0
+    local shouldDefer = Atlas.Features and Atlas.Features.ShouldDeferRoutineFieldInterrupt
+    local toysFolder = workspace and workspace:FindFirstChild("Toys")
+
+    for _, item in ipairs(prioList) do
+      if type(item) ~= "table" then
+        continue
+      end
+      local tType = item.Type
+      local titleStr = tostring(item.Title or "")
+
+      if tType == "Ant" then
+        if not (shouldDefer and shouldDefer(25)) then
+          local antTask = nil
+          for _, qTask in ipairs((Atlas.TaskManager and Atlas.TaskManager.queue) or {}) do
+            if type(qTask) == "table" and qTask.name == "antchallenge" then
+              antTask = qTask
+              break
             end
           end
-        else
-          if _pc <= 518 then
-            if _pc <= 467 then
-              if _pc <= 424 then
-                if _pc <= 409 then
-                  if _pc <= 405 then
-                    if _pc <= 399 then
-                      k = Atlas.Services.Lighting.ClockTime <= 5
-                      _pc = 682
-                    else
-                      k = Atlas.Services.Lighting.ClockTime >= 19
-                      if k then
-                        _pc = 384
-                      else
-                        _pc = 399
-                      end
-                    end
-                  else
-                    if v14 ~= "Red" then
-                      _pc = 413
-                    else
-                      _pc = 424
-                    end
-                  end
-                else
-                  if _pc <= 413 then
-                    if Atlas.Features.DoToy(ctx, { Name = item2, Position = v16.Platform.Position }) then
-                      _pc = 383
-                    else
-                      _pc = 424
-                    end
-                  else
-                    local _lf = _forStack[#_forStack]
-                    local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                    if _gv0 ~= nil then
-                      _lf.ctrl = _gv0
-                      i2 = _gv0
-                      item2 = _gv1
-                      _pc = 375
-                    else
-                      _pc = 368
-                    end
-                  end
-                end
-              else
-                if _pc <= 457 then
-                  if _pc <= 456 then
-                    if _pc <= 448 then
-                      if os.clock() - now < 4 then
-                        _pc = 457
-                      else
-                        _pc = 106
-                      end
-                    else
-                      if v then
-                        _pc = 448
-                      else
-                        _pc = 106
-                      end
-                    end
-                  else
-                    Atlas.Services.RunService.Heartbeat:Wait()
-                    _pc = 467
-                  end
-                else
-                  if _pc <= 462 then
-                    v = Atlas.Player.HRP.AssemblyLinearVelocity.magnitude > 0.1
-                    if v then
-                      _pc = 448
-                    else
-                      _pc = 106
-                    end
-                  else
-                    k = ctx.cancelled
-                    v = not k
-                    if k then
-                      _pc = 456
-                    else
-                      _pc = 462
-                    end
-                  end
-                end
-              end
-            else
-              if _pc <= 495 then
-                if _pc <= 485 then
-                  if _pc <= 478 then
-                    if _pc <= 473 then
-                      k = _c1_5[item.Toy]
-                      if k and Atlas.Player.BeeCount >= k and (not Atlas.Movement or not Atlas.Movement.CanUseCannon or Atlas.Movement.CanUseCannon(item.Toy)) then
-                        _pc = 327
-                      else
-                        _pc = 106
-                      end
-                    else
-                      if string.find(item.Toy, "Cannon") then
-                        _pc = 338
-                      else
-                        _pc = 106
-                      end
-                    end
-                  else
-                    _pc = 478
-                  end
-                else
-                  if _pc <= 494 then
-                    return true
-                  else
-                    item2 = {}
-                    v12 = item.Type == "Rage"
-                    local _allowSnailRage = not (Atlas.Config and Atlas.Config.autoprog and Atlas.Config.autoprog.enabled) or (Atlas.Player.BeeCount >= 25 and Atlas.Config.autoprog.farm_snail == true)
-                    if v12 and _allowSnailRage and 10 <= Atlas.Player.BeeCount and _c1_1("StumpSnail") then
-                      _pc = 230
-                    else
-                      _pc = 595
-                    end
-                  end
-                end
-              else
-                if _pc <= 510 then
-                  if _pc <= 500 then
-                    v12 = "Auto Quest: Defeating"
-                    _pc = 518
-                  else
-                    if v.name ~= "antchallenge" then
-                      _pc = 257
-                    else
-                      _pc = 116
-                    end
-                  end
-                else
-                  if _pc <= 516 then
-                    k = not v
-                    if v then
-                      _pc = 639
-                    else
-                      _pc = 265
-                    end
-                  else
-                    k(true, v12, i2, "(" .. item.Title .. ")")
-                    Atlas.State.Quests.Current = item
-                    _pc = 200
-                  end
-                end
-              end
+          if antTask and type(antTask.fn) == "function" and antTask.fn(Atlas.TaskManager.context) then
+            return true
+          end
+        end
+      elseif tType == "Mob" or tType == "Rage" then
+        local isRage = (tType == "Rage")
+        local allowSnailRage = not (Atlas.Config and Atlas.Config.autoprog and Atlas.Config.autoprog.enabled)
+          or (beeCount >= 25 and Atlas.Config.autoprog.farm_snail == true)
+        if isRage and allowSnailRage and beeCount >= 10 and isMonsterReady and isMonsterReady("StumpSnail") then
+          if Atlas.State.Quests.Current ~= item then
+            Atlas.UI.Console.status(true, "Auto Quest: Collecting rage tokens from Stump Snail", "(" .. titleStr .. ")")
+            Atlas.Movement.GetFieldAtPos("Stump Field")
+            Atlas.State.Quests.Current = item
+          end
+          if checkDemonMask and checkDemonMask(ctx, "Stump Snail") then
+            return true
+          end
+          ctx.ignoremask = true
+          ctx.ignoremats = true
+          ctx.ignoreavoidmobs = true
+          return "farm"
+        end
+
+        local chosen = nil
+        for _, sp in ipairs(MOB_SPAWNERS) do
+          if beeCount >= sp.reqBees and (isRage or monsterMatchesQuest(item, sp.monster)) and isMonsterReady and isMonsterReady(sp.spawner) then
+            chosen = sp
+            break
+          end
+        end
+        if chosen then
+          local deferred = (chosen.field ~= Atlas.State.CurrentField) and shouldDefer and shouldDefer(25)
+          if not deferred then
+            if Atlas.State.Quests.Current ~= item then
+              local prefix = isRage and "Auto Quest: Collecting rage tokens from" or "Auto Quest: Defeating"
+              Atlas.UI.Console.status(true, prefix, chosen.monster, "(" .. titleStr .. ")")
+              Atlas.State.Quests.Current = item
             end
-          else
-            if _pc <= 587 then
-              if _pc <= 552 then
-                if _pc <= 539 then
-                  if _pc <= 534 then
-                    if _pc <= 528 then
-                      v12 = "Auto Quest: Collecting rage tokens from"
-                      _pc = 680
-                    else
-                      k = item.Type == "Mob"
-                      if k or item.Type == "Rage" then
-                        _pc = 495
-                      else
-                        _pc = 543
-                      end
-                    end
-                  else
-                    if item.Type ~= "Ant" then
-                      _pc = 534
-                    else
-                      _pc = 584
-                    end
-                  end
-                else
-                  if _pc <= 543 then
-                    if item.Type ~= "Match" then
-                      _pc = 344
-                    else
-                      _pc = 125
-                    end
-                  else
-                    if v then
-                      _pc = 110
-                    else
-                      _pc = 106
-                    end
-                  end
-                end
-              else
-                if _pc <= 562 then
-                  if _pc <= 557 then
-                    table.remove(_forStack)
-                    if i2.fn(Atlas.TaskManager.context) then
-                      _pc = 322
-                    else
-                      _pc = 106
-                    end
-                  else
-                    item2.ForestMantis1 = "Mantis"
-                    v = true
-                    _pc = 295
-                  end
-                else
-                  if _pc <= 584 then
-                    if Atlas.Features and Atlas.Features.ShouldDeferRoutineFieldInterrupt and Atlas.Features.ShouldDeferRoutineFieldInterrupt(25) then
-                      _pc = 106
-                    else
-                      do local _i, _s, _c = ipairs(Atlas.TaskManager.queue); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                      _pc = 257
-                    end
-                  else
-                    v = nil
-                    if k then
-                      _pc = 284
-                    else
-                      _pc = 516
-                    end
-                  end
+            Atlas.Movement.GetFieldAtPos(chosen.field)
+            if Atlas.Features.KillMob(ctx, { [chosen.spawner] = chosen.monster }, true, true) then
+              return true
+            end
+          end
+        end
+      elseif tType == "Match" then
+        if not (shouldDefer and shouldDefer(25)) and toysFolder then
+          for _, mmName in ipairs(MM_ORDER) do
+            local reqB = MM_BEE_REQS[mmName]
+            if reqB and beeCount >= reqB then
+              local okMm = true
+              if mmName == "Winter Memory Match" and not Atlas.State.IsBeesmas then
+                okMm = false
+              elseif mmName == "Night Memory Match" then
+                local ct = Atlas.Services and Atlas.Services.Lighting and Atlas.Services.Lighting.ClockTime or 12
+                local isNight = (ct >= 19 or ct <= 5)
+                local wsOk = (Atlas.Config and Atlas.Config.vars and Atlas.Config.vars.movement == "Tween")
+                  or (Atlas.Player and Atlas.Player.Humanoid and Atlas.Player.Humanoid.WalkSpeed <= 50)
+                if not (isNight and wsOk) then
+                  okMm = false
                 end
               end
-            else
-              if _pc <= 656 then
-                if _pc <= 626 then
-                  if _pc <= 601 then
-                    if _pc <= 595 then
-                      k = Atlas.Player.BeeCount >= 15
-                      if k then
-                        _pc = 626
-                      else
-                        _pc = 587
-                      end
-                    else
-                      if v12 or item.MonsterType == "Mantis" then
-                        _pc = 262
-                      else
-                        _pc = 552
-                      end
-                    end
-                  else
-                    if v12 then
-                      _pc = 318
-                    else
-                      _pc = 177
-                    end
-                  end
-                else
-                  if _pc <= 639 then
-                    if k then
-                      _pc = 601
-                    else
-                      _pc = 552
-                    end
-                  else
-                    return
-                  end
-                end
-              else
-                if _pc <= 680 then
-                  if _pc <= 679 then
-                    do local _i, _s, _c = ipairs(Atlas.State.Quests.priority); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                    _pc = 106
-                  else
-                    if v12 then
-                      _pc = 518
-                    else
-                      _pc = 500
-                    end
-                  end
-                else
-                  if _pc <= 681 then
-                    if k then
-                      _pc = 381
-                    else
-                      _pc = 424
-                    end
-                  else
-                    if k then
-                      _pc = 384
-                    else
-                      _pc = 424
+              if okMm then
+                local toyObj = toysFolder:FindFirstChild(mmName)
+                local plat = toyObj and toyObj:FindFirstChild("Platform")
+                if plat then
+                  local okBtn, btnTxt, btnCol = pcall(Atlas.ClientStatCache, Atlas.GameModules.ToyButtonText, Atlas.Player.LocalPlayer, toyObj)
+                  if okBtn and btnTxt and btnCol ~= "Red" then
+                    if Atlas.Features.DoToy(ctx, { Name = mmName, Position = plat.Position }) then
+                      return true
                     end
                   end
                 end
@@ -2667,761 +873,279 @@ function M.registerQuestPriority(Atlas)
             end
           end
         end
+      elseif tType == "Toy" and type(item.Toy) == "string" then
+        local reqB = TOY_BEE_REQS[item.Toy]
+        local canCannon = (not Atlas.Movement or not Atlas.Movement.CanUseCannon or Atlas.Movement.CanUseCannon(item.Toy))
+        if reqB and beeCount >= reqB and canCannon and toysFolder then
+          local toyObj = toysFolder:FindFirstChild(item.Toy)
+          local plat = toyObj and toyObj:FindFirstChild("Platform")
+          if plat then
+            local okBtn, btnTxt, btnCol = pcall(Atlas.ClientStatCache, Atlas.GameModules.ToyButtonText, Atlas.Player.LocalPlayer, toyObj)
+            if okBtn and btnTxt and btnCol ~= "Red" then
+              if Atlas.Features.DoToy(ctx, { Name = item.Toy, Position = plat.Position }) then
+                return true
+              end
+            end
+          end
+          if string.find(item.Toy, "Cannon", 1, true) then
+            local t0 = os.clock()
+            while not (ctx and ctx.cancelled) and (os.clock() - t0) < 4 do
+              local hrp = Atlas.Player and Atlas.Player.HRP
+              if not hrp or hrp.AssemblyLinearVelocity.Magnitude <= 0.1 then
+                break
+              end
+              Atlas.Services.RunService.Heartbeat:Wait()
+            end
+          end
+        end
       end
     end
-  end)(Atlas.Features.IsMonsterReady, Atlas.Features.CheckDemonMask, v6, v7, v8)
+  end
+
   Atlas.TaskManager:Add("questspriority", task_Questspriority, _R[5], "questspriority", { "passive" })
-  return
 end
 
 function M.registerQuestFarming(Atlas)
-  local _R, _RT = Atlas._R, Atlas.Runtime
-  local _prepGenIter = _RT._prepGenIter
-
-  local v147
+  local _R = Atlas._R
 
   -- === Task: planterfield ===
-  v147 = function(p1)
-    local i, item, v4, i2, item2, v10
-    v10 = (Atlas.Features and Atlas.Features.GetActivePlanters) and Atlas.Features.GetActivePlanters()
+  local function task_Planterfield()
+    local activePlanters = (Atlas.Features and Atlas.Features.GetActivePlanters) and Atlas.Features.GetActivePlanters()
       or Atlas.Runtime.getUpvalue(Atlas.GameModules.CheckNearbyPlanters, 1)
-    if type(v10) ~= "table" then
+    if type(activePlanters) ~= "table" then
       return
     end
-    if Atlas.Config.planters.method ~= "Nectar" then
-      item = Atlas.Config.planters.manual.planter1.planter
-      for i2, item2 in ipairs(v10) do
-        if item2.IsMine and item2.GrowthPercent < 1 then
-          v4 = Atlas.State.PlanterData and Atlas.State.PlanterData.planters and Atlas.State.PlanterData.planters[item2.Type]
-          if v4 and not (v4.DisplayName ~= item) then
-            i2 = Atlas.Movement.RawHelper(item2.Pos)
-            if i2 ~= Atlas.State.CurrentField then
-              Atlas.Movement.GetFieldAtPos(i2, true)
+    local planterCfg = Atlas.Config and Atlas.Config.planters
+    if not planterCfg then
+      return
+    end
+    if planterCfg.method ~= "Nectar" then
+      local targetPlanter = planterCfg.manual and planterCfg.manual.planter1 and planterCfg.manual.planter1.planter
+      if not targetPlanter then
+        return
+      end
+      local planterMap = Atlas.State and Atlas.State.PlanterData and Atlas.State.PlanterData.planters
+      for _, p in ipairs(activePlanters) do
+        if type(p) == "table" and p.IsMine and type(p.GrowthPercent) == "number" and p.GrowthPercent < 1 and p.Pos then
+          local def = planterMap and planterMap[p.Type]
+          if def and def.DisplayName == targetPlanter then
+            local fieldName = Atlas.Movement.RawHelper(p.Pos)
+            if type(fieldName) == "string" and #fieldName > 0 then
+              if fieldName ~= Atlas.State.CurrentField then
+                Atlas.Movement.GetFieldAtPos(fieldName, true)
+              end
+              Atlas.UI.Console.status(true, "Farming", fieldName, "(" .. def.DisplayName .. ")")
+              return "farm"
             end
-            Atlas.UI.Console.status(true, "Farming", i2, "(" .. v4.DisplayName .. ")")
-            return "farm"
           end
         end
       end
       return
     else
-      for i, item in ipairs(v10) do
-        if item.IsMine and item.GrowthPercent < 1 then
-          i2 = Atlas.Movement.RawHelper(item.Pos)
-          if i2 ~= Atlas.State.CurrentField then
-            Atlas.Movement.GetFieldAtPos(i2, true)
+      for _, p in ipairs(activePlanters) do
+        if type(p) == "table" and p.IsMine and type(p.GrowthPercent) == "number" and p.GrowthPercent < 1 and p.Pos then
+          local fieldName = Atlas.Movement.RawHelper(p.Pos)
+          if type(fieldName) == "string" and #fieldName > 0 then
+            if fieldName ~= Atlas.State.CurrentField then
+              Atlas.Movement.GetFieldAtPos(fieldName, true)
+            end
+            Atlas.UI.Console.status(true, "Farming", fieldName, "(" .. tostring(p.Type or "Planter") .. ")")
+            return "farm"
           end
-          Atlas.UI.Console.status(true, "Farming", i2, "(" .. item.Type .. ")")
-          return "farm"
         end
       end
       return
     end
   end
-  Atlas.TaskManager:Add("planterfield", v147, _R[5], "planterfield")
+  Atlas.TaskManager:Add("planterfield", task_Planterfield, _R[5], "planterfield")
+
   Atlas.State.Timers.quests = function()
-    local v9, v12
-    v9 = Atlas.Config.autoquest.enabled
+    local aqCfg = Atlas.Config and Atlas.Config.autoquest or {}
+    local enabled = aqCfg.enabled
     local keepOnField = (Atlas.State and Atlas.State.AutoProgSuppressCancel == true)
-      and (v9 == true)
+      and (enabled == true)
       and (Atlas.State.FieldSession and Atlas.State.FieldSession.onField == true)
     if not keepOnField then
-      Atlas.State.Quests.Current = v12
+      Atlas.State.Quests.Current = nil
     end
     Atlas.State.Quests.lastcheck = 0
     if keepOnField then
       Atlas.TaskManager.tasks.questspriority = true
       Atlas.TaskManager.tasks.quests = true
     else
-      Atlas.TaskManager:Cancel("questspriority", v9, Atlas.TaskManager.task1, "cancelled", true)
-      Atlas.TaskManager:Cancel("quests", v9, Atlas.TaskManager.task1, "cancelled", true)
+      Atlas.TaskManager:Cancel("questspriority", enabled, Atlas.TaskManager.task1, "cancelled", true)
+      Atlas.TaskManager:Cancel("quests", enabled, Atlas.TaskManager.task1, "cancelled", true)
     end
-    Atlas.ConnectionManager.duped(Atlas.Config.autoquest.dupedtokens)
-    Atlas.ConnectionManager.alerts(Atlas.Config.autoquest.dupedtokens)
-    Atlas.ConnectionManager.flowers(Atlas.Config.autoquest.ants)
-    Atlas.State.Timers.puffshrooms()
-    Atlas.State.Timers.planters()
-    Atlas.State.Timers.petals()
-    return
+    if Atlas.ConnectionManager then
+      if Atlas.ConnectionManager.duped then Atlas.ConnectionManager.duped(aqCfg.dupedtokens) end
+      if Atlas.ConnectionManager.alerts then Atlas.ConnectionManager.alerts(aqCfg.dupedtokens) end
+      if Atlas.ConnectionManager.flowers then Atlas.ConnectionManager.flowers(aqCfg.ants) end
+    end
+    if Atlas.State.Timers then
+      if Atlas.State.Timers.puffshrooms then Atlas.State.Timers.puffshrooms() end
+      if Atlas.State.Timers.planters then Atlas.State.Timers.planters() end
+      if Atlas.State.Timers.petals then Atlas.State.Timers.petals() end
+    end
+  end
+
+  local isMonsterReady = Atlas.Features.IsMonsterReady
+
+  local function isFieldBlockedByBoss(fieldName)
+    if fieldName == "Stump Field" and isMonsterReady and isMonsterReady("StumpSnail") then
+      return true
+    end
+    if fieldName == "Coconut Field" and isMonsterReady and isMonsterReady("CoconutCrab") then
+      return true
+    end
+    if fieldName == "Mountain Top Field" and Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.mondo then
+      return true
+    end
+    return false
   end
 
   -- === Task: quests ===
-  v147 = (function(_c1_1)
-    return function(p1)
-      local i, item, v6, v8, k, v, v15, v16, v17, v20
-      local _forStack = {}
-      local _pc = 727
-      while _pc do
-        if _pc <= 279 then
-          if _pc <= 152 then
-            if _pc <= 78 then
-              if _pc <= 25 then
-                if _pc <= 11 then
-                  if _pc <= 6 then
-                    if _pc <= 1 then
-                      if item.Field ~= "Mountain Top Field" or not Atlas.State.Trackers.mondo then
-                        _pc = 386
-                      else
-                        _pc = 78
-                      end
-                    else
-                      v17 = (type(v20.bestwhitefield) == "string" and v20.bestwhitefield) or "Dandelion Field"
-                      if v17 ~= "Coconut Field" or not _c1_1("CoconutCrab") then
-                        _pc = 298
-                      else
-                        _pc = 656
-                      end
-                    end
-                  else
-                    p1.Gumdrops = true
-                    return "farm"
-                  end
-                else
-                  if _pc <= 18 then
-                    if _pc <= 14 then
-                      Atlas.State.Quests.tasks.blooms = true
-                      _pc = 216
-                    else
-                      if v20.nearblooms then
-                        _pc = 69
-                      else
-                        _pc = 61
-                      end
-                    end
-                  else
-                    v6 = not _c1_1("StumpSnail")
-                    _pc = 732
-                  end
-                end
-              else
-                if _pc <= 61 then
-                  if _pc <= 55 then
-                    if _pc <= 36 then
-                      v15 = "goo"
-                      _pc = 81
-                    else
-                      if item.Color ~= "Red" then
-                        _pc = 315
-                      else
-                        _pc = 606
-                      end
-                    end
-                  else
-                    Atlas.State.Quests.tasks.petals = true
-                    return "farm"
-                  end
-                else
-                  if _pc <= 74 then
-                    if _pc <= 69 then
-                      Atlas.State.Quests.tasks.blooms = true
-                      _pc = 61
-                    else
-                      do local _i, _s, _c = ipairs(v8); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                      _pc = 242
-                    end
-                  else
-                    if item.Type ~= "Blooms" then
-                      _pc = 247
-                    else
-                      _pc = 245
-                    end
-                  end
-                end
-              end
-            else
-              if _pc <= 103 then
-                if _pc <= 98 then
-                  if _pc <= 89 then
-                    if _pc <= 81 then
-                      k(true, "Auto Quest: Collecting", v15, "in", v17, "(" .. item.Title .. ")")
-                      Atlas.Movement.GetFieldAtPos(v17, true)
-                      Atlas.State.Quests.Current = item
-                      _pc = 318
-                    else
-                      v6 = not _c1_1("StumpSnail")
-                      _pc = 728
-                    end
-                  else
-                    v6 = Atlas.State.FieldTokens[v]
-                    if v6 then
-                      _pc = 152
-                    else
-                      _pc = 242
-                    end
-                  end
-                else
-                  if _pc <= 101 then
-                    if _pc <= 100 then
-                      if v ~= "Mountain Top Field" then
-                        _pc = 154
-                      else
-                        _pc = 101
-                      end
-                    else
-                      if Atlas.State.Trackers.mondo then
-                        _pc = 242
-                      else
-                        _pc = 143
-                      end
-                    end
-                  else
-                    v6 = v ~= "Coconut Field"
-                    if v6 or not _c1_1("CoconutCrab") then
-                      _pc = 100
-                    else
-                      _pc = 242
-                    end
-                  end
-                end
-              else
-                if _pc <= 140 then
-                  if _pc <= 109 then
-                    if _pc <= 105 then
-                      if Atlas.State.Quests.Current ~= item then
-                        _pc = 109
-                      else
-                        _pc = 140
-                      end
-                    else
-                      Atlas.UI.Console.status(true, "Auto Quest: Collecting", string.lower(item.Color) .. " petals in", v16, "(" .. item.Title .. ")")
-                      Atlas.Movement.GetFieldAtPos(v16, true)
-                      Atlas.State.Quests.Current = item
-                      _pc = 140
-                    end
-                  else
-                    if v20.nearblooms then
-                      _pc = 14
-                    else
-                      _pc = 216
-                    end
-                  end
-                else
-                  if _pc <= 149 then
-                    if _pc <= 143 then
-                      v16 = v
-                      _pc = 149
-                    else
-                      table.remove(_forStack)
-                      if v16 then
-                        _pc = 105
-                      else
-                        _pc = 247
-                      end
-                    end
-                  else
-                    v6 = v ~= "Stump Field"
-                    if v6 then
-                      _pc = 103
-                    else
-                      _pc = 89
-                    end
-                  end
-                end
-              end
+  local function task_Quests(ctx)
+    if (os.clock() - (Atlas.State.Quests.lastcheck or 0)) > 0.25 then
+      Atlas.State.Quests:Refresh()
+    end
+    Atlas.State.Quests.tasks = {}
+    local cfg = (Atlas.Config and Atlas.Config.autoquest) or {}
+    local list = Atlas.State.Quests.list
+    if type(list) ~= "table" then
+      return
+    end
+    local fieldTokens = (Atlas.State and Atlas.State.FieldTokens) or {}
+
+    for _, item in ipairs(list) do
+      if type(item) ~= "table" then
+        continue
+      end
+      local tType = item.Type
+      local titleStr = tostring(item.Title or "")
+
+      if tType == "Farm" or tType == "Goo" then
+        local isGoo = (tType == "Goo")
+        if item.Field then
+          if not isFieldBlockedByBoss(item.Field) then
+            if Atlas.State.Quests.Current ~= item then
+              Atlas.UI.Console.status(true, "Auto Quest: Collecting", isGoo and "goo" or "pollen", "in", item.Field, "(" .. titleStr .. ")")
+              Atlas.Movement.GetFieldAtPos(item.Field, true)
+              Atlas.State.Quests.Current = item
             end
-          else
-            if _pc <= 216 then
-              if _pc <= 172 then
-                if _pc <= 158 then
-                  if _pc <= 157 then
-                    if _pc <= 154 then
-                      v16 = v
-                      _pc = 149
-                    else
-                      return "farm"
-                    end
-                  else
-                    p1.Gumdrops = true
-                    _pc = 247
-                  end
-                else
-                  if _pc <= 165 then
-                    if _pc <= 160 then
-                      v17 = (type(v20.bestbluefield) == "string" and v20.bestbluefield) or "Blue Flower Field"
-                      if v17 ~= "Stump Field" or not _c1_1("StumpSnail") then
-                        _pc = 659
-                      else
-                        _pc = 276
-                      end
-                    else
-                      k(true, "Auto Quest: Collecting", v15, "in", item.Field, "(" .. item.Title .. ")")
-                      Atlas.Movement.GetFieldAtPos(item.Field, true)
-                      Atlas.State.Quests.Current = item
-                      _pc = 364
-                    end
-                  else
-                    if item.Type ~= "Goo" or v20.goomethod ~= "Gumdrops" then
-                      _pc = 178
-                    else
-                      _pc = 236
-                    end
-                  end
-                end
-              else
-                if _pc <= 189 then
-                  if _pc <= 181 then
-                    if _pc <= 178 then
-                      return "farm"
-                    else
-                      v6 = item.Field ~= "Coconut Field"
-                      if v6 then
-                        _pc = 1
-                      else
-                        _pc = 286
-                      end
-                    end
-                  else
-                    if Atlas.State.Quests.Current ~= item then
-                      _pc = 223
-                    else
-                      _pc = 18
-                    end
-                  end
-                else
-                  if _pc <= 212 then
-                    if _pc <= 192 then
-                      k = Atlas.UI.Console.status
-                      if item.Type ~= "Goo" then
-                        _pc = 304
-                      else
-                        _pc = 36
-                      end
-                    else
-                      k = Atlas.UI.Console.status
-                      if item.Type ~= "Goo" then
-                        _pc = 355
-                      else
-                        _pc = 248
-                      end
-                    end
-                  else
-                    Atlas.State.Quests.tasks.petals = true
-                    return "farm"
-                  end
-                end
-              end
+            if isGoo and cfg.goomethod == "Gumdrops" then
+              ctx.Gumdrops = true
+            end
+            return "farm"
+          end
+        elseif item.Color == "Blue" then
+          local target = (type(cfg.bestbluefield) == "string" and cfg.bestbluefield) or "Blue Flower Field"
+          if target == "Stump Field" and isMonsterReady and isMonsterReady("StumpSnail") then
+            if fieldTokens["Pine Tree Forest"] then
+              target = "Pine Tree Forest"
+            elseif fieldTokens["Bamboo Field"] then
+              target = "Bamboo Field"
             else
-              if _pc <= 245 then
-                if _pc <= 236 then
-                  if _pc <= 232 then
-                    if _pc <= 223 then
-                      Atlas.UI.Console.status(true, "Auto Quest: Collecting petals in", item.Field, "(" .. item.Title .. ")")
-                      Atlas.Movement.GetFieldAtPos(item.Field, true)
-                      Atlas.State.Quests.Current = item
-                      _pc = 18
-                    else
-                      if item.Color then
-                        _pc = 478
-                      else
-                        _pc = 247
-                      end
-                    end
-                  else
-                    p1.Gumdrops = true
-                    return "farm"
-                  end
-                else
-                  if _pc <= 244 then
-                    if _pc <= 242 then
-                      v16 = nil
-                      _pc = 244
-                    else
-                      local _lf = _forStack[#_forStack]
-                      local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                      if _gv0 ~= nil then
-                        _lf.ctrl = _gv0
-                        k = _gv0
-                        v = _gv1
-                        _pc = 98
-                      else
-                        _pc = 149
-                      end
-                    end
-                  else
-                    if item.Field then
-                      _pc = 189
-                    else
-                      _pc = 232
-                    end
-                  end
-                end
-              else
-                if _pc <= 251 then
-                  if _pc <= 248 then
-                    if _pc <= 247 then
-                      local _lf = _forStack[#_forStack]
-                      local _gv0, _gv1 = _lf.iter(_lf.state, _lf.ctrl)
-                      if _gv0 ~= nil then
-                        _lf.ctrl = _gv0
-                        i = _gv0
-                        item = _gv1
-                        _pc = 679
-                      else
-                        _pc = 393
-                      end
-                    else
-                      v15 = "goo"
-                      _pc = 165
-                    end
-                  else
-                    if item.Color ~= "Blue" then
-                      _pc = 55
-                    else
-                      _pc = 160
-                    end
-                  end
-                else
-                  if _pc <= 276 then
-                    if _pc <= 267 then
-                      local _bestRed = (type(v20.bestredfield) == "string" and v20.bestredfield) or "Mushroom Field"
-                      k(true, "Auto Quest: Collecting", v15, "in", _bestRed, "(" .. item.Title .. ")")
-                      Atlas.Movement.GetFieldAtPos(_bestRed, true)
-                      Atlas.State.Quests.Current = item
-                      _pc = 172
-                    else
-                      if Atlas.State.FieldTokens["Pine Tree Forest"] then
-                        _pc = 282
-                      else
-                        _pc = 279
-                      end
-                    end
-                  else
-                    v17 = "Bamboo Field"
-                    _pc = 659
-                  end
-                end
-              end
+              target = "Blue Flower Field"
             end
           end
-        else
-          if _pc <= 444 then
-            if _pc <= 369 then
-              if _pc <= 301 then
-                if _pc <= 292 then
-                  if _pc <= 286 then
-                    if _pc <= 282 then
-                      v17 = "Pine Tree Forest"
-                      _pc = 659
-                    else
-                      v6 = not _c1_1("CoconutCrab")
-                      _pc = 729
-                    end
-                  else
-                    p1.Gumdrops = true
-                    return "farm"
-                  end
-                else
-                  if _pc <= 298 then
-                    if _pc <= 297 then
-                      return "farm"
-                    else
-                      if Atlas.State.Quests.Current ~= item then
-                        _pc = 454
-                      else
-                        _pc = 665
-                      end
-                    end
-                  else
-                    if Atlas.State.Quests.Current ~= item then
-                      _pc = 212
-                    else
-                      _pc = 364
-                    end
-                  end
-                end
-              else
-                if _pc <= 318 then
-                  if _pc <= 315 then
-                    if _pc <= 304 then
-                      v15 = string.lower(item.Color) .. " pollen"
-                      _pc = 81
-                    else
-                      if item.Color ~= "White" then
-                        _pc = 394
-                      else
-                        _pc = 6
-                      end
-                    end
-                  else
-                    if item.Type ~= "Goo" or v20.goomethod ~= "Gumdrops" then
-                      _pc = 157
-                    else
-                      _pc = 677
-                    end
-                  end
-                else
-                  if _pc <= 364 then
-                    if _pc <= 355 then
-                      v15 = "pollen"
-                      _pc = 165
-                    else
-                      if item.Type ~= "Goo" or v20.goomethod ~= "Gumdrops" then
-                        _pc = 415
-                      else
-                        _pc = 11
-                      end
-                    end
-                  else
-                    Atlas.UI.Console.status(true, "Auto Quest: Collecting duped tokens in " .. item.Field .. " (" .. item.Title .. ")")
-                    Atlas.Movement.GetFieldAtPos(item.Field, true)
-                    Atlas.State.Quests.Current = item
-                    _pc = 380
-                  end
-                end
-              end
+          if Atlas.State.Quests.Current ~= item then
+            Atlas.UI.Console.status(true, "Auto Quest: Collecting", isGoo and "goo" or "blue pollen", "in", target, "(" .. titleStr .. ")")
+            Atlas.Movement.GetFieldAtPos(target, true)
+            Atlas.State.Quests.Current = item
+          end
+          if isGoo and cfg.goomethod == "Gumdrops" then
+            ctx.Gumdrops = true
+          end
+          return "farm"
+        elseif item.Color == "Red" then
+          local target = (type(cfg.bestredfield) == "string" and cfg.bestredfield) or "Mushroom Field"
+          if Atlas.State.Quests.Current ~= item then
+            Atlas.UI.Console.status(true, "Auto Quest: Collecting", isGoo and "goo" or "red pollen", "in", target, "(" .. titleStr .. ")")
+            Atlas.Movement.GetFieldAtPos(target, true)
+            Atlas.State.Quests.Current = item
+          end
+          if isGoo and cfg.goomethod == "Gumdrops" then
+            ctx.Gumdrops = true
+          end
+          return "farm"
+        elseif item.Color == "White" then
+          local target = (type(cfg.bestwhitefield) == "string" and cfg.bestwhitefield) or "Dandelion Field"
+          if target == "Coconut Field" and isMonsterReady and isMonsterReady("CoconutCrab") then
+            if fieldTokens["Pumpkin Patch"] then
+              target = "Pumpkin Patch"
+            elseif fieldTokens["Pineapple Patch"] then
+              target = "Pineapple Patch"
+            elseif fieldTokens["Spider Field"] then
+              target = "Spider Field"
             else
-              if _pc <= 396 then
-                if _pc <= 386 then
-                  if _pc <= 383 then
-                    if _pc <= 380 then
-                      Atlas.State.Quests.tasks.dupedtokens = true
-                      return "farm"
-                    else
-                      if item.Field ~= "Mountain Top Field" or not Atlas.State.Trackers.mondo then
-                        _pc = 301
-                      else
-                        _pc = 251
-                      end
-                    end
-                  else
-                    if Atlas.State.Quests.Current ~= item then
-                      _pc = 369
-                    else
-                      _pc = 380
-                    end
-                  end
-                else
-                  if _pc <= 394 then
-                    if _pc <= 393 then
-                      return
-                    else
-                      if item.Field or (item.Type ~= "Goo" or v20.goomethod ~= "Gumdrops") then
-                        _pc = 247
-                      else
-                        _pc = 158
-                      end
-                    end
-                  else
-                    v6 = item.Type == "Duped"
-                    if v6 then
-                      _pc = 631
-                    else
-                      _pc = 78
-                    end
-                  end
-                end
-              else
-                if _pc <= 415 then
-                  if _pc <= 407 then
-                    if _pc <= 401 then
-                      v6 = not _c1_1("CoconutCrab")
-                      _pc = 730
-                    else
-                      k = Atlas.UI.Console.status
-                      if item.Type ~= "Goo" then
-                        _pc = 639
-                      else
-                        _pc = 637
-                      end
-                    end
-                  else
-                    return "farm"
-                  end
-                else
-                  if _pc <= 434 then
-                    if _pc <= 425 then
-                      v15 = "goo"
-                      _pc = 444
-                    else
-                      v15 = string.lower(item.Color) .. " pollen"
-                      _pc = 444
-                    end
-                  else
-                    k(true, "Auto Quest: Collecting", v15, "in", v17, "(" .. item.Title .. ")")
-                    Atlas.Movement.GetFieldAtPos(v17, true)
-                    Atlas.State.Quests.Current = item
-                    _pc = 665
-                  end
-                end
+              target = "Dandelion Field"
+            end
+          end
+          if Atlas.State.Quests.Current ~= item then
+            Atlas.UI.Console.status(true, "Auto Quest: Collecting", isGoo and "goo" or "white pollen", "in", target, "(" .. titleStr .. ")")
+            Atlas.Movement.GetFieldAtPos(target, true)
+            Atlas.State.Quests.Current = item
+          end
+          if isGoo and cfg.goomethod == "Gumdrops" then
+            ctx.Gumdrops = true
+          end
+          return "farm"
+        elseif isGoo and cfg.goomethod == "Gumdrops" then
+          ctx.Gumdrops = true
+        end
+      elseif tType == "Duped" then
+        if item.Field and not isFieldBlockedByBoss(item.Field) then
+          if Atlas.State.Quests.Current ~= item then
+            Atlas.UI.Console.status(true, "Auto Quest: Collecting duped tokens in " .. item.Field .. " (" .. titleStr .. ")")
+            Atlas.Movement.GetFieldAtPos(item.Field, true)
+            Atlas.State.Quests.Current = item
+          end
+          Atlas.State.Quests.tasks.dupedtokens = true
+          return "farm"
+        end
+      elseif tType == "Blooms" then
+        if item.Field then
+          if not isFieldBlockedByBoss(item.Field) then
+            if Atlas.State.Quests.Current ~= item then
+              Atlas.UI.Console.status(true, "Auto Quest: Collecting petals in", item.Field, "(" .. titleStr .. ")")
+              Atlas.Movement.GetFieldAtPos(item.Field, true)
+              Atlas.State.Quests.Current = item
+            end
+            if cfg.nearblooms then
+              Atlas.State.Quests.tasks.blooms = true
+            end
+            Atlas.State.Quests.tasks.petals = true
+            return "farm"
+          end
+        elseif item.Color then
+          local candidates = Atlas.State.Quests.petalfields[item.Color]
+          if type(candidates) == "table" then
+            local chosenField = nil
+            for _, fName in ipairs(candidates) do
+              if fieldTokens[fName] and not isFieldBlockedByBoss(fName) then
+                chosenField = fName
+                break
               end
             end
-          else
-            if _pc <= 650 then
-              if _pc <= 606 then
-                if _pc <= 478 then
-                  if _pc <= 470 then
-                    if _pc <= 454 then
-                      k = Atlas.UI.Console.status
-                      if item.Type ~= "Goo" then
-                        _pc = 434
-                      else
-                        _pc = 425
-                      end
-                    else
-                      v6 = item.Field ~= "Coconut Field"
-                      if v6 then
-                        _pc = 383
-                      else
-                        _pc = 401
-                      end
-                    end
-                  else
-                    v8 = Atlas.State.Quests.petalfields[item.Color]
-                    if v8 then
-                      _pc = 74
-                    else
-                      _pc = 247
-                    end
-                  end
-                else
-                  if _pc <= 599 then
-                    if _pc <= 593 then
-                      Atlas.State.Quests.tasks = {}
-                      v20 = Atlas.Config.autoquest
-                      do local _i, _s, _c = ipairs(Atlas.State.Quests.list); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
-                      _pc = 247
-                    else
-                      Atlas.State.Quests:Refresh()
-                      _pc = 593
-                    end
-                  else
-                    if Atlas.State.Quests.Current ~= item then
-                      _pc = 407
-                    else
-                      _pc = 172
-                    end
-                  end
-                end
-              else
-                if _pc <= 635 then
-                  if _pc <= 631 then
-                    if _pc <= 627 then
-                      v6 = item.Field ~= "Stump Field"
-                      if v6 then
-                        _pc = 470
-                      else
-                        _pc = 650
-                      end
-                    else
-                      v6 = item.Field ~= "Stump Field"
-                      if v6 then
-                        _pc = 181
-                      else
-                        _pc = 25
-                      end
-                    end
-                  else
-                    v6 = item.Field
-                    if v6 then
-                      _pc = 627
-                    else
-                      _pc = 251
-                    end
-                  end
-                else
-                  if _pc <= 639 then
-                    if _pc <= 637 then
-                      v15 = "goo"
-                      _pc = 267
-                    else
-                      v15 = string.lower(item.Color) .. " pollen"
-                      _pc = 267
-                    end
-                  else
-                    v6 = not _c1_1("StumpSnail")
-                    _pc = 731
-                  end
-                end
+            if chosenField then
+              if Atlas.State.Quests.Current ~= item then
+                Atlas.UI.Console.status(true, "Auto Quest: Collecting", string.lower(tostring(item.Color)) .. " petals in", chosenField, "(" .. titleStr .. ")")
+                Atlas.Movement.GetFieldAtPos(chosenField, true)
+                Atlas.State.Quests.Current = item
               end
-            else
-              if _pc <= 727 then
-                if _pc <= 665 then
-                  if _pc <= 659 then
-                    if _pc <= 656 then
-                      v17 = "Spider Field"
-                      _pc = 298
-                    else
-                      if Atlas.State.Quests.Current ~= item then
-                        _pc = 192
-                      else
-                        _pc = 318
-                      end
-                    end
-                  else
-                    if item.Type ~= "Goo" or v20.goomethod ~= "Gumdrops" then
-                      _pc = 297
-                    else
-                      _pc = 292
-                    end
-                  end
-                else
-                  if _pc <= 679 then
-                    if _pc <= 677 then
-                      p1.Gumdrops = true
-                      return "farm"
-                    else
-                      v6 = item.Type == "Farm"
-                      if v6 or item.Type == "Goo" then
-                        _pc = 635
-                      else
-                        _pc = 396
-                      end
-                    end
-                  else
-                    if os.clock() - Atlas.State.Quests.lastcheck > 0.25 then
-                      _pc = 599
-                    else
-                      _pc = 593
-                    end
-                  end
-                end
-              else
-                if _pc <= 730 then
-                  if _pc <= 729 then
-                    if _pc <= 728 then
-                      if v6 then
-                        _pc = 103
-                      else
-                        _pc = 242
-                      end
-                    else
-                      if v6 then
-                        _pc = 1
-                      else
-                        _pc = 78
-                      end
-                    end
-                  else
-                    if v6 then
-                      _pc = 383
-                    else
-                      _pc = 251
-                    end
-                  end
-                else
-                  if _pc <= 731 then
-                    if v6 then
-                      _pc = 470
-                    else
-                      _pc = 251
-                    end
-                  else
-                    if v6 then
-                      _pc = 181
-                    else
-                      _pc = 78
-                    end
-                  end
-                end
+              if cfg.nearblooms then
+                Atlas.State.Quests.tasks.blooms = true
               end
+              Atlas.State.Quests.tasks.petals = true
+              return "farm"
             end
           end
         end
       end
     end
-  end)(Atlas.Features.IsMonsterReady)
-  Atlas.TaskManager:Add("quests", v147, _R[5], "quests")
-  return
+  end
+
+  Atlas.TaskManager:Add("quests", task_Quests, _R[5], "quests")
 end
 
 return M

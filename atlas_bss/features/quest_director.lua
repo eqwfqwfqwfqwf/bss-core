@@ -44,7 +44,12 @@ return function(Atlas)
     ["King Beetle"] = "kingbeetle",
     ["Tunnel Bear"] = "tunnelbear",
     ["Vicious Bee"] = "vicious",
+    ["Gifted Vicious Bee"] = "vicious",
     ["Ant"] = "ant",
+    ["Fire Ant"] = "ant",
+    ["Army Ant"] = "ant",
+    ["Flying Ant"] = "ant",
+    ["Giant Ant"] = "ant",
   }
 
   local state = {
@@ -60,11 +65,40 @@ return function(Atlas)
     Atlas.State.QuestDirector = nil
   end
 
+  function QD.GetSnapshot()
+    return state.snapshot or Atlas.State.QuestDirector
+  end
+
+  local function resolveBearWeight(weights, npc)
+    if type(weights) ~= "table" or type(npc) ~= "string" then
+      return 1.0
+    end
+    local w = weights[npc]
+    if w ~= nil then
+      return w
+    end
+    if string.find(npc, "Bee Bear", 1, true) then
+      return weights["Bee Bear"] or 1.0
+    end
+    if string.find(npc, "Gummy Bear", 1, true) then
+      return weights["Gummy Bear"] or 1.0
+    end
+    return 1.0
+  end
+
   function QD.GetBearWeights(stage, color, opts)
     local isRed = (color == "Red")
     local st = tonumber(stage) or 1
-    local doBeesmas = type(opts) == "table" and opts.do_beesmas == true
-    local translators = type(opts) == "table" and (tonumber(opts.translators) or 0) or 0
+    local doBeesmas = false
+    local translators = 0
+    if type(opts) == "table" then
+      if opts.do_beesmas ~= nil then
+        doBeesmas = (opts.do_beesmas == true)
+      elseif type(opts.progCfg) == "table" then
+        doBeesmas = (opts.progCfg.do_beesmas == true)
+      end
+      translators = tonumber(opts.translators) or 0
+    end
     return {
       ["Spirit Bear"] = (st >= 5) and 3.0 or 2.6,
       ["Science Bear"] = (translators < 3) and 2.5 or 1.4,
@@ -157,19 +191,28 @@ return function(Atlas)
       activeBears = activeBears,
     }
 
-    local function countHiveBeesAtLevel(reqLvl)
-      local hc = type(stats) == "table" and stats.Honeycomb
-      if type(hc) ~= "table" then
-        return 0
-      end
-      local n = 0
-      for _, col in pairs(hc) do
-        if type(col) == "table" then
-          for _, cell in pairs(col) do
-            if type(cell) == "table" and type(cell.Type) == "string" and (tonumber(cell.Lvl) or 1) >= reqLvl then
-              n = n + 1
+    -- Cache hive bee entries once per Scan to avoid O(tasks * cells) rescanning
+    local hiveBees = nil
+    local function countHiveBeesAtLevel(reqLvl, reqType)
+      if hiveBees == nil then
+        hiveBees = {}
+        local hc = type(stats) == "table" and stats.Honeycomb
+        if type(hc) == "table" then
+          for _, col in pairs(hc) do
+            if type(col) == "table" then
+              for _, cell in pairs(col) do
+                if type(cell) == "table" and type(cell.Type) == "string" then
+                  table.insert(hiveBees, { type = cell.Type, lvl = tonumber(cell.Lvl) or 1 })
+                end
+              end
             end
           end
+        end
+      end
+      local n = 0
+      for _, b in ipairs(hiveBees) do
+        if b.lvl >= reqLvl and (reqType == nil or b.type == reqType) then
+          n = n + 1
         end
       end
       return n
@@ -177,6 +220,7 @@ return function(Atlas)
 
     local qTypes = Atlas.Modules and Atlas.Modules.QuestTypes
     local active = type(stats) == "table" and type(stats.Quests) == "table" and stats.Quests.Active
+    local allowXmas = not (type(opts) == "table" and opts.do_beesmas == false)
 
     if type(active) == "table" and type(qTypes) == "table" then
       local qMod = Atlas.Modules and Atlas.Modules.Quests
@@ -184,7 +228,7 @@ return function(Atlas)
       for _, qEntry in ipairs(active) do
         local qName = type(qEntry) == "table" and qEntry.Name
         local qDef = qName and qTypes[qName]
-        if type(qDef) == "table" and type(qDef.Tasks) == "table" then
+        if type(qDef) == "table" and type(qDef.Tasks) == "table" and not qDef.Hidden and (allowXmas or qDef.Theme ~= "Xmas") then
           local npc = qDef.NPC or "Unknown"
           local tProg = type(qEntry.Tasks) == "table" and qEntry.Tasks or {}
           local liveProg = nil
@@ -225,7 +269,7 @@ return function(Atlas)
                 end
               end
               local tType = tostring(tDef.Type or "")
-              local rawDesc = tDef.Description
+              local rawDesc = tDef.Description or tDef.Desc
               if type(rawDesc) == "function" then
                 local okD, resD = pcall(Atlas.ClientStatCache, rawDesc, stats)
                 rawDesc = okD and resD or ""
@@ -234,10 +278,11 @@ return function(Atlas)
               local isBeeLvl = (tType == "Have Bees" and tonumber(tDef.Level) ~= nil)
                 or tType == "Bees To Level"
                 or tType == "Raise Bees"
+              local reqBeeType = type(tDef.BeeType) == "string" and tDef.BeeType or nil
               if isBeeLvl then
                 local reqLvl = tonumber(tDef.Level) or tonumber(string.match(desc, "Level (%d+)")) or 0
                 if reqLvl > 0 then
-                  local liveHave = countHiveBeesAtLevel(reqLvl)
+                  local liveHave = countHiveBeesAtLevel(reqLvl, reqBeeType)
                   if liveHave > prog then
                     prog = liveHave
                   end
@@ -251,15 +296,29 @@ return function(Atlas)
                 local zone = (type(tDef.Zone) == "string" and FIELD_META[tDef.Zone]) and tDef.Zone or nil
                 local color = normalizeColor(tDef.Color)
                 local monster = type(tDef.MonsterType) == "string" and tDef.MonsterType or nil
-                local tokenType = type(tDef.TokenType) == "string" and tDef.TokenType or (type(tDef.AbilityType) == "string" and tDef.AbilityType or nil)
+                local monsters = nil
+                if type(tDef.MonsterTypes) == "table" then
+                  for _, mName in ipairs(tDef.MonsterTypes) do
+                    if type(mName) == "string" then
+                      monsters = monsters or {}
+                      table.insert(monsters, mName)
+                      if not monster then
+                        monster = mName
+                      end
+                    end
+                  end
+                end
+                local tagStr = type(tDef.Tag) == "string" and tDef.Tag or nil
+                local tokenType = type(tDef.TokenType) == "string" and tDef.TokenType
+                  or (type(tDef.AbilityType) == "string" and tDef.AbilityType or tagStr)
                 local isGoo = (tType == "Collect Goo")
                 local isPollen = (tType == "Collect Pollen")
                 local isHoneyTok = (tType == "Collect Tokens" and (tokenType == "Honey" or string.find(desc, "Honey Token", 1, true) ~= nil))
                 local isMob = (tType == "Defeat Monsters")
                 local isBubble = (tType == "Pop Bubbles" or string.find(desc, "Bubble", 1, true) ~= nil)
-                local isFlame = (tType == "Collect Flames" or string.find(desc, "Flame", 1, true) ~= nil)
-                local isMark = (string.find(desc, "Mark", 1, true) ~= nil)
-                local isRage = (tDef.Tag == "Rage" or tokenType == "Rage" or string.find(desc, "Rage Token", 1, true) ~= nil)
+                local isFlame = (tType == "Spawn Flames" or tType == "Collect Flames" or string.find(desc, "Flame", 1, true) ~= nil)
+                local isMark = (tagStr == "Mark" or string.find(desc, "Mark", 1, true) ~= nil)
+                local isRage = (tagStr == "Rage" or tokenType == "Rage" or string.find(desc, "Rage Token", 1, true) ~= nil)
 
                 if isGoo then needs.needGoo = true end
                 if isHoneyTok then needs.needHoneyTokens = true end
@@ -267,15 +326,24 @@ return function(Atlas)
                 if isFlame then needs.needFlames = true end
                 if isMark then needs.needMarks = true end
                 if isRage then needs.needRageTokens = true end
-                if isMob and monster then
-                  local cfgKey = MOB_CONFIG_MAP[monster]
-                  if cfgKey then
-                    needs.needMobs[cfgKey] = true
+                if isMob then
+                  if monsters then
+                    for _, mName in ipairs(monsters) do
+                      local cfgKey = MOB_CONFIG_MAP[mName]
+                      if cfgKey then
+                        needs.needMobs[cfgKey] = true
+                      end
+                    end
+                  elseif monster then
+                    local cfgKey = MOB_CONFIG_MAP[monster]
+                    if cfgKey then
+                      needs.needMobs[cfgKey] = true
+                    end
                   end
                 end
                 if isBeeLvl then
                   local reqLvl = tonumber(tDef.Level) or tonumber(string.match(desc, "Level (%d+)")) or 0
-                  local reqCnt = tonumber(tDef.Amount) or tonumber(tDef.Count) or 1
+                  local reqCnt = needed
                   if reqLvl > 0 and prog < reqCnt then
                     table.insert(needs.motherLevelReqs, {
                       level = reqLvl,
@@ -295,6 +363,7 @@ return function(Atlas)
                   field = zone,
                   color = color,
                   monster = monster,
+                  monsters = monsters,
                   token = tokenType,
                   needed = needed,
                   progress = prog,
@@ -375,9 +444,17 @@ return function(Atlas)
       end
       return 0, false
     end
-    if task.isMob and task.monster then
-      if meta.mobs and meta.mobs[task.monster] then
-        return 0.75, true
+    if task.isMob then
+      if meta.mobs then
+        if task.monsters then
+          for _, mName in ipairs(task.monsters) do
+            if meta.mobs[mName] then
+              return 0.75, true
+            end
+          end
+        elseif task.monster and meta.mobs[task.monster] then
+          return 0.75, true
+        end
       end
       return 0, false
     end
@@ -422,7 +499,8 @@ return function(Atlas)
     if crabAlive == nil and Atlas.Features and type(Atlas.Features.IsMonsterReady) == "function" then
       crabAlive = Atlas.Features.IsMonsterReady("CoconutCrab") == true
     end
-    local farmSnail = ctxInfo.farmSnail == true
+    local farmSnail = (ctxInfo.farmSnail ~= nil) and (ctxInfo.farmSnail == true)
+      or (type(ctxInfo.progCfg) == "table" and ctxInfo.progCfg.farm_snail == true)
     local weights = QD.GetBearWeights(stage, color, ctxInfo)
 
     local scores = {}
@@ -449,37 +527,50 @@ return function(Atlas)
         for _, t in ipairs(scan.tasks or {}) do
           local matchW, isSpec = taskMatchWeight(t, fieldName, meta)
           if matchW > 0 then
-            local bW = weights[t.npc] or 1.0
+            local tNpc = type(t.npc) == "string" and t.npc or "Unknown"
+            local tPct = tonumber(t.pct) or 0
+            local tRem = tonumber(t.remaining) or 0
+            local bW = resolveBearWeight(weights, tNpc)
             local urgency = 1.0
-            if t.pct >= 0.80 then
+            if tPct >= 0.80 then
               urgency = 1.60
-            elseif t.pct >= 0.50 then
+            elseif tPct >= 0.50 then
               urgency = 1.25
             end
             -- Quick-finish nudge for smaller remaining work
             local quickBonus = 1.0
-            if t.remaining > 0 and t.remaining <= 25000 then
+            if tRem > 0 and tRem <= 25000 then
               quickBonus = 1.15
             end
             rawSum = rawSum + (bW * urgency * quickBonus * matchW)
             taskCount = taskCount + 1
-            if t.pct > topTaskPct then
-              topTaskPct = t.pct
+            if tPct > topTaskPct then
+              topTaskPct = tPct
             end
-            if not bearsMap[t.npc] then
-              bearsMap[t.npc] = true
-              table.insert(bearList, t.npc)
+            if not bearsMap[tNpc] then
+              bearsMap[tNpc] = true
+              table.insert(bearList, tNpc)
             end
-            if isSpec and not specBearsMap[t.npc] then
-              specBearsMap[t.npc] = true
+            if isSpec and not specBearsMap[tNpc] then
+              specBearsMap[tNpc] = true
               specBearCount = specBearCount + 1
             end
           end
         end
 
         local nBears = #bearList
-        local boostStacks = activeBoosts and (tonumber(activeBoosts[fieldName]) or 0) or safeGetBuffStacks(fieldName .. " Boost")
-        local windStacks = activeWinds and (tonumber(activeWinds[fieldName]) or 0) or safeGetBuffStacks(fieldName .. " Winds")
+        local boostStacks = 0
+        local windStacks = 0
+        if activeBoosts then
+          boostStacks = tonumber(activeBoosts[fieldName]) or 0
+        elseif nBears > 0 then
+          boostStacks = safeGetBuffStacks(fieldName .. " Boost")
+        end
+        if activeWinds then
+          windStacks = tonumber(activeWinds[fieldName]) or 0
+        elseif nBears > 0 then
+          windStacks = safeGetBuffStacks(fieldName .. " Winds")
+        end
 
         local synergyMult = 1.0 + 0.35 * math.max(0, nBears - 1)
         local boostMult = 1.0 + 0.30 * boostStacks + 0.15 * windStacks
@@ -515,7 +606,7 @@ return function(Atlas)
         }
         scores[fieldName] = info
 
-        if nBears > 0 and finalScore > bestScore then
+        if nBears > 0 and (finalScore > bestScore or (finalScore == bestScore and (bestField == nil or fieldName < bestField))) then
           bestScore = finalScore
           bestField = fieldName
           bestInfo = info
@@ -693,24 +784,25 @@ return function(Atlas)
     end
 
     local function taskScore(t)
-      local s = (weights[t.NPC] or 1.0) * 10
+      local s = resolveBearWeight(weights, t.NPC) * 10
+      local tCol = normalizeColor(t.Color)
       if t.Type == "Duped" then s = s + 25 end
       if t.Type == "Goo" then s = s + 6 end
       if stickField and stickMeta then
         if t.Field == stickField then
           s = s + 150
-        elseif not t.Field and t.Color and (stickMeta.colors[t.Color] or 0) >= 0.45 then
+        elseif not t.Field and tCol and (stickMeta.colors[tCol] or 0) >= 0.45 then
           s = s + 110
-        elseif not t.Field and not t.Color and (t.Type == "Farm" or t.Type == "Goo") then
+        elseif not t.Field and not tCol and (t.Type == "Farm" or t.Type == "Goo") then
           s = s + 90
         end
       end
       if bestField and bestMeta then
         if t.Field == bestField then
           s = s + 100
-        elseif not t.Field and t.Color and (bestMeta.colors[t.Color] or 0) >= 0.45 then
+        elseif not t.Field and tCol and (bestMeta.colors[tCol] or 0) >= 0.45 then
           s = s + 80
-        elseif not t.Field and not t.Color and (t.Type == "Farm" or t.Type == "Goo") then
+        elseif not t.Field and not tCol and (t.Type == "Farm" or t.Type == "Goo") then
           s = s + 60
         end
       end
@@ -718,18 +810,21 @@ return function(Atlas)
       return s
     end
 
-    local function remainingOf(t)
+    local scoreCache = {}
+    local remCache = {}
+    for _, t in ipairs(list) do
+      scoreCache[t] = taskScore(t)
       local amt = tonumber(t.Amount) or 0
       local prog = tonumber(t.Progress) or 0
-      return math.max(0, amt - prog)
+      remCache[t] = math.max(0, amt - prog)
     end
 
     table.sort(list, function(a, b)
-      local sa, sb = taskScore(a), taskScore(b)
+      local sa, sb = scoreCache[a] or 0, scoreCache[b] or 0
       if sa ~= sb then
         return sa > sb
       end
-      local ra, rb = remainingOf(a), remainingOf(b)
+      local ra, rb = remCache[a] or 0, remCache[b] or 0
       if ra ~= rb then
         return ra < rb
       end
