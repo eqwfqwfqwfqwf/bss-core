@@ -1,15 +1,13 @@
 -- ============================================================================
 -- Atlas BSS :: core/services.lua
--- PlaceId verification, LoadingScreen wait, Roblox Services, TaskManager, ScreenGui & core state
--- Source: Atlas BSS (exact decompiled logic from Stage 3 IR, zero invented code)
+-- PlaceId verification, LoadingScreen wait, Roblox Services, TaskManager, ScreenGui & Toast Notifications
 -- ============================================================================
 
-return function(Atlas, ...)
+return function(Atlas)
   local _R, _RT = Atlas._R, Atlas.Runtime
 
   local coreGui, now, starterGui, loadingScreenGui
-  _R[6] = table.pack(...)
-  _R[177] = bit32.bxor(153244236, 0)
+  _R[177] = 153244236
   while not game:IsLoaded() do
     task.wait()
   end
@@ -192,7 +190,7 @@ return function(Atlas, ...)
       Atlas.Player.BeeCount = nil
       Atlas.State.DigPaused = nil
       Atlas.State.FarmHighlight = nil
-      Atlas.UI.MainFrame = _R[5]
+      Atlas.UI.MainFrame = nil
       Atlas.ConfigApply = nil
       Atlas.Movement.TalkToNPC = nil
       Atlas.Features.ConvertPollen = nil
@@ -203,7 +201,7 @@ return function(Atlas, ...)
       Atlas.Features.CheckRBCStart = nil
       Atlas.Webhooks = nil
       Atlas.State.SyncCounter = 0
-      Atlas.Net.MainSocket = _R[5]
+      Atlas.Net.MainSocket = nil
       Atlas.Net.DashboardSocket = nil
       if _G.atlas then
         local oldGui = _G.atlas
@@ -249,78 +247,322 @@ return function(Atlas, ...)
       Atlas.UI.Console = {}
       Atlas.UI.Templates = {}
       Atlas.UI.ActiveBeeSelect = nil
-      _R[6] = nil
+
+      -- Base Obsidian Honey Studio palette (enriched with full helpers in ui/console.lua & ui/library.lua)
+      Atlas.UI.Theme = Atlas.UI.Theme or {
+        BgBase        = Color3.fromRGB(12, 14, 20),
+        BgRail        = Color3.fromRGB(15, 18, 26),
+        BgCard        = Color3.fromRGB(19, 22, 32),
+        BgSurface     = Color3.fromRGB(26, 31, 46),
+        BgHover       = Color3.fromRGB(32, 39, 58),
+        BgInput       = Color3.fromRGB(11, 13, 19),
+        Border        = Color3.fromRGB(38, 45, 66),
+        BorderActive  = Color3.fromRGB(245, 166, 35),
+        Accent        = Color3.fromRGB(245, 166, 35),
+        AccentSoft    = Color3.fromRGB(255, 184, 77),
+        AccentDark    = Color3.fromRGB(186, 122, 22),
+        AccentDim     = Color3.fromRGB(48, 36, 18),
+        Cyan          = Color3.fromRGB(56, 189, 248),
+        Success       = Color3.fromRGB(52, 211, 153),
+        SuccessSoft   = Color3.fromRGB(18, 48, 40),
+        Danger        = Color3.fromRGB(251, 113, 133),
+        DangerSoft    = Color3.fromRGB(54, 22, 30),
+        Warning       = Color3.fromRGB(251, 191, 36),
+        WarningSoft   = Color3.fromRGB(52, 40, 18),
+        InfoSoft      = Color3.fromRGB(18, 38, 56),
+        TextPrimary   = Color3.fromRGB(243, 245, 249),
+        TextSecondary = Color3.fromRGB(139, 149, 167),
+        TextMuted     = Color3.fromRGB(92, 102, 122),
+        TextOnAccent  = Color3.fromRGB(14, 16, 22),
+      }
+
       do
-        local activeToast = nil
-        Atlas.UI.Notify = function(p1, p2)
-          if activeToast then
-            pcall(function() activeToast:Destroy() end)
-            activeToast = nil
+        local MAX_TOASTS = 4
+        local TOAST_DURATION = 4.2
+        local TOAST_WIDTH = 312
+        local toastStack = nil
+        local activeToasts = {}
+        local toastSeq = 0
+        local TWEEN_IN = TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+        local TWEEN_OUT = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+
+        local function getToastStack()
+          if toastStack and toastStack.Parent == Atlas.UI.ScreenGui then
+            return toastStack
           end
-          local titleStr = tostring(p1 or "")
+          if not (Atlas.UI and Atlas.UI.ScreenGui and Atlas.UI.ScreenGui.Parent) then
+            return nil
+          end
+          local holder = Instance.new("Frame")
+          holder.Name = "AtlasToastStack"
+          holder.AnchorPoint = Vector2.new(1, 0)
+          holder.Position = UDim2.new(1, -16, 0, 16)
+          holder.Size = UDim2.fromOffset(TOAST_WIDTH + 8, 420)
+          holder.BackgroundTransparency = 1
+          holder.BorderSizePixel = 0
+          holder.ZIndex = 200
+          local lay = Instance.new("UIListLayout")
+          lay.SortOrder = Enum.SortOrder.LayoutOrder
+          lay.HorizontalAlignment = Enum.HorizontalAlignment.Right
+          lay.VerticalAlignment = Enum.VerticalAlignment.Top
+          lay.Padding = UDim.new(0, 8)
+          lay.Parent = holder
+          local okP = pcall(function()
+            holder.Parent = Atlas.UI.ScreenGui
+          end)
+          if not okP then
+            pcall(function() holder:Destroy() end)
+            return nil
+          end
+          toastStack = holder
+          return holder
+        end
+
+        local function pickToastAccent(titleLower, opts)
+          local T = Atlas.UI.Theme
+          local kind = type(opts) == "table" and opts.Type or (type(opts) == "string" and opts or nil)
+          if kind == "danger" or kind == "error" then
+            return T.Danger
+          elseif kind == "warn" or kind == "warning" then
+            return T.Warning
+          elseif kind == "success" then
+            return T.Success
+          elseif kind == "info" or kind == "cyan" then
+            return T.Cyan
+          end
+          if string.find(titleLower, "error", 1, true)
+            or string.find(titleLower, "fail", 1, true)
+            or string.find(titleLower, "stop", 1, true)
+            or string.find(titleLower, "danger", 1, true)
+          then
+            return T.Danger
+          elseif string.find(titleLower, "warn", 1, true) then
+            return T.Warning
+          elseif string.find(titleLower, "success", 1, true)
+            or string.find(titleLower, "loaded", 1, true)
+            or string.find(titleLower, "saved", 1, true)
+            or string.find(titleLower, "copied", 1, true)
+          then
+            return T.Success
+          end
+          return T.Accent
+        end
+
+        local function removeToastEntry(entry, immediate)
+          if not entry or entry.dismissed then
+            return
+          end
+          entry.dismissed = true
+          for idx = #activeToasts, 1, -1 do
+            if activeToasts[idx] == entry then
+              table.remove(activeToasts, idx)
+              break
+            end
+          end
+          local wrap = entry.wrapper
+          local card = entry.card
+          if not wrap then
+            return
+          end
+          if immediate or not card or not card.Parent then
+            pcall(function() wrap:Destroy() end)
+            return
+          end
+          pcall(function()
+            local ts = Atlas.Services and Atlas.Services.TweenService
+            if ts then
+              ts:Create(card, TWEEN_OUT, {
+                Position = UDim2.fromOffset(36, 0),
+                BackgroundTransparency = 1,
+              }):Play()
+            end
+          end)
+          task.delay(0.22, function()
+            if wrap and wrap.Parent then
+              pcall(function() wrap:Destroy() end)
+            end
+          end)
+        end
+
+        Atlas.UI.Notify = function(p1, p2, opts)
+          local titleStr = tostring(p1 or "Notification")
           local bodyStr = tostring(p2 or "")
           local flatBody, lineCount = string.gsub(bodyStr, "\n", " ")
           if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.log then
             pcall(Atlas.UI.Console.log, titleStr .. ":", flatBody)
           end
-          if not (Atlas.UI and Atlas.UI.ScreenGui and Atlas.UI.ScreenGui.Parent) then
+          local stack = getToastStack()
+          if not stack then
             return
           end
-          local icon = Instance.new("ImageLabel")
-          icon.BackgroundTransparency = 1
-          icon.AnchorPoint = Vector2.new(1, 1)
-          icon.SliceCenter = Rect.new(512, 512, 512, 512)
-          icon.ScaleType = Enum.ScaleType.Slice
-          icon.Image = "rbxassetid://11942813307"
-          icon.ImageColor3 = Color3.new(0.003921568859368563, 0.003921568859368563, 0.003921568859368563)
-          icon.ImageTransparency = 0.3
-          icon.Position = UDim2.new(1, -8, 1, -8)
-          local boxWidth = (lineCount >= 1) and 270 or 250
-          local boxHeight = (lineCount <= 0) and 64 or math.min(64 + lineCount * 20, 160)
-          icon.Size = UDim2.fromOffset(boxWidth, boxHeight)
-          local uiPadding = Instance.new("UIPadding")
-          uiPadding.PaddingLeft = UDim.new(0, 7)
-          uiPadding.Parent = icon
+
+          -- Prune any externally destroyed entries and enforce stack cap
+          for idx = #activeToasts, 1, -1 do
+            local e = activeToasts[idx]
+            if not e or not e.wrapper or not e.wrapper.Parent then
+              table.remove(activeToasts, idx)
+            end
+          end
+          while #activeToasts >= MAX_TOASTS do
+            removeToastEntry(activeToasts[1], true)
+          end
+
+          local T = Atlas.UI.Theme
+          local accentCol = pickToastAccent(string.lower(titleStr), opts)
+          local duration = (type(opts) == "table" and tonumber(opts.Duration)) or TOAST_DURATION
+          duration = math.clamp(duration, 1.5, 15)
+
+          local bodyLines = math.max(1, (lineCount or 0) + 1)
+          if #bodyStr > 44 then
+            bodyLines = math.max(bodyLines, math.ceil(#bodyStr / 42))
+          end
+          local okSz, measured = pcall(function()
+            return Atlas.Services.TextService:GetTextSize(bodyStr, 12, Enum.Font.Gotham, Vector2.new(TOAST_WIDTH - 34, 140))
+          end)
+          local bodyH = (okSz and measured and measured.Y > 0)
+            and math.clamp(measured.Y + 4, 18, 120)
+            or math.clamp(bodyLines * 16 + 4, 18, 120)
+          if bodyStr == "" then
+            bodyH = 0
+          end
+          local cardH = (bodyH > 0) and (36 + bodyH + 10) or 42
+
+          toastSeq = toastSeq + 1
+          local wrapper = Instance.new("Frame")
+          wrapper.Name = "Toast_" .. tostring(toastSeq)
+          wrapper.BackgroundTransparency = 1
+          wrapper.BorderSizePixel = 0
+          wrapper.LayoutOrder = toastSeq
+          wrapper.Size = UDim2.fromOffset(TOAST_WIDTH, cardH)
+          wrapper.ZIndex = 201
+
+          local card = Instance.new("Frame")
+          card.Name = "Card"
+          card.BackgroundColor3 = T.BgCard
+          card.BackgroundTransparency = 0.04
+          card.BorderSizePixel = 0
+          card.ClipsDescendants = true
+          local isLiveRoblox = (type(card) == "userdata")
+          if isLiveRoblox then
+            card.Position = UDim2.fromOffset(32, 0)
+          else
+            card.Position = UDim2.fromOffset(0, 0)
+          end
+          card.Size = UDim2.fromOffset(TOAST_WIDTH, cardH)
+          card.ZIndex = 202
+          card.Parent = wrapper
+
+          local corner = Instance.new("UICorner")
+          corner.CornerRadius = UDim.new(0, 10)
+          corner.Parent = card
+
+          local stroke = Instance.new("UIStroke")
+          stroke.Color = T.Border
+          stroke.Thickness = 1
+          stroke.Transparency = 0.2
+          stroke.Parent = card
+
+          local grad = Instance.new("UIGradient")
+          grad.Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(24, 28, 42)),
+            ColorSequenceKeypoint.new(1, T.BgCard),
+          })
+          grad.Rotation = 90
+          grad.Parent = card
+
+          local strip = Instance.new("Frame")
+          strip.Name = "AccentStrip"
+          strip.BackgroundColor3 = accentCol
+          strip.BorderSizePixel = 0
+          strip.Position = UDim2.fromOffset(7, 8)
+          strip.Size = UDim2.new(0, 3, 1, -18)
+          strip.ZIndex = 203
+          strip.Parent = card
+          local stripCorner = Instance.new("UICorner")
+          stripCorner.CornerRadius = UDim.new(0, 2)
+          stripCorner.Parent = strip
+
           local titleLbl = Instance.new("TextLabel")
+          titleLbl.Name = "Title"
           titleLbl.BackgroundTransparency = 1
           titleLbl.Font = Enum.Font.GothamBold
-          titleLbl.TextColor3 = Color3.new(1, 1, 1)
-          titleLbl.TextSize = 14
+          titleLbl.TextColor3 = T.TextPrimary
+          titleLbl.TextSize = 13
           titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+          titleLbl.TextTruncate = Enum.TextTruncate.AtEnd
           titleLbl.Text = titleStr
-          titleLbl.Position = UDim2.fromOffset(10, 7.5)
-          titleLbl.Size = UDim2.new(0, boxWidth - 20, 0, 20)
-          titleLbl.Parent = icon
-          local bodyLbl = Instance.new("TextLabel")
-          bodyLbl.BackgroundTransparency = 1
-          bodyLbl.Font = Enum.Font.GothamSemibold
-          bodyLbl.TextColor3 = Color3.new(1, 1, 1)
-          bodyLbl.TextSize = 13
-          bodyLbl.TextWrapped = true
-          bodyLbl.TextXAlignment = Enum.TextXAlignment.Left
-          bodyLbl.TextYAlignment = Enum.TextYAlignment.Top
-          bodyLbl.Text = bodyStr
-          bodyLbl.Position = UDim2.fromOffset(10, 32)
-          bodyLbl.Size = UDim2.new(0, boxWidth - 20, 0, boxHeight - 38)
-          bodyLbl.Parent = icon
-          activeToast = icon
+          titleLbl.Position = UDim2.fromOffset(18, 9)
+          titleLbl.Size = UDim2.new(1, -46, 0, 18)
+          titleLbl.ZIndex = 203
+          titleLbl.Parent = card
+
+          local closeBtn = Instance.new("TextButton")
+          closeBtn.Name = "Dismiss"
+          closeBtn.AutoButtonColor = false
+          closeBtn.BackgroundTransparency = 1
+          closeBtn.BorderSizePixel = 0
+          closeBtn.Font = Enum.Font.GothamBold
+          closeBtn.Text = "×"
+          closeBtn.TextColor3 = T.TextSecondary
+          closeBtn.TextSize = 15
+          closeBtn.Position = UDim2.new(1, -26, 0, 6)
+          closeBtn.Size = UDim2.fromOffset(20, 20)
+          closeBtn.ZIndex = 204
+          closeBtn.Parent = card
+
+          if bodyH > 0 then
+            local bodyLbl = Instance.new("TextLabel")
+            bodyLbl.Name = "Body"
+            bodyLbl.BackgroundTransparency = 1
+            bodyLbl.Font = Enum.Font.Gotham
+            bodyLbl.TextColor3 = T.TextSecondary
+            bodyLbl.TextSize = 12
+            bodyLbl.TextWrapped = true
+            bodyLbl.TextXAlignment = Enum.TextXAlignment.Left
+            bodyLbl.TextYAlignment = Enum.TextYAlignment.Top
+            bodyLbl.Text = bodyStr
+            bodyLbl.Position = UDim2.fromOffset(18, 30)
+            bodyLbl.Size = UDim2.new(1, -30, 0, bodyH)
+            bodyLbl.ZIndex = 203
+            bodyLbl.Parent = card
+          end
+
+          local progress = Instance.new("Frame")
+          progress.Name = "TimerBar"
+          progress.BackgroundColor3 = accentCol
+          progress.BackgroundTransparency = 0.25
+          progress.BorderSizePixel = 0
+          progress.Position = UDim2.new(0, 0, 1, -2)
+          progress.Size = UDim2.new(1, 0, 0, 2)
+          progress.ZIndex = 203
+          progress.Parent = card
+
+          local entry = { wrapper = wrapper, card = card, dismissed = false }
+          closeBtn.MouseButton1Click:Connect(function()
+            removeToastEntry(entry, false)
+          end)
+
           local okParent = pcall(function()
-            icon.Parent = Atlas.UI.ScreenGui
+            wrapper.Parent = stack
           end)
           if not okParent then
-            pcall(function() icon:Destroy() end)
-            if activeToast == icon then
-              activeToast = nil
-            end
+            pcall(function() wrapper:Destroy() end)
             return
           end
-          task.delay(4, function()
-            if icon and icon.Parent then
-              pcall(function() icon:Destroy() end)
-            end
-            if activeToast == icon then
-              activeToast = nil
-            end
+          table.insert(activeToasts, entry)
+
+          if isLiveRoblox then
+            pcall(function()
+              local ts = Atlas.Services and Atlas.Services.TweenService
+              if ts then
+                ts:Create(card, TWEEN_IN, { Position = UDim2.fromOffset(0, 0) }):Play()
+                ts:Create(progress, TweenInfo.new(duration, Enum.EasingStyle.Linear), { Size = UDim2.new(0, 0, 0, 2) }):Play()
+              end
+            end)
+          end
+
+          task.delay(duration, function()
+            removeToastEntry(entry, false)
           end)
         end
       end
@@ -408,10 +650,10 @@ return function(Atlas, ...)
         end
         return ok
       end
-      _R[6] = Atlas.Player.LocalPlayer.Character
-      if _R[6] then
-        Atlas.Player.Character = _R[6]
-        Atlas.Player.SyncCharacter(_R[6])
+      local initChar = Atlas.Player.LocalPlayer.Character
+      if initChar then
+        Atlas.Player.Character = initChar
+        Atlas.Player.SyncCharacter(initChar)
         return
       else
         Atlas.Player.WaitForAliveCharacter(20)

@@ -1,24 +1,46 @@
 -- ============================================================================
 -- Atlas BSS :: ui/library.lua
--- Atlas v1.2 UI Library (AddTab, AddFolder, AddToggle, AddDropdown, AddSlider, AddButton, AddTextbox, ColorPicker, Amulet UI)
--- Source: Atlas BSS (exact decompiled logic from Stage 3 IR, zero invented code)
+-- Obsidian Honey Studio UI Library
+-- (Categorized Nav Rail, Live Search Filter, Bento Sections, Modern Widgets,
+--  HSV ColorPicker, Modal Dialog Host with Scrim & Amulet Modal Builder)
 -- ============================================================================
 
 return function(Atlas)
-  local _R, _uv, _RT = Atlas._R, Atlas._uv, Atlas.Runtime
-  local _openUpv, _closeUpv, _newCell, _prepGenIter = _RT._openUpv, _RT._closeUpv, _RT._newCell, _RT._prepGenIter
+  local _R = Atlas._R
+  local T = Atlas.UI.Theme
+  local Icons = Atlas.UI.Icons
+  local Build = Atlas.UI._build
+  local findChild = T.FindChild
+  local mainFrame = _R[6] or Atlas.UI.MainFrame
+  local isDesktop = (_R[82] == true)
+  local wrappedLabels = _R[80] or {}
+  _R[80] = wrappedLabels
 
-  local v7, v8, frame, v14, v93, v98, v165
-  local MAIN_BAR_TWEEN = TweenInfo.new(0.1, Enum.EasingStyle.Linear, Enum.EasingDirection.In)
-  local TAB_TWEEN = TweenInfo.new(0.15, Enum.EasingStyle.Linear, Enum.EasingDirection.In)
-  local RIPPLE_TWEEN = TweenInfo.new(0.5, Enum.EasingStyle.Linear, Enum.EasingDirection.In)
+  local FOLDER_TWEEN = _R[10] or TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+  local FAST_TWEEN = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+  local MAIN_TWEEN = TweenInfo.new(0.16, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+
+  local function getViewportSize()
+    local sg = Atlas.UI and Atlas.UI.ScreenGui
+    if sg and sg.AbsoluteSize and sg.AbsoluteSize.X > 0 and sg.AbsoluteSize.Y > 0 then
+      return sg.AbsoluteSize
+    end
+    local okVp, vp = pcall(function()
+      local cam = workspace and workspace.CurrentCamera
+      return cam and cam.ViewportSize
+    end)
+    if okVp and vp and vp.X > 0 and vp.Y > 0 then
+      return vp
+    end
+    return Vector2.new(1280, 720)
+  end
 
   local function isInsideContainer(inst, container)
     if not inst or not container then
       return false
     end
     local cur = inst
-    for _ = 1, 16 do
+    for _ = 1, 20 do
       if cur == container then
         return true
       end
@@ -31,9 +53,17 @@ return function(Atlas)
     return false
   end
 
+  -- --------------------------------------------------------------------------
+  -- 1. Modal Resource Pruner (Atlas.UI._pruneModalResources)
+  -- --------------------------------------------------------------------------
   local function pruneModalResources(modal)
     if not modal then
       return
+    end
+    if modal._backdrop then
+      local scrim = modal._backdrop
+      modal._backdrop = nil
+      pcall(function() scrim:Destroy() end)
     end
     if type(Atlas.UI.Sections) == "table" then
       for i = #Atlas.UI.Sections, 1, -1 do
@@ -59,196 +89,432 @@ return function(Atlas)
       end
     end
     if Atlas.UI.ScreenGui then
-      local tip = Atlas.UI.ScreenGui:FindFirstChild("AtlasStickerTooltip")
+      local tip = findChild(Atlas.UI.ScreenGui, "AtlasStickerTooltip")
       if tip then pcall(function() tip:Destroy() end) end
-      local legacyTip = Atlas.UI.ScreenGui:FindFirstChild("TextLabel")
+      local legacyTip = findChild(Atlas.UI.ScreenGui, "TextLabel")
       if legacyTip then pcall(function() legacyTip:Destroy() end) end
+      local strayBackdrop = findChild(Atlas.UI.ScreenGui, "ModalBackdrop")
+      if strayBackdrop and (not Atlas.UI.ActiveBeeSelect or Atlas.UI.ActiveBeeSelect[1] == modal) then
+        pcall(function() strayBackdrop:Destroy() end)
+      end
     end
   end
   Atlas.UI._pruneModalResources = pruneModalResources
 
-  frame = Instance.new("Frame")
-  frame.Name = "Resize"
-  frame.BackgroundTransparency = 1
-  frame.BorderSizePixel = 0
-  frame.Position = UDim2.new(1, -20, 1, -20)
-  frame.Size = UDim2.new(0, 20, 0, 20)
-  frame.Parent = _R[6]
-  frame.ZIndex = 2
-  _R[11] = Instance.new("UIDragDetector")
-  _R[11].ResponseStyle = Enum.UIDragDetectorResponseStyle.CustomOffset
-  _R[11].Parent = frame
-  _R[12] = _R[5]
-  _R[13] = nil
-  v14 = _R[11].DragStart
-  v8 = v14
-  v7 = v14.Connect
-  v14 = (function(_u1_1, _c1_2, _u1_3)
-    return function(p1)
-      _u1_1[1][_u1_1[2]] = p1
-      _u1_3[1][_u1_3[2]] = _c1_2.Position
-      return
-    end
-  end)(_openUpv(_uv, _R, 13), _R[6], _openUpv(_uv, _R, 12))
-  v7(v8, v14)
-  _R[11].DragContinue:Connect((function(_u1_1, _c1_2, _c1_3, _u1_4, _c1_5)
-    return function(D)
-      local startPos = _u1_1[1][_u1_1[2]]
-      if not D or not startPos or not startPos.X or not startPos.Y then
-        return
-      end
-      local w = math.max(D.X - startPos.X.Offset, _c1_2.X)
-      local h = math.max(D.Y - startPos.Y.Offset, _c1_2.Y)
-      _c1_3.Size = UDim2.fromOffset(w, h)
-      _u1_4[1][_u1_4[2]] = Vector2.new(w, h)
-      for P, l in pairs(_c1_5) do
-        if l and P then
-          l.Size = UDim2.fromScale(1, 0)
-          Atlas.UI.Controls.RefreshFolder(P, true)
-        end
-      end
-    end
-  end)(_openUpv(_uv, _R, 12), _R[88], _R[6], _openUpv(_uv, _R, 89), _R[80]))
-  v165 = (function(_c1_1, _c1_2, _u1_3)
-    return function(p1)
-      _c1_1.Visible = p1
-      local curSize = _u1_3[1][_u1_3[2]]
-      local targetH = p1 and curSize.Y or 25
-      Atlas.Services.TweenService:Create(_c1_2, MAIN_BAR_TWEEN, { Size = UDim2.fromOffset(curSize.X, targetH) }):Play()
-    end
-  end)(frame, _R[6], _openUpv(_uv, _R, 89))
-  _R[162](_R[6], "Atlas v1.2", v165)
-  _closeUpv(_uv, _R, 12)
-  _closeUpv(_uv, _R, 13)
-  Atlas.UI.AddDivider = function(section, p2)
-    if not (section and section.Box) then
-      return
-    end
-    local ha = Atlas.UI.Templates.ha:Clone()
-    if p2 then
-      ha.Size = UDim2.new(1, 0, 0, p2)
-    end
-    ha.Parent = section.Box
+  -- --------------------------------------------------------------------------
+  -- 2. Main Window Resize Handle & Minimize Controller
+  -- --------------------------------------------------------------------------
+  local resizeHandle = Instance.new("Frame")
+  resizeHandle.Name = "Resize"
+  resizeHandle.BackgroundTransparency = 1
+  resizeHandle.BorderSizePixel = 0
+  resizeHandle.Position = UDim2.new(1, -18, 1, -18)
+  resizeHandle.Size = UDim2.fromOffset(18, 18)
+  resizeHandle.ZIndex = 8
+  resizeHandle.Parent = mainFrame
+
+  for idx, off in ipairs({ { 11, 11 }, { 6, 11 }, { 11, 6 } }) do
+    local dot = Instance.new("Frame")
+    dot.Name = "Grip_" .. idx
+    dot.BackgroundColor3 = T.TextMuted
+    dot.BackgroundTransparency = 0.25
+    dot.BorderSizePixel = 0
+    dot.Position = UDim2.fromOffset(off[1], off[2])
+    dot.Size = UDim2.fromOffset(3, 3)
+    dot.ZIndex = 9
+    T.ApplyCorner(dot, 2)
+    dot.Parent = resizeHandle
   end
-  Atlas.UI.AddLabel = (function(_c1_1, _c1_2, _u1_3)
-    return function(p1, section, p3)
-      local textStr = tostring(p1 or "")
-      local label = Atlas.UI.Templates.label:Clone()
-      label.Text = textStr
-      label.Size = UDim2.new(1, 0, 0, 17)
-      if p3 then
-        _c1_1[section] = label
-        label.AutomaticSize = Enum.AutomaticSize.Y
-        label.TextWrapped = true
-        local curW = _u1_3[1][_u1_3[2]] and _u1_3[1][_u1_3[2]].X or 450
-        local maxW = math.max(50, (_c1_2 and (curW / 2) or curW) - 47 - 15)
-        local okSz, sz = pcall(function()
-          return Atlas.Services.TextService:GetTextSize(textStr, 13, Enum.Font.GothamSemibold, Vector2.new(maxW, 40))
-        end)
-        label.Size = UDim2.new(1, 0, 0, (okSz and sz and sz.Y) or 17)
-      end
-      label.Parent = section.Box
-      return label
+
+  local resizeDrag = Instance.new("UIDragDetector")
+  resizeDrag.ResponseStyle = Enum.UIDragDetectorResponseStyle.CustomOffset
+  resizeDrag.Parent = resizeHandle
+
+  local resizeWinStart = nil
+  resizeDrag.DragStart:Connect(function()
+    resizeWinStart = mainFrame.Position
+  end)
+  resizeDrag.DragContinue:Connect(function(pos)
+    if not pos or not resizeWinStart or not resizeWinStart.X or not resizeWinStart.Y then
+      return
     end
-  end)(_R[80], _R[82], _openUpv(_uv, _R, 89))
-  Atlas.UI.AddTab = (function(_c1_1, _u1_2, _u1_3, _u1_4, _c1_5, _c1_6)
-    return function(p1, p2, p3, p4, p5)
-      local nameStr = tostring(p1 or "Tab")
-      local tabbutton = Atlas.UI.Templates.tabbutton:Clone()
-      tabbutton.Name = nameStr .. "TabButton"
-      tabbutton.Text = "       " .. nameStr
-      tabbutton.ClipsDescendants = true
-      if p3 then
-        tabbutton.ImageLabel.Image = p3
+    local minSz = _R[88] or Vector2.new(580, 360)
+    local vp = getViewportSize()
+    local maxW = math.max(minSz.X, math.floor(vp.X - 16))
+    local maxH = math.max(minSz.Y, math.floor(vp.Y - 24))
+    local w = math.clamp(pos.X - resizeWinStart.X.Offset, minSz.X, maxW)
+    local h = math.clamp(pos.Y - resizeWinStart.Y.Offset, minSz.Y, maxH)
+    mainFrame.Size = UDim2.fromOffset(w, h)
+    _R[89] = Vector2.new(w, h)
+
+    if Atlas.UI._searchBox then
+      Atlas.UI._searchBox.Visible = (w >= 520)
+    end
+    local targetRail = (w >= 620 and isDesktop) and 172 or 124
+    if Atlas.UI._railWidth ~= targetRail then
+      Atlas.UI._railWidth = targetRail
+      if Atlas.UI._navRail then
+        Atlas.UI._navRail.Size = UDim2.new(0, targetRail, 1, -48)
       end
-      local v41 = Atlas.UI.Templates.tab:Clone()
-      local v3 = v41.Frame
-      Atlas.UI.Templates[nameStr .. "Tab1"] = v41
-      local v4 = nil
-      local v5 = nil
-      if _c1_1 and p4 then
-        local tab2 = Atlas.UI.Templates.tab:Clone()
-        v4 = tab2.Frame
-        Atlas.UI.Templates[nameStr .. "Tab2"] = tab2
-        tab2.Position = UDim2.new(0.5, 55, 0, 30)
-        v41.Size = UDim2.new(0.5, -54, 1, -30)
-        tab2.Size = v41.Size
-        v5 = tab2
+      if Atlas.UI._contentHost then
+        Atlas.UI._contentHost.Position = UDim2.new(0, targetRail, 0, 48)
+        Atlas.UI._contentHost.Size = UDim2.new(1, -targetRail, 1, -48)
       end
-      tabbutton.MouseEnter:Connect(function()
-        if _u1_2[1][_u1_2[2]] ~= tabbutton then
-          Atlas.Services.TweenService:Create(tabbutton, TAB_TWEEN, { BackgroundTransparency = 0.9 }):Play()
+    end
+
+    for sec, lbl in pairs(wrappedLabels) do
+      if lbl and sec then
+        lbl.Size = UDim2.fromScale(1, 0)
+        Atlas.UI.Controls.RefreshFolder(sec, true)
+      end
+    end
+  end)
+
+  if Atlas.UI._minimizeBtn then
+    Atlas.UI._minimizeBtn.MouseButton1Click:Connect(function()
+      Atlas.UI._isMinimized = not Atlas.UI._isMinimized
+      local collapsed = Atlas.UI._isMinimized
+      local curSz = _R[89] or Vector2.new(780, 510)
+      resizeHandle.Visible = not collapsed
+      if Atlas.UI._navRail then Atlas.UI._navRail.Visible = not collapsed end
+      if Atlas.UI._contentHost then Atlas.UI._contentHost.Visible = not collapsed end
+      Atlas.UI._minimizeBtn.Text = collapsed and "+" or "—"
+      T.Tween(mainFrame, MAIN_TWEEN, {
+        Size = UDim2.fromOffset(curSz.X, collapsed and 48 or curSz.Y),
+      })
+    end)
+  end
+
+  -- --------------------------------------------------------------------------
+  -- 3. Categorized Left Nav Rail & Live Search Filter Engine
+  -- --------------------------------------------------------------------------
+  local navScroll = Atlas.UI._navScroll or _R[87]
+  local contentHost = Atlas.UI._contentHost or mainFrame
+
+  local TAB_CATEGORIES = {
+    Home        = { cat = "OVERVIEW",   catOrder = 100, order = 101, icon = Icons.Ids.home },
+    Progression = { cat = "OVERVIEW",   catOrder = 100, order = 102, icon = Icons.Ids.progression },
+    Farming     = { cat = "AUTOMATION", catOrder = 200, order = 201, icon = Icons.Ids.farming },
+    Combat      = { cat = "AUTOMATION", catOrder = 200, order = 202, icon = Icons.Ids.combat },
+    Quests      = { cat = "AUTOMATION", catOrder = 200, order = 203, icon = Icons.Ids.quests },
+    Planters    = { cat = "AUTOMATION", catOrder = 200, order = 204, icon = Icons.Ids.planters },
+    Toys        = { cat = "SYSTEMS",    catOrder = 300, order = 301, icon = Icons.Ids.toys },
+    RBC         = { cat = "SYSTEMS",    catOrder = 300, order = 302, icon = Icons.Ids.rbc },
+    Webhook     = { cat = "UTILITIES",  catOrder = 400, order = 401, icon = Icons.Ids.webhook },
+    Config      = { cat = "UTILITIES",  catOrder = 400, order = 402, icon = Icons.Ids.config },
+    Debug       = { cat = "UTILITIES",  catOrder = 400, order = 403, icon = Icons.Ids.debug },
+  }
+
+  local createdCategories = {}
+  local extraTabOrder = 500
+  local activeTabRec = nil
+  Atlas.UI._tabs = {}
+
+  local function ensureCategoryHeader(catName, catOrder)
+    if createdCategories[catName] then
+      return createdCategories[catName]
+    end
+    local hdr = Instance.new("TextLabel")
+    hdr.Name = "Category_" .. catName
+    hdr.BackgroundTransparency = 1
+    hdr.BorderSizePixel = 0
+    hdr.Font = T.Fonts.Heading
+    hdr.Text = catName
+    hdr.TextColor3 = T.TextSecondary
+    hdr.TextSize = 9.5
+    hdr.TextXAlignment = Enum.TextXAlignment.Left
+    hdr.LayoutOrder = catOrder
+    hdr.Size = UDim2.new(1, 0, 0, (catOrder == 100) and 18 or 24)
+    local pad = Instance.new("UIPadding")
+    pad.PaddingLeft = UDim.new(0, 6)
+    pad.PaddingTop = UDim.new(0, (catOrder == 100) and 2 or 8)
+    pad.Parent = hdr
+    hdr.Parent = navScroll
+    createdCategories[catName] = hdr
+    return hdr
+  end
+
+  local function styleNavRecord(rec, isActive)
+    if not rec or not rec.button then return end
+    if rec.activeBar then rec.activeBar.Visible = isActive end
+    if isActive then
+      T.Tween(rec.button, FAST_TWEEN, { BackgroundColor3 = T.BgSurface, BackgroundTransparency = 0 })
+      if rec.stroke then rec.stroke.Color = T.BorderActive; rec.stroke.Transparency = 0.45 end
+      if rec.icon then rec.icon.ImageColor3 = T.Accent end
+      if rec.label then rec.label.TextColor3 = T.TextPrimary; rec.label.Font = T.Fonts.Heading end
+    else
+      T.Tween(rec.button, FAST_TWEEN, { BackgroundColor3 = T.BgSurface, BackgroundTransparency = 1 })
+      if rec.stroke then rec.stroke.Transparency = 1 end
+      if rec.icon then rec.icon.ImageColor3 = T.TextSecondary end
+      if rec.label then rec.label.TextColor3 = T.TextSecondary; rec.label.Font = T.Fonts.Medium end
+    end
+  end
+
+  local function extractInstSearchText(inst)
+    if not inst then return "" end
+    local parts = {}
+    local function visit(obj, depth)
+      if depth > 4 then return end
+      local cn = obj.ClassName
+      if cn == "TextLabel" or cn == "TextButton" or cn == "TextBox" then
+        local txt = obj.Text
+        if type(txt) == "string" and txt ~= "" and txt ~= "›" and txt ~= "✓" and txt ~= "?" then
+          table.insert(parts, txt)
         end
-      end)
-      tabbutton.MouseLeave:Connect(function()
-        if _u1_2[1][_u1_2[2]] ~= tabbutton then
-          Atlas.Services.TweenService:Create(tabbutton, TAB_TWEEN, { BackgroundTransparency = 0.96 }):Play()
+        if cn == "TextBox" then
+          local ph = obj.PlaceholderText
+          if type(ph) == "string" and ph ~= "" then
+            table.insert(parts, ph)
+          end
         end
-      end)
-      tabbutton.MouseButton1Click:Connect((function(_c2_1)
-        return function()
-          if _u1_2[1][_u1_2[2]] == tabbutton then
-            return
+      end
+      local ok, kids = pcall(function() return obj:GetChildren() end)
+      if ok and type(kids) == "table" then
+        for _, ch in ipairs(kids) do
+          visit(ch, depth + 1)
+        end
+      end
+    end
+    visit(inst, 0)
+    return string.lower(table.concat(parts, " "))
+  end
+
+  local function applyActiveTabSearch(rawQuery)
+    local query = string.lower((tostring(rawQuery or ""):gsub("^%s+", ""):gsub("%s+$", "")))
+    if Atlas.UI._clearSearchBtn then
+      Atlas.UI._clearSearchBtn.Visible = (query ~= "")
+    end
+    if type(Atlas.UI.Sections) ~= "table" or not activeTabRec then
+      return
+    end
+    local col1Frame = activeTabRec.col1
+    local col2Frame = activeTabRec.col2
+    if not col1Frame and not col2Frame then
+      return
+    end
+
+    for _, sec in ipairs(Atlas.UI.Sections) do
+      if sec and sec.Instance and (sec.ParentFrame == col1Frame or sec.ParentFrame == col2Frame) then
+        if query == "" then
+          sec.Instance.Visible = true
+          if sec._savedChildVis then
+            for child, wasVis in pairs(sec._savedChildVis) do
+              if child and child.Parent then
+                pcall(function() child.Visible = wasVis end)
+              end
+            end
+            sec._savedChildVis = nil
           end
-          local prevTab1 = _u1_3[1][_u1_3[2]]
-          if prevTab1 then
-            prevTab1.Parent = nil
+          if sec._preSearchOpen ~= nil then
+            local origOpen = sec._preSearchOpen
+            sec._preSearchOpen = nil
+            if sec.Open ~= origOpen then
+              Atlas.UI.Controls.ToggleFolder(sec, origOpen, false)
+            end
           end
-          local prevTab2 = _u1_4[1][_u1_4[2]]
-          if prevTab2 then
-            prevTab2.Parent = nil
+          if sec.Open then
+            Atlas.UI.Controls.RefreshFolder(sec, true)
           end
-          local prevBtn = _u1_2[1][_u1_2[2]]
-          if prevBtn then
-            Atlas.Services.TweenService:Create(prevBtn, TAB_TWEEN, { BackgroundTransparency = 0.96 }):Play()
-          end
-          Atlas.Services.TweenService:Create(tabbutton, TAB_TWEEN, { BackgroundTransparency = 0.85 }):Play()
-          v41.Parent = _c1_5
-          _u1_2[1][_u1_2[2]] = tabbutton
-          _u1_3[1][_u1_3[2]] = v41
-          if _c1_1 and p4 and _c2_1 then
-            _c2_1.Parent = _c1_5
-            _u1_4[1][_u1_4[2]] = _c2_1
-          else
-            _u1_4[1][_u1_4[2]] = nil
-          end
-          if type(task) == "table" and type(task.defer) == "function" then
-            task.defer(function()
-              if Atlas.UI and Atlas.UI.Controls and Atlas.UI.Controls.RefreshAllOpenFolders then
-                Atlas.UI.Controls.RefreshAllOpenFolders(v3)
-                if v4 then
-                  Atlas.UI.Controls.RefreshAllOpenFolders(v4)
+        else
+          if not sec._savedChildVis then
+            sec._savedChildVis = {}
+            if sec.Box then
+              for _, ch in ipairs(sec.Box:GetChildren()) do
+                local cn = ch.ClassName
+                if cn ~= "UIPadding" and cn ~= "UIListLayout" and cn ~= "UICorner" and cn ~= "UIStroke" and cn ~= "UIGradient" then
+                  sec._savedChildVis[ch] = ch.Visible
                 end
               end
-            end)
+            end
+          end
+          local titleMatch = string.find(string.lower(tostring(sec.Title or "")), query, 1, true) ~= nil
+          local anyChildMatch = false
+          if sec.Box then
+            for _, ch in ipairs(sec.Box:GetChildren()) do
+              local cn = ch.ClassName
+              if cn ~= "UIPadding" and cn ~= "UIListLayout" and cn ~= "UICorner" and cn ~= "UIStroke" and cn ~= "UIGradient" then
+                local origVis = (sec._savedChildVis[ch] ~= false)
+                if titleMatch then
+                  ch.Visible = origVis
+                  if origVis then anyChildMatch = true end
+                else
+                  local haystack = extractInstSearchText(ch)
+                  local hit = origVis and (string.find(haystack, query, 1, true) ~= nil)
+                  ch.Visible = hit
+                  if hit then anyChildMatch = true end
+                end
+              end
+            end
+          end
+          local secMatched = titleMatch or anyChildMatch
+          sec.Instance.Visible = secMatched
+          if secMatched then
+            if sec._preSearchOpen == nil then
+              sec._preSearchOpen = (sec.Open == true)
+            end
+            if not sec.Open then
+              Atlas.UI.Controls.ToggleFolder(sec, true, false)
+            else
+              Atlas.UI.Controls.RefreshFolder(sec, true)
+            end
           end
         end
-      end)(v5))
-      if p5 then
-        Atlas.Services.TweenService:Create(tabbutton, TAB_TWEEN, { BackgroundTransparency = 0.85 }):Play()
-        v41.Parent = _c1_5
-        _u1_2[1][_u1_2[2]] = tabbutton
-        _u1_3[1][_u1_3[2]] = v41
-        if _c1_1 and p4 and v5 then
-          v5.Parent = _c1_5
-          _u1_4[1][_u1_4[2]] = v5
-        else
-          _u1_4[1][_u1_4[2]] = nil
-        end
       end
-      tabbutton.Parent = _c1_6
-      return v3, 243088035, v4
     end
-  end)(_R[82], _openUpv(_uv, _R, 79), _openUpv(_uv, _R, 77), _openUpv(_uv, _R, 78), _R[6], _R[87])
+  end
+  Atlas.UI.ApplySearchFilter = applyActiveTabSearch
+
+  if Atlas.UI._searchInput then
+    Atlas.UI._searchInput.Changed:Connect(function(prop)
+      if prop ~= nil and prop ~= "Text" then
+        return
+      end
+      applyActiveTabSearch(Atlas.UI._searchInput.Text)
+    end)
+  end
+
+  Atlas.UI.AddTab = function(name, _legacyOrder, icon, twoColumns, isDefault)
+    local nameStr = tostring(name or "Tab")
+    local meta = TAB_CATEGORIES[nameStr]
+    local catName, catOrder, itemOrder, defaultIcon
+    if meta then
+      catName, catOrder, itemOrder, defaultIcon = meta.cat, meta.catOrder, meta.order, meta.icon
+    else
+      extraTabOrder = extraTabOrder + 1
+      catName, catOrder, itemOrder, defaultIcon = "OTHER", 500, extraTabOrder, Icons.Ids.layers
+    end
+
+    ensureCategoryHeader(catName, catOrder)
+
+    local tabBtn, activeBar, activeStroke, ico, lbl = Build.TabButton()
+    tabBtn.Name = nameStr .. "TabButton"
+    tabBtn.LayoutOrder = itemOrder
+    tabBtn.ClipsDescendants = true
+    lbl.Text = nameStr
+    ico.Image = Icons.Get(icon or defaultIcon, defaultIcon or "")
+
+    if Atlas.UI.Elements and Atlas.UI.Elements.uicolor then
+      table.insert(Atlas.UI.Elements.uicolor, { activeBar, T.Accent })
+    end
+
+    local tab1, col1Inner = Build.TabColumn()
+    tab1.Name = nameStr .. "Tab1"
+    Atlas.UI.Templates[nameStr .. "Tab1"] = tab1
+
+    local col2Inner = nil
+    local tab2 = nil
+    if isDesktop and twoColumns then
+      tab2, col2Inner = Build.TabColumn()
+      tab2.Name = nameStr .. "Tab2"
+      Atlas.UI.Templates[nameStr .. "Tab2"] = tab2
+      tab1.Position = UDim2.new(0, 12, 0, 10)
+      tab1.Size = UDim2.new(0.5, -17, 1, -20)
+      tab2.Position = UDim2.new(0.5, 5, 0, 10)
+      tab2.Size = UDim2.new(0.5, -17, 1, -20)
+    else
+      tab1.Position = UDim2.new(0, 12, 0, 10)
+      tab1.Size = UDim2.new(1, -24, 1, -20)
+    end
+
+    local rec = {
+      name = nameStr,
+      button = tabBtn,
+      activeBar = activeBar,
+      stroke = activeStroke,
+      icon = ico,
+      label = lbl,
+      tab1 = tab1,
+      tab2 = tab2,
+      col1 = col1Inner,
+      col2 = col2Inner,
+    }
+
+    local function activateTab()
+      if activeTabRec == rec then
+        return
+      end
+      if Atlas.UI._searchInput and Atlas.UI._searchInput.Text ~= "" then
+        applyActiveTabSearch("")
+      end
+      if activeTabRec then
+        if activeTabRec.tab1 then activeTabRec.tab1.Parent = nil end
+        if activeTabRec.tab2 then activeTabRec.tab2.Parent = nil end
+        styleNavRecord(activeTabRec, false)
+      end
+
+      styleNavRecord(rec, true)
+      tab1.Parent = contentHost
+      activeTabRec = rec
+      _R[79] = tabBtn
+      _R[77] = tab1
+      if isDesktop and twoColumns and tab2 then
+        tab2.Parent = contentHost
+        _R[78] = tab2
+      else
+        _R[78] = nil
+      end
+
+      if Atlas.UI._searchInput and Atlas.UI._searchInput.Text ~= "" then
+        applyActiveTabSearch(Atlas.UI._searchInput.Text)
+      end
+
+      if type(task) == "table" and type(task.defer) == "function" then
+        task.defer(function()
+          if Atlas.UI and Atlas.UI.Controls and Atlas.UI.Controls.RefreshAllOpenFolders then
+            Atlas.UI.Controls.RefreshAllOpenFolders(col1Inner)
+            if col2Inner then
+              Atlas.UI.Controls.RefreshAllOpenFolders(col2Inner)
+            end
+          end
+        end)
+      end
+    end
+    rec.activate = activateTab
+
+    tabBtn.MouseEnter:Connect(function()
+      if activeTabRec ~= rec then
+        T.Tween(tabBtn, FAST_TWEEN, { BackgroundColor3 = T.BgHover, BackgroundTransparency = 0.45 })
+        lbl.TextColor3 = T.TextPrimary
+      end
+    end)
+    tabBtn.MouseLeave:Connect(function()
+      if activeTabRec ~= rec then
+        T.Tween(tabBtn, FAST_TWEEN, { BackgroundColor3 = T.BgSurface, BackgroundTransparency = 1 })
+        lbl.TextColor3 = T.TextSecondary
+      end
+    end)
+    tabBtn.MouseButton1Click:Connect(activateTab)
+
+    Atlas.UI._tabs[nameStr] = rec
+    tabBtn.Parent = navScroll
+    if isDefault then
+      activateTab()
+    end
+
+    return col1Inner, 243088035, col2Inner
+  end
+
+  Atlas.UI.SelectTab = function(tabName)
+    local t = Atlas.UI._tabs and Atlas.UI._tabs[tabName]
+    if t and type(t.activate) == "function" then
+      t.activate()
+    end
+  end
+
+  -- --------------------------------------------------------------------------
+  -- 4. Bento Section Cards (AddSection, ToggleFolder, RefreshFolder, RefreshAllOpenFolders)
+  -- --------------------------------------------------------------------------
   Atlas.UI.Sections = Atlas.UI.Sections or {}
+
   local function measureSectionHeight(section)
+    -- Exact 37 + sum(h + 4) math: 30px header + 1px divider + 5px top + 5px bottom - 4px trailing = 37px
     local total = 37
     if not (section and section.Box) then
       return total
     end
     for _, v in ipairs(section.Box:GetChildren()) do
       local cn = v.ClassName
-      if cn ~= "UIPadding" and cn ~= "UIListLayout" and cn ~= "UICorner" and cn ~= "UIStroke" and v.Visible then
+      if cn ~= "UIPadding" and cn ~= "UIListLayout" and cn ~= "UICorner" and cn ~= "UIStroke" and cn ~= "UIGradient" and v.Visible then
         local h = (v.AbsoluteSize and type(v.AbsoluteSize.Y) == "number") and v.AbsoluteSize.Y or 0
         if h <= 0 and v.Size and v.Size.Y then
           h = tonumber(v.Size.Y.Offset) or 0
@@ -262,73 +528,89 @@ return function(Atlas)
     return total
   end
 
-  Atlas.UI.AddSection = (function(_c1_1)
-    return function(p1, p2, p3)
-      local v3, v6, v9, v10, folder, v17, v2
-      v10 = { Dropdowns = {} }
-      folder = Atlas.UI.Templates.folder:Clone()
-      v9 = folder.TextButton
-      v3 = folder.Frame
-      v17 = folder.Box
-      Atlas.State.SyncCounter = Atlas.State.SyncCounter + 1
-      local boxKey = Atlas.State.SyncCounter
-      Atlas.UI.Templates[boxKey] = v17
-      v17.Parent = nil
-      Atlas.State.SyncCounter = Atlas.State.SyncCounter + 1
-      local frameKey = Atlas.State.SyncCounter
-      Atlas.UI.Templates[frameKey] = v3
-      v3.Parent = nil
-      table.insert(Atlas.UI.Elements.uicolor, { v3, v3.BackgroundColor3, true })
-      table.insert(Atlas.UI.Elements.uicolor, { v9, v9.BackgroundColor3, true })
-      v9.Text = "   " .. tostring(p1 or "")
-      if _c1_1 then
-        if not p3 then
-          p3 = p2
-        end
-      else
-        p3 = p2
-      end
-      folder.Parent = p3
-      v6 = function()
-        Atlas.UI.Controls.ToggleFolder(v10, not v10.Open, true)
-        return
-      end
-      v9.MouseButton1Click:Connect(v6)
-      v10.Instance = folder
-      v10.Indicator = v9.ImageLabel
-      v10.Frame = v3
-      v10.Box = v17
-      v10.ParentFrame = p3
-      v10._tplBoxKey = boxKey
-      v10._tplFrameKey = frameKey
-      table.insert(Atlas.UI.Sections, v10)
-      return v10
+  Atlas.UI.AddSection = function(title, col1, col2, opts)
+    local titleStr = tostring(title or "")
+    local section = { Dropdowns = {}, Title = titleStr, Open = false }
+    local folder, headerBtn, accentDot, hdrTitle, chevron, divider, box = Build.SectionCard()
+    folder.Name = titleStr .. "Section"
+
+    Atlas.State.SyncCounter = Atlas.State.SyncCounter + 1
+    local boxKey = Atlas.State.SyncCounter
+    Atlas.UI.Templates[boxKey] = box
+    box.Parent = nil
+
+    Atlas.State.SyncCounter = Atlas.State.SyncCounter + 1
+    local frameKey = Atlas.State.SyncCounter
+    Atlas.UI.Templates[frameKey] = divider
+    divider.Parent = nil
+
+    hdrTitle.Text = titleStr
+
+    if opts and opts.Accent then
+      accentDot.BackgroundColor3 = opts.Accent
+    else
+      table.insert(Atlas.UI.Elements.uicolor, { accentDot, T.Accent })
     end
-  end)(_R[82])
-  Atlas.UI.Controls.RefreshFolder = (function(_c1_1)
-    return function(section, instant)
-      if not (section and section.Instance and (section.StartSize or section.Open)) then
-        return
-      end
-      if section.Dropdowns then
-        for k in pairs(section.Dropdowns) do
-          k.Open = false
-          if k.Box then k.Box.Size = UDim2.new(1, 0, 1, -20) end
-          if k.Objects then k.Objects.CanvasSize = UDim2.new() end
-          if k.Instance then k.Instance.Size = UDim2.fromOffset(k.Instance.Size.X.Offset, 20) end
-          if k.Indicator then k.Indicator.Rotation = -90 end
-        end
-      end
-      local v9 = measureSectionHeight(section)
-      section.StartSize = v9
-      local udim = section.Open and UDim2.new(1, 0, 0, v9) or UDim2.new(1, 0, 0, 23)
-      if instant then
-        section.Instance.Size = udim
-        return
-      end
-      Atlas.Services.TweenService:Create(section.Instance, _c1_1, { Size = udim }):Play()
+    if opts and opts.Badge then
+      T.CreateBadge(headerBtn, opts.Badge, opts.BadgeVariant or "neutral", nil, opts.BadgeWidth or 66)
     end
-  end)(_R[10])
+
+    table.insert(Atlas.UI.Elements.uicolor, { divider, divider.BackgroundColor3, true })
+    table.insert(Atlas.UI.Elements.uicolor, { headerBtn, headerBtn.BackgroundColor3, true })
+
+    local targetParent = (isDesktop and col2) or col1
+    folder.Parent = targetParent
+
+    headerBtn.MouseEnter:Connect(function()
+      T.Tween(headerBtn, FAST_TWEEN, { BackgroundColor3 = T.BgHover })
+    end)
+    headerBtn.MouseLeave:Connect(function()
+      T.Tween(headerBtn, FAST_TWEEN, { BackgroundColor3 = T.Colors.CardBgAlt })
+    end)
+    headerBtn.MouseButton1Click:Connect(function()
+      Atlas.UI.Controls.ToggleFolder(section, not section.Open, true)
+    end)
+
+    section.Instance = folder
+    section.Indicator = chevron
+    section.Frame = divider
+    section.Box = box
+    section.ParentFrame = targetParent
+    section._tplBoxKey = boxKey
+    section._tplFrameKey = frameKey
+    table.insert(Atlas.UI.Sections, section)
+    return section
+  end
+
+  Atlas.UI.Controls.RefreshFolder = function(section, instant)
+    if not (section and section.Instance and (section.StartSize or section.Open)) then
+      return
+    end
+    if section.Dropdowns then
+      for dd in pairs(section.Dropdowns) do
+        dd.Open = false
+        if dd.Box then
+          dd.Box.Visible = false
+          dd.Box.Size = UDim2.new(1, 0, 1, -34)
+        end
+        if dd.Objects then dd.Objects.CanvasSize = UDim2.new(0, 0, 0, 0) end
+        if dd.Instance then
+          local isCompact = (dd._isCompactWidth == true)
+          dd.Instance.Size = isCompact and UDim2.fromOffset(dd.Options.Width, 30) or UDim2.new(1, 0, 0, 30)
+        end
+        if dd.Indicator then dd.Indicator.Rotation = 0 end
+      end
+    end
+    local h = measureSectionHeight(section)
+    section.StartSize = h
+    local targetSize = section.Open and UDim2.new(1, 0, 0, h) or UDim2.new(1, 0, 0, 30)
+    if instant then
+      section.Instance.Size = targetSize
+      return
+    end
+    T.Tween(section.Instance, FOLDER_TWEEN, { Size = targetSize })
+  end
+
   Atlas.UI.Controls.RefreshAllOpenFolders = function(onlyParentFrame)
     if type(Atlas.UI.Sections) ~= "table" then
       return
@@ -341,169 +623,328 @@ return function(Atlas)
       end
     end
   end
-  Atlas.UI.Controls.ToggleFolder = (function(_c1_1)
-    return function(section, p2, p3)
-      if not (section and section.Instance) then
-        return
-      end
-      if p2 and section.OnFirstOpen then
-        local firstOpen = section.OnFirstOpen
-        section.OnFirstOpen = nil
-        if type(firstOpen) == "table" and type(firstOpen[1]) == "function" then
-          firstOpen[1](firstOpen[2], firstOpen[3], firstOpen[4], firstOpen[5])
-        end
-      end
-      section.Open = p2
-      if section.Frame then section.Frame.Visible = p2 end
-      if section.Box then
-        section.Box.BackgroundTransparency = p2 and 0.96 or 1
-        section.Box.ClipsDescendants = not p2
-        -- Parent Box & Frame BEFORE measuring so Roblox resolves AbsoluteSize cleanly (with Offset fallback if layout deferred)
-        section.Box.Parent = p2 and section.Instance or nil
-      end
-      if section.Frame then
-        section.Frame.Parent = p2 and section.Instance or nil
-      end
-      local v17 = 37
-      if p2 and not section.IgnoreTween then
-        v17 = measureSectionHeight(section)
-        section.StartSize = v17
-      elseif not section.StartSize then
-        v17 = measureSectionHeight(section)
-        section.StartSize = v17
-      end
-      local udim = (p2 and not section.IgnoreTween) and UDim2.new(1, 0, 0, v17) or UDim2.new(1, 0, 0, 23)
-      local rot = p2 and 90 or 180
-      if p3 then
-        Atlas.Services.TweenService:Create(section.Instance, _c1_1, { Size = udim }):Play()
-        if section.Indicator then
-          Atlas.Services.TweenService:Create(section.Indicator, _c1_1, { Rotation = rot }):Play()
-        end
-      else
-        section.Instance.Size = udim
-        if section.Indicator then
-          section.Indicator.Rotation = rot
-        end
-      end
-    end
-  end)(_R[10])
-  Atlas.UI.AddButton = function(p1, section, p3)
-    if not (section and section.Box) then
+
+  Atlas.UI.Controls.ToggleFolder = function(section, open, animate)
+    if not (section and section.Instance) then
       return
     end
-    local labelStr = tostring(p1 or "")
-    local button = Atlas.UI.Templates.button:Clone()
-    button.Text = labelStr
-    local okSz, sz = pcall(function()
-      return Atlas.Services.TextService:GetTextSize(labelStr, 13, Enum.Font.GothamBold, Vector2.new(200, 200))
-    end)
-    button.Size = UDim2.fromOffset(((okSz and sz and sz.X) or 70) + 20, 20)
-    button.Parent = section.Box
-    table.insert(Atlas.UI.Elements.uicolor, { button, button.BackgroundColor3 })
-    button.MouseButton1Click:Connect(function()
-      local icon = Instance.new("ImageLabel")
-      icon.BackgroundTransparency = 1
-      icon.Image = "rbxassetid://266543268"
-      icon.ImageTransparency = 0.5
-      icon.Parent = button
-      local okM, mouse = pcall(function() return Atlas.Player.LocalPlayer:GetMouse() end)
-      local mx = (okM and mouse and type(mouse.X) == "number") and mouse.X or (button.AbsolutePosition.X + button.AbsoluteSize.X * 0.5)
-      local my = (okM and mouse and type(mouse.Y) == "number") and mouse.Y or (button.AbsolutePosition.Y + button.AbsoluteSize.Y * 0.5)
-      local ax = (icon.AbsolutePosition and type(icon.AbsolutePosition.X) == "number") and icon.AbsolutePosition.X or 0
-      local ay = (icon.AbsolutePosition and type(icon.AbsolutePosition.Y) == "number") and icon.AbsolutePosition.Y or 0
-      icon.Position = UDim2.fromOffset(mx - ax, my - ay)
-      local rippleSize = math.max(button.AbsoluteSize.X, button.AbsoluteSize.Y) * 1.5
-      pcall(function()
-        icon:TweenSizeAndPosition(UDim2.fromOffset(rippleSize, rippleSize), UDim2.new(0.5, -rippleSize / 2, 0.5, -rippleSize / 2), "Out", "Quad", 0.5, false, nil)
-      end)
-      local tween = Atlas.Services.TweenService:Create(icon, RIPPLE_TWEEN, { ImageTransparency = 1 })
-      local cleaned = false
-      local function destroyIcon()
-        if not cleaned then
-          cleaned = true
-          pcall(function() icon:Destroy() end)
-        end
+    if open and section.OnFirstOpen then
+      local firstOpen = section.OnFirstOpen
+      section.OnFirstOpen = nil
+      if type(firstOpen) == "table" and type(firstOpen[1]) == "function" then
+        firstOpen[1](firstOpen[2], firstOpen[3], firstOpen[4], firstOpen[5])
       end
-      if tween and tween.Completed then
-        local conn
-        conn = tween.Completed:Connect(function()
-          if conn then pcall(function() conn:Disconnect() end) end
-          destroyIcon()
-        end)
+    end
+    section.Open = (open == true)
+    if section.Frame then
+      section.Frame.Visible = section.Open
+    end
+    if section.Box then
+      section.Box.BackgroundTransparency = 1
+      section.Box.ClipsDescendants = not section.Open
+      section.Box.Parent = section.Open and section.Instance or nil
+    end
+    if section.Frame then
+      section.Frame.Parent = section.Open and section.Instance or nil
+    end
+    local measuredH = 37
+    if section.Open and not section.IgnoreTween then
+      measuredH = measureSectionHeight(section)
+      section.StartSize = measuredH
+    elseif not section.StartSize then
+      measuredH = measureSectionHeight(section)
+      section.StartSize = measuredH
+    end
+    local targetSize = (section.Open and not section.IgnoreTween) and UDim2.new(1, 0, 0, measuredH) or UDim2.new(1, 0, 0, 30)
+    local targetRot = section.Open and 90 or 0
+    if animate then
+      T.Tween(section.Instance, FOLDER_TWEEN, { Size = targetSize })
+      if section.Indicator then
+        T.Tween(section.Indicator, FOLDER_TWEEN, { Rotation = targetRot })
       end
-      if type(task) == "table" and type(task.delay) == "function" then
-        task.delay(0.6, destroyIcon)
+    else
+      section.Instance.Size = targetSize
+      if section.Indicator then
+        section.Indicator.Rotation = targetRot
       end
-      if tween then
-        tween:Play()
-      end
-      if type(p3) == "function" then
-        p3()
-      end
-    end)
+    end
   end
-  Atlas.UI.AddToggle = function(p1, section, p3, p4, p5, p6, p7)
+
+  -- --------------------------------------------------------------------------
+  -- 5. Core Widgets: Divider, Label, Button, Toggle, TextBox, Keybind
+  -- --------------------------------------------------------------------------
+  local function nextSectionOrder(section)
+    if type(section) ~= "table" then return 0 end
+    local n = (section._nextOrder or 0) + 1
+    section._nextOrder = n
+    return n
+  end
+
+  Atlas.UI.AddDivider = function(section, height, opts)
     if not (section and section.Box) then
       return nil
     end
-    local labelStr = tostring(p1 or "")
-    local v6 = {}
-    local switch = Atlas.UI.Templates.switch:Clone()
-    local v3 = switch.TextButton
-    local v9 = v3.TextLabel
-    if not p7 then
-      table.insert(Atlas.UI.Elements.uicolor, { v3, v3.BackgroundColor3 })
+    local sep, rule = Build.Divider()
+    sep.LayoutOrder = nextSectionOrder(section)
+    local h = tonumber(height) or 10
+    if opts and opts.Title then
+      h = math.max(h, 18)
+      rule.Visible = false
+      local lbl = Instance.new("TextLabel")
+      lbl.Name = "DividerTitle"
+      lbl.BackgroundTransparency = 1
+      lbl.Font = T.Fonts.Heading
+      lbl.Text = string.upper(tostring(opts.Title))
+      lbl.TextColor3 = T.TextSecondary
+      lbl.TextSize = 9.5
+      lbl.TextXAlignment = Enum.TextXAlignment.Left
+      lbl.Position = UDim2.fromOffset(2, 2)
+      lbl.Size = UDim2.new(1, -4, 1, -2)
+      lbl.Parent = sep
+    elseif opts and opts.Line == false then
+      rule.Visible = false
     end
-    v9.Text = labelStr
-    switch.Parent = section.Box
-    if p6 then
-      if p6.Tooltip then
-        local tipBtn = Instance.new("ImageButton")
-        tipBtn.AutoButtonColor = false
-        tipBtn.BackgroundTransparency = 1
-        tipBtn.Image = "rbxassetid://10723415903"
-        tipBtn.ImageTransparency = 0.5
-        tipBtn.Position = UDim2.new(1, -15, 0, 3)
-        tipBtn.Size = UDim2.new(0, 15, 0, 15)
-        tipBtn.Parent = switch
-        tipBtn.MouseButton1Click:Connect(function()
-          Atlas.UI.Notify(labelStr, p6.Tooltip)
-        end)
-      end
-      if p6.Icon then
-        local ico = Instance.new("ImageLabel")
-        ico.BackgroundTransparency = 1
-        ico.Image = p6.Icon
-        ico.Position = UDim2.new(0, 5, 0, 5)
-        ico.Size = UDim2.new(0, 12, 0, 12)
-        ico.Parent = switch
-        v3.Position = UDim2.new(0, 22, 0, 0)
-      end
-    end
-    v3.MouseButton1Click:Connect(function()
-      Atlas.UI.Controls.ToggleSwitch(v6)
-    end)
-    v6.Callback = p3
-    v6.Value1 = p4
-    v6.Value2 = p5
-    v6.Options = p6
-    v6.Toggled = false
-    v6.Instance = switch
-    v6.TextButton = v3
-    v6.Title = v9
-    v6.Text = labelStr
-    return v6
+    sep.Size = UDim2.new(1, 0, 0, h)
+    sep.Parent = section.Box
+    return sep
   end
-  Atlas.UI.Controls.ToggleSwitch = function(p1, p2, p3)
-    if not p1 then
+  Atlas.UI.AddSeparator = Atlas.UI.AddDivider
+
+  Atlas.UI.AddLabel = function(text, section, wrap, opts)
+    if not (section and section.Box) then
+      return nil
+    end
+    local textStr = tostring(text or "")
+    local label = Build.Label()
+    label.LayoutOrder = nextSectionOrder(section)
+    label.Text = textStr
+    label.Size = UDim2.new(1, 0, 0, 18)
+    if opts then
+      if opts.Color then label.TextColor3 = opts.Color
+      elseif opts.Muted then label.TextColor3 = T.TextSecondary
+      elseif opts.Accent then label.TextColor3 = T.Accent end
+      if opts.Size then label.TextSize = opts.Size end
+      if opts.Font then label.Font = opts.Font end
+      if opts.RichText then label.RichText = true end
+      if opts.Align then label.TextXAlignment = opts.Align end
+    end
+    if wrap then
+      wrappedLabels[section] = label
+      label.AutomaticSize = Enum.AutomaticSize.Y
+      label.TextWrapped = true
+      local curW = (_R[89] and _R[89].X) or 780
+      local railW = Atlas.UI._railWidth or 172
+      local colW = isDesktop and ((curW - railW - 34) * 0.5) or (curW - railW - 24)
+      local maxW = math.max(120, math.floor(colW - 26))
+      local okSz, sz = pcall(function()
+        return Atlas.Services.TextService:GetTextSize(textStr, label.TextSize, label.Font, Vector2.new(maxW, 120))
+      end)
+      label.Size = UDim2.new(1, 0, 0, math.max(18, (okSz and sz and sz.Y + 2) or 18))
+    end
+    label.Parent = section.Box
+    return label
+  end
+
+  Atlas.UI.AddButton = function(text, section, cb, opts)
+    if not (section and section.Box) then
+      return nil
+    end
+    local labelStr = tostring(text or "")
+    local button, stroke = Build.Button()
+    button.LayoutOrder = nextSectionOrder(section)
+    button.Text = labelStr
+    local variant = opts and opts.Variant or "secondary"
+
+    if opts and opts.Width then
+      button.Size = UDim2.fromOffset(opts.Width, 30)
+    else
+      button.Size = UDim2.new(1, 0, 0, 30)
+    end
+
+    local idleBg, hoverBg, pressBg, idleText, idleStroke
+    if variant == "primary" then
+      idleBg, hoverBg, pressBg = T.Accent, T.AccentSoft, T.AccentDark
+      idleText, idleStroke = T.TextOnAccent, T.AccentSoft
+      table.insert(Atlas.UI.Elements.uicolor, { button, T.Accent })
+    elseif variant == "danger" then
+      idleBg, hoverBg, pressBg = T.DangerSoft, Color3.fromRGB(74, 28, 38), Color3.fromRGB(44, 16, 22)
+      idleText, idleStroke = T.Danger, T.Danger
+    elseif variant == "ghost" then
+      idleBg, hoverBg, pressBg = T.BgCard, T.BgSurface, T.BgInput
+      idleText, idleStroke = T.TextSecondary, T.Border
+    else
+      idleBg, hoverBg, pressBg = T.BgSurface, T.BgHover, T.BgInput
+      idleText, idleStroke = T.TextPrimary, T.Border
+      local accentEdge = Instance.new("Frame")
+      accentEdge.Name = "AccentEdge"
+      accentEdge.BackgroundColor3 = T.Accent
+      accentEdge.BorderSizePixel = 0
+      accentEdge.Position = UDim2.fromOffset(5, 6)
+      accentEdge.Size = UDim2.new(0, 3, 1, -12)
+      T.ApplyCorner(accentEdge, 2)
+      accentEdge.Parent = button
+      table.insert(Atlas.UI.Elements.uicolor, { accentEdge, T.Accent })
+    end
+
+    button.BackgroundColor3 = idleBg
+    button.TextColor3 = idleText
+    if stroke then
+      stroke.Color = idleStroke
+      stroke.Transparency = (variant == "secondary") and 0.22 or 0.3
+    end
+
+    button.MouseEnter:Connect(function()
+      T.Tween(button, FAST_TWEEN, { BackgroundColor3 = (variant == "primary") and T.AccentSoft or hoverBg })
+      if stroke and variant == "secondary" then
+        stroke.Color = T.BorderActive
+        stroke.Transparency = 0.35
+      end
+    end)
+    button.MouseLeave:Connect(function()
+      T.Tween(button, FAST_TWEEN, { BackgroundColor3 = (variant == "primary") and T.Accent or idleBg })
+      if stroke and variant == "secondary" then
+        stroke.Color = T.Border
+        stroke.Transparency = 0.22
+      end
+    end)
+    button.MouseButton1Down:Connect(function()
+      button.BackgroundColor3 = (variant == "primary") and T.AccentDark or pressBg
+    end)
+    button.MouseButton1Up:Connect(function()
+      button.BackgroundColor3 = (variant == "primary") and T.Accent or idleBg
+    end)
+    button.MouseButton1Click:Connect(function()
+      if type(cb) == "function" then
+        cb()
+      end
+    end)
+
+    button.Parent = section.Box
+    return button
+  end
+
+  Atlas.UI.AddToggle = function(text, section, cb, tbl, key, opts, skipColor)
+    if not (section and section.Box) then
+      return nil
+    end
+    local labelStr = tostring(text or "")
+    local obj = {}
+    local row, track, knob, titleLbl, hitbox, trackStroke = Build.Toggle()
+    row.LayoutOrder = nextSectionOrder(section)
+    titleLbl.Text = labelStr
+    row.Parent = section.Box
+
+    local leftOffset = 4
+    local rightReserve = 50
+    if opts then
+      if opts.Icon then
+        local ico = Instance.new("ImageLabel")
+        ico.Name = "SubIcon"
+        ico.BackgroundTransparency = 1
+        ico.Image = Icons.Get(opts.Icon, opts.Icon)
+        ico.ImageColor3 = opts.IconColor or T.TextSecondary
+        ico.Position = UDim2.fromOffset(4, 7)
+        ico.Size = UDim2.fromOffset(14, 14)
+        ico.Parent = row
+        leftOffset = 22
+      end
+      if opts.Tooltip then
+        local tipBtn = Instance.new("TextButton")
+        tipBtn.Name = "TooltipBtn"
+        tipBtn.AutoButtonColor = false
+        tipBtn.BackgroundColor3 = T.BgInput
+        tipBtn.BorderSizePixel = 0
+        tipBtn.Font = T.Fonts.Heading
+        tipBtn.Text = "?"
+        tipBtn.TextColor3 = T.TextSecondary
+        tipBtn.TextSize = 10
+        tipBtn.AnchorPoint = Vector2.new(1, 0.5)
+        tipBtn.Position = UDim2.new(1, -46, 0.5, 0)
+        tipBtn.Size = UDim2.fromOffset(18, 18)
+        tipBtn.ZIndex = 4
+        T.ApplyCorner(tipBtn, 9)
+        T.ApplyStroke(tipBtn, T.Border, 1, 0.3)
+        tipBtn.Parent = row
+        tipBtn.MouseButton1Click:Connect(function()
+          Atlas.UI.Notify(labelStr, opts.Tooltip)
+        end)
+        rightReserve = 70
+      end
+    end
+
+    titleLbl.Position = UDim2.fromOffset(leftOffset, 0)
+    titleLbl.Size = UDim2.new(1, -(leftOffset + rightReserve), 1, 0)
+    hitbox.Size = UDim2.new(1, -rightReserve, 1, 0)
+
+    row.MouseEnter:Connect(function()
+      T.Tween(row, FAST_TWEEN, { BackgroundTransparency = 0.55 })
+    end)
+    row.MouseLeave:Connect(function()
+      T.Tween(row, FAST_TWEEN, { BackgroundTransparency = 1 })
+    end)
+
+    local function onToggleClick()
+      Atlas.UI.Controls.ToggleSwitch(obj)
+    end
+    track.MouseButton1Click:Connect(onToggleClick)
+    hitbox.MouseButton1Click:Connect(onToggleClick)
+
+    obj.Callback = cb
+    obj.Value1 = tbl
+    obj.Value2 = key
+    obj.Options = opts
+    obj.Toggled = false
+    obj.Instance = row
+    obj.TextButton = track
+    obj.Knob = knob
+    obj.TrackStroke = trackStroke
+    obj.Title = titleLbl
+    obj.Text = labelStr
+
+    if not skipColor and not (opts and opts.Danger) and Atlas.UI.Elements and Atlas.UI.Elements.uicolor then
+      table.insert(Atlas.UI.Elements.uicolor, { track, T.Accent, toggleObj = obj })
+    end
+    return obj
+  end
+
+  local function applyToggleVisuals(obj, isOn)
+    local track = obj.TextButton
+    local knob = obj.Knob
+    local titleLbl = obj.Title
+    local stroke = obj.TrackStroke
+    local isDanger = (obj.Options and obj.Options.Danger == true)
+    local activeCol = isDanger and T.Danger or T.Accent
+
+    if track then
+      T.Tween(track, FAST_TWEEN, {
+        BackgroundColor3 = isOn and activeCol or T.BgSurface,
+      })
+    end
+    if knob then
+      T.Tween(knob, FAST_TWEEN, {
+        Position = isOn and UDim2.fromOffset(21, 3) or UDim2.fromOffset(3, 3),
+        BackgroundColor3 = isOn and Color3.fromRGB(255, 255, 255) or T.TextSecondary,
+      })
+    end
+    if stroke then
+      stroke.Color = isOn and activeCol or T.Border
+      stroke.Transparency = isOn and 0.1 or 0.22
+    end
+    if titleLbl then
+      titleLbl.TextColor3 = isOn and T.TextPrimary or T.TextSecondary
+    end
+  end
+
+  Atlas.UI.Controls.ToggleSwitch = function(obj, forcedState, skipCallback)
+    if not obj then
       return
     end
-    if p2 ~= nil then
-      p1.Toggled = not p2
+    if forcedState ~= nil then
+      obj.Toggled = not forcedState
     end
-    local opts = p1.Options
-    local v8 = p1.Value1
-    if not p1.Toggled and opts then
+    local opts = obj.Options
+    local tbl = obj.Value1
+    if not obj.Toggled and opts then
       local blockedMsg = nil
       if opts.Tween and not (Atlas.Config and Atlas.Config.vars and Atlas.Config.vars.movement ~= "Walk") then
         blockedMsg = "Tween must be enabled in config tab"
@@ -529,834 +970,1289 @@ return function(Atlas)
         end
       end
       if blockedMsg then
-        if p1.TextButton then p1.TextButton.Text = "" end
-        Atlas.UI.Notify(p1.Text, blockedMsg)
-        if v8 and p1.Value2 ~= nil then
-          v8[p1.Value2] = false
+        applyToggleVisuals(obj, false)
+        Atlas.UI.Notify(obj.Text, blockedMsg, "warning")
+        if tbl and obj.Value2 ~= nil then
+          tbl[obj.Value2] = false
           Atlas.Utils.SaveConfig()
         end
         return
       end
     end
-    local newState = not p1.Toggled
-    if p1.TextButton then
-      p1.TextButton.Text = newState and utf8.char(10003) or ""
+
+    local newState = not obj.Toggled
+    obj.Toggled = newState
+    applyToggleVisuals(obj, newState)
+
+    if Atlas.UI.Elements and Atlas.UI.Elements.home and Atlas.UI.Elements.home.stop_everything == obj and Atlas.UI.SetStatusPill then
+      Atlas.UI.SetStatusPill(newState and "STOPPED" or "ACTIVE")
     end
-    p1.Toggled = newState
-    if v8 and p1.Value2 ~= nil then
-      v8[p1.Value2] = newState
+
+    if tbl and obj.Value2 ~= nil then
+      tbl[obj.Value2] = newState
       Atlas.Utils.SaveConfig()
     end
-    if not p3 and type(p1.Callback) == "function" then
-      p1.Callback(newState)
+    if not skipCallback and type(obj.Callback) == "function" then
+      obj.Callback(newState)
     end
   end
-  Atlas.UI.AddTextBox = function(p1, p2, section, p4, p5, p6, p7)
+
+  Atlas.UI.AddTextBox = function(placeholder, _legacyKey, section, cb, tbl, key, opts)
     if not (section and section.Box) then
       return nil
     end
-    local textbox = Atlas.UI.Templates.textbox:Clone()
-    local v8 = textbox.TextBox
-    if p7 and p7.Size then
-      textbox.Size = UDim2.fromOffset(p7.Size, 20)
+    local container, tb, stroke = Build.TextBox()
+    container.LayoutOrder = nextSectionOrder(section)
+    if opts and opts.Size and opts.Size < 180 then
+      container.Size = UDim2.fromOffset(opts.Size, 30)
+    else
+      container.Size = UDim2.new(1, 0, 0, 30)
     end
-    v8.PlaceholderText = tostring(p1 or "")
-    textbox.Parent = section.Box
-    v8.FocusLost:Connect(function()
-      if p7 and p7.Number then
-        local v7 = tonumber(v8.Text)
-        if v7 and v7 == v7 and math.abs(v7) ~= math.huge then
-          if p5 and p6 ~= nil then
-            p5[p6] = v7
+    tb.PlaceholderText = tostring(placeholder or "")
+    container.Parent = section.Box
+
+    tb.Focused:Connect(function()
+      if stroke then
+        stroke.Color = T.BorderActive
+        stroke.Thickness = 1.3
+        stroke.Transparency = 0
+      end
+    end)
+    tb.FocusLost:Connect(function()
+      if stroke then
+        stroke.Color = T.Border
+        stroke.Thickness = 1
+        stroke.Transparency = 0.2
+      end
+      if opts and opts.Number then
+        local num = tonumber(tb.Text)
+        if num and num == num and math.abs(num) ~= math.huge then
+          if tbl and key ~= nil then
+            tbl[key] = num
             Atlas.Utils.SaveConfig()
           end
-          if type(p4) == "function" then
-            p4(v7)
+          if type(cb) == "function" then
+            cb(num)
           end
-          if p7.Clear then
-            v8.Text = ""
+          if opts.Clear then
+            tb.Text = ""
           end
         else
-          v8.Text = ""
+          tb.Text = ""
         end
       else
-        if p5 and p6 ~= nil then
-          p5[p6] = v8.Text
+        if tbl and key ~= nil then
+          tbl[key] = tb.Text
           Atlas.Utils.SaveConfig()
         end
-        if type(p4) == "function" then
-          p4(v8.Text)
+        if type(cb) == "function" then
+          cb(tb.Text)
         end
-        if p7 and p7.Clear then
-          v8.Text = ""
+        if opts and opts.Clear then
+          tb.Text = ""
         end
       end
     end)
+
     return {
-      Instance = v8,
-      Callback = p4,
-      Number = p7 and p7.Number or nil,
-      Clear = p7 and p7.Clear or nil,
+      Instance = tb,
+      Container = container,
+      Stroke = stroke,
+      Callback = cb,
+      Number = opts and opts.Number or nil,
+      Clear = opts and opts.Clear or nil,
     }
   end
-  Atlas.UI.Controls.SetTextBox = function(p1, p2)
-    if not (p1 and p1.Instance) then
+
+  Atlas.UI.Controls.SetTextBox = function(obj, val)
+    if not (obj and obj.Instance) then
       return
     end
-    if not p2 then
-      p2 = ""
+    if not val then
+      val = ""
     end
-    if p1.Number then
-      local v1 = tonumber(p2)
-      if v1 and v1 == v1 and math.abs(v1) ~= math.huge then
-        if not p1.Clear then
-          p1.Instance.Text = tostring(p2)
+    if obj.Number then
+      local num = tonumber(val)
+      if num and num == num and math.abs(num) ~= math.huge then
+        if not obj.Clear then
+          obj.Instance.Text = tostring(val)
         end
-        if type(p1.Callback) == "function" then
-          p1.Callback(v1)
+        if type(obj.Callback) == "function" then
+          obj.Callback(num)
         end
       else
-        p1.Instance.Text = ""
+        obj.Instance.Text = ""
       end
     else
-      local s = tostring(p2)
-      if not p1.Clear then
-        p1.Instance.Text = s
+      local s = tostring(val)
+      if not obj.Clear then
+        obj.Instance.Text = s
       end
-      if type(p1.Callback) == "function" then
-        p1.Callback(s)
+      if type(obj.Callback) == "function" then
+        obj.Callback(s)
       end
     end
   end
-  Atlas.UI.AddDropdown = function(p1, section, p3, p4, p5, p6, p7, target)
+
+  Atlas.UI.AddKeybind = function(title, section, defaultKey, onChanged, tbl, key)
     if not (section and section.Box) then
       return nil
     end
-    local labelStr = tostring(p1 or "")
-    local v18 = {}
-    local dropdown = Atlas.UI.Templates.dropdown:Clone()
-    if target then
-      if target.Width then
-        dropdown.Size = UDim2.fromOffset(target.Width, 20)
-      elseif target.Full then
-        dropdown.Size = UDim2.new(1, 0, 0, 20)
+    local row = Instance.new("Frame")
+    row.Name = "KeybindRow"
+    row.LayoutOrder = nextSectionOrder(section)
+    row.BackgroundTransparency = 1
+    row.BorderSizePixel = 0
+    row.Size = UDim2.new(1, 0, 0, 30)
+    row.Parent = section.Box
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Name = "Title"
+    lbl.BackgroundTransparency = 1
+    lbl.Font = T.Fonts.Medium
+    lbl.Text = tostring(title or "Keybind")
+    lbl.TextColor3 = T.TextSecondary
+    lbl.TextSize = 12
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.TextTruncate = Enum.TextTruncate.AtEnd
+    lbl.Position = UDim2.fromOffset(4, 0)
+    lbl.Size = UDim2.new(1, -134, 1, 0)
+    lbl.Parent = row
+
+    local btn = Instance.new("TextButton")
+    btn.Name = "KeybindButton"
+    btn.AutoButtonColor = false
+    btn.BackgroundColor3 = T.BgInput
+    btn.BorderSizePixel = 0
+    btn.Font = T.Fonts.Mono
+    btn.TextColor3 = T.AccentSoft
+    btn.TextSize = 11
+    btn.AnchorPoint = Vector2.new(1, 0.5)
+    btn.Position = UDim2.new(1, 0, 0.5, 0)
+    btn.Size = UDim2.fromOffset(124, 24)
+    T.ApplyCorner(btn, 6)
+    local stroke = T.ApplyStroke(btn, T.Border, 1, 0.2)
+    btn.Parent = row
+
+    local captureConn = nil
+    local function stopCapture()
+      if Atlas.State then
+        Atlas.State.CapturingMenuKey = false
       end
+      if captureConn then
+        pcall(function() captureConn:Disconnect() end)
+        captureConn = nil
+      end
+      if Atlas.ConnectionManager and Atlas.ConnectionManager.Cancel then
+        pcall(function() Atlas.ConnectionManager:Cancel("menukey_capture") end)
+      end
+      if stroke then
+        stroke.Color = T.Border
+        stroke.Transparency = 0.2
+      end
+      btn.TextColor3 = T.AccentSoft
     end
-    local v4 = dropdown.Frame
-    local k2 = v4.ScrollingFrame
-    local v17 = dropdown.TextButton
-    local v19 = v17.ImageLabel
-    v17.Text = "   " .. labelStr
-    dropdown.Parent = section.Box
-    v17.MouseButton1Click:Connect(function()
-      if 0 < v18.ItemCount then
-        Atlas.UI.Controls.ToggleDropdown(v18, section, not v18.Open)
+
+    local currentKey = tostring(defaultKey or "RightControl")
+    local function setKey(keyName)
+      local clean = (type(keyName) == "string" and keyName ~= "") and keyName or "RightControl"
+      currentKey = clean
+      btn.Text = "[ " .. clean .. " ]"
+    end
+    setKey(currentKey)
+
+    btn.MouseButton1Click:Connect(function()
+      stopCapture()
+      if Atlas.State then
+        Atlas.State.CapturingMenuKey = true
+      end
+      btn.Text = "[ Press any key... ]"
+      btn.TextColor3 = T.Accent
+      if stroke then
+        stroke.Color = T.BorderActive
+        stroke.Transparency = 0
+      end
+      captureConn = Atlas.Services.UserInputService.InputBegan:Connect(function(input)
+        if not input or input.UserInputType ~= Enum.UserInputType.Keyboard then
+          return
+        end
+        local kc = input.KeyCode
+        if not kc or kc == Enum.KeyCode.Unknown then
+          return
+        end
+        stopCapture()
+        if kc == Enum.KeyCode.Escape then
+          setKey((tbl and key ~= nil and tbl[key]) or currentKey)
+          return
+        end
+        local kName = kc.Name
+        if tbl and key ~= nil then
+          tbl[key] = kName
+          if Atlas.Utils and Atlas.Utils.SaveConfig then
+            Atlas.Utils.SaveConfig()
+          end
+        end
+        setKey(kName)
+        if type(onChanged) == "function" then
+          onChanged(kName)
+        end
+      end)
+      if Atlas.ConnectionManager and Atlas.ConnectionManager.Add then
+        Atlas.ConnectionManager:Add("menukey_capture", captureConn)
       end
     end)
-    v18.Options = target
-    v18.Callback = p5
-    v18.Value1 = p6
-    v18.Value2 = p7
-    v18.ItemCount = 0
-    v18.Items = {}
-    v18.Instance = dropdown
-    v18.Indicator = v19
-    v18.Box = v4
-    v18.Objects = k2
-    v18.Button = v17
-    v18.Text = labelStr
-    if target and target.Start then
-      Atlas.UI.Controls.AddDropdownItem(v18, section, target.Start)
+
+    return {
+      Row = row,
+      Instance = row,
+      Button = btn,
+      SetKey = setKey,
+    }
+  end
+
+  -- --------------------------------------------------------------------------
+  -- 6. Modern Dropdown & Multi-Select (with In-Drawer Search when >= 8 Items)
+  -- --------------------------------------------------------------------------
+  local DD_ITEM_STEP = 26
+  local DD_SEARCH_HEIGHT = 32
+  local DD_MAX_DRAWER_H = 188
+
+  local function formatDropdownItem(entry, keyName, isChecked, isMulti)
+    local hasIcon = (entry[3] ~= nil)
+    local label = tostring(keyName)
+    if isMulti then
+      local badge = entry[4]
+      if badge then badge.Visible = (isChecked == true) end
+      if entry[1] then
+        entry[1].TextColor3 = isChecked and T.TextPrimary or T.TextSecondary
+        entry[1].BackgroundColor3 = isChecked and T.AccentDim or T.BgHover
+        entry[1].BackgroundTransparency = isChecked and 0.45 or 1
+      end
+      return (hasIcon and "       " or "   ") .. label, hasIcon and 8 or nil
     end
-    if p3 == "Players" then
+    return (hasIcon and "       " or "   ") .. label, hasIcon and 8 or nil
+  end
+
+  local function computeDropdownDrawerHeight(dd)
+    local count = dd.ItemCount or 0
+    if count <= 0 then
+      return 0, false, 0
+    end
+    local hasSearch = (count >= 8)
+    local listH = count * DD_ITEM_STEP + 8
+    local total = listH + (hasSearch and DD_SEARCH_HEIGHT or 0)
+    return math.min(total, DD_MAX_DRAWER_H), hasSearch, listH
+  end
+
+  local function updateDropdownLayout(dd)
+    if not dd or not dd.Box then
+      return
+    end
+    local hasSearch = ((dd.ItemCount or 0) >= 8)
+    if dd.SearchRow then
+      dd.SearchRow.Visible = hasSearch
+    end
+    if dd.Objects then
+      if hasSearch then
+        dd.Objects.Position = UDim2.new(0, 4, 0, 34)
+        dd.Objects.Size = UDim2.new(1, -8, 1, -38)
+      else
+        dd.Objects.Position = UDim2.new(0, 4, 0, 4)
+        dd.Objects.Size = UDim2.new(1, -8, 1, -8)
+      end
+    end
+  end
+
+  local function updateMultiBadge(dd)
+    if not (dd and dd.CountBadge and dd.Options and dd.Options.Multiple) then
+      return
+    end
+    local selectedCount = 0
+    local isBl = dd.Options.Blacklist == true
+    for _, entry in pairs(dd.Items or {}) do
+      local checked = entry[2] == true
+      if (isBl and not checked) or (not isBl and checked) then
+        selectedCount = selectedCount + 1
+      end
+    end
+    if selectedCount > 0 then
+      dd.CountBadge.Text = tostring(selectedCount)
+      dd.CountBadge.Visible = true
+    else
+      dd.CountBadge.Visible = false
+    end
+  end
+
+  Atlas.UI.AddDropdown = function(title, section, items, sortKeys, cb, tbl, key, opts)
+    if not (section and section.Box) then
+      return nil
+    end
+    local labelStr = tostring(title or "")
+    local dd = {}
+    local dropdown, trigger, triggerStroke, chev, drawer, searchRow, searchTb, listScroll = Build.Dropdown()
+    dropdown.LayoutOrder = nextSectionOrder(section)
+    local isCompactWidth = (opts and opts.Width and opts.Width < 180)
+    if isCompactWidth then
+      dropdown.Size = UDim2.fromOffset(opts.Width, 30)
+    else
+      dropdown.Size = UDim2.new(1, 0, 0, 30)
+    end
+
+    trigger.Text = "   " .. labelStr
+    dropdown.Parent = section.Box
+
+    local countBadge = nil
+    if opts and opts.Multiple then
+      local tPad = findChild(trigger, "TriggerPadding", "UIPadding")
+      if tPad then tPad.PaddingRight = UDim.new(0, 56) end
+      countBadge = Instance.new("TextLabel")
+      countBadge.Name = "CountBadge"
+      countBadge.BackgroundColor3 = T.AccentDim
+      countBadge.BorderSizePixel = 0
+      countBadge.Font = T.Fonts.Mono
+      countBadge.Text = "0"
+      countBadge.TextColor3 = T.Accent
+      countBadge.TextSize = 10
+      countBadge.AnchorPoint = Vector2.new(1, 0.5)
+      countBadge.Position = UDim2.new(1, -28, 0, 15)
+      countBadge.Size = UDim2.fromOffset(24, 16)
+      countBadge.Visible = false
+      countBadge.ZIndex = 3
+      T.ApplyCorner(countBadge, 5)
+      countBadge.Parent = dropdown
+    end
+
+    trigger.MouseEnter:Connect(function()
+      if triggerStroke then
+        triggerStroke.Color = T.BorderActive
+        triggerStroke.Transparency = 0.35
+      end
+    end)
+    trigger.MouseLeave:Connect(function()
+      if triggerStroke and not dd.Open then
+        triggerStroke.Color = T.Border
+        triggerStroke.Transparency = 0.22
+      end
+    end)
+
+    searchTb.Changed:Connect(function(prop)
+      if prop ~= nil and prop ~= "Text" then return end
+      local q = string.lower(tostring(searchTb.Text or ""))
+      for k, entry in pairs(dd.Items or {}) do
+        if entry and entry[1] then
+          entry[1].Visible = (q == "") or (string.find(string.lower(tostring(k)), q, 1, true) ~= nil)
+        end
+      end
+    end)
+
+    trigger.MouseButton1Click:Connect(function()
+      if (dd.ItemCount or 0) > 0 then
+        Atlas.UI.Controls.ToggleDropdown(dd, section, not dd.Open)
+      end
+    end)
+
+    dd.Options = opts
+    dd.Callback = cb
+    dd.Value1 = tbl
+    dd.Value2 = key
+    dd.ItemCount = 0
+    dd.Items = {}
+    dd.Open = false
+    dd.Instance = dropdown
+    dd.Indicator = chev
+    dd.Box = drawer
+    dd.Objects = listScroll
+    dd.Button = trigger
+    dd.Text = labelStr
+    dd.SearchRow = searchRow
+    dd.SearchInput = searchTb
+    dd.TriggerStroke = triggerStroke
+    dd.CountBadge = countBadge
+    dd._isCompactWidth = isCompactWidth
+
+    if opts and opts.Start then
+      Atlas.UI.Controls.AddDropdownItem(dd, section, opts.Start)
+    end
+    if items == "Players" then
       for _, plr in ipairs(Atlas.Services.Players:GetPlayers()) do
         if plr ~= Atlas.Player.LocalPlayer and plr.Name then
-          Atlas.UI.Controls.AddDropdownItem(v18, section, plr.Name)
+          Atlas.UI.Controls.AddDropdownItem(dd, section, plr.Name)
         end
       end
       Atlas.State.SyncCounter = Atlas.State.SyncCounter + 1
       Atlas.ConnectionManager:Add(Atlas.State.SyncCounter, Atlas.Services.Players.PlayerAdded:Connect(function(plr)
         if plr and plr.Name then
-          Atlas.UI.Controls.AddDropdownItem(v18, section, plr.Name)
+          Atlas.UI.Controls.AddDropdownItem(dd, section, plr.Name)
         end
       end))
       Atlas.State.SyncCounter = Atlas.State.SyncCounter + 1
       Atlas.ConnectionManager:Add(Atlas.State.SyncCounter, Atlas.Services.Players.PlayerRemoving:Connect(function(plr)
         if plr and plr.Name then
-          Atlas.UI.Controls.RemoveDropdownItem(v18, plr.Name)
+          Atlas.UI.Controls.RemoveDropdownItem(dd, plr.Name)
         end
       end))
-    elseif type(p3) == "table" then
-      local items = p3
-      if p4 then
-        items = {}
-        for key in pairs(p3) do
-          table.insert(items, key)
+    elseif type(items) == "table" then
+      local list = items
+      if sortKeys then
+        list = {}
+        for k in pairs(items) do
+          table.insert(list, k)
         end
-        table.sort(items)
+        table.sort(list)
       end
-      for _, val in ipairs(items) do
-        Atlas.UI.Controls.AddDropdownItem(v18, section, val)
+      for _, val in ipairs(list) do
+        Atlas.UI.Controls.AddDropdownItem(dd, section, val)
       end
     end
-    if target and target.Field and Atlas.UI.Elements and Atlas.UI.Elements.fields then
-      table.insert(Atlas.UI.Elements.fields, { v18, section })
+
+    if opts and opts.Field and Atlas.UI.Elements and Atlas.UI.Elements.fields then
+      table.insert(Atlas.UI.Elements.fields, { dd, section })
     end
     if section.Dropdowns then
-      section.Dropdowns[v18] = true
+      section.Dropdowns[dd] = true
     end
-    return v18
+    return dd
   end
-  v93 = function(p1, p2, p3)
-    local hasIcon = p1[3]
-    local label = tostring(p2)
-    if p3 then
-      local txt = "   " .. utf8.char(10003) .. (hasIcon and "      " or " ") .. label
-      return txt, hasIcon and 20 or nil
+
+  Atlas.UI.Controls.ToggleDropdown = function(dd, section, open)
+    if not (dd and dd.Instance) then
+      return
+    end
+    dd.Open = (open == true)
+    local opts = dd.Options
+    updateDropdownLayout(dd)
+
+    local drawerH = 0
+    if dd.Open then
+      local h, _, listH = computeDropdownDrawerHeight(dd)
+      drawerH = h
+      if dd.Box then
+        dd.Box.Visible = true
+        dd.Box.Size = UDim2.new(1, 0, 0, drawerH)
+      end
+      if dd.Objects then
+        dd.Objects.CanvasSize = UDim2.new(0, 0, 0, listH)
+      end
+      if dd.TriggerStroke then
+        dd.TriggerStroke.Color = T.BorderActive
+        dd.TriggerStroke.Transparency = 0.15
+      end
     else
-      local txt = (hasIcon and "       " or "   ") .. label
-      return txt, hasIcon and 5 or nil
+      if dd.Box then
+        dd.Box.Visible = false
+      end
+      if dd.Objects then
+        dd.Objects.CanvasSize = UDim2.new(0, 0, 0, 0)
+      end
+      if dd.SearchInput and dd.SearchInput.Text ~= "" then
+        dd.SearchInput.Text = ""
+      end
+      if dd.TriggerStroke then
+        dd.TriggerStroke.Color = T.Border
+        dd.TriggerStroke.Transparency = 0.22
+      end
+    end
+
+    local totalH = dd.Open and (34 + drawerH) or 30
+    local targetSize = dd._isCompactWidth and UDim2.fromOffset(opts.Width, totalH) or UDim2.new(1, 0, 0, totalH)
+    T.Tween(dd.Instance, FOLDER_TWEEN, { Size = targetSize })
+    if dd.Indicator then
+      T.Tween(dd.Indicator, FOLDER_TWEEN, { Rotation = dd.Open and 90 or 0 })
+    end
+
+    if section and not section.IgnoreTween and section.Instance and section.Dropdowns then
+      local extraH = 0
+      for otherDd in pairs(section.Dropdowns) do
+        if otherDd.Open then
+          local dh = computeDropdownDrawerHeight(otherDd)
+          extraH = extraH + (dh + 4)
+        end
+      end
+      T.Tween(section.Instance, FOLDER_TWEEN, { Size = UDim2.new(1, 0, 0, (section.StartSize or 37) + extraH) })
+    end
+
+    if dd.Open or not opts or not opts.Close then
+      return
+    end
+    local selected = {}
+    for k, entry in pairs(dd.Items or {}) do
+      if entry[2] then
+        selected[k] = true
+        entry[2] = false
+        local txt, iconX = formatDropdownItem(entry, k, false, true)
+        entry[1].Text = txt
+        if iconX and entry[3] then
+          entry[3].Position = UDim2.new(0, iconX, 0.5, -7.5)
+        end
+      end
+    end
+    updateMultiBadge(dd)
+    if type(dd.Callback) == "function" then
+      dd.Callback(selected)
     end
   end
-  Atlas.UI.Controls.ToggleDropdown = (function(_c1_1, _c1_2)
-    return function(section, p2, p3)
-      if not (section and section.Instance) then
-        return
-      end
-      section.Open = p3
-      if section.Box then
-        section.Box.Size = UDim2.new(1, 0, 1, p3 and -25 or -20)
-      end
-      local v8 = section.Options
-      local v = 0
-      if p3 then
-        v = (section.ItemCount or 0) * 20 + 5
-        if 160 < v then
-          if section.Objects then
-            section.Objects.CanvasSize = UDim2.new(1, 0, 1, v - 160)
-          end
-          v = 160
-        end
-      else
-        if section.Objects then
-          section.Objects.CanvasSize = UDim2.new()
-        end
-        v = 0
-      end
-      local targetSize = (v8 and v8.Full) and UDim2.new(1, 0, 0, v + 20) or UDim2.fromOffset(section.Instance.Size.X.Offset, v + 20)
-      Atlas.Services.TweenService:Create(section.Instance, _c1_1, { Size = targetSize }):Play()
-      if section.Indicator then
-        Atlas.Services.TweenService:Create(section.Indicator, _c1_1, { Rotation = p3 and 90 or -90 }):Play()
-      end
-      if p2 and not p2.IgnoreTween and p2.Instance and p2.Dropdowns then
-        local extraH = 0
-        for dd in pairs(p2.Dropdowns) do
-          if dd.Open then
-            local dh = (dd.ItemCount or 0) * 20 + 5
-            if dh > 160 then dh = 160 end
-            extraH = extraH + dh
-          end
-        end
-        Atlas.Services.TweenService:Create(p2.Instance, _c1_1, { Size = UDim2.new(1, 0, 0, (p2.StartSize or 37) + extraH) }):Play()
-      end
-      if p3 or not v8 or not v8.Close then
-        return
-      end
-      local selected = {}
-      for k2, entry in pairs(section.Items or {}) do
-        if entry[2] then
-          selected[k2] = true
-          entry[2] = false
-          local txt, iconX = _c1_2(entry, k2, false)
-          entry[1].Text = txt
-          if iconX and entry[3] then
-            entry[3].Position = UDim2.new(0, iconX, 0.5, -7.5)
-          end
-        end
-      end
-      if type(section.Callback) == "function" then
-        section.Callback(selected)
-      end
+
+  Atlas.UI.Controls.AddDropdownItem = function(dd, section, itemKey)
+    if not dd or itemKey == nil then
+      return
     end
-  end)(_R[10], v93)
-  Atlas.UI.Controls.AddDropdownItem = (function(_c1_1, _c1_2, _c1_3, _c1_4)
-    return function(p1, p2, p3)
-      if not p1 or p3 == nil then
-        return
+    if dd.Items and dd.Items[itemKey] then
+      Atlas.UI.Controls.RemoveDropdownItem(dd, itemKey)
+    end
+    local itemBtn, checkBadge = Build.DropdownItem()
+    local opts = dd.Options
+    local isMulti = (opts and opts.Multiple == true)
+    local isBlacklist = (opts and opts.Blacklist == true)
+    local initChecked = isBlacklist and true or false
+    local entry = { itemBtn, initChecked, nil, checkBadge }
+    dd.Items[itemKey] = entry
+    dd.ItemCount = (dd.ItemCount or 0) + 1
+
+    if opts and (opts.Field or opts.Planter or opts.Drives) then
+      local icon = Instance.new("ImageLabel")
+      icon.Name = "ItemIcon"
+      icon.BackgroundTransparency = 1
+      local img = (opts.Field and _R[84][itemKey]) or (opts.Planter and _R[85][itemKey]) or (opts.Drives and _R[86][itemKey]) or ""
+      icon.Image = img
+      icon.Position = UDim2.new(0, 8, 0.5, -7.5)
+      icon.Size = UDim2.fromOffset(15, 15)
+      icon.ZIndex = 3
+      icon.Parent = itemBtn
+      entry[3] = icon
+    end
+
+    local txt, iconX = formatDropdownItem(entry, itemKey, initChecked, isMulti)
+    itemBtn.Text = txt
+    if iconX and entry[3] then
+      entry[3].Position = UDim2.new(0, iconX, 0.5, -7.5)
+    end
+    itemBtn.Parent = dd.Objects
+    updateDropdownLayout(dd)
+
+    itemBtn.MouseEnter:Connect(function()
+      if not (isMulti and entry[2]) then
+        itemBtn.BackgroundColor3 = T.BgHover
+        itemBtn.BackgroundTransparency = 0.2
+        itemBtn.TextColor3 = T.TextPrimary
       end
-      if p1.Items and p1.Items[p3] then
-        Atlas.UI.Controls.RemoveDropdownItem(p1, p3)
-      end
-      local dropdownitem = Atlas.UI.Templates.dropdownitem:Clone()
-      if Atlas.UI.Elements and Atlas.UI.Elements.uicolor then
-        table.insert(Atlas.UI.Elements.uicolor, { dropdownitem, dropdownitem.BackgroundColor3 })
-      end
-      local v10 = p1.Options
-      local v11 = p1.Callback
-      local v13 = p1.Value1
-      local v14 = p1.Value2
-      local v3 = v10 and v10.Blacklist or nil
-      local v1 = { dropdownitem, v3 }
-      p1.Items[p3] = v1
-      p1.ItemCount = (p1.ItemCount or 0) + 1
-      if v10 and (v10.Field or v10.Planter or v10.Drives) then
-        local icon = Instance.new("ImageLabel")
-        icon.BackgroundTransparency = 1
-        local img = (v10.Field and _c1_1[p3]) or (v10.Planter and _c1_2[p3]) or (v10.Drives and _c1_3[p3]) or ""
-        icon.Image = img
-        icon.Position = UDim2.new(0, v3 and 20 or 5, 0.5, -7.5)
-        icon.Size = UDim2.new(0, 15, 0, 15)
-        icon.Parent = dropdownitem
-        icon.ZIndex = 2
-        v1[3] = icon
-      end
-      dropdownitem.Text = _c1_4(v1, p3, v3)
-      dropdownitem.Parent = p1.Objects
-      dropdownitem.MouseEnter:Connect(function()
-        dropdownitem.BackgroundTransparency = 0
-      end)
-      dropdownitem.MouseLeave:Connect(function()
-        dropdownitem.BackgroundTransparency = 1
-      end)
-      if v10 and v10.Multiple then
-        dropdownitem.MouseButton1Click:Connect((function(_c2_1)
-          return function()
-            local v6 = not v1[2]
-            v1[2] = v6
-            local txt, iconX = _c1_4(v1, p3, v6)
-            dropdownitem.Text = txt
-            if iconX and v1[3] then
-              v1[3].Position = UDim2.new(0, iconX, 0.5, -7.5)
-            end
-            if not (v10 and v10.Close) then
-              local v9 = {}
-              for k, entry in pairs(p1.Items) do
-                local checked = entry[2]
-                if (_c2_1 and not checked) or (not _c2_1 and checked) then
-                  v9[k] = true
-                end
-              end
-              local prev = nil
-              if v13 and v14 ~= nil then
-                prev = v13[v14]
-                v13[v14] = v9
-                Atlas.Utils.SaveConfig()
-              end
-              if type(v11) == "function" then
-                v11(v9, prev)
-              end
-            end
-          end
-        end)(v3))
+    end)
+    itemBtn.MouseLeave:Connect(function()
+      if isMulti and entry[2] then
+        itemBtn.BackgroundColor3 = T.AccentDim
+        itemBtn.BackgroundTransparency = 0.45
+        itemBtn.TextColor3 = T.TextPrimary
       else
-        dropdownitem.MouseButton1Click:Connect(function()
-          Atlas.UI.Controls.ToggleDropdown(p1, p2, false)
-          if not (v10 and v10.Clear) and p1.Button then
-            p1.Button.Text = "   " .. p1.Text .. ": " .. tostring(p3)
+        itemBtn.BackgroundTransparency = 1
+        itemBtn.TextColor3 = T.TextSecondary
+      end
+    end)
+
+    if isMulti then
+      itemBtn.MouseButton1Click:Connect(function()
+        local newChecked = not entry[2]
+        entry[2] = newChecked
+        local t2, ix2 = formatDropdownItem(entry, itemKey, newChecked, true)
+        itemBtn.Text = t2
+        if ix2 and entry[3] then
+          entry[3].Position = UDim2.new(0, ix2, 0.5, -7.5)
+        end
+        updateMultiBadge(dd)
+        if not (opts and opts.Close) then
+          local outMap = {}
+          for k, ent in pairs(dd.Items) do
+            local chk = ent[2]
+            if (isBlacklist and not chk) or (not isBlacklist and chk) then
+              outMap[k] = true
+            end
           end
           local prev = nil
-          if v13 and v14 ~= nil then
-            prev = v13[v14]
-            v13[v14] = p3
+          if dd.Value1 and dd.Value2 ~= nil then
+            prev = dd.Value1[dd.Value2]
+            dd.Value1[dd.Value2] = outMap
             Atlas.Utils.SaveConfig()
           end
-          if type(v11) == "function" then
-            v11(p3, prev)
-          end
-        end)
-      end
-    end
-  end)(_R[84], _R[85], _R[86], v93)
-  Atlas.UI.Controls.RemoveDropdownItem = function(p1, p2)
-    if not (p1 and p1.Items) then
-      return
-    end
-    local v1 = p1.Items[p2]
-    if v1 then
-      if v1[1] then pcall(function() v1[1]:Destroy() end) end
-      p1.Items[p2] = nil
-      p1.ItemCount = math.max(0, (p1.ItemCount or 0) - 1)
-    end
-  end
-  Atlas.UI.Controls.RemoveAllDropdownItems = function(p1)
-    if not p1 then
-      return
-    end
-    if p1.Items then
-      for _, v in pairs(p1.Items) do
-        if v[1] then pcall(function() v[1]:Destroy() end) end
-      end
-    end
-    p1.Items = {}
-    p1.ItemCount = 0
-    p1.Open = false
-    if p1.Objects then
-      p1.Objects.CanvasSize = UDim2.new()
-    end
-  end
-  Atlas.UI.Controls.SetDropdown = (function(_c1_1)
-    return function(p1, p2, p3)
-      if not p1 then
-        return
-      end
-      local v2 = p1.Options
-      local v8 = p1.Callback
-      local v9 = p1.Value1
-      local v10 = p1.Value2
-      if v2 and v2.Multiple then
-        local isBlacklist = v2.Blacklist
-        local p2Table = type(p2) == "table" and p2 or nil
-        if p2Table then
-          for k, val in pairs(p2Table) do
-            local checked = isBlacklist and (not val) or val
-            local entry = p1.Items[k]
-            if entry then
-              entry[2] = checked
-              local txt, iconX = _c1_1(entry, k, checked)
-              entry[1].Text = txt
-              if iconX and entry[3] then
-                entry[3].Position = UDim2.new(0, iconX, 0.5, -7.5)
-              end
-            end
+          if type(dd.Callback) == "function" then
+            dd.Callback(outMap, prev)
           end
         end
-        local defaultChecked = isBlacklist and true or nil
-        for k2, entry in pairs(p1.Items) do
-          if not p2Table or rawget(p2Table, k2) == nil then
-            entry[2] = defaultChecked
-            local txt, iconX = _c1_1(entry, k2, defaultChecked)
+      end)
+    else
+      itemBtn.MouseButton1Click:Connect(function()
+        Atlas.UI.Controls.ToggleDropdown(dd, section, false)
+        if not (opts and opts.Clear) and dd.Button then
+          dd.Button.Text = "   " .. dd.Text .. ": " .. tostring(itemKey)
+        end
+        local prev = nil
+        if dd.Value1 and dd.Value2 ~= nil then
+          prev = dd.Value1[dd.Value2]
+          dd.Value1[dd.Value2] = itemKey
+          Atlas.Utils.SaveConfig()
+        end
+        if type(dd.Callback) == "function" then
+          dd.Callback(itemKey, prev)
+        end
+      end)
+    end
+  end
+
+  Atlas.UI.Controls.RemoveDropdownItem = function(dd, itemKey)
+    if not (dd and dd.Items) then
+      return
+    end
+    local entry = dd.Items[itemKey]
+    if entry then
+      if entry[1] then pcall(function() entry[1]:Destroy() end) end
+      dd.Items[itemKey] = nil
+      dd.ItemCount = math.max(0, (dd.ItemCount or 0) - 1)
+      updateDropdownLayout(dd)
+      updateMultiBadge(dd)
+    end
+  end
+
+  Atlas.UI.Controls.RemoveAllDropdownItems = function(dd)
+    if not dd then
+      return
+    end
+    if dd.Items then
+      for _, entry in pairs(dd.Items) do
+        if entry[1] then pcall(function() entry[1]:Destroy() end) end
+      end
+    end
+    dd.Items = {}
+    dd.ItemCount = 0
+    dd.Open = false
+    if dd.Box then dd.Box.Visible = false end
+    if dd.Objects then dd.Objects.CanvasSize = UDim2.new(0, 0, 0, 0) end
+    updateDropdownLayout(dd)
+    updateMultiBadge(dd)
+  end
+
+  Atlas.UI.Controls.SetDropdown = function(dd, val, skipCallback)
+    if not dd then
+      return
+    end
+    local opts = dd.Options
+    if opts and opts.Multiple then
+      local isBlacklist = (opts.Blacklist == true)
+      local valTbl = type(val) == "table" and val or nil
+      if valTbl then
+        for k, v in pairs(valTbl) do
+          local checked = isBlacklist and (not v) or (v == true)
+          local entry = dd.Items[k]
+          if entry then
+            entry[2] = checked
+            local txt, iconX = formatDropdownItem(entry, k, checked, true)
             entry[1].Text = txt
             if iconX and entry[3] then
               entry[3].Position = UDim2.new(0, iconX, 0.5, -7.5)
             end
           end
         end
-      else
-        if p1.Button then
-          if p2 ~= nil and p2 ~= false then
-            p1.Button.Text = "   " .. p1.Text .. ": " .. tostring(p2)
-          else
-            p1.Button.Text = "   " .. p1.Text
+      end
+      local defaultChecked = isBlacklist and true or false
+      for k, entry in pairs(dd.Items) do
+        if not valTbl or rawget(valTbl, k) == nil then
+          entry[2] = defaultChecked
+          local txt, iconX = formatDropdownItem(entry, k, defaultChecked, true)
+          entry[1].Text = txt
+          if iconX and entry[3] then
+            entry[3].Position = UDim2.new(0, iconX, 0.5, -7.5)
           end
         end
       end
-      local prev = nil
-      if v9 and v10 ~= nil then
-        prev = v9[v10]
-        v9[v10] = p2
-        Atlas.Utils.SaveConfig()
-      end
-      if type(v8) == "function" and not p3 then
-        v8(p2, prev)
+      updateMultiBadge(dd)
+    else
+      if dd.Button then
+        if val ~= nil and val ~= false then
+          dd.Button.Text = "   " .. dd.Text .. ": " .. tostring(val)
+        else
+          dd.Button.Text = "   " .. dd.Text
+        end
       end
     end
-  end)(v93)
-  Atlas.UI.AddSlider = function(p1, section, p3, p4, p5, p6, p7, p8)
+    local prev = nil
+    if dd.Value1 and dd.Value2 ~= nil then
+      prev = dd.Value1[dd.Value2]
+      dd.Value1[dd.Value2] = val
+      Atlas.Utils.SaveConfig()
+    end
+    if type(dd.Callback) == "function" and not skipCallback then
+      dd.Callback(val, prev)
+    end
+  end
+
+  -- --------------------------------------------------------------------------
+  -- 7. Modern Slider (Thin 5px Gradient Track + Thumb Halo + Monospace Pill)
+  -- --------------------------------------------------------------------------
+  local function roundSliderValue(rawVal, minVal, maxVal, opts)
+    local resStep = opts and opts.Res or nil
+    local isDecimal = opts and opts.Decimal or nil
+    local rounded
+    if type(resStep) == "number" and resStep > 0 then
+      rounded = math.floor(math.floor(rawVal / resStep + 1e-9) * resStep * 100 + 0.5) / 100
+    elseif isDecimal then
+      rounded = math.floor(rawVal * 10 + 0.5) / 10
+    else
+      rounded = math.floor(rawVal + 0.5)
+    end
+    if rounded ~= rounded or math.abs(rounded) == math.huge then
+      rounded = minVal
+    end
+    return math.clamp(rounded, minVal, maxVal)
+  end
+
+  Atlas.UI.AddSlider = function(title, section, cb, minVal, maxVal, tbl, key, opts)
     if not (section and section.Box) then
       return nil
     end
-    local v4 = {}
-    local v5 = nil
-    local v6 = nil
-    local slider = Atlas.UI.Templates.slider:Clone()
+    local obj = {}
+    local slider, titleLbl, valPill, track, fill, thumb, thumbStroke, hitbox, drag = Build.Slider()
+    slider.LayoutOrder = nextSectionOrder(section)
     slider.Parent = section.Box
-    local v9 = slider.Frame
-    local val = slider.Value
-    local v12 = slider.TextButton.UIDragDetector
-    local isLeft = p8 and p8.Left or nil
-    local isScale = p8 and p8.Scale or nil
-    local isDecimal = p8 and p8.Decimal or nil
-    local resStep = p8 and p8.Res or nil
-    local v17 = slider.TextLabel
-    local titleStr = tostring(p1 or "")
-    v17.Text = isLeft and ("   " .. titleStr) or titleStr
-    if isLeft then
-      v17.TextXAlignment = Enum.TextXAlignment.Left
-      v17.Position = UDim2.new(0, 0, 0.5, -10)
+
+    titleLbl.Text = tostring(title or "")
+
+    if Atlas.UI.Elements and Atlas.UI.Elements.uicolor then
+      table.insert(Atlas.UI.Elements.uicolor, { fill, T.Accent })
+      if thumbStroke then
+        table.insert(Atlas.UI.Elements.uicolor, { thumbStroke, T.Accent, role = "stroke" })
+      end
+      table.insert(Atlas.UI.Elements.uicolor, { valPill, T.AccentSoft, role = "soft", prop = "TextColor3" })
     end
-    v12.DragStart:Connect(function()
-      v5 = slider.AbsolutePosition.X
-      v6 = slider.AbsoluteSize.X
-    end)
-    v12.DragContinue:Connect(function(D)
-      if not D or not v5 or not v6 or v6 <= 0 then return end
-      local minVal = tonumber(v4.Min) or 0
-      local maxVal = tonumber(v4.Max) or minVal
-      if maxVal < minVal then maxVal = minVal end
-      local clampedPx = math.clamp(D.X - v5, 0, v6)
-      local rawVal = minVal + (clampedPx / v6) * (maxVal - minVal)
-      v9.Size = isScale and UDim2.new(clampedPx / v6, 0, 0, 20) or UDim2.fromOffset(clampedPx, 20)
-      local rounded
-      if type(resStep) == "number" and resStep > 0 then
-        rounded = math.floor(math.floor(rawVal / resStep) * resStep * 100) / 100
-      elseif isDecimal then
-        rounded = math.floor(rawVal * 10) / 10
-      else
-        rounded = math.floor(rawVal)
-      end
-      rounded = math.clamp(rounded, minVal, maxVal)
-      val.Text = tostring(rounded)
-      local prev = v4._lastVal
-      if p6 and p7 ~= nil then
-        prev = p6[p7]
-        p6[p7] = rounded
-      end
-      v4._lastVal = rounded
-      if type(p3) == "function" and prev ~= rounded then
-        p3(rounded)
-      end
-    end)
-    v12.DragEnd:Connect(function()
-      Atlas.Utils.SaveConfig()
-    end)
-    v4.Options = p8
-    v4.Callback = p3
-    v4.Value1 = p6
-    v4.Value2 = p7
-    v4.Min = p4
-    v4.Max = p5
-    v4.Instance = slider
-    v4.Indicator = v9
-    v4.Value = val
-    v4.Text = v17
-    return v4
-  end
-  Atlas.UI.Controls.SetSlider = (function(_c1_1, _c1_2)
-    return function(p1, p2, p3, p4)
-      if not p1 then
+
+    local trackStartX = nil
+    local trackWidth = nil
+
+    local function applyDragX(absX)
+      if not absX or not trackStartX or not trackWidth or trackWidth <= 0 then
         return
       end
-      local minVal = tonumber(p1.Min) or 0
-      local maxVal = tonumber(p1.Max) or minVal
-      if maxVal < minVal then
-        maxVal = minVal
+      local mn = tonumber(obj.Min) or 0
+      local mx = tonumber(obj.Max) or mn
+      if mx < mn then mx = mn end
+      local clampedPx = math.clamp(absX - trackStartX, 0, trackWidth)
+      local ratio = (mx > mn) and math.clamp(clampedPx / trackWidth, 0, 1) or 0
+      local rawVal = mn + ratio * (mx - mn)
+      local rounded = roundSliderValue(rawVal, mn, mx, opts)
+      local snappedRatio = (mx > mn) and math.clamp((rounded - mn) / (mx - mn), 0, 1) or 0
+
+      fill.Size = UDim2.new(snappedRatio, 0, 1, 0)
+      thumb.Position = UDim2.new(snappedRatio, 0, 0.5, 0)
+      valPill.Text = tostring(rounded)
+
+      local prev = obj._lastVal
+      if tbl and key ~= nil then
+        prev = tbl[key]
+        tbl[key] = rounded
       end
-      local _num = tonumber(p2)
-      if _num == nil or _num ~= _num then
-        _num = minVal
-      end
-      local v1 = math.clamp(_num, minVal, maxVal)
-      local trackW
-      if p4 and p1.Instance and p1.Instance.AbsoluteSize and type(p1.Instance.AbsoluteSize.X) == "number" then
-        trackW = p1.Instance.AbsoluteSize.X
-      else
-        local baseW = (_c1_2 and _c1_2.AbsoluteSize and type(_c1_2.AbsoluteSize.X) == "number") and _c1_2.AbsoluteSize.X or 450
-        trackW = _c1_1 and (baseW * 0.5 - 47 - 30) or (baseW - 95 - 30)
-      end
-      local _span = maxVal - minVal
-      local _ratio = (_span > 0) and ((v1 - minVal) / _span) or 0
-      if p1.Indicator then
-        if p1.Options and p1.Options.Scale then
-          p1.Indicator.Size = UDim2.new(_ratio, 0, 0, 20)
-        else
-          p1.Indicator.Size = UDim2.fromOffset(_ratio * math.max(0, trackW), 20)
-        end
-      end
-      local resStep = p1.Options and p1.Options.Res or nil
-      local isDecimal = p1.Options and p1.Options.Decimal or nil
-      local rounded
-      if type(resStep) == "number" and resStep > 0 then
-        rounded = math.floor(math.floor(v1 / resStep) * resStep * 100) / 100
-      elseif isDecimal then
-        rounded = math.floor(v1 * 10) / 10
-      else
-        rounded = math.floor(v1)
-      end
-      rounded = math.clamp(rounded, minVal, maxVal)
-      if p1.Value then
-        p1.Value.Text = tostring(rounded)
-      end
-      local prev = p1._lastVal
-      if p1.Value1 and p1.Value2 ~= nil then
-        prev = p1.Value1[p1.Value2]
-        p1.Value1[p1.Value2] = rounded
-        Atlas.Utils.SaveConfig()
-      end
-      p1._lastVal = rounded
-      if type(p1.Callback) == "function" and not p3 and prev ~= rounded then
-        p1.Callback(rounded)
+      obj._lastVal = rounded
+      if type(cb) == "function" and prev ~= rounded then
+        cb(rounded)
       end
     end
-  end)(_R[82], _R[6])
-  Atlas.UI.HSVToColor = function(p1, p2, p3)
-    local h = math.clamp(tonumber(p1) or 0, 0, 1)
-    local s = math.clamp(tonumber(p2) or 0, 0, 1)
-    local v = math.clamp(tonumber(p3) or 0, 0, 1)
+
+    drag.DragStart:Connect(function()
+      trackStartX = track.AbsolutePosition.X
+      trackWidth = track.AbsoluteSize.X
+    end)
+    drag.DragContinue:Connect(function(pos)
+      if pos then applyDragX(pos.X) end
+    end)
+    drag.DragEnd:Connect(function()
+      Atlas.Utils.SaveConfig()
+    end)
+    hitbox.MouseButton1Down:Connect(function(x)
+      trackStartX = track.AbsolutePosition.X
+      trackWidth = track.AbsoluteSize.X
+      if type(x) == "number" and trackWidth > 0 then
+        applyDragX(x)
+        Atlas.Utils.SaveConfig()
+      end
+    end)
+
+    obj.Options = opts
+    obj.Callback = cb
+    obj.Value1 = tbl
+    obj.Value2 = key
+    obj.Min = minVal
+    obj.Max = maxVal
+    obj.Instance = slider
+    obj.Track = track
+    obj.Indicator = fill
+    obj.Thumb = thumb
+    obj.Value = valPill
+    obj.Text = titleLbl
+    obj._usesScaleFill = true
+    return obj
+  end
+
+  Atlas.UI.Controls.SetSlider = function(obj, val, skipCallback, useLiveWidth)
+    if not obj then
+      return
+    end
+    local minVal = tonumber(obj.Min) or 0
+    local maxVal = tonumber(obj.Max) or minVal
+    if minVal ~= minVal or math.abs(minVal) == math.huge then minVal = 0 end
+    if maxVal ~= maxVal or math.abs(maxVal) == math.huge then maxVal = minVal end
+    if maxVal < minVal then maxVal = minVal end
+
+    local num = tonumber(val)
+    if num == nil or num ~= num or math.abs(num) == math.huge then
+      num = minVal
+    end
+    local clamped = math.clamp(num, minVal, maxVal)
+    local rounded = roundSliderValue(clamped, minVal, maxVal, obj.Options)
+    local span = maxVal - minVal
+    local ratio = (span > 0) and math.clamp((rounded - minVal) / span, 0, 1) or 0
+
+    if obj.Indicator then
+      if obj._usesScaleFill then
+        obj.Indicator.Size = UDim2.new(ratio, 0, 1, 0)
+      elseif obj.Options and obj.Options.Scale then
+        obj.Indicator.Size = UDim2.new(ratio, 0, 0, 20)
+      else
+        local trackW = 100
+        if useLiveWidth and obj.Instance and obj.Instance.AbsoluteSize and type(obj.Instance.AbsoluteSize.X) == "number" then
+          trackW = obj.Instance.AbsoluteSize.X
+        else
+          local baseW = (mainFrame and mainFrame.AbsoluteSize and type(mainFrame.AbsoluteSize.X) == "number") and mainFrame.AbsoluteSize.X or 780
+          trackW = isDesktop and math.max(80, baseW * 0.5 - 120) or math.max(80, baseW - 140)
+        end
+        obj.Indicator.Size = UDim2.fromOffset(ratio * math.max(0, trackW), 20)
+      end
+    end
+    if obj.Thumb then
+      obj.Thumb.Position = UDim2.new(ratio, 0, 0.5, 0)
+    end
+    if obj.Value then
+      obj.Value.Text = tostring(rounded)
+    end
+
+    local prev = obj._lastVal
+    if obj.Value1 and obj.Value2 ~= nil then
+      prev = obj.Value1[obj.Value2]
+      obj.Value1[obj.Value2] = rounded
+      Atlas.Utils.SaveConfig()
+    end
+    obj._lastVal = rounded
+    if type(obj.Callback) == "function" and not skipCallback and prev ~= rounded then
+      obj.Callback(rounded)
+    end
+  end
+
+  -- --------------------------------------------------------------------------
+  -- 8. Centered Modal Backdrop Scrim & Dialog Host
+  -- --------------------------------------------------------------------------
+  local function createModalBackdrop(onDismiss)
+    local scrim = Instance.new("TextButton")
+    scrim.Name = "ModalBackdrop"
+    scrim.AutoButtonColor = false
+    scrim.BackgroundColor3 = T.Colors.OverlayBg
+    scrim.BackgroundTransparency = 0.42
+    scrim.BorderSizePixel = 0
+    scrim.Text = ""
+    scrim.Size = UDim2.fromScale(1, 1)
+    scrim.Position = UDim2.new(0, 0, 0, 0)
+    scrim.ZIndex = 90
+    scrim.Active = true
+    scrim.MouseButton1Click:Connect(function()
+      if type(onDismiss) == "function" then
+        onDismiss()
+      end
+    end)
+    scrim.Parent = Atlas.UI.ScreenGui
+    return scrim
+  end
+
+  local function closeActiveModal()
+    if Atlas.UI.ActiveBeeSelect then
+      local prevModal = Atlas.UI.ActiveBeeSelect[1]
+      pruneModalResources(prevModal)
+      if prevModal then
+        pcall(function() prevModal:Destroy() end)
+      end
+      Atlas.UI.ActiveBeeSelect = nil
+    end
+  end
+
+  -- --------------------------------------------------------------------------
+  -- 9. HSV ColorPicker Popover (Curated Studio Presets + Live Accent Re-Theme)
+  -- --------------------------------------------------------------------------
+  Atlas.UI.HSVToColor = function(hArg, sArg, vArg)
+    local h = math.clamp(tonumber(hArg) or 0, 0, 1)
+    local s = math.clamp(tonumber(sArg) or 0, 0, 1)
+    local v = math.clamp(tonumber(vArg) or 0, 0, 1)
     local col = Color3.fromHSV(h, s, v)
     local r = math.round(col.R * 255)
     local g = math.round(col.G * 255)
     local b = math.round(col.B * 255)
     return col, string.format("#%02X%02X%02X", r, g, b), string.format("%d, %d, %d", r, g, b)
   end
-  _R[178] = 289485110
-  Atlas.UI.AddColorPicker = (function(_c1_1, _c1_2)
-    return function(p1, p2, section, p4, p5, p6)
-      local v4, button, v3
-      button = Atlas.UI.Templates.button:Clone()
-      button.Text = p2
-      button.Size = UDim2.fromOffset(Atlas.Services.TextService:GetTextSize(p2, 13, Enum.Font.GothamBold, Vector2.new(200, 200)).X + 20, 20)
-      button.Parent = section.Box
-      table.insert(Atlas.UI.Elements.uicolor, { button, button.BackgroundColor3 })
-      v4 = function()
-        if Atlas.UI.ActiveBeeSelect then
-          local prevModal = Atlas.UI.ActiveBeeSelect[1]
-          pruneModalResources(prevModal)
-          if prevModal then pcall(function() prevModal:Destroy() end) end
+
+  local STUDIO_SWATCHES = {
+    { name = "Honey",   col = Color3.fromRGB(245, 166, 35) },
+    { name = "Cyan",    col = Color3.fromRGB(56, 189, 248) },
+    { name = "Emerald", col = Color3.fromRGB(52, 211, 153) },
+    { name = "Rose",    col = Color3.fromRGB(251, 113, 133) },
+    { name = "Violet",  col = Color3.fromRGB(167, 139, 250) },
+    { name = "Steel",   col = Color3.fromRGB(74, 126, 199) },
+  }
+
+  Atlas.UI.AddColorPicker = function(_legacyKey, label, section, cb, tbl, key)
+    if not (section and section.Box) then
+      return cb
+    end
+    local button = Atlas.UI.AddButton(tostring(label or "Configure Color"), section, nil, { Variant = "secondary" })
+
+    local swatch = Instance.new("Frame")
+    swatch.Name = "AccentSwatch"
+    swatch.BackgroundColor3 = T.Accent
+    swatch.BorderSizePixel = 0
+    swatch.AnchorPoint = Vector2.new(1, 0.5)
+    swatch.Position = UDim2.new(1, -10, 0.5, 0)
+    swatch.Size = UDim2.fromOffset(16, 16)
+    T.ApplyCorner(swatch, 8)
+    T.ApplyStroke(swatch, Color3.fromRGB(255, 255, 255), 1, 0.55)
+    swatch.Parent = button
+    table.insert(Atlas.UI.Elements.uicolor, { swatch, T.Accent })
+
+    button.MouseButton1Click:Connect(function()
+      closeActiveModal()
+      local inset = Vector2.new(0, 0)
+      pcall(function()
+        local gs = Atlas.Services.GetService("GuiService")
+        if gs then inset = gs:GetGuiInset() end
+      end)
+      local vp = getViewportSize()
+      local modalW, modalH = 286, 440
+      modalH = math.min(modalH, math.max(320, math.floor(vp.Y - 36)))
+
+      local modal, body, scroll, origSearch, closeBtn = Build.Modal()
+      modal.Name = "ColorPickerModal"
+      modal.Position = UDim2.fromOffset(
+        math.clamp(math.floor((vp.X - modalW) * 0.5), 8, math.max(8, vp.X - modalW - 8)),
+        math.clamp(math.floor((vp.Y - modalH) * 0.5), 16, math.max(16, vp.Y - modalH - 8))
+      )
+      modal.Size = UDim2.fromOffset(modalW, modalH)
+      if origSearch then origSearch:Destroy() end
+
+      local function dismissPicker()
+        pruneModalResources(modal)
+        pcall(function() modal:Destroy() end)
+        if Atlas.UI.ActiveBeeSelect and Atlas.UI.ActiveBeeSelect[1] == modal then
           Atlas.UI.ActiveBeeSelect = nil
         end
-        local v14 = Atlas.Services.GetService("GuiService"):GetGuiInset()
-        local v16, v18, v19 = 0, 1, 1
-        local screenSz = Atlas.UI.ScreenGui.AbsoluteSize
-        if not screenSz or screenSz.X <= 0 or screenSz.Y <= 0 then
-          local okVp, vp = pcall(function()
-            local cam = workspace and workspace.CurrentCamera
-            return cam and cam.ViewportSize
-          end)
-          screenSz = (okVp and vp and vp.X > 0 and vp.Y > 0) and vp or Vector2.new(800, 600)
+      end
+
+      modal._backdrop = createModalBackdrop(dismissPicker)
+      modal._closeBtn = closeBtn
+      modal.AncestryChanged:Connect(function(_, par)
+        if par == nil and modal._backdrop then
+          local sc = modal._backdrop
+          modal._backdrop = nil
+          pcall(function() sc:Destroy() end)
         end
-        local modal = Atlas.UI.Templates.modal:Clone()
-        local vec2 = Vector2.new(225, 358)
-        local posX = math.clamp(screenSz.X / 2 - 112.5, 4, math.max(4, screenSz.X - vec2.X - 4))
-        local posY = math.clamp(0.065 * screenSz.Y, 36, math.max(36, screenSz.Y - vec2.Y - 8))
-        modal.Position = UDim2.fromOffset(posX, posY)
-        modal.Size = UDim2.new(0, 225, 0, 358)
-        local v21 = modal.Frame.ScrollingFrame
-        local origSearch = v21:FindFirstChild("TextBox")
-        if origSearch then origSearch:Destroy() end
-        _c1_1(modal, "Color Picker", function(expanded)
-          Atlas.Services.TweenService:Create(modal, MAIN_BAR_TWEEN, {
-            Size = UDim2.fromOffset(vec2.X, expanded and vec2.Y or 25),
-          }):Play()
-        end, true)
-        local hexRow = Atlas.UI.Templates.textbox:Clone()
-        local v22 = hexRow.TextBox
-        v22.PlaceholderText = "Hex"
-        hexRow.Parent = v21
-        local rgbRow = Atlas.UI.Templates.textbox:Clone()
-        local v24 = rgbRow.TextBox
-        v24.PlaceholderText = "RGB"
-        rgbRow.Parent = v21
-        local slider = Atlas.UI.Templates.slider:Clone()
-        slider.BackgroundColor3 = Color3.new(1, 1, 1)
-        slider.TextButton.UIDragDetector.Parent = slider
-        slider.TextButton:Destroy()
-        slider.TextLabel:Destroy()
-        slider.Value:Destroy()
-        local icon = Instance.new("ImageLabel")
-        icon.BackgroundTransparency = 1
-        icon.Image = "rbxassetid://15702060640"
-        icon.Size = UDim2.new(0, 20, 0, 20)
-        icon.Parent = slider
-        local uIGradient = Instance.new("UIGradient")
-        uIGradient.Color = ColorSequence.new({
-          ColorSequenceKeypoint.new(0, Color3.new(0, 0, 0)),
-          ColorSequenceKeypoint.new(1, Color3.fromHSV(v16, v18, 1)),
-        })
-        uIGradient.Parent = slider
-        slider.Parent = v21
-        local spacer1 = Atlas.UI.Templates.ha:Clone()
-        spacer1.Size = UDim2.new(1, 0, 0, 12)
-        spacer1.Parent = v21
-        local colorpicker = Atlas.UI.Templates.colorpicker:Clone()
-        local v7 = colorpicker.ImageLabel.ImageLabel
-        colorpicker.Parent = v21
-        local function applyColor(h, s, v, fromDrag)
-          local col, hexStr, rgbStr = _c1_2(h, s, v)
-          v22.Text = hexStr
-          v24.Text = rgbStr
-          if v16 ~= h or v18 ~= s then
-            uIGradient.Color = ColorSequence.new({
-              ColorSequenceKeypoint.new(0, Color3.new(0, 0, 0)),
-              ColorSequenceKeypoint.new(1, Color3.fromHSV(h, s, 1)),
-            })
-          end
+      end)
+
+      local bar, _, cBtn = _R[162](modal, "Accent Theme Color", function(expanded)
+        T.Tween(modal, MAIN_TWEEN, { Size = UDim2.fromOffset(modalW, expanded and modalH or 40) })
+      end, true)
+      if cBtn then cBtn.Visible = false end
+      local hClose = Instance.new("TextButton")
+      hClose.Name = "HeaderClose"
+      hClose.AutoButtonColor = false
+      hClose.BackgroundColor3 = T.BgSurface
+      hClose.BorderSizePixel = 0
+      hClose.Font = T.Fonts.Heading
+      hClose.Text = "×"
+      hClose.TextColor3 = T.TextSecondary
+      hClose.TextSize = 15
+      hClose.Position = UDim2.new(1, -34, 0, 8)
+      hClose.Size = UDim2.fromOffset(24, 24)
+      hClose.ZIndex = 6
+      T.ApplyCorner(hClose, 6)
+      T.ApplyStroke(hClose, T.Border, 1, 0.3)
+      hClose.Parent = bar
+      hClose.MouseButton1Click:Connect(dismissPicker)
+
+      local curH, curS, curV = T.Accent:ToHSV()
+
+      local previewCard = Instance.new("Frame")
+      previewCard.Name = "ColorPreview"
+      previewCard.BackgroundColor3 = T.BgCard
+      previewCard.BorderSizePixel = 0
+      previewCard.Size = UDim2.new(1, 0, 0, 32)
+      T.ApplyCorner(previewCard, 8)
+      T.ApplyStroke(previewCard, T.Border, 1, 0.25)
+      previewCard.Parent = scroll
+
+      local previewChip = Instance.new("Frame")
+      previewChip.BackgroundColor3 = T.Accent
+      previewChip.BorderSizePixel = 0
+      previewChip.Position = UDim2.fromOffset(8, 6)
+      previewChip.Size = UDim2.fromOffset(48, 20)
+      T.ApplyCorner(previewChip, 6)
+      previewChip.Parent = previewCard
+
+      local previewLabel = Instance.new("TextLabel")
+      previewLabel.BackgroundTransparency = 1
+      previewLabel.Font = T.Fonts.Mono
+      previewLabel.Text = "#F5A623"
+      previewLabel.TextColor3 = T.TextPrimary
+      previewLabel.TextSize = 12
+      previewLabel.TextXAlignment = Enum.TextXAlignment.Left
+      previewLabel.Position = UDim2.fromOffset(66, 0)
+      previewLabel.Size = UDim2.new(1, -74, 1, 0)
+      previewLabel.Parent = previewCard
+
+      local swRow = Instance.new("Frame")
+      swRow.Name = "PresetsRow"
+      swRow.BackgroundTransparency = 1
+      swRow.Size = UDim2.new(1, 0, 0, 26)
+      swRow.Parent = scroll
+      local swLay = Instance.new("UIListLayout")
+      swLay.FillDirection = Enum.FillDirection.Horizontal
+      swLay.HorizontalAlignment = Enum.HorizontalAlignment.Center
+      swLay.Padding = UDim.new(0, 8)
+      swLay.Parent = swRow
+
+      local hexRow, hexInput = Build.TextBox()
+      hexInput.Font = T.Fonts.Mono
+      hexInput.PlaceholderText = "Hex (#F5A623)"
+      hexRow.Parent = scroll
+
+      local rgbRow, rgbInput = Build.TextBox()
+      rgbInput.Font = T.Fonts.Mono
+      rgbInput.PlaceholderText = "RGB (245, 166, 35)"
+      rgbRow.Parent = scroll
+
+      local valSlider = Instance.new("Frame")
+      valSlider.Name = "BrightnessSlider"
+      valSlider.BackgroundColor3 = Color3.new(1, 1, 1)
+      valSlider.BorderSizePixel = 0
+      valSlider.Size = UDim2.new(1, 0, 0, 18)
+      T.ApplyCorner(valSlider, 9)
+      T.ApplyStroke(valSlider, T.Border, 1, 0.25)
+      valSlider.Parent = scroll
+
+      local valDrag = Instance.new("UIDragDetector")
+      valDrag.ResponseStyle = Enum.UIDragDetectorResponseStyle.CustomOffset
+      valDrag.DragStyle = Enum.UIDragDetectorDragStyle.TranslateLine
+      valDrag.Parent = valSlider
+
+      local valGrad = Instance.new("UIGradient")
+      valGrad.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.new(0, 0, 0)),
+        ColorSequenceKeypoint.new(1, Color3.fromHSV(curH, curS, 1)),
+      })
+      valGrad.Parent = valSlider
+
+      local valKnob = Instance.new("Frame")
+      valKnob.AnchorPoint = Vector2.new(0.5, 0.5)
+      valKnob.BackgroundColor3 = Color3.new(1, 1, 1)
+      valKnob.BorderSizePixel = 0
+      valKnob.Position = UDim2.new(1, -8, 0.5, 0)
+      valKnob.Size = UDim2.fromOffset(14, 14)
+      T.ApplyCorner(valKnob, 7)
+      T.ApplyStroke(valKnob, T.BgBase, 2, 0)
+      valKnob.Parent = valSlider
+
+      local wheel, wheelDrag, _, wheelCursor = Build.ColorWheel()
+      wheel.Parent = scroll
+
+      local function applyColor(h, s, v, fromDrag)
+        local col, hexStr, rgbStr = Atlas.UI.HSVToColor(h, s, v)
+        hexInput.Text = hexStr
+        rgbInput.Text = rgbStr
+        previewChip.BackgroundColor3 = col
+        previewLabel.Text = hexStr .. "  (" .. rgbStr .. ")"
+        if curH ~= h or curS ~= s then
+          valGrad.Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.new(0, 0, 0)),
+            ColorSequenceKeypoint.new(1, Color3.fromHSV(h, s, 1)),
+          })
+        end
+        if not fromDrag then
+          valKnob.Position = UDim2.new(math.clamp(v, 0, 1), 0, 0.5, 0)
+          local ang = h * 2 * math.pi - math.pi
+          local rad = s / 2
+          wheelCursor.Position = UDim2.fromScale(math.cos(ang) * rad + 0.5, math.sin(ang) * rad * -1 + 0.5)
+        end
+        curH, curS, curV = h, s, v
+        if tbl and key ~= nil then
+          tbl[key] = { h, s, v }
           if not fromDrag then
-            icon.Position = UDim2.fromOffset(v * slider.AbsoluteSize.X - icon.AbsoluteSize.X / 2, slider.AbsoluteSize.Y / 2 - icon.AbsoluteSize.Y / 2)
-            local ang = h * 2 * math.pi - math.pi
-            local rad = s / 2
-            v7.Position = UDim2.fromScale(math.cos(ang) * rad + 0.5, math.sin(ang) * rad * -1 + 0.5)
-          end
-          v16, v18, v19 = h, s, v
-          if p5 and p6 ~= nil then
-            p5[p6] = { h, s, v }
-            if not fromDrag then
-              Atlas.Utils.SaveConfig()
-            end
-          end
-          if type(p4) == "function" then
-            p4(col)
+            Atlas.Utils.SaveConfig()
           end
         end
-        colorpicker.UIDragDetector.DragContinue:Connect(function(pos)
-          local sz = colorpicker.AbsoluteSize
-          if not pos or not sz or sz.X <= 0 or sz.Y <= 0 then
-            return
-          end
-          local rel = ((pos - v14 - colorpicker.AbsolutePosition) / sz - Vector2.new(0.5, 0.5)) * Vector2.new(1, -1)
-          local mag = math.min(rel.magnitude, 0.5)
-          local unit = (rel.magnitude > 0) and rel.Unit or Vector2.new(0, 0)
-          local clamped = unit * mag
-          v7.Position = UDim2.fromScale(clamped.X + 0.5, clamped.Y * -1 + 0.5)
-          applyColor(math.clamp((math.atan2(clamped.Y, clamped.X) + math.pi) / (2 * math.pi), 0, 1), math.clamp(mag * 2, 0, 1), v19, true)
+        T.SetAccentColor(col)
+        if type(cb) == "function" then
+          cb(col)
+        end
+      end
+
+      for _, sw in ipairs(STUDIO_SWATCHES) do
+        local swBtn = Instance.new("TextButton")
+        swBtn.Name = "Swatch_" .. sw.name
+        swBtn.AutoButtonColor = false
+        swBtn.BackgroundColor3 = sw.col
+        swBtn.BorderSizePixel = 0
+        swBtn.Text = ""
+        swBtn.Size = UDim2.fromOffset(24, 24)
+        T.ApplyCorner(swBtn, 12)
+        T.ApplyStroke(swBtn, Color3.fromRGB(255, 255, 255), 1, 0.5)
+        swBtn.Parent = swRow
+        swBtn.MouseButton1Click:Connect(function()
+          applyColor(sw.col:ToHSV())
         end)
-        colorpicker.UIDragDetector.DragEnd:Connect(function()
-          Atlas.Utils.SaveConfig()
-        end)
-        slider.UIDragDetector.DragContinue:Connect(function(pos)
-          local sw = slider.AbsoluteSize.X
-          if not pos or not sw or sw <= 0 then
-            return
-          end
-          local clampedX = math.clamp(pos.X - v14.X - slider.AbsolutePosition.X, 0, sw)
-          icon.Position = UDim2.fromOffset(clampedX - icon.AbsoluteSize.X / 2, slider.AbsoluteSize.Y / 2 - icon.AbsoluteSize.Y / 2)
-          applyColor(v16, v18, math.clamp(clampedX / sw, 0, 1), true)
-        end)
-        slider.UIDragDetector.DragEnd:Connect(function()
-          Atlas.Utils.SaveConfig()
-        end)
-        local spacer2 = Atlas.UI.Templates.ha:Clone()
-        spacer2.Size = UDim2.new(1, 0, 0, 12)
-        spacer2.Parent = v21
-        local btnRow = Instance.new("Frame")
-        btnRow.BackgroundTransparency = 1
-        btnRow.BorderSizePixel = 0
-        btnRow.Size = UDim2.new(1, 0, 0, 20)
-        btnRow.Parent = v21
-        local btnList = Instance.new("UIListLayout")
-        btnList.FillDirection = Enum.FillDirection.Horizontal
-        btnList.HorizontalAlignment = Enum.HorizontalAlignment.Center
-        btnList.Padding = UDim.new(0, 10)
-        btnList.Parent = btnRow
-        local closeBtn = modal.Frame.Close
-        local resetBtn = closeBtn:Clone()
-        resetBtn.Text = "Reset"
-        resetBtn.Parent = btnRow
-        closeBtn.Parent = btnRow
-        closeBtn.MouseButton1Click:Connect(function()
-          pruneModalResources(modal)
-          modal:Destroy()
-          if Atlas.UI.ActiveBeeSelect and Atlas.UI.ActiveBeeSelect[1] == modal then
-            Atlas.UI.ActiveBeeSelect = nil
-          end
-        end)
-        resetBtn.MouseButton1Click:Connect(function()
-          applyColor((Color3.new(0.16078431904315948, 0.29019609093666077, 0.47843137383461)):ToHSV())
-        end)
-        v24.FocusLost:Connect(function()
-          local rS, gS, bS = v24.Text:match("^(%d+),%s*(%d+),%s*(%d+)$")
-          local r, g, b = tonumber(rS), tonumber(gS), tonumber(bS)
-          if r and g and b and r <= 255 and g <= 255 and b <= 255 then
-            applyColor(Color3.fromRGB(r, g, b):ToHSV())
-          else
-            local _, _, rgbStr = _c1_2(v16, v18, v19)
-            v24.Text = rgbStr
-          end
-        end)
-        v22.FocusLost:Connect(function()
-          local hex = v22.Text:match("^#?([a-fA-F0-9]+)$")
-          if hex and (#hex == 6 or #hex == 3) then
-            if #hex == 3 then
-              hex = hex:gsub("(.)", "%1%1")
-            end
-            local r = tonumber(hex:sub(1, 2), 16)
-            local g = tonumber(hex:sub(3, 4), 16)
-            local b = tonumber(hex:sub(5, 6), 16)
-            if r and g and b then
-              applyColor(Color3.fromRGB(r, g, b):ToHSV())
-              return
-            end
-          end
-          local _, hexStr = _c1_2(v16, v18, v19)
-          v22.Text = hexStr
-        end)
-        local saved = p5 and p6 ~= nil and p5[p6]
-        if type(saved) == "table" and type(saved[1]) == "number" and type(saved[2]) == "number" and type(saved[3]) == "number" then
-          applyColor(saved[1], saved[2], saved[3])
+      end
+
+      wheelDrag.DragContinue:Connect(function(pos)
+        local sz = wheel.AbsoluteSize
+        if not pos or not sz or sz.X <= 0 or sz.Y <= 0 then return end
+        local rel = ((pos - inset - wheel.AbsolutePosition) / sz - Vector2.new(0.5, 0.5)) * Vector2.new(1, -1)
+        local mag = math.min(rel.Magnitude, 0.5)
+        local unit = (rel.Magnitude > 0) and rel.Unit or Vector2.new(0, 0)
+        local clamped = unit * mag
+        wheelCursor.Position = UDim2.fromScale(clamped.X + 0.5, clamped.Y * -1 + 0.5)
+        applyColor(math.clamp((math.atan2(clamped.Y, clamped.X) + math.pi) / (2 * math.pi), 0, 1), math.clamp(mag * 2, 0, 1), curV, true)
+      end)
+      wheelDrag.DragEnd:Connect(function() Atlas.Utils.SaveConfig() end)
+
+      valDrag.DragContinue:Connect(function(pos)
+        local sw = valSlider.AbsoluteSize.X
+        if not pos or not sw or sw <= 0 then return end
+        local ratio = math.clamp((pos.X - inset.X - valSlider.AbsolutePosition.X) / sw, 0, 1)
+        valKnob.Position = UDim2.new(ratio, 0, 0.5, 0)
+        applyColor(curH, curS, ratio, true)
+      end)
+      valDrag.DragEnd:Connect(function() Atlas.Utils.SaveConfig() end)
+
+      closeBtn.Position = UDim2.new(0.5, 52, 1, -24)
+      closeBtn.Size = UDim2.fromOffset(94, 30)
+      closeBtn.MouseButton1Click:Connect(dismissPicker)
+
+      local resetBtn = Build.Button()
+      resetBtn.Name = "Reset"
+      resetBtn.Text = "Reset Honey"
+      resetBtn.AnchorPoint = Vector2.new(0.5, 0.5)
+      resetBtn.Position = UDim2.new(0.5, -52, 1, -24)
+      resetBtn.Size = UDim2.fromOffset(94, 30)
+      resetBtn.ZIndex = 98
+      resetBtn.Parent = body
+      resetBtn.MouseButton1Click:Connect(function()
+        applyColor((Color3.fromRGB(245, 166, 35)):ToHSV())
+      end)
+
+      rgbInput.FocusLost:Connect(function()
+        local rS, gS, bS = rgbInput.Text:match("^(%d+),%s*(%d+),%s*(%d+)$")
+        local r, g, b = tonumber(rS), tonumber(gS), tonumber(bS)
+        if r and g and b and r <= 255 and g <= 255 and b <= 255 then
+          applyColor(Color3.fromRGB(r, g, b):ToHSV())
         else
-          applyColor((Color3.new(0.16078431904315948, 0.29019609093666077, 0.47843137383461)):ToHSV())
+          local _, _, rgbStr = Atlas.UI.HSVToColor(curH, curS, curV)
+          rgbInput.Text = rgbStr
         end
-        Atlas.UI.ActiveBeeSelect = { modal }
-        modal.Parent = Atlas.UI.ScreenGui
+      end)
+
+      hexInput.FocusLost:Connect(function()
+        local hex = hexInput.Text:match("^#?([a-fA-F0-9]+)$")
+        if hex and (#hex == 6 or #hex == 3) then
+          if #hex == 3 then hex = hex:gsub("(.)", "%1%1") end
+          local r = tonumber(hex:sub(1, 2), 16)
+          local g = tonumber(hex:sub(3, 4), 16)
+          local b = tonumber(hex:sub(5, 6), 16)
+          if r and g and b then
+            applyColor(Color3.fromRGB(r, g, b):ToHSV())
+            return
+          end
+        end
+        local _, hexStr = Atlas.UI.HSVToColor(curH, curS, curV)
+        hexInput.Text = hexStr
+      end)
+
+      local saved = tbl and key ~= nil and tbl[key]
+      if type(saved) == "table" and type(saved[1]) == "number" and type(saved[2]) == "number" and type(saved[3]) == "number" then
+        applyColor(saved[1], saved[2], saved[3])
+      else
+        applyColor((Color3.fromRGB(245, 166, 35)):ToHSV())
       end
-      button.MouseButton1Click:Connect(v4)
-      _R[178] = bit32.bxor(p1, 163710385)
-      return p4
-    end
-  end)(_R[162], Atlas.UI.HSVToColor)
-  _R[95] = {}
-  _R[96] = function(p1, p2)
-    p2.TextBox.Changed:Connect(function(prop)
-      if prop ~= nil and prop ~= "Text" then
-        return
-      end
-      if not p2.Parent then
-        return
-      end
-      local query = string.lower(tostring(p2.TextBox.Text or ""))
-      for _, item in ipairs(p1) do
+
+      Atlas.UI.ActiveBeeSelect = { modal }
+      modal.Parent = Atlas.UI.ScreenGui
+    end)
+
+    return cb
+  end
+
+  -- --------------------------------------------------------------------------
+  -- 10. Modal Registry (_R[95]), Modal Search Helpers (_R[96], _R[97]) & Opener (_R[65])
+  -- --------------------------------------------------------------------------
+  local modalBuilders = {}
+  _R[95] = modalBuilders
+
+  _R[96] = function(rows, scroll)
+    local tb = findChild(scroll, "TextBox", "TextBox")
+    if not tb then return end
+    tb.Changed:Connect(function(prop)
+      if prop ~= nil and prop ~= "Text" then return end
+      if not scroll.Parent then return end
+      local query = string.lower(tostring(tb.Text or ""))
+      for _, item in ipairs(rows) do
         local matched = (query == "") or (string.find(string.lower(tostring(item[1] or "")), query, 1, true) ~= nil)
         for idx = 2, #item do
           local obj = item[idx]
-          if obj then
-            obj.Visible = matched
-          end
+          if obj then obj.Visible = matched end
         end
       end
-      for _, item in ipairs(p1) do
-        local hidFirstSpacer = false
+      for _, item in ipairs(rows) do
+        local hidFirst = false
         for idx = 2, #item do
           local obj = item[idx]
           if not obj then
-            hidFirstSpacer = true
+            hidFirst = true
             break
           elseif obj.Visible then
             obj.Visible = false
-            hidFirstSpacer = true
+            hidFirst = true
             break
           end
         end
-        if hidFirstSpacer then
-          break
-        end
+        if hidFirst then break end
       end
     end)
   end
-  _R[97] = function(p1, p2)
-    p2.TextBox.Changed:Connect(function(prop)
-      if prop ~= nil and prop ~= "Text" then
-        return
-      end
-      if not p2.Parent then
-        return
-      end
-      local query = string.lower(tostring(p2.TextBox.Text or ""))
-      for sec, rows in pairs(p1) do
+
+  _R[97] = function(sectionRowsMap, scroll)
+    local tb = findChild(scroll, "TextBox", "TextBox")
+    if not tb then return end
+    tb.Changed:Connect(function(prop)
+      if prop ~= nil and prop ~= "Text" then return end
+      if not scroll.Parent then return end
+      local query = string.lower(tostring(tb.Text or ""))
+      for sec, rows in pairs(sectionRowsMap) do
         if sec and sec.Instance and sec.Instance.Parent then
           for _, item in ipairs(rows) do
             local matched = (query == "") or (string.find(string.lower(tostring(item[1] or "")), query, 1, true) ~= nil)
             for idx = 2, #item do
               local obj = item[idx]
-              if obj then
-                obj.Visible = matched
-              end
+              if obj then obj.Visible = matched end
             end
           end
           for _, item in ipairs(rows) do
-            local hidFirstSpacer = false
+            local hidFirst = false
             for idx = 2, #item do
               local obj = item[idx]
               if not obj then
-                hidFirstSpacer = true
+                hidFirst = true
                 break
               elseif obj.Visible then
                 obj.Visible = false
-                hidFirstSpacer = true
+                hidFirst = true
                 break
               end
             end
-            if hidFirstSpacer then
-              break
-            end
+            if hidFirst then break end
           end
           if not sec.IgnoreTween then
             Atlas.UI.Controls.RefreshFolder(sec)
@@ -1365,122 +2261,144 @@ return function(Atlas)
       end
     end)
   end
-  v98 = (function(_c1_1, _c1_2)
-    return function(p1, p2, p3, p4)
-      if Atlas.UI.ActiveBeeSelect then
-        local prevModal = Atlas.UI.ActiveBeeSelect[1]
-        pruneModalResources(prevModal)
-        if prevModal then pcall(function() prevModal:Destroy() end) end
+
+  local function openModal(actionName, titleText, cfgTbl, cfgKey)
+    closeActiveModal()
+    local vp = getViewportSize()
+    local targetW = 410
+    local targetH = math.min(500, math.max(300, math.floor(vp.Y * 0.82)))
+    if actionName == "Select Position" then
+      targetW = 340
+      targetH = math.min(540, math.max(320, math.floor(vp.Y * 0.84)))
+    elseif actionName == "Configure Stickers" then
+      targetW = math.min(480, math.max(320, math.floor(vp.X * 0.82)))
+      targetH = math.min(520, math.max(320, math.floor(vp.Y * 0.84)))
+    elseif titleText == "Monthly Rewards" then
+      targetW = 430
+    end
+    targetW = math.min(targetW, math.max(300, math.floor(vp.X - 24)))
+    local minSz = Vector2.new(math.min(320, targetW), 280)
+    local curSz = Vector2.new(targetW, targetH)
+
+    local modal, body, scroll, _, closeBtn = Build.Modal()
+    modal.Name = "Modal_" .. tostring(titleText or actionName or "Dialog")
+    local posX = math.clamp(math.floor((vp.X - curSz.X) * 0.5), 8, math.max(8, vp.X - curSz.X - 8))
+    local posY = math.clamp(math.floor((vp.Y - curSz.Y) * 0.5), 16, math.max(16, vp.Y - curSz.Y - 8))
+    modal.Position = UDim2.fromOffset(posX, posY)
+    modal.Size = UDim2.fromOffset(curSz.X, curSz.Y)
+
+    local function dismissModal()
+      pruneModalResources(modal)
+      pcall(function() modal:Destroy() end)
+      if Atlas.UI.ActiveBeeSelect and Atlas.UI.ActiveBeeSelect[1] == modal then
         Atlas.UI.ActiveBeeSelect = nil
       end
-      local screenSz = Atlas.UI.ScreenGui.AbsoluteSize
-      if not screenSz or screenSz.X <= 0 or screenSz.Y <= 0 then
-        local okVp, vp = pcall(function()
-          local cam = workspace and workspace.CurrentCamera
-          return cam and cam.ViewportSize
-        end)
-        screenSz = (okVp and vp and vp.X > 0 and vp.Y > 0) and vp or Vector2.new(800, 600)
-      end
-      local vec2 = Vector2.new(300, math.max(280, 0.9 * screenSz.Y))
-      local v6 = 0.04 * screenSz.Y
-      if 675 <= vec2.Y then
-        vec2 = Vector2.new(300, (p1 == "Select Position") and 600 or (vec2.Y - 75))
-        v6 = 75
-      end
-      local minSz = Vector2.new(300, 280)
-      local curSz = vec2
-      if p2 == "Monthly Rewards" then
-        curSz = Vector2.new(322, vec2.Y)
-        minSz = Vector2.new(322, 280)
-      end
-      local modal = Atlas.UI.Templates.modal:Clone()
-      local posX = math.clamp(screenSz.X / 2 - curSz.X / 2, 4, math.max(4, screenSz.X - curSz.X - 4))
-      local posY = math.clamp(v6, 4, math.max(4, screenSz.Y - curSz.Y - 4))
-      modal.Position = UDim2.fromOffset(posX, posY)
-      modal.Size = UDim2.fromOffset(curSz.X, curSz.Y)
-      local v8 = modal.Frame.ScrollingFrame
-      modal.Frame.Close.MouseButton1Click:Connect(function()
-        pruneModalResources(modal)
-        modal:Destroy()
-        if Atlas.UI.ActiveBeeSelect and Atlas.UI.ActiveBeeSelect[1] == modal then
-          Atlas.UI.ActiveBeeSelect = nil
-        end
-      end)
-      local resizeFrame = Instance.new("Frame")
-      resizeFrame.BackgroundTransparency = 1
-      resizeFrame.BorderSizePixel = 0
-      resizeFrame.Position = UDim2.new(1, -20, 1, -20)
-      resizeFrame.Size = UDim2.new(0, 20, 0, 20)
-      resizeFrame.Parent = modal
-      local resizeDrag = Instance.new("UIDragDetector")
-      resizeDrag.ResponseStyle = Enum.UIDragDetectorResponseStyle.CustomOffset
-      resizeDrag.Parent = resizeFrame
-      local dragStartPos = nil
-      resizeDrag.DragStart:Connect(function()
-        dragStartPos = modal.Position
-      end)
-      resizeDrag.DragContinue:Connect(function(D)
-        if not D or not dragStartPos then
-          return
-        end
-        local w = math.max(D.X - dragStartPos.X.Offset, minSz.X)
-        local h = math.max(D.Y - dragStartPos.Y.Offset, minSz.Y)
-        modal.Size = UDim2.fromOffset(w, h)
-        curSz = Vector2.new(w, h)
-      end)
-      _c1_1(modal, p2, function(expanded)
-        resizeFrame.Visible = expanded
-        Atlas.Services.TweenService:Create(modal, MAIN_BAR_TWEEN, {
-          Size = UDim2.fromOffset(curSz.X, expanded and curSz.Y or 25),
-        }):Play()
-      end, true)
-      if p1 == "Configure Stickers" then
-        _c1_2.Stickers(v8, p3, p4)
-      elseif p1 == "Select Position" then
-        _c1_2.Bee(v8, p3, p4)
-      elseif p2 == "Materials" then
-        _c1_2.Materials(v8, p3, p4)
-      elseif p1 == "Configure Bee Priority" then
-        _c1_2.RBCBeePriority(v8, p3, p4)
-      elseif p2 == "RBC Materials" then
-        _c1_2.RBCMaterials(v8, p3, p4)
-      elseif p1 == "Configure Upgrades" then
-        _c1_2.RBCUpgrades(v8, p3, p4)
-      elseif p1 == "Configure Boosts" then
-        _c1_2.SmileyBoosts(v8, p3, p4)
-      elseif p1 == "Configure Priority" then
-        _c1_2.BearPriority(v8, p3, p4)
-      elseif p2 == "Monthly Rewards" then
-        _c1_2.Planters(v8, p3, p4)
-      elseif p1 == "Beequips To Buy" then
-        _c1_2.BeequipBuy(v8, p3, p4)
-      elseif p1 == "Configure Delete" then
-        _c1_2.BeequipDelete(v8, p3, p4)
-      elseif p1 == "Configure Mutations" then
-        _c1_2.Mutations(v8, p3, p4)
-      elseif p1 == "Configure Amulet" then
-        _c1_2.Amulet(v8, p3, p4, p2)
-      end
-      Atlas.UI.ActiveBeeSelect = { modal, _c1_2.Bee, p1 }
-      modal.Parent = Atlas.UI.ScreenGui
     end
-  end)(_R[162], _R[95])
-  _R[65] = (function(_c1_1)
-    return function(p1, p2, section, p4, p5, p6)
-      local v5, button, v3
-      button = Atlas.UI.Templates.button:Clone()
-      button.Text = p1
-      button.Size = UDim2.fromOffset(Atlas.Services.TextService:GetTextSize(p1, 13, Enum.Font.GothamBold, Vector2.new(200, 200)).X + 20, 20)
-      button.Parent = section.Box
-      table.insert(Atlas.UI.Elements.uicolor, { button, button.BackgroundColor3 })
-      v5 = function()
-        _c1_1(p1, p2, p4, p5)
-        return
+
+    modal._backdrop = createModalBackdrop(dismissModal)
+    modal._body = body
+    modal._scroll = scroll
+    modal._closeBtn = closeBtn
+    modal.AncestryChanged:Connect(function(_, par)
+      if par == nil and modal._backdrop then
+        local sc = modal._backdrop
+        modal._backdrop = nil
+        pcall(function() sc:Destroy() end)
       end
-      button.MouseButton1Click:Connect(v5)
-      return
+    end)
+
+    closeBtn.MouseButton1Click:Connect(dismissModal)
+
+    local mResize = Instance.new("Frame")
+    mResize.Name = "Resize"
+    mResize.BackgroundTransparency = 1
+    mResize.BorderSizePixel = 0
+    mResize.Position = UDim2.new(1, -18, 1, -18)
+    mResize.Size = UDim2.fromOffset(18, 18)
+    mResize.ZIndex = 99
+    mResize.Parent = modal
+    local mResizeDrag = Instance.new("UIDragDetector")
+    mResizeDrag.ResponseStyle = Enum.UIDragDetectorResponseStyle.CustomOffset
+    mResizeDrag.Parent = mResize
+    local mDragStart = nil
+    mResizeDrag.DragStart:Connect(function() mDragStart = modal.Position end)
+    mResizeDrag.DragContinue:Connect(function(pos)
+      if not pos or not mDragStart then return end
+      local w = math.max(pos.X - mDragStart.X.Offset, minSz.X)
+      local h = math.max(pos.Y - mDragStart.Y.Offset, minSz.Y)
+      modal.Size = UDim2.fromOffset(w, h)
+      curSz = Vector2.new(w, h)
+    end)
+
+    local bar, _, cBtn = _R[162](modal, titleText or actionName, function(expanded)
+      mResize.Visible = expanded
+      T.Tween(modal, MAIN_TWEEN, { Size = UDim2.fromOffset(curSz.X, expanded and curSz.Y or 40) })
+    end, true)
+    if cBtn then cBtn.Visible = false end
+    local hClose = Instance.new("TextButton")
+    hClose.Name = "HeaderClose"
+    hClose.AutoButtonColor = false
+    hClose.BackgroundColor3 = T.BgSurface
+    hClose.BorderSizePixel = 0
+    hClose.Font = T.Fonts.Heading
+    hClose.Text = "×"
+    hClose.TextColor3 = T.TextSecondary
+    hClose.TextSize = 15
+    hClose.Position = UDim2.new(1, -34, 0, 8)
+    hClose.Size = UDim2.fromOffset(24, 24)
+    hClose.ZIndex = 6
+    T.ApplyCorner(hClose, 6)
+    T.ApplyStroke(hClose, T.Border, 1, 0.3)
+    hClose.Parent = bar
+    hClose.MouseButton1Click:Connect(dismissModal)
+
+    if actionName == "Configure Stickers" and modalBuilders.Stickers then
+      modalBuilders.Stickers(scroll, cfgTbl, cfgKey)
+    elseif actionName == "Select Position" and modalBuilders.Bee then
+      modalBuilders.Bee(scroll, cfgTbl, cfgKey)
+    elseif titleText == "Materials" and modalBuilders.Materials then
+      modalBuilders.Materials(scroll, cfgTbl, cfgKey)
+    elseif actionName == "Configure Bee Priority" and modalBuilders.RBCBeePriority then
+      modalBuilders.RBCBeePriority(scroll, cfgTbl, cfgKey)
+    elseif titleText == "RBC Materials" and modalBuilders.RBCMaterials then
+      modalBuilders.RBCMaterials(scroll, cfgTbl, cfgKey)
+    elseif actionName == "Configure Upgrades" and modalBuilders.RBCUpgrades then
+      modalBuilders.RBCUpgrades(scroll, cfgTbl, cfgKey)
+    elseif actionName == "Configure Boosts" and modalBuilders.SmileyBoosts then
+      modalBuilders.SmileyBoosts(scroll, cfgTbl, cfgKey)
+    elseif actionName == "Configure Priority" and modalBuilders.BearPriority then
+      modalBuilders.BearPriority(scroll, cfgTbl, cfgKey)
+    elseif titleText == "Monthly Rewards" and modalBuilders.Planters then
+      modalBuilders.Planters(scroll, cfgTbl, cfgKey)
+    elseif actionName == "Beequips To Buy" and modalBuilders.BeequipBuy then
+      modalBuilders.BeequipBuy(scroll, cfgTbl, cfgKey)
+    elseif actionName == "Configure Delete" and modalBuilders.BeequipDelete then
+      modalBuilders.BeequipDelete(scroll, cfgTbl, cfgKey)
+    elseif actionName == "Configure Mutations" and modalBuilders.Mutations then
+      modalBuilders.Mutations(scroll, cfgTbl, cfgKey)
+    elseif actionName == "Configure Amulet" and modalBuilders.Amulet then
+      modalBuilders.Amulet(scroll, cfgTbl, cfgKey, titleText)
     end
-  end)(v98)
+
+    Atlas.UI.ActiveBeeSelect = { modal, modalBuilders.Bee, actionName }
+    modal.Parent = Atlas.UI.ScreenGui
+    return modal
+  end
+  Atlas.UI.OpenModal = openModal
+
+  _R[65] = function(buttonLabel, modalTitle, section, cfgTbl, cfgKey, _legacyTag)
+    if not (section and section.Box) then
+      return nil
+    end
+    return Atlas.UI.AddButton(tostring(buttonLabel or "Configure"), section, function()
+      openModal(buttonLabel, modalTitle, cfgTbl, cfgKey)
+    end, { Variant = "secondary" })
+  end
+  Atlas.UI.AddModalButton = _R[65]
+
+  -- --------------------------------------------------------------------------
+  -- 11. Shared Modal Data Lists & Amulet Modal Builder
+  -- --------------------------------------------------------------------------
   _R[11] = {
     "Blue Drive",
     "Red Drive",
@@ -1500,6 +2418,7 @@ return function(Atlas)
     "Purple Potion",
     "Super Smoothie",
   }
+
   _R[99] = {
     Gumdrops = 2,
     Stinger = 0.5,
@@ -1515,8 +2434,9 @@ return function(Atlas)
     ["Purple Potion"] = 15,
     ["Super Smoothie"] = 20,
   }
-  v8 = function(p1)
-    local amuletDef = Atlas.Modules and Atlas.Modules.AmuletTypes and Atlas.Modules.AmuletTypes[p1]
+
+  local function collectAmuletPools(amuletName)
+    local amuletDef = Atlas.Modules and Atlas.Modules.AmuletTypes and Atlas.Modules.AmuletTypes[amuletName]
     if not (amuletDef and type(amuletDef.Mods) == "table") then
       return {}
     end
@@ -1552,153 +2472,150 @@ return function(Atlas)
     end
     return out
   end
-  frame = (function(_c1_1, _c1_2, _c1_3)
-    return function(p1, p2, p3, p4, p5, p6, p7, p8)
-      local isPassive = type(p3) == "string" and string.find(p3, "Passive", 1, true) ~= nil
-      local v2 = p2[p3]
-      if type(v2) ~= "table" then
-        v2 = if isPassive then { false, false } else { false, false, p4 }
-        p2[p3] = v2
-      end
-      local tgl = _c1_1(p3, p1, nil, v2, 1, nil, true)
-      tgl.Instance.Size = UDim2.new(1, 0, 0, 20)
-      Atlas.UI.Controls.ToggleSwitch(tgl, v2[1])
-      table.insert(p1.Objects, tgl.Instance)
-      if p7 then
-        local req = _c1_1("Required", p1, nil, v2, 2, nil, true)
-        req.Instance.Size = UDim2.new(1, 0, 0, 20)
-        Atlas.UI.Controls.ToggleSwitch(req, v2[2])
-        table.insert(p1.Objects, req.Instance)
-      end
-      if not isPassive then
-        local sld = _c1_2("Minimum", p1, nil, p4, p5, v2, 3, { Left = true, Res = p6 })
-        sld.Instance.Size = UDim2.new(1, 0, 0, 20)
-        Atlas.UI.Controls.SetSlider(sld, v2[3], nil, true)
-        table.insert(p1.Objects, sld.Instance)
-      end
-      if p8 then
-        local chLbl = _c1_3("Chance: " .. tostring(p8) .. "%", p1)
-        table.insert(p1.Objects, chLbl)
-      end
+
+  local function addAmuletModControls(host, poolCfg, modKey, minV, maxV, res, showReq, chancePct)
+    local isPassive = type(modKey) == "string" and string.find(modKey, "Passive", 1, true) ~= nil
+    local cfgRow = poolCfg[modKey]
+    if type(cfgRow) ~= "table" then
+      cfgRow = isPassive and { false, false } or { false, false, minV }
+      poolCfg[modKey] = cfgRow
     end
-  end)(Atlas.UI.AddToggle, Atlas.UI.AddSlider, Atlas.UI.AddLabel)
-  _R[12] = (function(_c1_1, _c1_2, _c1_3)
-    return function(section, p2, p3, p4)
-      for i, item in ipairs(p3 or {}) do
-        if p4 and i == 1 then
-          local desc1 = tostring(item.Desc or "")
-          local tail1 = string.match(desc1, "%s(.+)") or desc1
-          p2.P1 = {
-            [_c1_1.Modifier(desc1, item.Op) .. " " .. tail1] = { true, true, type(item.Value) == "table" and item.Value[1] or item.Value },
-          }
-          continue
-        end
-        if (p4 and i > 2) or (not p4 and i > 1) then
-          local sep = Atlas.UI.Templates.ha:Clone()
-          sep.Size = UDim2.new(1, 0, 0, 16)
-          sep.Parent = section.Box
-          table.insert(section.Objects, sep)
-        end
-        local poolCfg = p2["P" .. i]
-        if type(poolCfg) ~= "table" then
-          poolCfg = {}
-          p2["P" .. i] = poolCfg
-        end
-        local poolNum = p4 and (i - 1) or i
-        local hdr = _c1_2("Pool " .. poolNum, section)
-        hdr.TextSize = 14
-        table.insert(section.Objects, hdr)
-        if item.Pool then
-          hdr.Text = "Pool " .. poolNum .. ": " .. tostring(item.Select) .. " Mod(s)"
-          for _, sub in ipairs(item.Pool) do
-            local desc = tostring(sub.Desc or "")
-            local minV = type(sub.Value) == "table" and sub.Value[1] or 0
-            local maxV = type(sub.Value) == "table" and (sub.Value[2] or sub.Value[1]) or minV
-            local res = sub.Resolution or 0.01
-            if string.find(desc, "%", 1, true) then
-              minV, maxV, res = minV * 100, maxV * 100, res * 100
-            end
-            local tail = string.match(desc, "%s(.+)") or desc
-            local chancePct = nil
-            if sub.Chance and sub.Chance ~= 1 then
-              chancePct = math.floor(sub.Chance * 1000) / 10
-            elseif item.Chance then
-              chancePct = math.floor(item.Chance * 1000) / 10
-            end
-            local modKey = _c1_1.Modifier(desc, sub.Op) .. " " .. tail
-            local showReq = chancePct and (type(item.Select) == "number" and item.Select > 1) or false
-            _c1_3(section, poolCfg, modKey, minV, maxV, res, showReq, chancePct)
-            task.wait(0.01)
-          end
-        else
-          local desc = tostring(item.Desc or "")
-          local minV = type(item.Value) == "table" and item.Value[1] or 0
-          local maxV = type(item.Value) == "table" and (item.Value[2] or item.Value[1]) or minV
-          local res = item.Resolution or 0.01
+    local tgl = Atlas.UI.AddToggle(modKey, host, nil, cfgRow, 1, nil, true)
+    Atlas.UI.Controls.ToggleSwitch(tgl, cfgRow[1])
+    table.insert(host.Objects, tgl.Instance)
+    if showReq then
+      local req = Atlas.UI.AddToggle("Required", host, nil, cfgRow, 2, nil, true)
+      Atlas.UI.Controls.ToggleSwitch(req, cfgRow[2])
+      table.insert(host.Objects, req.Instance)
+    end
+    if not isPassive then
+      local sld = Atlas.UI.AddSlider("Minimum", host, nil, minV, maxV, cfgRow, 3, { Left = true, Res = res })
+      Atlas.UI.Controls.SetSlider(sld, cfgRow[3], nil, true)
+      table.insert(host.Objects, sld.Instance)
+    end
+    if chancePct then
+      local chLbl = Atlas.UI.AddLabel("Roll Chance: " .. tostring(chancePct) .. "%", host, false, { Muted = true, Size = 11 })
+      table.insert(host.Objects, chLbl)
+    end
+  end
+
+  local function buildAmuletPoolsUI(host, cfgMap, pools, isStar)
+    local amuletUtils = Atlas.Features and Atlas.Features.AmuletUtils
+    for i, item in ipairs(pools or {}) do
+      if isStar and i == 1 then
+        local desc1 = tostring(item.Desc or "")
+        local tail1 = string.match(desc1, "%s(.+)") or desc1
+        local modPrefix = amuletUtils and amuletUtils.Modifier(desc1, item.Op) or "+"
+        cfgMap.P1 = {
+          [modPrefix .. " " .. tail1] = { true, true, type(item.Value) == "table" and item.Value[1] or item.Value },
+        }
+        continue
+      end
+      if (isStar and i > 2) or (not isStar and i > 1) then
+        local sep = Atlas.UI.AddDivider(host, 10)
+        if sep then table.insert(host.Objects, sep) end
+      end
+      local poolCfg = cfgMap["P" .. i]
+      if type(poolCfg) ~= "table" then
+        poolCfg = {}
+        cfgMap["P" .. i] = poolCfg
+      end
+      local poolNum = isStar and (i - 1) or i
+      local hdrText = item.Pool and ("Pool " .. poolNum .. " — " .. tostring(item.Select) .. " Mod(s)") or ("Pool " .. poolNum)
+      local hdr = Atlas.UI.AddLabel(hdrText, host, false, { Color = T.AccentSoft, Size = 13, Font = T.Fonts.Heading })
+      table.insert(host.Objects, hdr)
+      if item.Pool then
+        for _, sub in ipairs(item.Pool) do
+          local desc = tostring(sub.Desc or "")
+          local minV = type(sub.Value) == "table" and sub.Value[1] or 0
+          local maxV = type(sub.Value) == "table" and (sub.Value[2] or sub.Value[1]) or minV
+          local res = sub.Resolution or 0.01
           if string.find(desc, "%", 1, true) then
             minV, maxV, res = minV * 100, maxV * 100, res * 100
           end
           local tail = string.match(desc, "%s(.+)") or desc
-          local chancePct = (item.Chance and item.Chance ~= 1) and (math.floor(item.Chance * 1000) / 10) or nil
-          local modKey = _c1_1.Modifier(desc, item.Op) .. " " .. tail
-          _c1_3(section, poolCfg, modKey, minV, maxV, res, chancePct ~= nil, chancePct)
+          local chancePct = nil
+          if sub.Chance and sub.Chance ~= 1 then
+            chancePct = math.floor(sub.Chance * 1000) / 10
+          elseif item.Chance then
+            chancePct = math.floor(item.Chance * 1000) / 10
+          end
+          local modKey = (amuletUtils and amuletUtils.Modifier(desc, sub.Op) or "+") .. " " .. tail
+          local showReq = chancePct and (type(item.Select) == "number" and item.Select > 1) or false
+          addAmuletModControls(host, poolCfg, modKey, minV, maxV, res, showReq, chancePct)
           task.wait(0.01)
         end
+      else
+        local desc = tostring(item.Desc or "")
+        local minV = type(item.Value) == "table" and item.Value[1] or 0
+        local maxV = type(item.Value) == "table" and (item.Value[2] or item.Value[1]) or minV
+        local res = item.Resolution or 0.01
+        if string.find(desc, "%", 1, true) then
+          minV, maxV, res = minV * 100, maxV * 100, res * 100
+        end
+        local tail = string.match(desc, "%s(.+)") or desc
+        local chancePct = (item.Chance and item.Chance ~= 1) and (math.floor(item.Chance * 1000) / 10) or nil
+        local modKey = (amuletUtils and amuletUtils.Modifier(desc, item.Op) or "+") .. " " .. tail
+        addAmuletModControls(host, poolCfg, modKey, minV, maxV, res, chancePct ~= nil, chancePct)
+        task.wait(0.01)
       end
     end
-  end)(Atlas.Features.AmuletUtils, Atlas.UI.AddLabel, frame)
-  _R[95].Amulet = (function(_c1_1, _c1_2, _c1_3, _c1_4, _c1_5)
-    return function(p1, p2, p3, p4)
-      local v20 = p2[p3]
-      if type(v20) ~= "table" then
-        v20 = {}
-        p2[p3] = v20
-      end
-      local tb = p1:FindFirstChild("TextBox")
-      if tb then tb:Destroy() end
-      p1.UIListLayout.Padding = UDim.new(0, 5)
-      local isFixedTier = (string.find(p4, "King Beetle", 1, true) ~= nil) or (string.find(p4, "Moon", 1, true) ~= nil)
-      local isStar = string.find(p4, "Star Amulet", 1, true) ~= nil
-      if not isFixedTier and not v20.Type then
-        v20.Type = "Bronze"
-      end
-      local fullAmuletName = isFixedTier and p4 or (tostring(v20.Type or "Bronze") .. " " .. p4)
-      local v22 = _c1_1(fullAmuletName)
-      local v7 = { Box = p1, Objects = {} }
-      local lbl1 = _c1_2("You cannot enable more required mods than available in the pool.", v7)
-      lbl1.AutomaticSize = Enum.AutomaticSize.Y
-      lbl1.TextWrapped = true
-      local lbl2 = _c1_2("When more mods are enabled (not required) than available in the pool then it is replaced if all the mods in the amulet are wanted.", v7)
-      lbl2.AutomaticSize = Enum.AutomaticSize.Y
-      lbl2.TextWrapped = true
-      _c1_3(v7, 5)
-      local titleLbl = _c1_2(fullAmuletName, v7)
-      titleLbl.Font = Enum.Font.GothamBold
-      titleLbl.TextSize = 18
-      if not isFixedTier then
-        local tiers = { "Bronze", "Silver", "Gold", "Diamond" }
-        if p4 ~= "Stick Bug Amulet" then
-          table.insert(tiers, "Supreme")
-        end
-        local function onTierChange(newTier, oldTier)
-          if newTier == oldTier then
-            return
-          end
-          for _, item in ipairs(v7.Objects) do
-            pcall(function() item:Destroy() end)
-          end
-          v7.Objects = {}
-          v20 = { Type = newTier }
-          p2[p3] = v20
-          titleLbl.Text = tostring(newTier) .. " " .. p4
-          v22 = _c1_1(tostring(newTier) .. " " .. p4)
-          _c1_5(v7, v20, v22, isStar)
-        end
-        _c1_4("Amulet Type", v7, tiers, nil, onTierChange, v20, "Type", { Full = true }).Button.Text = "   Amulet Type: " .. tostring(v20.Type)
-      end
-      _c1_5(v7, v20, v22, isStar)
+  end
+
+  modalBuilders.Amulet = function(scroll, cfgTbl, cfgKey, amuletTitle)
+    local cfgMap = cfgTbl[cfgKey]
+    if type(cfgMap) ~= "table" then
+      cfgMap = {}
+      cfgTbl[cfgKey] = cfgMap
     end
-  end)(v8, Atlas.UI.AddLabel, Atlas.UI.AddDivider, Atlas.UI.AddDropdown, _R[12])
+    local tb = findChild(scroll, "TextBox", "TextBox")
+    if tb then tb:Destroy() end
+    local lay = findChild(scroll, nil, "UIListLayout")
+    if lay then lay.Padding = UDim.new(0, 6) end
+
+    local isFixedTier = (string.find(amuletTitle, "King Beetle", 1, true) ~= nil) or (string.find(amuletTitle, "Moon", 1, true) ~= nil)
+    local isStar = (string.find(amuletTitle, "Star Amulet", 1, true) ~= nil)
+    if not isFixedTier and not cfgMap.Type then
+      cfgMap.Type = "Bronze"
+    end
+    local fullAmuletName = isFixedTier and amuletTitle or (tostring(cfgMap.Type or "Bronze") .. " " .. amuletTitle)
+    local pools = collectAmuletPools(fullAmuletName)
+    local host = { Box = scroll, Objects = {} }
+
+    local infoCard = Instance.new("Frame")
+    infoCard.Name = "AmuletHintCard"
+    infoCard.Size = UDim2.new(1, 0, 0, 0)
+    infoCard.AutomaticSize = Enum.AutomaticSize.Y
+    T.ApplyCardStyle(infoCard, { Bg = T.BgCard, Border = T.Border, Radius = 8, Padding = 8, LayoutPadding = 4 })
+    infoCard.Parent = scroll
+    T.CreateText(infoCard, { Order = 1, Text = "You cannot enable more required mods than available in the pool.", Size = 11, Color = T.TextSecondary })
+    T.CreateText(infoCard, { Order = 2, Text = "When more optional mods are enabled than slots available, it replaces whenever every rolled mod is wanted.", Size = 11, Color = T.TextSecondary })
+
+    local titleLbl = Atlas.UI.AddLabel(fullAmuletName, host, false, { Color = T.TextPrimary, Size = 16, Font = T.Fonts.Heading })
+    titleLbl.Size = UDim2.new(1, 0, 0, 24)
+
+    if not isFixedTier then
+      local tiers = { "Bronze", "Silver", "Gold", "Diamond" }
+      if amuletTitle ~= "Stick Bug Amulet" then
+        table.insert(tiers, "Supreme")
+      end
+      local function onTierChange(newTier, oldTier)
+        if newTier == oldTier then return end
+        for _, item in ipairs(host.Objects) do
+          pcall(function() item:Destroy() end)
+        end
+        host.Objects = {}
+        cfgMap = { Type = newTier }
+        cfgTbl[cfgKey] = cfgMap
+        titleLbl.Text = tostring(newTier) .. " " .. amuletTitle
+        pools = collectAmuletPools(tostring(newTier) .. " " .. amuletTitle)
+        buildAmuletPoolsUI(host, cfgMap, pools, isStar)
+      end
+      Atlas.UI.AddDropdown("Amulet Type", host, tiers, nil, onTierChange, cfgMap, "Type", { Full = true }).Button.Text = "   Amulet Type: " .. tostring(cfgMap.Type)
+    end
+    buildAmuletPoolsUI(host, cfgMap, pools, isStar)
+  end
+
   _R[12] = {
     "Bee Bear",
     "Black Bear",
@@ -1713,8 +2630,6 @@ return function(Atlas)
   }
   if _R[74] then
     table.remove(_R[12], 1)
-    return
-  else
-    return
   end
+  return
 end
