@@ -136,6 +136,7 @@ function M.initBuffs(Atlas)
       local i, item, v6, i2, item2, v10, v11, v12, v13, v14, v16, v18
       local v19, v20, v21, v22, k, v, v33, k2, v36, v37, v41, v42
       local v43, v44, v45
+      p1 = p1 or {}
       local _forStack = {}
       local _pc = 816
       while _pc do
@@ -147,7 +148,10 @@ function M.initBuffs(Atlas)
                   if _pc <= 168 then
                     if _pc <= 17 then
                       if _pc <= 8 then
-                        v13 = p2.PlayerActiveTimes
+                        if type(p2) ~= "table" then
+                          return
+                        end
+                        v13 = p2.PlayerActiveTimes or {}
                         v16 = Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Pop Star Aura")
                         v18 = Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Scorching Star Aura")
                         v19 = Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Gummy Star Aura")
@@ -577,7 +581,7 @@ function M.initBuffs(Atlas)
                     end
                   else
                     if _pc <= 379 then
-                      v6 = p2.Eggs[string.gsub(item2, " ", "")]
+                      v6 = p2.Eggs and p2.Eggs[string.gsub(item2, " ", "")]
                       if v6 then
                         _pc = 233
                       else
@@ -626,7 +630,7 @@ function M.initBuffs(Atlas)
                         _pc = 594
                       end
                     else
-                      v10 = p2.Eggs[string.gsub(item2, " ", "")]
+                      v10 = p2.Eggs and p2.Eggs[string.gsub(item2, " ", "")]
                       if v10 then
                         _pc = 480
                       else
@@ -993,7 +997,7 @@ function M.initBuffs(Atlas)
                           _pc = 638
                         end
                       else
-                        if v21[6] and v10 - 1 < v21[7] then
+                        if v21[6] and type(v21[7]) == "number" and v10 - 1 < v21[7] then
                           _pc = 196
                         else
                           _pc = 676
@@ -1175,7 +1179,7 @@ function M.initBuffs(Atlas)
                         end
                       else
                         v10 = tonumber(string.match(k, "%d+"))
-                        v11 = v10 >= 1
+                        v11 = v10 and v10 >= 1
                         if v11 then
                           _pc = 619
                         else
@@ -1252,14 +1256,14 @@ function M.initBuffs(Atlas)
                   else
                     if _pc <= 730 then
                       v20 = tonumber(v10)
-                      v22 = v20 >= 1
+                      v22 = v20 and v20 >= 1
                       if v22 then
                         _pc = 531
                       else
                         _pc = 427
                       end
                     else
-                      if p1.Quests[k2] then
+                      if p1.Quests and p1.Quests[k2] then
                         _pc = 640
                       else
                         _pc = 486
@@ -1469,11 +1473,21 @@ function M.initBuffs(Atlas)
   end)(v6, v7, v20)
   Atlas.Movement.SpecialActions["Glue Dispenser"] = function(ctx, p2)
     local v1, v2, now, now2, pos, v9, v28
+    if not (ctx and p2 and Atlas.Player and Atlas.Player.HRP) then
+      return
+    end
     if ((Atlas.Player.HRP.Position - p2)).magnitude > 500 then
-      if Atlas.Movement.WalkTo(ctx, workspace.Toys["Gummy Bee Claimer"].Platform.Position + Vector3.new(-2, 0, 8), "Gummy Bee Claimer", v28, true) then
+      local toysFolder = workspace:FindFirstChild("Toys")
+      local gbc = toysFolder and toysFolder:FindFirstChild("Gummy Bee Claimer")
+      local gbcPlat = gbc and gbc:FindFirstChild("Platform")
+      if not gbcPlat then
+        return
+      end
+      if Atlas.Movement.WalkTo(ctx, gbcPlat.Position + Vector3.new(-2, 0, 8), "Gummy Bee Claimer", v28, true) then
         if not (Atlas.State.Trackers.gummybee and not (2 < os.clock() - Atlas.State.Trackers.gummybee)) then
           v2 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, { "PlayerActiveTimes", "Gumdrops" })
-          while not (ctx.cancelled or not (v2 and os.time() - v2 < 2)) do
+          local gumWaitStart = os.clock()
+          while not (ctx.cancelled or (os.clock() - gumWaitStart) > 5 or not (v2 and os.time() - v2 < 2)) do
             Atlas.Services.RunService.Heartbeat:Wait()
           end
           task.wait(0.2)
@@ -1504,10 +1518,10 @@ function M.initBuffs(Atlas)
         end
         Atlas.Events.PlayerActivesCommand:FireServer({ Name = "Gumdrops" })
         now = os.clock()
-        while not (ctx.cancelled or not (os.clock() - now < 4) or not (500 < ((Atlas.Player.HRP.Position - p2)).magnitude)) do
+        while not (ctx.cancelled or not (os.clock() - now < 4) or not (Atlas.Player and Atlas.Player.HRP) or not (500 < ((Atlas.Player.HRP.Position - p2)).magnitude)) do
           Atlas.Services.RunService.Heartbeat:Wait()
         end
-        if ctx.cancelled then
+        if ctx.cancelled or not (Atlas.Player and Atlas.Player.HRP) then
           return
         elseif 500 < ((Atlas.Player.HRP.Position - p2)).magnitude then
           return
@@ -1522,16 +1536,18 @@ function M.initBuffs(Atlas)
       end
     end
     now2 = os.clock()
-    if not (Atlas.Player and Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
+    if not (Atlas.Player and Atlas.Player.HRP and Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
       return
     end
     pos = Atlas.Player.HRP.Position
     v9 = 0
     local _glueStuckFrames = 0
     while true do
-      if ctx.cancelled or not Atlas.Player.IsAlive() or (os.clock() - now2) > 8 then
+      if ctx.cancelled or not (Atlas.Player and Atlas.Player.HRP and Atlas.Player.IsAlive()) or (os.clock() - now2) > 8 then
+        Atlas.Movement.SafeMove(0, 0)
         return
       elseif ((Atlas.Player.HRP.Position - p2)).magnitude < 8 then
+        Atlas.Movement.SafeMove(0, 0)
         return true
       else
         Atlas.Movement.SafeMove(p2.X - Atlas.Player.HRP.Position.X, p2.Z - Atlas.Player.HRP.Position.Z)
@@ -1541,6 +1557,7 @@ function M.initBuffs(Atlas)
             v9 = v9 + v1
             _glueStuckFrames = _glueStuckFrames + 1
             if 0.4 < v9 and _glueStuckFrames >= 4 then
+              Atlas.Movement.SafeMove(0, 0)
               return
             end
           else
@@ -1581,7 +1598,9 @@ function M.initBuffs(Atlas)
                           v28 = Atlas.Config.face
                           _pc = 650
                         else
-                          v5.MaxTorque = Vector3.new(0, 0, 0)
+                          if v5 and v5.Parent then
+                            pcall(function() v5.MaxTorque = Vector3.new(0, 0, 0) end)
+                          end
                           if Atlas.Player and Atlas.Player.Humanoid then
                             Atlas.Player.Humanoid.AutoRotate = true
                           end
@@ -1720,9 +1739,17 @@ function M.initBuffs(Atlas)
                         else
                           v1 = v28.balloons
                           if (v1 or v28.gballoons) and Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Tidal Surge") then
-                            _pc = 434
+                            if not (Atlas.Player and Atlas.Player.HRP) then
+                              _pc = 650
+                            else
+                              _pc = 434
+                            end
                           else
-                            _pc = 322
+                            if not (Atlas.Player and Atlas.Player.HRP) then
+                              _pc = 650
+                            else
+                              _pc = 322
+                            end
                           end
                         end
                       end
@@ -1984,7 +2011,7 @@ function M.initBuffs(Atlas)
                           if not (v2 and v2.Body and v2.Body.Parent) then
                             v[k] = nil
                             _pc = 419
-                          elseif v3 and v2.Body.BrickColor.Name ~= "Gold" then
+                          elseif v3 and (not v2.Body.BrickColor or v2.Body.BrickColor.Name ~= "Gold") then
                             _pc = 419
                           else
                             _pc = 379
@@ -2247,7 +2274,7 @@ function M.initBuffs(Atlas)
                             _pc = 120
                           end
                         else
-                          Atlas.State.FarmHighlight:Destroy()
+                          pcall(function() Atlas.State.FarmHighlight:Destroy() end)
                           Atlas.State.FarmHighlight = nil
                           if Atlas.Player and Atlas.Player.Humanoid then
                             Atlas.Player.Humanoid.AutoRotate = true
@@ -2560,7 +2587,7 @@ function M.initBuffs(Atlas)
                           end
                         end
                       else
-                        if v1 and Atlas.TaskManager.status == "farm" then
+                        if v1 and Atlas.TaskManager and Atlas.TaskManager.status == "farm" then
                           _pc = 660
                         else
                           _pc = 646
@@ -2585,7 +2612,7 @@ function M.initBuffs(Atlas)
         Atlas.Player.Humanoid.AutoRotate = true
       end
       if Atlas.State.FarmHighlight then
-        Atlas.State.FarmHighlight:Destroy()
+        pcall(function() Atlas.State.FarmHighlight:Destroy() end)
         Atlas.State.FarmHighlight = nil
         return
       end
@@ -2604,6 +2631,9 @@ function M.initRunner(Atlas)
 
   local v20, antField, v149, v289
   Atlas.Features.EquipGear = function(p1, p2, p3)
+    if type(p2) ~= "string" or p2 == "" then
+      return
+    end
     local k, v, v4, v5, v7, i
     local _forStack = {}
     local _pc = 274
@@ -2614,7 +2644,11 @@ function M.initRunner(Atlas)
             if _pc <= 13 then
               if _pc <= 11 then
                 if _pc <= 3 then
-                  do local _i, _s, _c = ipairs(Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, v5)); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
+                  local ownedGear = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, v5)
+                  if type(ownedGear) ~= "table" then
+                    return
+                  end
+                  do local _i, _s, _c = ipairs(ownedGear); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
                   _pc = 233
                 else
                   v7 = "Collector"
@@ -2649,7 +2683,10 @@ function M.initRunner(Atlas)
                 else
                   table.remove(_forStack)
                   task.wait(0.25)
-                  if Atlas.Events.ItemPackageEvent:InvokeServer("Equip", { Type = p2, Category = v7 }) then
+                  local okEq, eqRes = pcall(function()
+                    return Atlas.Events.ItemPackageEvent:InvokeServer("Equip", { Type = p2, Category = v7 })
+                  end)
+                  if okEq and eqRes then
                     _pc = 87
                   else
                     _pc = 34
@@ -2679,6 +2716,10 @@ function M.initRunner(Atlas)
                 if _pc <= 84 then
                   return
                 else
+                  if p1 and p1.cancelled then
+                    table.remove(_forStack)
+                    return true
+                  end
                   local _lf = _forStack[#_forStack]
                   _lf.cur = _lf.cur + _lf.step
                   if (if _lf.step <= 0 then _lf.cur >= _lf.lim else _lf.cur <= _lf.lim) then
@@ -2873,8 +2914,9 @@ function M.initRunner(Atlas)
   Atlas.Features.CheckDemonMask = (function(_c1_1)
     return function(p1, p2)
       local v2
-      v2 = Atlas.Config.combat
-      if v2.demonmask and v2.dmwhitelist and v2.dmwhitelist[p2] and not Atlas.Player.Character:FindFirstChild("Demon Mask") and _c1_1(p1, "Demon Mask", true) then
+      v2 = Atlas.Config and Atlas.Config.combat
+      local char = Atlas.Player and Atlas.Player.Character
+      if v2 and v2.demonmask and v2.dmwhitelist and v2.dmwhitelist[p2] and char and not char:FindFirstChild("Demon Mask") and _c1_1(p1, "Demon Mask", true) then
         return true
       else
         return
@@ -3162,6 +3204,9 @@ function M.initRunner(Atlas)
   Atlas.Features.ShouldDeferRoutineFieldInterrupt = shouldDeferRoutineFieldInterrupt
   ensureFieldSession()
   Atlas.Features.SetTaskContext = function(p1, p2)
+    if not (Atlas.TaskManager and Atlas.TaskManager.context) then
+      return
+    end
     local _ctxTbl = Atlas.TaskManager.context
     local _savedCtx = {}
     for _ck, _cv in pairs(_ctxTbl) do
@@ -3237,7 +3282,11 @@ function M.initRunner(Atlas)
                 Atlas.State.SyncCounter = Atlas.State.SyncCounter + 1
                 v16 = (function(_c2_1, _c2_2)
                   return function()
-                    Atlas.Net.MainSocket:Send(Atlas.Services.HttpService:JSONEncode({ type = "error", message = _c2_1, task = p1 .. "." .. _c2_2.name, v = built }))
+                    if Atlas.Net and Atlas.Net.MainSocket then
+                      pcall(function()
+                        Atlas.Net.MainSocket:Send(Atlas.Services.HttpService:JSONEncode({ type = "error", message = _c2_1, task = tostring(p1) .. "." .. tostring(_c2_2 and _c2_2.name), v = Atlas.Version or "" }))
+                      end)
+                    end
                     return
                   end
                 end)(v3, item)
@@ -3278,7 +3327,9 @@ function M.initRunner(Atlas)
                   local _t2Dur = os.clock() - _t2Start
                   local _t2Moved = (_t2Pos and Atlas.Player and Atlas.Player.HRP) and (Atlas.Player.HRP.Position - _t2Pos).Magnitude or nil
                   checkStallDiag(p1, item and item.name, _t2Dur, _t2Moved)
-                  Atlas.TaskManager.task2 = nil
+                  if Atlas.TaskManager then
+                    Atlas.TaskManager.task2 = nil
+                  end
                 end
                 if v2 then
                   _pc = 48
@@ -3376,7 +3427,7 @@ function M.initRunner(Atlas)
           if _pc <= 57 then
             if _pc <= 55 then
               if _pc <= 52 then
-                if Atlas.TaskManager.priority.combococonut <= item.priority then
+                if Atlas.TaskManager and Atlas.TaskManager.priority and Atlas.TaskManager.priority.combococonut and Atlas.TaskManager.priority.combococonut <= item.priority then
                   _pc = 33
                 else
                   _pc = 23
@@ -3555,7 +3606,11 @@ function M.initRunner(Atlas)
                   v5 = v8.Add
                   v8 = (function(_c2_1, _c2_2)
                     return function()
-                      Atlas.Net.MainSocket:Send(Atlas.Services.HttpService:JSONEncode({ type = "error", message = _c2_1, task = _c2_2.name, v = built }))
+                      if Atlas.Net and Atlas.Net.MainSocket then
+                        pcall(function()
+                          Atlas.Net.MainSocket:Send(Atlas.Services.HttpService:JSONEncode({ type = "error", message = _c2_1, task = tostring(_c2_2 and _c2_2.name), v = Atlas.Version or "" }))
+                        end)
+                      end
                       return
                     end
                   end)(v9, v)
@@ -3711,7 +3766,7 @@ function M.initRunner(Atlas)
                 end
               else
                 if _pc <= 99 then
-                  v5 = v11.PlayerFrozen
+                  v5 = v11 and v11.PlayerFrozen
                   if v5 and v.name ~= "menus" then
                     _pc = 57
                   else
@@ -3835,16 +3890,11 @@ function M.initRunner(Atlas)
 
   -- === Task: graphstatus1 ===
   antField = function(p1)
-    if Atlas.Webhooks.hourstart then
+    if Atlas.Webhooks and Atlas.Webhooks.hourstart and Atlas.Webhooks.graph and Atlas.Webhooks.graph.status_changes then
       if Atlas.Webhooks.laststatus ~= 3 then
         Atlas.Webhooks.graph.status_changes[tostring(os.time() - Atlas.Webhooks.hourstart)] = 3
         Atlas.Webhooks.laststatus = 3
-        return
-      else
-        return
       end
-    else
-      return
     end
   end
   Atlas.TaskManager:Add("graphstatus1", antField, nil, "graphstatus1")
@@ -3862,80 +3912,92 @@ function M.initRunner(Atlas)
     _R[17] = _R[12] and _R[12]:FindFirstChild("EndScreen")
   end
   Atlas.ConnectionManager.rbc = function(p1)
-    local _cv1 = _newCell(nil)
-    local _cv4 = _newCell(nil)
-    local v2, v3, v6, v7
-    local c1 = _RT.getConnections(Atlas.Events.RoboBearRoundStart.OnClientEvent)
-    local c2 = _RT.getConnections(Atlas.Events.RoboBearRoundEnd.OnClientEvent)
-    v2 = type(c1[1]) == "table" and type(c1[1].Function) == "function" and c1[1].Function or nil
-    v6 = type(c2[1]) == "table" and type(c2[1].Function) == "function" and c2[1].Function or nil
-    if not (v2 and v6 and _RT.hasHookFunction()) then
-      if p1 then
-        if not Atlas.ConnectionManager:Get("rbc_start_fb") and Atlas.Events.RoboBearRoundStart and Atlas.Events.RoboBearRoundStart.OnClientEvent then
-          Atlas.ConnectionManager:Add("rbc_start_fb", Atlas.Events.RoboBearRoundStart.OnClientEvent:Connect(function()
-            Atlas.TaskManager.tasks.rbc = true
-            Atlas.TaskManager.context.cancelled = true
+    local evStart = Atlas.Events and Atlas.Events.RoboBearRoundStart
+    local evEnd = Atlas.Events and Atlas.Events.RoboBearRoundEnd
+    local c1 = evStart and evStart.OnClientEvent and _RT.getConnections(evStart.OnClientEvent) or {}
+    local c2 = evEnd and evEnd.OnClientEvent and _RT.getConnections(evEnd.OnClientEvent) or {}
+    local v2 = type(c1[1]) == "table" and type(c1[1].Function) == "function" and c1[1].Function or nil
+    local v6 = type(c2[1]) == "table" and type(c2[1].Function) == "function" and c2[1].Function or nil
+
+    local function attachRbcEvFallback(enable)
+      if enable then
+        if not Atlas.ConnectionManager:Get("rbc_start_fb") and evStart and evStart.OnClientEvent then
+          Atlas.ConnectionManager:Add("rbc_start_fb", evStart.OnClientEvent:Connect(function()
+            if Atlas.TaskManager then
+              Atlas.TaskManager.tasks.rbc = true
+              if Atlas.TaskManager.context then Atlas.TaskManager.context.cancelled = true end
+            end
           end))
         end
-        if not Atlas.ConnectionManager:Get("rbc_end_fb") and Atlas.Events.RoboBearRoundEnd and Atlas.Events.RoboBearRoundEnd.OnClientEvent then
-          Atlas.ConnectionManager:Add("rbc_end_fb", Atlas.Events.RoboBearRoundEnd.OnClientEvent:Connect(function()
-            Atlas.TaskManager.tasks.rbc = nil
-            Atlas.TaskManager.context.cancelled = true
+        if not Atlas.ConnectionManager:Get("rbc_end_fb") and evEnd and evEnd.OnClientEvent then
+          Atlas.ConnectionManager:Add("rbc_end_fb", evEnd.OnClientEvent:Connect(function()
+            if Atlas.TaskManager then
+              Atlas.TaskManager.tasks.rbc = nil
+              if Atlas.TaskManager.context then Atlas.TaskManager.context.cancelled = true end
+            end
           end))
         end
       else
         Atlas.ConnectionManager:Cancel("rbc_start_fb")
         Atlas.ConnectionManager:Cancel("rbc_end_fb")
       end
+    end
+
+    if not (v2 and v6 and _RT.hasHookFunction()) then
+      attachRbcEvFallback(p1)
       return
     end
     if p1 and not isfunctionhooked(v2) then
-      _cv4[3] = nil
-      v3 = (function(_u2_1)
-        return function(...)
-          local varargs = table.pack(...)
+      local origStart, origEnd
+      local wrapStart = function(...)
+        if Atlas.TaskManager then
           Atlas.TaskManager.tasks.rbc = true
-          Atlas.TaskManager.context.cancelled = true
-          _u2_1[3](table.unpack(varargs, 1, varargs.n))
-          return
+          if Atlas.TaskManager.context then Atlas.TaskManager.context.cancelled = true end
         end
-      end)(_cv4)
-      local ok1, old1 = pcall(hookfunction, v2, newcclosure(v3))
-      if ok1 and type(old1) == "function" then
-        _cv4[3] = old1
+        if origStart then
+          return origStart(...)
+        end
       end
-      _cv1[3] = nil
-      v7 = (function(_u2_1)
-        return function(...)
-          local varargs = table.pack(...)
+      local wrapEnd = function(...)
+        if Atlas.TaskManager then
           Atlas.TaskManager.tasks.rbc = nil
-          Atlas.TaskManager.context.cancelled = true
-          _u2_1[3](table.unpack(varargs, 1, varargs.n))
-          return
+          if Atlas.TaskManager.context then Atlas.TaskManager.context.cancelled = true end
         end
-      end)(_cv1)
-      local ok2, old2 = pcall(hookfunction, v6, newcclosure(v7))
-      if ok2 and type(old2) == "function" then
-        _cv1[3] = old2
+        if origEnd then
+          return origEnd(...)
+        end
       end
-      Atlas.State.Session[v2] = true
-      Atlas.State.Session[v6] = true
-      _cv4 = _newCell(_cv4[3])
-      _cv1 = _newCell(_cv1[3])
+      local ok1, old1 = pcall(hookfunction, v2, newcclosure(wrapStart))
+      if ok1 and type(old1) == "function" then origStart = old1 else ok1 = false end
+      local ok2, old2 = false, nil
+      if ok1 then
+        ok2, old2 = pcall(hookfunction, v6, newcclosure(wrapEnd))
+        if ok2 and type(old2) == "function" then origEnd = old2 else ok2 = false end
+      end
+      if ok1 and ok2 then
+        Atlas.State.Session[v2] = true
+        Atlas.State.Session[v6] = true
+      else
+        if ok1 then pcall(restorefunction, v2) end
+        if ok2 then pcall(restorefunction, v6) end
+        attachRbcEvFallback(true)
+      end
       return
-    elseif p1 or not isfunctionhooked(v2) then
-      return
-    else
-      pcall(restorefunction, v2)
-      pcall(restorefunction, v6)
-      Atlas.State.Session[v2] = nil
-      Atlas.State.Session[v6] = nil
+    elseif not p1 then
+      if isfunctionhooked(v2) then
+        pcall(restorefunction, v2)
+        pcall(restorefunction, v6)
+        Atlas.State.Session[v2] = nil
+        Atlas.State.Session[v6] = nil
+      end
+      attachRbcEvFallback(false)
       return
     end
   end
   _R[18] = Atlas.State.GuiRefs.MinigameLayer
   _R[19] = Atlas.State.GuiRefs.Dialog
-  antField = workspace.FlowerZones:FindFirstChild("Ant Field")
+  local _fzInit = workspace:FindFirstChild("FlowerZones")
+  antField = _fzInit and _fzInit:FindFirstChild("Ant Field") or nil
   _R[6] = nil
   _R[7] = _R[5]
   if antField then
@@ -3986,13 +4048,18 @@ function M.registerSproutsAndPuffs(Atlas)
               if _pc <= 15 then
                 if _pc <= 13 then
                   if _pc <= 9 then
-                    v11 = v.Field
-                    v13 = v.Rarity
-                    v15 = not v11
-                    if v11 then
-                      _pc = 89
+                    if not k or not k.Parent or type(v) ~= "table" then
+                      Atlas.State.Trackers.sprout[k] = nil
+                      _pc = 167
                     else
-                      _pc = 25
+                      v11 = v.Field
+                      v13 = v.Rarity
+                      v15 = not v11
+                      if v11 then
+                        _pc = 89
+                      else
+                        _pc = 25
+                      end
                     end
                   else
                     v15 = v11 == "Mountain Top Field"
@@ -4078,7 +4145,7 @@ function M.registerSproutsAndPuffs(Atlas)
                       _pc = 137
                     end
                   else
-                    v11 = v13 == 2
+                    v11 = (v13 == 2) and not Atlas.Config.sprouts.raritybl.Rare
                     _pc = 122
                   end
                 else
@@ -4165,14 +4232,18 @@ function M.registerSproutsAndPuffs(Atlas)
                       _pc = 154
                     end
                   else
-                    v11 = k.Position.X - Atlas.Player.HRP.Position.X
-                    v15 = k.Position.Z - Atlas.Player.HRP.Position.Z
-                    v11 = v11 * v11 + v15 * v15
-                    v2 = true
-                    if v3 then
-                      _pc = 49
+                    if not (Atlas.Player and Atlas.Player.HRP and k and k.Parent) then
+                      _pc = 167
                     else
-                      _pc = 53
+                      v11 = k.Position.X - Atlas.Player.HRP.Position.X
+                      v15 = k.Position.Z - Atlas.Player.HRP.Position.Z
+                      v11 = v11 * v11 + v15 * v15
+                      v2 = true
+                      if v3 then
+                        _pc = 49
+                      else
+                        _pc = 53
+                      end
                     end
                   end
                 else
@@ -4368,20 +4439,17 @@ function M.registerSproutsAndPuffs(Atlas)
         else
           v12 = function(p1)
             local v2
-            if p1.Name ~= "Sprout" then
+            if not p1 or p1.Name ~= "Sprout" or not (Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.sprout) then
               return
             else
-              Atlas.TaskManager.tasks.sprouts = true
-              v2 = _c1_1[p1.BrickColor.Name]
-              if not v2 then
-                v2 = 5
-              end
+              if Atlas.TaskManager then Atlas.TaskManager.tasks.sprouts = true end
+              v2 = (p1.BrickColor and _c1_1[p1.BrickColor.Name]) or 5
               Atlas.State.Trackers.sprout[p1] = { Rarity = v2, Field = Atlas.Movement.RawHelper(p1.Position) }
-              if not (_u1_2[1][_u1_2[2]] or not Atlas.TaskManager.task1) then
+              if not (_u1_2[1][_u1_2[2]] or not (Atlas.TaskManager and Atlas.TaskManager.task1)) then
                 if (Atlas.TaskManager.task1.name ~= "sprouts" or not Atlas.State.Trackers.sproutold) and Atlas.TaskManager.priority.sprouts < Atlas.TaskManager.task1.priority then
-                  Atlas.TaskManager.context.cancelled = true
-                elseif not (Atlas.TaskManager.task1.name ~= "sprouts" or not (Atlas.State.Trackers.sproutold and Atlas.State.Trackers.sproutold[2].Rarity < v2)) then
-                  Atlas.TaskManager.context.cancelled = true
+                  if Atlas.TaskManager.context then Atlas.TaskManager.context.cancelled = true end
+                elseif Atlas.TaskManager.task1.name == "sprouts" and Atlas.State.Trackers.sproutold and Atlas.State.Trackers.sproutold[2] and Atlas.State.Trackers.sproutold[2].Rarity < v2 then
+                  if Atlas.TaskManager.context then Atlas.TaskManager.context.cancelled = true end
                 end
               end
               return
@@ -4390,29 +4458,25 @@ function M.registerSproutsAndPuffs(Atlas)
           Atlas.ConnectionManager:Add("sprouts", sprouts.ChildAdded:Connect(v12))
           v12 = function(D)
             local S = D
-            if S.Name == "Sprout" then
+            if S and S.Name == "Sprout" and Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.sprout then
               Atlas.State.Trackers.sprout[S] = nil
             end
           end
           Atlas.ConnectionManager:Add("sprouts2", sprouts.ChildRemoved:Connect(v12))
           v12 = function()
-            local i, item, v9, packed, v12
-            packed = table.pack(sprouts:GetChildren())
-            for i, item in ipairs(table.unpack(packed, 1, packed.n)) do
-              if item.Name == "Sprout" then
-                v9 = Atlas.State.Trackers.sprout
-                packed = {}
-                v12 = _c1_1[item.BrickColor.Name]
-                if not v12 then
-                  v12 = 5
+            if not (Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.sprout) then
+              return
+            end
+            for _, item in ipairs(sprouts:GetChildren()) do
+              if item and item.Parent and item.Name == "Sprout" then
+                local v9 = Atlas.State.Trackers.sprout
+                local rarity = (item.BrickColor and _c1_1[item.BrickColor.Name]) or 5
+                v9[item] = { Rarity = rarity, Field = Atlas.Movement.RawHelper(item.Position) }
+                if Atlas.TaskManager then
+                  Atlas.TaskManager:Cancel("sprouts", true, Atlas.TaskManager.task1, "cancelled", true)
                 end
-                packed.Rarity = v12
-                packed.Field = Atlas.Movement.RawHelper(item.Position)
-                v9[item] = packed
-                Atlas.TaskManager:Cancel("sprouts", true, Atlas.TaskManager.task1, "cancelled", true)
               end
             end
-            return
           end
           Atlas.ThreadManager:Add("sprouts", v12)
           Atlas.State.Trackers.sproutold = nil
@@ -4443,7 +4507,7 @@ function M.registerSproutsAndPuffs(Atlas)
                 if _pc <= 60 then
                   if _pc <= 45 then
                     if _pc <= 18 then
-                      if ((Atlas.Player.HRP.Position - Atlas.Data.Shops.GummyBearShop)).magnitude < 500 and not Atlas.Movement.TalkToNPC(ctx) then
+                      if Atlas.Player and Atlas.Player.HRP and ((Atlas.Player.HRP.Position - Atlas.Data.Shops.GummyBearShop)).magnitude < 500 and not Atlas.Movement.TalkToNPC(ctx) then
                         _pc = 45
                       else
                         _pc = 64
@@ -4467,7 +4531,9 @@ function M.registerSproutsAndPuffs(Atlas)
                 if _pc <= 95 then
                   if _pc <= 79 then
                     _u1_2[1][_u1_2[2]] = true
-                    Atlas.TaskManager.task1.priority = 0
+                    if Atlas.TaskManager and Atlas.TaskManager.task1 then
+                      Atlas.TaskManager.task1.priority = 0
+                    end
                     v2, v3, k = os.clock()
                     now = v2
                     now2 = v3
@@ -4541,12 +4607,16 @@ function M.registerSproutsAndPuffs(Atlas)
                 else
                   if _pc <= 185 then
                     k = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get)
-                    v2 = k.PlayerActiveTimes["Magic Bean"]
-                    v3 = k.Eggs.MagicBean
-                    if v3 then
-                      _pc = 443
-                    else
+                    if type(k) ~= "table" then
                       _pc = 449
+                    else
+                      v2 = k.PlayerActiveTimes and k.PlayerActiveTimes["Magic Bean"]
+                      v3 = k.Eggs and k.Eggs.MagicBean
+                      if v3 then
+                        _pc = 443
+                      else
+                        _pc = 449
+                      end
                     end
                   else
                     if os.time() - v2 > 5 then
@@ -4572,15 +4642,19 @@ function M.registerSproutsAndPuffs(Atlas)
                       end
                     else
                       v2 = Atlas.Config.sprouts
-                      v2.amount = v2.amount - 1
-                      v2 = Atlas.Config.sprouts
-                      v2.left = v2.left - 1
+                      v2.amount = math.max(0, (v2.amount or 0) - 1)
+                      v2.left = math.max(0, (v2.left or 0) - 1)
                       Atlas.Utils.SaveConfig()
-                      Atlas.UI.Elements.farming.sproutsleft.Text = "Amount Left: " .. Atlas.Config.sprouts.left
+                      if Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.farming and Atlas.UI.Elements.farming.sproutsleft then
+                        Atlas.UI.Elements.farming.sproutsleft.Text = "Amount Left: " .. tostring(v2.left)
+                      end
                       Atlas.Events.PlayerActivesCommand:FireServer({ Name = "Magic Bean" })
-                      k.PlayerActiveTimes["Magic Bean"] = os.time()
-                      v2 = Atlas.Webhooks.stats
-                      v2["Total Sprouts"] = v2["Total Sprouts"] + 1
+                      if type(k) == "table" and type(k.PlayerActiveTimes) == "table" then
+                        k.PlayerActiveTimes["Magic Bean"] = os.time()
+                      end
+                      if Atlas.Webhooks and Atlas.Webhooks.stats then
+                        Atlas.Webhooks.stats["Total Sprouts"] = (Atlas.Webhooks.stats["Total Sprouts"] or 0) + 1
+                      end
                       Atlas.UI.Console.log("Planting sprout in", target.Field)
                       now = os.clock()
                       now2 = nil
@@ -4599,7 +4673,7 @@ function M.registerSproutsAndPuffs(Atlas)
                       _pc = 149
                     end
                   else
-                    if Atlas.Player.Humanoid.Health ~= 0 then
+                    if Atlas.Player and Atlas.Player.Humanoid and Atlas.Player.Humanoid.Health ~= 0 then
                       _pc = 430
                     else
                       _pc = 437
@@ -5131,7 +5205,7 @@ function M.registerSproutsAndPuffs(Atlas)
                   end
                 else
                   if _pc <= 44 then
-                    k2 = v.rarity < _c1_1[v13.rarity]
+                    k2 = v.rarity < (_c1_1[v13.rarity] or 1)
                     if k2 then
                       _pc = 166
                     else
@@ -5190,14 +5264,18 @@ function M.registerSproutsAndPuffs(Atlas)
               else
                 if _pc <= 106 then
                   if _pc <= 96 then
-                    k = k2.X - Atlas.Player.HRP.Position.X
-                    v4 = k2.Z - Atlas.Player.HRP.Position.Z
-                    k = k * k + v4 * v4
-                    v10 = true
-                    if v11 then
-                      _pc = 106
+                    if not (Atlas.Player and Atlas.Player.HRP) then
+                      _pc = 116
                     else
-                      _pc = 110
+                      k = k2.X - Atlas.Player.HRP.Position.X
+                      v4 = k2.Z - Atlas.Player.HRP.Position.Z
+                      k = k * k + v4 * v4
+                      v10 = true
+                      if v11 then
+                        _pc = 106
+                      else
+                        _pc = 110
+                      end
                     end
                   else
                     v10 = true
@@ -5446,14 +5524,18 @@ function M.registerSproutsAndPuffs(Atlas)
                   end
                 else
                   if _pc <= 266 then
-                    k2 = v.Position.X - Atlas.Player.HRP.Position.X
-                    v6_1 = v.Position.Z - Atlas.Player.HRP.Position.Z
-                    k2 = k2 * k2 + v6_1 * v6_1
-                    v6_1 = Atlas.Config.autoquest.enabled
-                    if v6_1 then
-                      _pc = 252
+                    if not (Atlas.Player and Atlas.Player.HRP and v and v.Position) then
+                      _pc = 153
                     else
-                      _pc = 257
+                      k2 = v.Position.X - Atlas.Player.HRP.Position.X
+                      v6_1 = v.Position.Z - Atlas.Player.HRP.Position.Z
+                      k2 = k2 * k2 + v6_1 * v6_1
+                      v6_1 = Atlas.Config.autoquest.enabled
+                      if v6_1 then
+                        _pc = 252
+                      else
+                        _pc = 257
+                      end
                     end
                   else
                     v7 = not v11
@@ -5578,14 +5660,25 @@ function M.registerSproutsAndPuffs(Atlas)
                   end
                 else
                   if _pc <= 339 then
-                    v6_1 = v.timeleft.Text
-                    v31, v32 = string.gsub(v6_1, ":", "")
-                    k2 = v32
-                    v7 = k2 > 0
-                    if v7 then
-                      _pc = 335
+                    if not k or not k.Parent or type(v) ~= "table" or not v.timeleft then
+                      v9[k] = nil
+                      _pc = 153
                     else
-                      _pc = 64
+                      local okPt, pText = pcall(function() return v.timeleft.Text end)
+                      if not okPt or type(pText) ~= "string" then
+                        v9[k] = nil
+                        _pc = 153
+                      else
+                        v6_1 = pText
+                        v31, v32 = string.gsub(v6_1, ":", "")
+                        k2 = v32
+                        v7 = k2 > 0
+                        if v7 then
+                          _pc = 335
+                        else
+                          _pc = 64
+                        end
+                      end
                     end
                   else
                     v9 = Atlas.State.Trackers.puffshroom
@@ -5907,10 +6000,13 @@ function M.registerSproutsAndPuffs(Atlas)
                       if _pc <= 175 then
                         if _pc <= 172 then
                           if _pc <= 160 then
+                            if not p1 or not p1.Parent or not puffballStem or not puffballStem.Parent or not (Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.puffshroom) then
+                              return
+                            end
                             v8 = { Position = puffballStem.Position, timeleft = v6, rarity = v, level = v7 }
                             Atlas.State.Trackers.puffshroom[p1] = v8
-                            Atlas.TaskManager.tasks.puffshrooms = true
-                            if _u1_2[1][_u1_2[2]] or not Atlas.TaskManager.task1 then
+                            if Atlas.TaskManager then Atlas.TaskManager.tasks.puffshrooms = true end
+                            if _u1_2[1][_u1_2[2]] or not (Atlas.TaskManager and Atlas.TaskManager.task1) then
                               _pc = 201
                             else
                               _pc = 14
@@ -5923,7 +6019,8 @@ function M.registerSproutsAndPuffs(Atlas)
                             end
                           end
                         else
-                          if bar.FillBar.BackgroundColor3 ~= Color3.new(0.615686297416687, 0.4470588266849518, 0.2862745225429535) then
+                          local fillBar = bar and bar:FindFirstChild("FillBar")
+                          if not fillBar or fillBar.BackgroundColor3 ~= Color3.new(0.615686297416687, 0.4470588266849518, 0.2862745225429535) then
                             _pc = 3
                           else
                             _pc = 187
@@ -5953,7 +6050,11 @@ function M.registerSproutsAndPuffs(Atlas)
                       if _pc <= 209 then
                         if _pc <= 201 then
                           if _pc <= 192 then
-                            text2 = nameRow.TextLabel.Text
+                            local nl = nameRow and nameRow:FindFirstChild("TextLabel")
+                            if not nl then
+                              return
+                            end
+                            text2 = nl.Text
                             v = _c1_1
                             v30 = string.match(text2, "(%a*)%s+Puffshroom")
                             if v30 then
@@ -6039,7 +6140,9 @@ function M.registerSproutsAndPuffs(Atlas)
             Atlas.ConnectionManager:Add("puffshrooms", puffshrooms.ChildAdded:Connect(v15))
             v15 = function(D)
               local S = D
-              Atlas.State.Trackers.puffshroom[S] = nil
+              if Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.puffshroom then
+                Atlas.State.Trackers.puffshroom[S] = nil
+              end
             end
             Atlas.ConnectionManager:Add("puffshrooms2", puffshrooms.ChildRemoved:Connect(v15))
             v15 = function()
@@ -6120,7 +6223,8 @@ function M.registerSproutsAndPuffs(Atlas)
                           end
                         end
                       else
-                        if bar.FillBar.BackgroundColor3 ~= Color3.new(0.615686297416687, 0.4470588266849518, 0.2862745225429535) then
+                        local fillBar = bar and bar:FindFirstChild("FillBar")
+                        if not fillBar or fillBar.BackgroundColor3 ~= Color3.new(0.615686297416687, 0.4470588266849518, 0.2862745225429535) then
                           _pc = 77
                         else
                           _pc = 63
@@ -6231,18 +6335,27 @@ function M.registerSproutsAndPuffs(Atlas)
                             _pc = 81
                           end
                         else
-                          text = nameRow.TextLabel.Text
-                          v9 = _c1_1
-                          v16 = string.match(text, "(%a*)%s+Puffshroom")
-                          if v16 then
-                            _pc = 79
+                          local nl = nameRow and nameRow:FindFirstChild("TextLabel")
+                          if not nl then
+                            _pc = 19
                           else
-                            _pc = 84
+                            text = nl.Text
+                            v9 = _c1_1
+                            v16 = string.match(text, "(%a*)%s+Puffshroom")
+                            if v16 then
+                              _pc = 79
+                            else
+                              _pc = 84
+                            end
                           end
                         end
                       else
-                        Atlas.State.Trackers.puffshroom[item] = { Position = puffballStem.Position, timeleft = v20, rarity = v9, level = v8 }
-                        Atlas.TaskManager:Cancel("puffshrooms", true, Atlas.TaskManager.task1, "cancelled", true)
+                        if item and item.Parent and puffballStem and puffballStem.Parent and Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.puffshroom then
+                          Atlas.State.Trackers.puffshroom[item] = { Position = puffballStem.Position, timeleft = v20, rarity = v9, level = v8 }
+                          if Atlas.TaskManager then
+                            Atlas.TaskManager:Cancel("puffshrooms", true, Atlas.TaskManager.task1, "cancelled", true)
+                          end
+                        end
                         _pc = 19
                       end
                     end
@@ -6272,7 +6385,7 @@ function M.registerSproutsAndPuffs(Atlas)
             if _pc <= 91 then
               if _pc <= 39 then
                 if _pc <= 2 then
-                  Atlas.UI.Console.status(v16, "Farming lvl", target.level, string.lower(_c1_1[target.rarity]), "puffshroom in", target.Field)
+                  Atlas.UI.Console.status(v16, "Farming lvl", target.level, string.lower(_c1_1[target.rarity] or "unknown"), "puffshroom in", target.Field)
                   if target.Field ~= Atlas.State.CurrentField then
                     _pc = 358
                   else
@@ -6283,7 +6396,7 @@ function M.registerSproutsAndPuffs(Atlas)
                 end
               else
                 if _pc <= 83 then
-                  if Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= target.Field then
+                  if not (Atlas.Player and Atlas.Player.HRP) or Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= target.Field then
                     _pc = 91
                   else
                     _pc = 175
@@ -6302,7 +6415,7 @@ function M.registerSproutsAndPuffs(Atlas)
                   end
                 else
                   local _hive = Atlas.Player and Atlas.Player.Hive
-                  if Atlas.Features.ConvertPollen(ctx, true, _hive and _hive.Phase and _hive.Phase.Value ~= "Idle") or not (Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= target.Field) then
+                  if Atlas.Features.ConvertPollen(ctx, true, _hive and _hive.Phase and _hive.Phase.Value ~= "Idle") or (Atlas.Player and Atlas.Player.HRP and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) == target.Field) then
                     _pc = 175
                   else
                     _pc = 125
@@ -6463,7 +6576,7 @@ function M.registerSproutsAndPuffs(Atlas)
                     _pc = 280
                   end
                 else
-                  if ((Atlas.Player.HRP.Position - Atlas.Data.Shops.GummyBearShop)).magnitude < 500 and not Atlas.Movement.TalkToNPC(ctx) then
+                  if Atlas.Player and Atlas.Player.HRP and ((Atlas.Player.HRP.Position - Atlas.Data.Shops.GummyBearShop)).magnitude < 500 and not Atlas.Movement.TalkToNPC(ctx) then
                     _pc = 164
                   else
                     _pc = 152
@@ -6494,29 +6607,23 @@ function M.registerSproutsAndPuffs(Atlas)
           Atlas.State.Trackers.puffold = nil
         end
       end
-      if Atlas.Config.autoquest.enabled and 0.25 < os.clock() - Atlas.State.Quests.lastcheck then
-        Atlas.State.Quests:Refresh()
+      local quests = Atlas.State and Atlas.State.Quests
+      local qTasks = quests and quests.tasks
+      if Atlas.Config.autoquest.enabled and quests and 0.25 < os.clock() - (quests.lastcheck or 0) then
+        quests:Refresh()
       end
-      if not (Atlas.Config.puffshrooms.enabled or Atlas.Config.autoquest.enabled and Atlas.State.Quests.tasks.puffshrooms) then
-        if Atlas.Config.autoquest.enabled then
-          for i, item in ipairs(Atlas.State.Quests.puffshrooms) do
-            v5 = Atlas.State.Quests.tasks
-            v8 = item.Field
-            if not v8 then
-              v8 = true
-            end
-            v5.puffshrooms = v8
+      if not (Atlas.Config.puffshrooms.enabled or (Atlas.Config.autoquest.enabled and qTasks and qTasks.puffshrooms)) then
+        if Atlas.Config.autoquest.enabled and quests and type(quests.puffshrooms) == "table" and qTasks then
+          for i, item in ipairs(quests.puffshrooms) do
+            v8 = item.Field or true
+            qTasks.puffshrooms = v8
           end
         end
-        if Atlas.Config.autoquest.enabled then
-          if not Atlas.State.Quests.tasks.puffshrooms then
-            return
-          end
-        else
+        if not (Atlas.Config.autoquest.enabled and qTasks and qTasks.puffshrooms) then
           return
         end
       end
-      if Atlas.Config.puffshrooms.maintain and not Atlas.State.Quests.tasks.puffshrooms then
+      if Atlas.Config.puffshrooms.maintain and not (qTasks and qTasks.puffshrooms) then
         i, item = Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Puffshroom Blessing")
         if i and not (item ~= 100 or not (os.time() - i < 7500)) then
           Atlas.TaskManager.tasks.puffshrooms = nil
@@ -6555,26 +6662,24 @@ function M.registerSproutsAndPuffs(Atlas)
 
   -- === Task: interrupt ===
   task_Interrupt = function(p1)
-    local v6
-    if Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= Atlas.State.CurrentField then
+    local hrp = Atlas.Player and Atlas.Player.HRP
+    if not hrp or Atlas.Movement.RawHelper(hrp.Position) ~= Atlas.State.CurrentField then
       return
-    else
-      v6 = Atlas.Config.autofarm
-      if v6.scorching and (Atlas.State.Trackers.scorching and 26 <= Atlas.State.Trackers.scorching or Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Scorching Star Aura")) or v6.pop and Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Pop Star Aura") or v6.gummy and Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Gummy Star Aura") then
-        if Atlas.State.CurrentField and ((Atlas.Player.HRP.Position - Atlas.State.CurrentFieldPos)).magnitude < 200 then
-          p1.passive = true
-          return
-        elseif ((Atlas.Player.HRP.Position - Atlas.Player.LocalPlayer.SpawnPos.Value.Position)).magnitude < 50 then
-          p1.passive = true
-          return
-        end
-      end
-      if Atlas.Config.toys.interrupt then
-        return
-      else
-        p1.nointerrupt = true
+    end
+    local v6 = Atlas.Config.autofarm
+    if v6.scorching and ((Atlas.State.Trackers.scorching and 26 <= Atlas.State.Trackers.scorching) or Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Scorching Star Aura")) or v6.pop and Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Pop Star Aura") or v6.gummy and Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Gummy Star Aura") then
+      if Atlas.State.CurrentField and Atlas.State.CurrentFieldPos and ((hrp.Position - Atlas.State.CurrentFieldPos)).magnitude < 200 then
+        p1.passive = true
         return
       end
+      local sp = Atlas.Player.LocalPlayer and Atlas.Player.LocalPlayer:FindFirstChild("SpawnPos")
+      if sp and sp.Value and ((hrp.Position - sp.Value.Position)).magnitude < 50 then
+        p1.passive = true
+        return
+      end
+    end
+    if not Atlas.Config.toys.interrupt then
+      p1.nointerrupt = true
     end
   end
   Atlas.TaskManager:Add("interrupt", task_Interrupt)
@@ -6697,14 +6802,21 @@ function M.registerFieldModes(Atlas)
             if _pc <= 114 then
               if _pc <= 109 then
                 if _pc <= 94 then
-                  pos = workspace.FlowerZones[k2].Position
-                  v13 = pos.X - Atlas.Player.HRP.Position.X
-                  pos = pos.Z - Atlas.Player.HRP.Position.Z
-                  pos = v13 * v13 + pos * pos
-                  if v15 then
-                    _pc = 84
+                  local fz = workspace:FindFirstChild("FlowerZones")
+                  local zone = fz and fz:FindFirstChild(k2)
+                  local hrp = Atlas.Player and Atlas.Player.HRP
+                  if not (zone and hrp) then
+                    _pc = 122
                   else
-                    _pc = 82
+                    pos = zone.Position
+                    v13 = pos.X - hrp.Position.X
+                    pos = pos.Z - hrp.Position.Z
+                    pos = v13 * v13 + pos * pos
+                    if v15 then
+                      _pc = 84
+                    else
+                      _pc = 82
+                    end
                   end
                 else
                   pos = k2 ~= "Stump Field"
@@ -6817,7 +6929,8 @@ function M.registerFieldModes(Atlas)
   v147 = function(p1)
     local v2, v31
     if not (Atlas.State.Gates.followfield and Atlas.State.Gates.following) then
-      v31 = workspace:FindFirstChild(Atlas.Config.misc.follow)
+      local followTarget = Atlas.Config and Atlas.Config.misc and Atlas.Config.misc.follow
+      v31 = (type(followTarget) == "string" and followTarget ~= "") and workspace:FindFirstChild(followTarget) or nil
       local _followHrp = v31 and v31:FindFirstChild("HumanoidRootPart")
       if _followHrp then
         v2 = Atlas.Movement.RawHelper(_followHrp.Position)
@@ -7277,13 +7390,18 @@ function M.registerFieldModes(Atlas)
             else
               if _pc <= 94 then
                 if _pc <= 87 then
-                  v11 = pos.X - Atlas.Player.HRP.Position.X
-                  pos = pos.Z - Atlas.Player.HRP.Position.Z
-                  pos = v11 * v11 + pos * pos
-                  if v4 then
-                    _pc = 76
+                  local hrp = Atlas.Player and Atlas.Player.HRP
+                  if not hrp then
+                    _pc = 137
                   else
-                    _pc = 68
+                    v11 = pos.X - hrp.Position.X
+                    pos = pos.Z - hrp.Position.Z
+                    pos = v11 * v11 + pos * pos
+                    if v4 then
+                      _pc = 76
+                    else
+                      _pc = 68
+                    end
                   end
                 else
                   v11 = _c1_1("CoconutCrab")
@@ -7342,11 +7460,16 @@ function M.registerFieldModes(Atlas)
             if _pc <= 137 then
               if _pc <= 130 then
                 if _pc <= 127 then
-                  pos = k.Position
-                  if v.Field then
-                    _pc = 108
+                  if not k or not k.Parent then
+                    v6[k] = nil
+                    _pc = 137
                   else
-                    _pc = 117
+                    pos = k.Position
+                    if v.Field then
+                      _pc = 108
+                    else
+                      _pc = 117
+                    end
                   end
                 else
                   v6[k] = nil
@@ -7397,18 +7520,16 @@ function M.registerFieldModes(Atlas)
 
   -- === Task: gummybeacon ===
   v147 = function(p1)
-    local v7
-    v7 = Atlas.State.Trackers.gummybeacon
-    if Atlas.Config.beesmas.gummybeacon3 and Atlas.Config.beesmas.gummybeacon3[v7] then
-      Atlas.TaskManager.tasks.gummybeacon = nil
+    local v7 = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.gummybeacon
+    if not v7 or (Atlas.Config.beesmas and Atlas.Config.beesmas.gummybeacon3 and Atlas.Config.beesmas.gummybeacon3[v7]) then
+      if Atlas.TaskManager then Atlas.TaskManager.tasks.gummybeacon = nil end
       return
-    else
-      if v7 ~= Atlas.State.CurrentField then
-        Atlas.Movement.GetFieldAtPos(v7, true)
-      end
-      Atlas.UI.Console.status(true, "Farming gummy siege in", v7)
-      return "farm"
     end
+    if v7 ~= Atlas.State.CurrentField then
+      Atlas.Movement.GetFieldAtPos(v7, true)
+    end
+    Atlas.UI.Console.status(true, "Farming gummy siege in", v7)
+    return "farm"
   end
   Atlas.TaskManager:Add("gummybeacon", v147, nil, "gummybeacon")
   return

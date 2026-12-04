@@ -13,18 +13,25 @@ function M.registerBosses(Atlas)
   local v7, v8, v147
   _R[6] = _R[5]
   Atlas.Features.CombatClock = function(ctx, p2)
-    local k, v5, now, hrp
+    local k, v5, now, hrp, targetVal
     now = os.clock()
-    v5 = Atlas.State.Trackers[p2]
+    v5 = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers[p2]
+    if type(v5) ~= "table" then
+      return
+    end
     while true do
       if ctx.cancelled or not (os.clock() - now < 5) or not Atlas.Services.RunService.Heartbeat:Wait() then
         return
       else
         for k in pairs(v5) do
-          p2 = k:FindFirstChild("Target")
-          hrp = k:FindFirstChild("HumanoidRootPart")
-          if hrp and (p2 and p2.Value and not (p2.Value.Name ~= Atlas.Player.LocalPlayer.Name)) then
-            return k, hrp
+          if not k or not k.Parent then
+            v5[k] = nil
+          else
+            targetVal = k:FindFirstChild("Target")
+            hrp = k:FindFirstChild("HumanoidRootPart")
+            if hrp and targetVal and targetVal.Value and targetVal.Value.Name == Atlas.Player.LocalPlayer.Name then
+              return k, hrp
+            end
           end
         end
       end
@@ -35,20 +42,36 @@ function M.registerBosses(Atlas)
       local _cv9 = _newCell(nil)
       local v2, v3, now, now2, now3, vec, vec2, part, v12, i, v36, v37
       local v41, v45, v46
+      local function cleanupCrabPart()
+        if part then
+          pcall(function() part:Destroy() end)
+          part = nil
+        end
+        if Atlas.State and Atlas.State._crabPart then
+          pcall(function() Atlas.State._crabPart:Destroy() end)
+          Atlas.State._crabPart = nil
+        end
+      end
       Atlas.UI.Console.status(v3, "Killing Coconut Crab")
       if _c1_1(ctx, "Coconut Crab") then
         return true
       else
         Atlas.Movement.GetFieldAtPos("Coconut Field")
+        if not (Atlas.State.CurrentFieldPos and Atlas.Player and Atlas.Player.HRP) then
+          return true
+        end
         now = Atlas.State.CurrentFieldPos + Vector3.new(0, 0, -10)
         if Atlas.Config.combat.crabmethod ~= "Tween" then
           if ((Atlas.Player.HRP.Position - Atlas.Data.Shops.GummyBearShop)).magnitude < 500 and not Atlas.Movement.TalkToNPC(ctx) then
             return true
           else
+            if not (Atlas.Player and Atlas.Player.HRP) then
+              return true
+            end
             if Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= "Coconut Field" then
               if Atlas.Config.vars.movement == "Tween" and not Atlas.Movement.TweenTo(ctx, now) or not (Atlas.Config.vars.movement == "Tween" or Atlas.Movement.FindPath(ctx, now, "Coconut Field")) then
                 return true
-              elseif Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= "Coconut Field" then
+              elseif not (Atlas.Player and Atlas.Player.HRP) or Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= "Coconut Field" then
                 return true
               end
             end
@@ -130,6 +153,7 @@ function M.registerBosses(Atlas)
                           table.insert(_forStack, { kind = "num", cur = 1 - 1, lim = 5, step = 1 })
                           _pc = 58
                         else
+                          if Atlas.ConnectionManager then Atlas.ConnectionManager:Cancel("crab") end
                           return true
                         end
                       else
@@ -184,6 +208,7 @@ function M.registerBosses(Atlas)
                     if _pc <= 358 then
                       if _pc <= 346 then
                         if _pc <= 322 then
+                          if Atlas.ConnectionManager then Atlas.ConnectionManager:Cancel("crab") end
                           _cv9 = _newCell(_cv9[3])
                           _pc = 198
                         else
@@ -227,17 +252,15 @@ function M.registerBosses(Atlas)
                         else
                           vec2 = Vector3.new(-260, 68.47079467773438, 420)
                           _cv9[3] = false
-                          v3 = Atlas.ConnectionManager
-                          v41 = v3.Add
-                          v46 = v36.Destination:GetPropertyChangedSignal("Value")
-                          v45 = v46
-                          v2 = v46.Connect
-                          v46 = (function(_u2_1)
-                            return function()
-                              _u2_1[3] = v36.Destination.Value == vec2
-                            end
-                          end)(_cv9)
-                          v41(v3, "crab", v2(v45, v46))
+                          local destVal = v36 and v36:FindFirstChild("Destination")
+                          if destVal and Atlas.ConnectionManager then
+                            local destSig = destVal:GetPropertyChangedSignal("Value")
+                            Atlas.ConnectionManager:Add("crab", destSig:Connect((function(_u2_1)
+                              return function()
+                                _u2_1[3] = destVal.Value == vec2
+                              end
+                            end)(_cv9)))
+                          end
                           part = {
                             nowait = true,
                             ignoremask = true,
@@ -330,42 +353,46 @@ function M.registerBosses(Atlas)
           end
           if 50 < ((Atlas.Player.HRP.Position - Vector3.new(-258, 106, 483))).magnitude and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= "Coconut Field" then
             if ((Atlas.Player.HRP.Position - Atlas.Data.Shops.GummyBearShop)).magnitude < 500 and not Atlas.Movement.TalkToNPC(ctx) then
-              if part then pcall(function() part:Destroy() end); part = nil end
+              cleanupCrabPart()
               return true
             elseif Atlas.Movement.TweenTo(ctx, Vector3.new(-450, 123, 483)) then
               now3 = os.clock()
-              while 0.1 < Atlas.Player.HRP.AssemblyLinearVelocity.magnitude and os.clock() - now3 < 2 do
+              while Atlas.Player and Atlas.Player.HRP and 0.1 < Atlas.Player.HRP.AssemblyLinearVelocity.magnitude and os.clock() - now3 < 2 do
                 Atlas.Services.RunService.Heartbeat:Wait()
               end
-              if ((Atlas.Player.HRP.Position - Vector3.new(-450, 123, 483))).magnitude > 9 then
-                if part then pcall(function() part:Destroy() end); part = nil end
+              if not (Atlas.Player and Atlas.Player.HRP) or ((Atlas.Player.HRP.Position - Vector3.new(-450, 123, 483))).magnitude > 9 then
+                cleanupCrabPart()
                 return true
               else
                 while not (ctx.cancelled or not (os.clock() - now3 < 8)) do
                   Atlas.Services.RunService.Heartbeat:Wait()
                 end
                 if ctx.cancelled then
-                  if part then pcall(function() part:Destroy() end); part = nil end
+                  cleanupCrabPart()
                   return true
                 end
               end
             else
-              if part then pcall(function() part:Destroy() end); part = nil end
+              cleanupCrabPart()
               return true
             end
+          end
+          if not (Atlas.Player and Atlas.Player.HRP) then
+            cleanupCrabPart()
+            return true
           end
           if 9 < ((Atlas.Player.HRP.Position - Vector3.new(-258, 106, 483))).magnitude then
             if Atlas.Movement.TweenTo(ctx, Vector3.new(-258, 106, 483)) then
               now2 = os.clock()
-              while 0.1 < Atlas.Player.HRP.AssemblyLinearVelocity.magnitude and os.clock() - now2 < 2 do
+              while Atlas.Player and Atlas.Player.HRP and 0.1 < Atlas.Player.HRP.AssemblyLinearVelocity.magnitude and os.clock() - now2 < 2 do
                 Atlas.Services.RunService.Heartbeat:Wait()
               end
-              if 9 < ((Atlas.Player.HRP.Position - Vector3.new(-258, 106, 483))).magnitude then
-                if part then pcall(function() part:Destroy() end); part = nil end
+              if not (Atlas.Player and Atlas.Player.HRP) or 9 < ((Atlas.Player.HRP.Position - Vector3.new(-258, 106, 483))).magnitude then
+                cleanupCrabPart()
                 return true
               end
             else
-              if part then pcall(function() part:Destroy() end); part = nil end
+              cleanupCrabPart()
               return true
             end
           end
@@ -396,14 +423,14 @@ function M.registerBosses(Atlas)
                         v3 = v12.stingers2["Coconut Crab"]
                         _pc_1 = 931
                       else
-                        if part then pcall(function() part:Destroy() end); part = nil end
+                        cleanupCrabPart()
                         return true
                       end
                     end
                   else
                     if _pc_1 <= 591 then
                       if _pc_1 <= 579 then
-                        if 10 < math.abs(Atlas.Player.HRP.Position.Y - vec.Y) and not Atlas.Movement.TweenTo(ctx, Vector3.new(-258, 106, 483)) then
+                        if not (Atlas.Player and Atlas.Player.HRP) or (10 < math.abs(Atlas.Player.HRP.Position.Y - vec.Y) and not Atlas.Movement.TweenTo(ctx, Vector3.new(-258, 106, 483))) then
                           _pc_1 = 571
                         else
                           _pc_1 = 565
@@ -416,7 +443,7 @@ function M.registerBosses(Atlas)
                         end
                       end
                     else
-                      if part then pcall(function() part:Destroy() end); part = nil end
+                      cleanupCrabPart()
                       table.insert(_forStack_1, { kind = "num", cur = 1 - 1, lim = 5, step = 1 })
                       _pc_1 = 613
                     end
@@ -451,7 +478,7 @@ function M.registerBosses(Atlas)
                         v3 = true
                         _pc_1 = 661
                       else
-                        if Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= "Coconut Field" then
+                        if not (Atlas.Player and Atlas.Player.HRP) or Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= "Coconut Field" then
                           _pc_1 = 613
                         else
                           _pc_1 = 631
@@ -473,7 +500,7 @@ function M.registerBosses(Atlas)
                           _pc_1 = 642
                         end
                       else
-                        if Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= "Coconut Field" then
+                        if not (Atlas.Player and Atlas.Player.HRP) or Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= "Coconut Field" then
                           _pc_1 = 643
                         else
                           _pc_1 = 622
@@ -488,7 +515,7 @@ function M.registerBosses(Atlas)
                           _pc_1 = 615
                         end
                       else
-                        if part then pcall(function() part:Destroy() end); part = nil end
+                        cleanupCrabPart()
                         return true
                       end
                     end
@@ -547,7 +574,7 @@ function M.registerBosses(Atlas)
                   else
                     if _pc_1 <= 931 then
                       if _pc_1 <= 880 then
-                        if part then pcall(function() part:Destroy() end); part = nil end
+                        cleanupCrabPart()
                         return true
                       else
                         if v3 then
@@ -570,13 +597,15 @@ function M.registerBosses(Atlas)
           end
         end
         if ctx.cancelled then
-          if part then pcall(function() part:Destroy() end); part = nil end
+          cleanupCrabPart()
           return true
         else
-          if part then pcall(function() part:Destroy() end); part = nil end
+          cleanupCrabPart()
           table.clear(ctx)
           now = os.clock()
-          Atlas.TaskManager.task1.priority = 0
+          if Atlas.TaskManager and Atlas.TaskManager.task1 then
+            Atlas.TaskManager.task1.priority = 0
+          end
           now2 = {
             loot = true,
             loot2 = true,
@@ -589,9 +618,9 @@ function M.registerBosses(Atlas)
           }
           while true do
             if os.clock() - now < 40 and Atlas.Services.RunService.Heartbeat:Wait() then
-              if Atlas.Player.Humanoid.Health ~= 0 then
+              if Atlas.Player and Atlas.Player.Humanoid and Atlas.Player.Humanoid.Health ~= 0 then
                 if ctx.cancelled then
-                  if Atlas.TaskManager.task1 then
+                  if Atlas.TaskManager and Atlas.TaskManager.task1 then
                     Atlas.TaskManager.task1.priority = Atlas.TaskManager.priority.crab
                   end
                   return true
@@ -602,7 +631,7 @@ function M.registerBosses(Atlas)
                 ctx.cancelled = nil
               end
             else
-              if Atlas.TaskManager.task1 then
+              if Atlas.TaskManager and Atlas.TaskManager.task1 then
                 Atlas.TaskManager.task1.priority = Atlas.TaskManager.priority.crab
               end
               return true
@@ -627,16 +656,18 @@ function M.registerBosses(Atlas)
       local v2, v3, v4, v7, v8
       if _u1_1[1][_u1_1[2]] and os.clock() < _u1_1[1][_u1_1[2]] then
         return
-      elseif Atlas.Player.BeeCount < 35 then
+      elseif (tonumber(Atlas.Player.BeeCount) or 0) < 35 then
         _u1_1[1][_u1_1[2]] = os.clock() + 300
         return
       else
         _u1_1[1][_u1_1[2]] = nil
         v7 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get)
         v8 = Atlas.ClientStatCache(Atlas.GameModules.ClientMonsterTools.GetMonsterCooldownReduction)
-        v2 = Atlas.Modules.MonsterTypes[Atlas.ClientStatCache(Atlas.GameModules.ClientMonsterTools.GetSpawner, "CoconutCrab").MonsterType.Value].Stats.RespawnCooldown
-        v3 = v7.MonsterTimes.CoconutCrab
-        if v3 then
+        local spCrab = Atlas.ClientStatCache(Atlas.GameModules.ClientMonsterTools.GetSpawner, "CoconutCrab")
+        local mInfoCrab = spCrab and spCrab.MonsterType and Atlas.Modules and Atlas.Modules.MonsterTypes and Atlas.Modules.MonsterTypes[spCrab.MonsterType.Value]
+        v2 = mInfoCrab and mInfoCrab.Stats and mInfoCrab.Stats.RespawnCooldown
+        v3 = type(v7) == "table" and type(v7.MonsterTimes) == "table" and v7.MonsterTimes.CoconutCrab or nil
+        if v3 and type(v2) == "number" then
           if v8 then
             v4 = v2 * (1 - v8)
             if v4 then
@@ -650,6 +681,9 @@ function M.registerBosses(Atlas)
           end
         end
         local okBoss, resBoss = pcall(_c1_2, p1)
+        if Atlas.ConnectionManager then
+          Atlas.ConnectionManager:Cancel("crab")
+        end
         if Atlas.State then
           if Atlas.State._crabPart then
             pcall(function() Atlas.State._crabPart:Destroy() end)
@@ -878,12 +912,16 @@ function M.registerBosses(Atlas)
                       return true
                     end
                   else
-                    now = v4.Position.X - Atlas.Player.HRP.Position.X
-                    v6 = v4.Position.Z - Atlas.Player.HRP.Position.Z
-                    if now * now + v6 * v6 < 625 then
+                    if not (v4 and v4.Parent and Atlas.Player and Atlas.Player.HRP) then
                       _pc = 217
                     else
-                      _pc = 310
+                      now = v4.Position.X - Atlas.Player.HRP.Position.X
+                      v6 = v4.Position.Z - Atlas.Player.HRP.Position.Z
+                      if now * now + v6 * v6 < 625 then
+                        _pc = 217
+                      else
+                        _pc = 310
+                      end
                     end
                   end
                 else
@@ -987,9 +1025,12 @@ function M.registerBosses(Atlas)
                   if _pc <= 310 then
                     if _pc <= 302 then
                       if part then pcall(function() part:Destroy() end); part = nil end
+                      if Atlas.State and Atlas.State._tbPart then pcall(function() Atlas.State._tbPart:Destroy() end); Atlas.State._tbPart = nil end
                       table.clear(ctx)
                       now = os.clock()
-                      Atlas.TaskManager.task1.priority = 0
+                      if Atlas.TaskManager and Atlas.TaskManager.task1 then
+                        Atlas.TaskManager.task1.priority = 0
+                      end
                       v6 = {
                         origin = Vector3.new(709, 6, -42),
                         loot = true,
@@ -1023,7 +1064,7 @@ function M.registerBosses(Atlas)
                       _pc = 186
                     end
                   else
-                    if Atlas.Player.Humanoid.Health ~= 0 then
+                    if Atlas.Player and Atlas.Player.Humanoid and Atlas.Player.Humanoid.Health ~= 0 then
                       _pc = 383
                     else
                       _pc = 390
@@ -1210,16 +1251,18 @@ function M.registerBosses(Atlas)
       local v1, v2, v3, v5, v6
       if _u1_1[1][_u1_1[2]] and os.clock() < _u1_1[1][_u1_1[2]] then
         return
-      elseif Atlas.Player.BeeCount < 15 then
+      elseif (tonumber(Atlas.Player.BeeCount) or 0) < 15 then
         _u1_1[1][_u1_1[2]] = os.clock() + 300
         return
       else
         _u1_1[1][_u1_1[2]] = nil
         v5 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get)
         v6 = Atlas.ClientStatCache(Atlas.GameModules.ClientMonsterTools.GetMonsterCooldownReduction)
-        v1 = Atlas.Modules.MonsterTypes[Atlas.ClientStatCache(Atlas.GameModules.ClientMonsterTools.GetSpawner, "TunnelBear").MonsterType.Value].Stats.RespawnCooldown
-        v2 = v5.MonsterTimes.TunnelBear
-        if v2 then
+        local spTb = Atlas.ClientStatCache(Atlas.GameModules.ClientMonsterTools.GetSpawner, "TunnelBear")
+        local mInfoTb = spTb and spTb.MonsterType and Atlas.Modules and Atlas.Modules.MonsterTypes and Atlas.Modules.MonsterTypes[spTb.MonsterType.Value]
+        v1 = mInfoTb and mInfoTb.Stats and mInfoTb.Stats.RespawnCooldown
+        v2 = type(v5) == "table" and type(v5.MonsterTimes) == "table" and v5.MonsterTimes.TunnelBear or nil
+        if v2 and type(v1) == "number" then
           if v6 then
             v3 = v1 * (1 - v6)
             if v3 then
@@ -1286,95 +1329,45 @@ function M.registerBosses(Atlas)
         if v2 then
           v6 = nil
           while not (ctx.cancelled or not (v2.Parent and Atlas.Services.RunService.Heartbeat:Wait())) do
-            v3 = v5.stingers
+            v3 = v5.stingers and v5.stingers2 and v5.stingers2["King Beetle"]
             if v3 then
-              v3 = v5.stingers2
-              if v3 then
-                v3 = v5.stingers2["King Beetle"]
-                if v3 then
-                  Atlas.Features.UseBuffs({ Skip = true, Stingers = v3 })
-                  if v6 ~= "down" then
-                    if v6 ~= "right" then
-                      if v6 ~= "up" then
-                        if v6 ~= "left" then
-                          v6 = "down"
-                          if Atlas.Movement.MoveInField(nil, ctx, Vector3.new(182, 4, 150), 8) then
-                            return true
-                          end
-                        elseif Atlas.Movement.MoveInField(nil, ctx, Vector3.new(232, 4, 160), 8) then
-                          return true
-                        else
-                          v6 = "down"
-                          if Atlas.Movement.MoveInField(nil, ctx, Vector3.new(182, 4, 150), 8) then
-                            return true
-                          end
-                        end
-                      elseif Atlas.Movement.MoveInField(nil, ctx, Vector3.new(232, 4, 220), 8) then
-                        return true
-                      else
-                        v6 = "left"
-                        if Atlas.Movement.MoveInField(nil, ctx, Vector3.new(242, 4, 180), 8) then
-                          return true
-                        end
-                      end
-                    elseif Atlas.Movement.MoveInField(nil, ctx, Vector3.new(132, 4, 220), 8) then
-                      return true
-                    else
-                      v6 = "up"
-                      if Atlas.Movement.MoveInField(nil, ctx, Vector3.new(182, 4, 240), 8) then
-                        return true
-                      end
-                    end
-                  elseif Atlas.Movement.MoveInField(nil, ctx, Vector3.new(132, 4, 160), 8) then
-                    return true
-                  else
-                    v6 = "right"
-                    if Atlas.Movement.MoveInField(nil, ctx, Vector3.new(122, 4, 180), 8) then
-                      return true
-                    end
-                  end
-                  task.wait(1)
-                  continue
-                end
-              end
+              Atlas.Features.UseBuffs({ Skip = true, Stingers = v3 })
             end
-            if v6 ~= "down" then
-              if v6 ~= "right" then
-                if v6 ~= "up" then
-                  if v6 ~= "left" then
-                    v6 = "down"
-                    if Atlas.Movement.MoveInField(nil, ctx, Vector3.new(182, 4, 150), 8) then
-                      return true
-                    end
-                  elseif Atlas.Movement.MoveInField(nil, ctx, Vector3.new(232, 4, 160), 8) then
-                    return true
-                  else
-                    v6 = "down"
-                    if Atlas.Movement.MoveInField(nil, ctx, Vector3.new(182, 4, 150), 8) then
-                      return true
-                    end
-                  end
-                elseif Atlas.Movement.MoveInField(nil, ctx, Vector3.new(232, 4, 220), 8) then
-                  return true
-                else
-                  v6 = "left"
-                  if Atlas.Movement.MoveInField(nil, ctx, Vector3.new(242, 4, 180), 8) then
-                    return true
-                  end
-                end
-              elseif Atlas.Movement.MoveInField(nil, ctx, Vector3.new(132, 4, 220), 8) then
+            if v6 == "down" then
+              if Atlas.Movement.MoveInField(nil, ctx, Vector3.new(132, 4, 160), 8) then
                 return true
-              else
-                v6 = "up"
-                if Atlas.Movement.MoveInField(nil, ctx, Vector3.new(182, 4, 240), 8) then
-                  return true
-                end
               end
-            elseif Atlas.Movement.MoveInField(nil, ctx, Vector3.new(132, 4, 160), 8) then
-              return true
-            else
               v6 = "right"
               if Atlas.Movement.MoveInField(nil, ctx, Vector3.new(122, 4, 180), 8) then
+                return true
+              end
+            elseif v6 == "right" then
+              if Atlas.Movement.MoveInField(nil, ctx, Vector3.new(132, 4, 220), 8) then
+                return true
+              end
+              v6 = "up"
+              if Atlas.Movement.MoveInField(nil, ctx, Vector3.new(182, 4, 240), 8) then
+                return true
+              end
+            elseif v6 == "up" then
+              if Atlas.Movement.MoveInField(nil, ctx, Vector3.new(232, 4, 220), 8) then
+                return true
+              end
+              v6 = "left"
+              if Atlas.Movement.MoveInField(nil, ctx, Vector3.new(242, 4, 180), 8) then
+                return true
+              end
+            elseif v6 == "left" then
+              if Atlas.Movement.MoveInField(nil, ctx, Vector3.new(232, 4, 160), 8) then
+                return true
+              end
+              v6 = "down"
+              if Atlas.Movement.MoveInField(nil, ctx, Vector3.new(182, 4, 150), 8) then
+                return true
+              end
+            else
+              v6 = "down"
+              if Atlas.Movement.MoveInField(nil, ctx, Vector3.new(182, 4, 150), 8) then
                 return true
               end
             end
@@ -1385,7 +1378,9 @@ function M.registerBosses(Atlas)
           else
             table.clear(ctx)
             now = os.clock()
-            Atlas.TaskManager.task1.priority = 0
+            if Atlas.TaskManager and Atlas.TaskManager.task1 then
+              Atlas.TaskManager.task1.priority = 0
+            end
             v5 = {
                 origin = Vector3.new(178, 5, 188),
                 range = 50,
@@ -1401,9 +1396,9 @@ function M.registerBosses(Atlas)
               }
             while true do
               if os.clock() - now < 5 and Atlas.Services.RunService.Heartbeat:Wait() then
-                if Atlas.Player.Humanoid.Health ~= 0 then
+                if Atlas.Player and Atlas.Player.Humanoid and Atlas.Player.Humanoid.Health ~= 0 then
                   if ctx.cancelled then
-                    if Atlas.TaskManager.task1 then
+                    if Atlas.TaskManager and Atlas.TaskManager.task1 then
                       Atlas.TaskManager.task1.priority = Atlas.TaskManager.priority.kingbeetle
                     end
                     return true
@@ -1414,7 +1409,7 @@ function M.registerBosses(Atlas)
                   ctx.cancelled = nil
                 end
               else
-                if Atlas.TaskManager.task1 then
+                if Atlas.TaskManager and Atlas.TaskManager.task1 then
                   Atlas.TaskManager.task1.priority = Atlas.TaskManager.priority.kingbeetle
                 end
                 return true
@@ -1451,9 +1446,11 @@ function M.registerBosses(Atlas)
         _u1_1[1][_u1_1[2]] = nil
         v4 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get)
         v11 = Atlas.ClientStatCache(Atlas.GameModules.ClientMonsterTools.GetMonsterCooldownReduction)
-        v2 = Atlas.Modules.MonsterTypes[Atlas.ClientStatCache(Atlas.GameModules.ClientMonsterTools.GetSpawner, "King Beetle Cave").MonsterType.Value].Stats.RespawnCooldown
-        v4 = v4.MonsterTimes["King Beetle Cave"]
-        if v4 then
+        local spKb = Atlas.ClientStatCache(Atlas.GameModules.ClientMonsterTools.GetSpawner, "King Beetle Cave")
+        local mInfoKb = spKb and spKb.MonsterType and Atlas.Modules and Atlas.Modules.MonsterTypes and Atlas.Modules.MonsterTypes[spKb.MonsterType.Value]
+        v2 = mInfoKb and mInfoKb.Stats and mInfoKb.Stats.RespawnCooldown
+        v4 = type(v4) == "table" and type(v4.MonsterTimes) == "table" and v4.MonsterTimes["King Beetle Cave"] or nil
+        if v4 and type(v2) == "number" then
           if v11 then
             v8 = v2 * (1 - v11)
             if v8 then
@@ -1524,7 +1521,8 @@ function M.registerMondoAndVicious(Atlas)
         if emote then
           v12 = Atlas.Config.combat
           if v12.mondotime < 15 then
-            guiAttachment = p2.Head:FindFirstChild("GuiAttachment")
+            local mHead = p2:FindFirstChild("Head")
+            guiAttachment = mHead and mHead:FindFirstChild("GuiAttachment")
             if guiAttachment then
               v30 = guiAttachment:FindFirstChild("MonsterGui")
               do
@@ -1552,7 +1550,8 @@ function M.registerMondoAndVicious(Atlas)
                         end
                       else
                         if _pc <= 95 then
-                          v13 = v30.FillBar.Size.X.Scale
+                          local fb = v30 and v30:FindFirstChild("FillBar")
+                          v13 = fb and fb.Size.X.Scale or nil
                           _pc = 168
                         else
                           return true
@@ -1737,6 +1736,10 @@ function M.registerMondoAndVicious(Atlas)
                 else
                   _u1_1[1][_u1_1[2]] = nil
                   v7 = Atlas.State.Trackers.mondo
+                  if v7 and not v7.Parent then
+                    Atlas.State.Trackers.mondo = nil
+                    v7 = nil
+                  end
                   if v7 then
                     _pc = 275
                   else
@@ -1784,14 +1787,21 @@ function M.registerMondoAndVicious(Atlas)
                   _u1_1[1][_u1_1[2]] = os.clock() + v1 - v8
                   return
                 else
-                  v3 = workspace.Clock.SurfaceGui.TextLabel.Text
-                  v31, v32 = string.match(v3, "(%d+):(%d+)")
-                  v1 = v31
-                  v2 = v32
-                  if v1 then
-                    _pc = 124
+                  local clk = workspace:FindFirstChild("Clock")
+                  local clkSg = clk and clk:FindFirstChild("SurfaceGui")
+                  local clkLbl = clkSg and clkSg:FindFirstChild("TextLabel")
+                  v3 = clkLbl and clkLbl.Text or nil
+                  if type(v3) ~= "string" then
+                    _pc = 261
                   else
-                    _pc = 141
+                    v31, v32 = string.match(v3, "(%d+):(%d+)")
+                    v1 = v31
+                    v2 = v32
+                    if v1 then
+                      _pc = 124
+                    else
+                      _pc = 141
+                    end
                   end
                 end
               else
@@ -1834,7 +1844,7 @@ function M.registerMondoAndVicious(Atlas)
                     _pc = 172
                   end
                 else
-                  if Atlas.Player.BeeCount < 25 then
+                  if (tonumber(Atlas.Player.BeeCount) or 0) < 25 then
                     _pc = 271
                   else
                     _pc = 46
@@ -1988,24 +1998,29 @@ function M.registerMondoAndVicious(Atlas)
         Atlas.TaskManager.tasks.avoidvicious = true
       end
       while not (ctx.cancelled or not (v8 and v8.Parent and Atlas.Services.RunService.Heartbeat:Wait())) do
-        local rootPos = (v10.root and v10.root.Position) or lastKnownPos
+        local rootPos = (v10.root and v10.root.Parent and v10.root.Position) or lastKnownPos
         if rootPos then
           lastKnownPos = rootPos
         end
-        local wtFolder = workspace.Particles and workspace.Particles:FindFirstChild("WTs")
-        waitingThorn = wtFolder and wtFolder:FindFirstChild("WaitingThorn")
+        local partsFolder = workspace:FindFirstChild("Particles")
+        local wtFolder = partsFolder and partsFolder:FindFirstChild("WTs")
         local useThorn = false
-        if waitingThorn and waitingThorn.Parent then
-          local okT, tPart = pcall(function()
-            return waitingThorn:IsA("BasePart") and waitingThorn or waitingThorn:FindFirstChildWhichIsA("BasePart", true)
-          end)
-          if okT and tPart and tPart.Parent and (tonumber(tPart.Transparency) or 1) < 0.85 then
-            local refPos = fieldCenter or rootPos
-            if not refPos or (tPart.Position - refPos).Magnitude <= 95 then
-              useThorn = true
-              v4.loot = true
-              v4.origin = tPart.Position + Vector3.new(0, 0, 5)
-              v4.range = 18
+        if wtFolder then
+          local refPos = fieldCenter or rootPos
+          for _, th in ipairs(wtFolder:GetChildren()) do
+            if th and th.Parent then
+              local okT, tPart = pcall(function()
+                return (th:IsA("BasePart") or th:IsA("Part")) and th or th:FindFirstChildWhichIsA("BasePart", true)
+              end)
+              if okT and tPart and tPart.Parent and (tonumber(tPart.Transparency) or 1) < 0.85 then
+                if not refPos or (tPart.Position - refPos).Magnitude <= 95 then
+                  useThorn = true
+                  v4.loot = true
+                  v4.origin = tPart.Position + Vector3.new(0, 0, 5)
+                  v4.range = 18
+                  break
+                end
+              end
             end
           end
         end
@@ -2209,6 +2224,9 @@ function M.registerMondoAndVicious(Atlas)
               end
             end
             Atlas.Services.RunService.Heartbeat:Wait()
+          end
+          if Atlas.Movement and Atlas.Movement.SafeMove then
+            pcall(Atlas.Movement.SafeMove, 0, 0)
           end
           -- If still un-triggered after 4.5s, apply backoff so we never loop on a stale spike
           local afterSpawn = pickBestLive()
@@ -2512,10 +2530,13 @@ function M.registerMobs(Atlas)
   v8 = (function(_c1_1)
     return function(ctx, p2)
       local pos, v9, v10, v11, v12, v13, v14, v16
+      if not (Atlas.Player and Atlas.Player.HRP) then
+        return
+      end
       v16 = {}
       pos = Atlas.Player.HRP.Position
       v13 = v9
-      if Atlas.Config.vars.movement == "Walk" then
+      if Atlas.Config.vars.movement == "Walk" and type(_R[117]) == "table" then
         local _useCannon = Atlas.Config.vars.cannon and (not Atlas.Movement or not Atlas.Movement.CanUseCannon or Atlas.Movement.CanUseCannon("Red Cannon"))
         if _useCannon and Atlas.Config.vars.jumpshortcuts then
           v13 = _R[117].Both
@@ -2551,61 +2572,36 @@ function M.registerMobs(Atlas)
   end)(v7)
   v12 = (function(_c1_1, _c1_2)
     return function(p1, p2)
-      local k, v, v4, v5, v6, v7, v9, v11, v12
-      v9 = {}
-      k, v, v4 = pairs(_c1_1)
-      v6 = nil
-      v11 = nil
-      for k, v in k, v, v4 do
-        if not (Atlas.Player.BeeCount < v[3]) then
-          v5 = p1.MonsterTimes[k]
+      local v9 = {}
+      local v6 = nil
+      local v11 = nil
+      local beeCount = tonumber(Atlas.Player and Atlas.Player.BeeCount) or 0
+      local mTimes = type(p1) == "table" and type(p1.MonsterTimes) == "table" and p1.MonsterTimes or {}
+      local fz = workspace:FindFirstChild("FlowerZones")
+      for k, v in pairs(_c1_1) do
+        if not (beeCount < v[3]) then
+          local ready = true
+          local v5 = mTimes[k]
           if v5 then
-            if p2 then
-              v7 = v[2] * (1 - p2)
-              if not v7 then
-                v7 = v[2]
-              end
-            else
-              v7 = p2
-              if not v7 then
-                v7 = v[2]
-              end
+            local v7 = (p2 and (v[2] * (1 - p2))) or v[2]
+            v7 = v7 + (_c1_2[k] or 0)
+            local elapsed = os.time() - v5
+            if elapsed < v7 then
+              local rem = v7 - elapsed
+              v6 = v6 and math.min(v6, rem) or rem
+              ready = false
             end
-            v7 = v7 + _c1_2[k]
-            v5 = os.time() - v5
-            if v5 < v7 then
-              v7 = v7 - v5
-              if v6 then
-                v6 = math.min(v6, v7)
-                if not v6 then
-                  v6 = v7
-                end
-              else
-                v6 = v7
-              end
-            else
+          end
+          if ready then
+            local zone = fz and fz:FindFirstChild(v[4])
+            if zone then
               if not v9[v[4]] then
-                v5 = v[4]
-                v7 = {}
-                v12 = {}
-                v7.Mobs = v12
-                v9[v5] = v7
+                v9[v[4]] = { Mobs = {} }
               end
-              v9[v[4]].Position = workspace.FlowerZones[v[4]].Position
+              v9[v[4]].Position = zone.Position
               v9[v[4]].Mobs[k] = v[1]
               v11 = true
             end
-          else
-            if not v9[v[4]] then
-              v5 = v[4]
-              v7 = {}
-              v12 = {}
-              v7.Mobs = v12
-              v9[v5] = v7
-            end
-            v9[v[4]].Position = workspace.FlowerZones[v[4]].Position
-            v9[v[4]].Mobs[k] = v[1]
-            v11 = true
           end
         end
       end
@@ -2616,137 +2612,19 @@ function M.registerMobs(Atlas)
     return function(ctx, target, p3, p4)
       local v3, k, v9, v10, k2, v13, pos, v16, v, v18, i, item
       local v23, pos2, v29, v30, v31, v32
+      if type(target) ~= "table" then
+        return
+      end
       if p3 then
-        pos2 = Atlas.State.CurrentFieldPos
-        if Atlas.State.CurrentFieldPos then
-          if p3 then
-            v23 = Atlas.State.CurrentField
-            if Atlas.State.CurrentField then
-              if p3 then
-                if not target then
-                  target = target.Mobs
-                end
-              else
-                target = target.Mobs
-              end
-            else
-              v23 = target.Field
-              if p3 then
-                if not target then
-                  target = target.Mobs
-                end
-              else
-                target = target.Mobs
-              end
-            end
-          else
-            v23 = target.Field
-            do
-              local _subInit = if p3 then 10 else 43
-              local _pc = _subInit
-              while _pc and _pc ~= 37 do
-                if _pc <= 10 then
-                  if target then
-                    _pc = 37
-                  else
-                    _pc = 43
-                  end
-                else
-                  target = target.Mobs
-                  _pc = 37
-                end
-              end
-            end
-          end
-        else
-          pos2 = (type(target) == "table" and target.Position) or (Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position)
-          do
-            local _subInit_3 = if p3 then 1 else 26
-            local _pc_3 = _subInit_3
-            while _pc_3 and _pc_3 ~= 37 do
-              if _pc_3 <= 20 then
-                if _pc_3 <= 10 then
-                  if _pc_3 <= 1 then
-                    v23 = Atlas.State.CurrentField
-                    if Atlas.State.CurrentField then
-                      _pc_3 = 20
-                    else
-                      _pc_3 = 26
-                    end
-                  else
-                    if target then
-                      _pc_3 = 37
-                    else
-                      _pc_3 = 43
-                    end
-                  end
-                else
-                  if p3 then
-                    _pc_3 = 10
-                  else
-                    _pc_3 = 43
-                  end
-                end
-              else
-                if _pc_3 <= 26 then
-                  v23 = target.Field
-                  if p3 then
-                    _pc_3 = 10
-                  else
-                    _pc_3 = 43
-                  end
-                else
-                  target = target.Mobs
-                  _pc_3 = 37
-                end
-              end
-            end
-          end
-        end
+        pos2 = Atlas.State.CurrentFieldPos or target.Position or (Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position)
+        v23 = Atlas.State.CurrentField or target.Field
       else
         pos2 = target.Position
-        do
-          local _subInit_4 = if p3 then 1 else 26
-          local _pc_4 = _subInit_4
-          while _pc_4 and _pc_4 ~= 37 do
-            if _pc_4 <= 20 then
-              if _pc_4 <= 10 then
-                if _pc_4 <= 1 then
-                  v23 = Atlas.State.CurrentField
-                  if Atlas.State.CurrentField then
-                    _pc_4 = 20
-                  else
-                    _pc_4 = 26
-                  end
-                else
-                  if target then
-                    _pc_4 = 37
-                  else
-                    _pc_4 = 43
-                  end
-                end
-              else
-                if p3 then
-                  _pc_4 = 10
-                else
-                  _pc_4 = 43
-                end
-              end
-            else
-              if _pc_4 <= 26 then
-                v23 = target.Field
-                if p3 then
-                  _pc_4 = 10
-                else
-                  _pc_4 = 43
-                end
-              else
-                target = target.Mobs
-                _pc_4 = 37
-              end
-            end
-          end
-        end
+        v23 = target.Field
+        target = target.Mobs
+      end
+      if type(target) ~= "table" then
+        return
       end
       item = {}
       for k, v9 in pairs(target) do
@@ -2757,11 +2635,19 @@ function M.registerMobs(Atlas)
         if not p3 and v23 and Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.status then
           Atlas.UI.Console.status(nil, "Killing mobs in", v23)
         end
+        if not (Atlas.Player and Atlas.Player.HRP) then
+          return true
+        end
         if ((Atlas.Player.HRP.Position - Atlas.Data.Shops.GummyBearShop)).magnitude < 500 and not Atlas.Movement.TalkToNPC(ctx) then
           return true
+        elseif not (Atlas.Player and Atlas.Player.HRP) then
+          return true
         elseif Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= v23 then
+          if not pos2 then
+            return true
+          end
           if (Atlas.Config.vars.movement ~= "Tween" or Atlas.Movement.TweenTo(ctx, pos2)) and (Atlas.Config.vars.movement == "Tween" or Atlas.Movement.FindPath(ctx, pos2, v23)) then
-            if Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= v23 then
+            if not (Atlas.Player and Atlas.Player.HRP) or Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= v23 then
               return true
             end
           else
@@ -2889,6 +2775,9 @@ function M.registerMobs(Atlas)
       v29 = function()
         local k, v5, mobTarget, hrp, home, spName, monstersFolder
         while not ctx.cancelled do
+          if not (Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.mob) then
+            break
+          end
           k = p3
           v5 = not k
           if (k and not ctx.cancelled2) or v5 then
@@ -2969,28 +2858,28 @@ function M.registerMobs(Atlas)
           return true
         else
           while Atlas.Services.RunService.Heartbeat:Wait() do
-            if ctx.cancelled or (p3 and ctx.cancelled2 or (60 < os.clock() - v16 or Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= v23)) then
+            if ctx.cancelled or (p3 and ctx.cancelled2) or 60 < os.clock() - v16 or not (Atlas.Player and Atlas.Player.HRP) or Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= v23 then
+              Atlas.Movement.SafeMove(0, 0)
               Atlas.ThreadManager:Cancel("mobs")
               return true
             else
               if isKillComplete() then
                 break
               else
+                local basePos = pos2 or Atlas.Player.HRP.Position
                 local kiteZ = 15
                 if v23 ~= "Pine Tree Forest" then
                   local halfZ = (Atlas.State.CurrentFieldSize and Atlas.State.CurrentFieldSize.Z or 40) * 0.35
                   kiteZ = math.clamp(10, 6, math.max(6, halfZ))
                 end
-                if v then
-                  if v ~= "left" then
-                    k2 = pos2 + Vector3.new(0, 0, kiteZ)
-                    v = "left"
-                  else
-                    k2 = pos2 - Vector3.new(0, 0, kiteZ)
-                    v = "right"
-                  end
+                if v == "left" then
+                  k2 = basePos - Vector3.new(0, 0, kiteZ)
+                  v = "right"
+                elseif v then
+                  k2 = basePos + Vector3.new(0, 0, kiteZ)
+                  v = "left"
                 else
-                  k2 = pos2 - Vector3.new(0, 0, kiteZ)
+                  k2 = basePos - Vector3.new(0, 0, kiteZ)
                   v = "right"
                 end
                 v3 = k2.X - Atlas.Player.HRP.Position.X
@@ -3000,10 +2889,12 @@ function M.registerMobs(Atlas)
                   pos = Atlas.Player.HRP.Position
                   v18 = 0
                   while true do
-                    if ctx.cancelled or not (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) or (os.clock() - v13) > 6 then
+                    if ctx.cancelled or not (Atlas.Player and Atlas.Player.HRP and Atlas.Player.IsAlive and Atlas.Player.IsAlive()) or (os.clock() - v13) > 6 then
+                      Atlas.Movement.SafeMove(0, 0)
                       Atlas.ThreadManager:Cancel("mobs")
                       return true
                     elseif p3 and ctx.cancelled2 then
+                      Atlas.Movement.SafeMove(0, 0)
                       Atlas.ThreadManager:Cancel("mobs")
                       return true
                     elseif isKillComplete() then
@@ -3033,6 +2924,7 @@ function M.registerMobs(Atlas)
                       end
                     end
                   end
+                  Atlas.Movement.SafeMove(0, 0)
                 end
                 if isKillComplete() then
                   break
@@ -3102,76 +2994,27 @@ function M.registerMobs(Atlas)
               v9 = os.clock()
               target = nil
               if i ~= 1 then
-                while true do
-                  target = ctx.cancelled
-                  v3 = not target
-                  if target then
-                    if v3 then
-                      if _c1_2("mobs", v29) then
-                        Atlas.Services.RunService.Heartbeat:Wait()
-                        continue
-                      end
-                    end
+                while not ctx.cancelled and os.clock() - v9 < 4 do
+                  if _c1_2("mobs", v29) then
+                    Atlas.Services.RunService.Heartbeat:Wait()
                   else
-                    v3 = os.clock() - v9 < 4
-                    if v3 then
-                      if _c1_2("mobs", v29) then
-                        Atlas.Services.RunService.Heartbeat:Wait()
-                        continue
-                      end
-                    end
+                    break
                   end
-                  break
                 end
               else
-                while true do
-                  v3 = ctx.cancelled
-                  v10 = not v3
-                  if v3 then
-                    if v10 then
-                      if Atlas.Services.RunService.Heartbeat:Wait() then
-                        if _c1_2("mobs", v29) then
-                          target = os.clock()
-                          if target then
-                            if not (0.25 < os.clock() - target) then
-                              continue
-                            end
-                          else
-                            continue
-                          end
-                        elseif target then
-                          if not (0.25 < os.clock() - target) then
-                            continue
-                          end
-                        else
-                          continue
-                        end
-                      end
+                while not ctx.cancelled and os.clock() - v9 < 4 and Atlas.Services.RunService.Heartbeat:Wait() do
+                  if _c1_2("mobs", v29) then
+                    target = os.clock()
+                    if 0.25 < os.clock() - target then
+                      break
                     end
-                  else
-                    v10 = os.clock() - v9 < 4
-                    if v10 then
-                      if Atlas.Services.RunService.Heartbeat:Wait() then
-                        if _c1_2("mobs", v29) then
-                          target = os.clock()
-                          if target then
-                            if not (0.25 < os.clock() - target) then
-                              continue
-                            end
-                          else
-                            continue
-                          end
-                        elseif target then
-                          if not (0.25 < os.clock() - target) then
-                            continue
-                          end
-                        elseif os.clock() - v9 < 0.45 then
-                          continue
-                        end
-                      end
+                  elseif target then
+                    if 0.25 < os.clock() - target then
+                      break
                     end
+                  elseif not (os.clock() - v9 < 0.45) then
+                    break
                   end
-                  break
                 end
               end
             end
@@ -3184,33 +3027,29 @@ function M.registerMobs(Atlas)
   end)(_openUpv(_uv, _R, 10), Atlas.Features.SetTaskContext)
   Atlas.State.Timers.mobs = (function(_c1_1, _c1_2, _c1_3, _u1_4)
     return function(p1, p2)
-      local v2, v3, k, v, v7, v9, v10, v11, k2, val, v21
+      local spawners = _c1_1[p1]
+      if type(spawners) ~= "table" then
+        return
+      end
       if p2 then
-        k2 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get)
-        v21 = Atlas.ClientStatCache(Atlas.GameModules.ClientMonsterTools.GetMonsterCooldownReduction)
-        for k, v in pairs(_c1_1[p1]) do
-          v9 = Atlas.ClientStatCache(Atlas.GameModules.ClientMonsterTools.GetSpawner, k)
-          if v9 then
-            val = v9.MonsterType.Value
-            v2 = Atlas.Modules.MonsterTypes[val]
-            if v9 and v2.Stats.RespawnCooldown then
-              _c1_2[k] = { val, v2.Stats.RespawnCooldown, v[1], v[2] }
+        local k2 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get)
+        local v21 = Atlas.ClientStatCache(Atlas.GameModules.ClientMonsterTools.GetMonsterCooldownReduction)
+        local beeCount = tonumber(Atlas.Player and Atlas.Player.BeeCount) or 0
+        local mTimes = type(k2) == "table" and type(k2.MonsterTimes) == "table" and k2.MonsterTimes or {}
+        for k, v in pairs(spawners) do
+          local v9 = Atlas.ClientStatCache(Atlas.GameModules.ClientMonsterTools.GetSpawner, k)
+          if v9 and v9.MonsterType then
+            local val = v9.MonsterType.Value
+            local v2 = Atlas.Modules and Atlas.Modules.MonsterTypes and Atlas.Modules.MonsterTypes[val]
+            local cd = v2 and v2.Stats and v2.Stats.RespawnCooldown
+            if type(cd) == "number" then
+              _c1_2[k] = { val, cd, v[1], v[2] }
               Atlas.TaskManager.tasks.mobs = true
-              if v[1] <= Atlas.Player.BeeCount then
-                if v21 then
-                  v3 = v2.Stats.RespawnCooldown * (1 - v21)
-                  if not v3 then
-                    v3 = v2.Stats.RespawnCooldown
-                  end
-                else
-                  v3 = v21
-                  if not v3 then
-                    v3 = v2.Stats.RespawnCooldown
-                  end
-                end
-                v2 = v3 + _c1_3[k]
-                v3 = k2.MonsterTimes[k]
-                if v3 and v2 < os.time() - v3 then
+              if v[1] <= beeCount then
+                local effCd = (v21 and (cd * (1 - v21))) or cd
+                effCd = effCd + (_c1_3[k] or 0)
+                local lastKill = mTimes[k]
+                if lastKill and effCd < os.time() - lastKill then
                   _u1_4[1][_u1_4[2]] = nil
                   if Atlas.TaskManager.task1 and Atlas.TaskManager.priority.mobs <= Atlas.TaskManager.task1.priority then
                     Atlas.TaskManager.context.cancelled = true
@@ -3222,18 +3061,15 @@ function M.registerMobs(Atlas)
         end
         return
       else
-        for k2 in pairs(_c1_1[p1]) do
-          _c1_2[k2] = v7
+        for k2 in pairs(spawners) do
+          _c1_2[k2] = nil
         end
         if not next(_c1_2) then
-          Atlas.TaskManager.tasks.mobs = v11
+          Atlas.TaskManager.tasks.mobs = nil
         end
-        _u1_4[1][_u1_4[2]] = v10
-        if Atlas.TaskManager.task1 and not (Atlas.TaskManager.task1.name ~= "mobs") then
+        _u1_4[1][_u1_4[2]] = nil
+        if Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name == "mobs" then
           Atlas.TaskManager.context.cancelled = true
-          return
-        else
-          return
         end
       end
     end
@@ -3356,38 +3192,17 @@ function M.registerAntChallenge(Atlas)
   _R[6] = _R[5]
   v7 = "Ant Challenge"
   v8 = function(p1, p2)
-    local pos, v4
-    pos = Atlas.Player.HRP.Position
-    if p1 then
-      if p2 then
-        v4 = pos.X >= p1.X
-        if v4 then
-          v4 = pos.X <= p2.X
-          if v4 then
-            v4 = pos.Y >= p1.Y
-            if v4 then
-              v4 = pos.Y <= p2.Y
-              if v4 then
-                v4 = pos.Z >= p1.Z
-                if v4 then
-                  return pos.Z <= p2.Z
-                end
-              end
-            end
-          end
-        end
-        return v4
-      else
-        return p2
-      end
-    else
-      return p1
+    local hrp = Atlas.Player and Atlas.Player.HRP
+    if not (hrp and p1 and p2) then
+      return false
     end
+    local pos = hrp.Position
+    return pos.X >= p1.X and pos.X <= p2.X and pos.Y >= p1.Y and pos.Y <= p2.Y and pos.Z >= p1.Z and pos.Z <= p2.Z
   end
   Atlas.Features.DoAntChallenge = (function(_c1_1, _c1_2, _c1_3)
     return function(ctx, p2, p3)
       local v2, k, i, v9, k2, v11, v12, v13, v14, hrp, v17, v19
-      local v21, v22, v24, i2, v26
+      local v21, v22, v24, i2, v26, doorIdx
       local _forStack = {}
       local _pc = 10
       while _pc do
@@ -3417,13 +3232,20 @@ function M.registerAntChallenge(Atlas)
                     v21 = nil
                     v22 = Atlas.Config.combat
                     v24 = BrickColor.new("Really red")
-                    v13 = workspace.Toys[_c1_1]
-                    v12 = function()
-                      v21 = nil
+                    local toysFolder = workspace:FindFirstChild("Toys")
+                    v13 = toysFolder and toysFolder:FindFirstChild(_c1_1)
+                    if not v13 then
+                      return true
                     end
-                    Atlas.ConnectionManager:Add("antchallenge", v13.Obstacles.ChildRemoved:Connect(v12))
-                    v17 = v13.Walls.WallLeft
-                    v19 = v13.Walls.WallRight
+                    local obsFolder = v13:FindFirstChild("Obstacles")
+                    if obsFolder then
+                      Atlas.ConnectionManager:Add("antchallenge", obsFolder.ChildRemoved:Connect(function()
+                        v21 = nil
+                      end))
+                    end
+                    local wallsFolder = v13:FindFirstChild("Walls")
+                    v17 = wallsFolder and wallsFolder:FindFirstChild("WallLeft")
+                    v19 = wallsFolder and wallsFolder:FindFirstChild("WallRight")
                     table.insert(_forStack, { kind = "num", cur = 1 - 1, lim = 3, step = 1 })
                     _pc = 9
                   end
@@ -3432,36 +3254,16 @@ function M.registerAntChallenge(Atlas)
                     table.insert(_forStack, { kind = "num", cur = 1 - 1, lim = 3, step = 1 })
                     _pc = 124
                   else
-                    v14 = (function(_c2_1, _c2_2)
-                      return function()
-                        local Q
-                        if _c2_1.BrickColor == v24 then
-                          local I = _c2_2 == 1
-                          if I then
-                            Q = "front"
-                          else
-                            Q = I
+                    if k and v14 then
+                      v14 = (function(_c2_1, _c2_2)
+                        return function()
+                          if _c2_1.BrickColor == v24 then
+                            v21 = (_c2_2 == 1 and "front") or (_c2_2 == 2 and "middle") or "back"
                           end
-                          if not (Q) then
-                            local I = _c2_2 == 2
-                            if I then
-                              Q = "middle"
-                            else
-                              Q = I
-                            end
-                            if Q then
-                              v21 = Q
-                            else
-                              Q = "back"
-                              v21 = Q
-                            end
-                            return
-                          end
-                          v21 = Q
                         end
-                      end
-                    end)(k, i2)
-                    v9(k2, v11, v2(v13, v14))
+                      end)(k, i2)
+                      v9(k2, v11, v2(v13, v14))
+                    end
                     _pc = 9
                   end
                 end
@@ -3491,7 +3293,11 @@ function M.registerAntChallenge(Atlas)
               if _pc <= 40 then
                 if _pc <= 39 then
                   if _pc <= 37 then
-                    i2[k.Position] = 8
+                    if k and k.Parent then
+                      i2[k.Position] = 8
+                    else
+                      Atlas.State.Trackers.antfire[k] = nil
+                    end
                     _pc = 46
                   else
                     v2 = v22.stingers
@@ -3575,11 +3381,16 @@ function M.registerAntChallenge(Atlas)
                     _pc = 49
                   end
                 else
-                  v13 = string.find(k2.Name, "Giant Ant", 1, true)
-                  if v13 then
-                    _pc = 69
+                  if not k2 or not k2.Parent then
+                    Atlas.State.Trackers.mob[k2] = nil
+                    _pc = 49
                   else
-                    _pc = 40
+                    v13 = string.find(k2.Name, "Giant Ant", 1, true)
+                    if v13 then
+                      _pc = 69
+                    else
+                      _pc = 40
+                    end
                   end
                 end
               end
@@ -3691,7 +3502,10 @@ function M.registerAntChallenge(Atlas)
                     _pc = 32
                   end
                 else
-                  i2 = { [Atlas.Player.HRP.Position] = 8 }
+                  i2 = {}
+                  if Atlas.Player and Atlas.Player.HRP then
+                    i2[Atlas.Player.HRP.Position] = 8
+                  end
                   do local _i, _s, _c = pairs(Atlas.State.Trackers.antfire); table.insert(_forStack, _prepGenIter(_i, _s, _c)) end
                   _pc = 46
                 end
@@ -3731,8 +3545,8 @@ function M.registerAntChallenge(Atlas)
                     end
                   end
                 else
-                  Atlas.ConnectionManager:Cancel("left" .. p2)
-                  Atlas.ConnectionManager:Cancel("right" .. p2)
+                  Atlas.ConnectionManager:Cancel("left" .. doorIdx)
+                  Atlas.ConnectionManager:Cancel("right" .. doorIdx)
                   _pc = 124
                 end
               else
@@ -3758,57 +3572,35 @@ function M.registerAntChallenge(Atlas)
                     local _lf = _forStack[#_forStack]
                     _lf.cur = _lf.cur + _lf.step
                     if (if _lf.step <= 0 then _lf.cur >= _lf.lim else _lf.cur <= _lf.lim) then
-                      p2 = _lf.cur
+                      doorIdx = _lf.cur
                       _pc = 108
                     else
                       _pc = 30
                     end
                   end
                 else
-                  v26 = v17["Door" .. i2]
-                  v9 = Atlas.ConnectionManager
-                  k = v9.Add
-                  v12 = v26:GetPropertyChangedSignal("BrickColor")
-                  v11 = v12
-                  v2 = v12.Connect
-                  v12 = (function(_c2_1, _c2_2)
-                    return function()
-                      local Q
-                      if _c2_1.BrickColor == v24 then
-                        local E = _c2_2 == 1
-                        if E then
-                          Q = "front"
-                        else
-                          Q = E
+                  v26 = v17 and v17:FindFirstChild("Door" .. i2)
+                  if v26 then
+                    Atlas.ConnectionManager:Add("left" .. i2, v26:GetPropertyChangedSignal("BrickColor"):Connect((function(_c2_1, _c2_2)
+                      return function()
+                        if _c2_1.BrickColor == v24 then
+                          v21 = (_c2_2 == 1 and "front") or (_c2_2 == 2 and "middle") or "back"
                         end
-                        if not (Q) then
-                          local B = _c2_2 == 2
-                          if B then
-                            Q = "middle"
-                          else
-                            Q = B
-                          end
-                          if Q then
-                            v21 = Q
-                          else
-                            Q = "back"
-                            v21 = Q
-                          end
-                          return
-                        end
-                        v21 = Q
                       end
-                    end
-                  end)(v26, i2)
-                  k(v9, "left" .. i2, v2(v11, v12))
-                  k = v19["Door" .. i2]
-                  i = Atlas.ConnectionManager
-                  k2 = i
-                  v9 = i.Add
-                  v11 = "right" .. i2
-                  v14 = k:GetPropertyChangedSignal("BrickColor")
-                  v13 = v14
-                  v2 = v14.Connect
+                    end)(v26, i2)))
+                  end
+                  k = v19 and v19:FindFirstChild("Door" .. i2)
+                  if k then
+                    i = Atlas.ConnectionManager
+                    k2 = i
+                    v9 = i.Add
+                    v11 = "right" .. i2
+                    v14 = k:GetPropertyChangedSignal("BrickColor")
+                    v13 = v14
+                    v2 = v14.Connect
+                  else
+                    v14 = nil
+                  end
                   _pc = 27
                 end
               end
@@ -3878,23 +3670,31 @@ function M.registerAntChallenge(Atlas)
       local v2, v3, now, v5, v6, v10, now2, v17
       if _u1_1[1][_u1_1[2]] and os.clock() < _u1_1[1][_u1_1[2]] then
         return
-      elseif Atlas.Player.BeeCount < 20 then
+      elseif (tonumber(Atlas.Player.BeeCount) or 0) < 20 then
         _u1_1[1][_u1_1[2]] = os.clock() + 300
         return
       else
         _u1_1[1][_u1_1[2]] = v6
-        v17 = workspace.Toys[_c1_2]
-        if v17.Busy.Value then
+        local toysFolder = workspace:FindFirstChild("Toys")
+        v17 = toysFolder and toysFolder:FindFirstChild(_c1_2)
+        local busyVal = v17 and v17:FindFirstChild("Busy")
+        local platObj = v17 and v17:FindFirstChild("Platform")
+        if not (v17 and busyVal and platObj) then
+          _u1_1[1][_u1_1[2]] = os.clock() + 30
+          return
+        end
+        if busyVal.Value then
           _u1_1[1][_u1_1[2]] = os.clock() + 30
           return
         else
           v2 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get)
-          v3 = v2.Eggs.AntPass
+          local eggsTbl = type(v2) == "table" and type(v2.Eggs) == "table" and v2.Eggs or {}
+          v3 = eggsTbl.AntPass
           if v3 and v3 ~= 0 then
             Atlas.UI.Console.status(v10, "Doing", "Ant Challenge")
             if _c1_3(ctx, "Ant Challenge") then
               return true
-            elseif Atlas.Movement.WalkTo(ctx, v17.Platform.Position, "Ant Challenge") then
+            elseif Atlas.Movement.WalkTo(ctx, platObj.Position, "Ant Challenge") then
               now = os.clock()
               if 20 < Atlas.Config.vars.tweenspeed then
                 v5 = 6
@@ -3906,13 +3706,13 @@ function M.registerAntChallenge(Atlas)
               while not (ctx.cancelled or not (os.clock() - now < v5)) do
                 Atlas.Services.RunService.Heartbeat:Wait()
               end
-              if v17.Busy.Value then
+              if busyVal.Value then
                 _u1_1[1][_u1_1[2]] = os.clock() + 30
                 return
               else
                 Atlas.ClientStatCache(Atlas.Modules.Toys, Atlas.Player.LocalPlayer, v17)
                 now = os.clock()
-                while os.clock() - now < 6 and not v17.Busy.Value do
+                while os.clock() - now < 6 and not busyVal.Value do
                   Atlas.Services.RunService.Heartbeat:Wait()
                 end
                 return true
@@ -3926,24 +3726,20 @@ function M.registerAntChallenge(Atlas)
             end
           else
             if Atlas.Config.combat.antpass then
-              v2 = v2.Eggs.Ticket
-              if v2 and 10 <= v2 then
-                if Atlas.Features.DoToy(ctx, { Name = "Ant Pass Dispenser", Position = workspace.Toys["Ant Pass Dispenser"].Platform.Position }) then
+              local tickets = eggsTbl.Ticket
+              local apDisp = toysFolder:FindFirstChild("Ant Pass Dispenser")
+              local apPlat = apDisp and apDisp:FindFirstChild("Platform")
+              if tickets and 10 <= tickets and apPlat then
+                if Atlas.Features.DoToy(ctx, { Name = "Ant Pass Dispenser", Position = apPlat.Position }) then
                   return true
                 else
                   now2 = os.clock()
-                  while not (ctx.cancelled or not (os.clock() - now2 < 4)) do
+                  while not ctx.cancelled and (os.clock() - now2 < 4) do
                     v3 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, { "Eggs", "AntPass" })
-                    if v3 then
-                      if v3 == 0 then
-                        Atlas.Services.RunService.Heartbeat:Wait()
-                        continue
-                      end
-                    elseif 0 == 0 then
-                      Atlas.Services.RunService.Heartbeat:Wait()
-                      continue
+                    if v3 and v3 ~= 0 then
+                      break
                     end
-                    break
+                    Atlas.Services.RunService.Heartbeat:Wait()
                   end
                   return true
                 end
@@ -3975,12 +3771,18 @@ function M.registerStumpSnail(Atlas)
         return true
       else
         Atlas.Movement.GetFieldAtPos("Stump Field")
+        if not (Atlas.Player and Atlas.Player.HRP and Atlas.State.CurrentFieldPos) then
+          return true
+        end
         if ((Atlas.Player.HRP.Position - Atlas.Data.Shops.GummyBearShop)).magnitude < 500 and not Atlas.Movement.TalkToNPC(ctx) then
           return true
         else
+          if not (Atlas.Player and Atlas.Player.HRP) then
+            return true
+          end
           if Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= "Stump Field" then
             if (Atlas.Config.vars.movement ~= "Tween" or Atlas.Movement.TweenTo(ctx, Atlas.State.CurrentFieldPos)) and (Atlas.Config.vars.movement == "Tween" or Atlas.Movement.FindPath(ctx, Atlas.State.CurrentFieldPos, "Stump Field")) then
-              if Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= "Stump Field" then
+              if not (Atlas.Player and Atlas.Player.HRP) or Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= "Stump Field" then
                 if not ctx.cancelled then
                   _u1_2[1][_u1_2[2]] = os.clock() + 30
                   return
@@ -4027,16 +3829,18 @@ function M.registerStumpSnail(Atlas)
       local v1, v2, v3, v5, v6
       if _u1_1[1][_u1_1[2]] and os.clock() < _u1_1[1][_u1_1[2]] then
         return
-      elseif Atlas.Player.BeeCount < 10 then
+      elseif (tonumber(Atlas.Player.BeeCount) or 0) < 10 then
         _u1_1[1][_u1_1[2]] = os.clock() + 300
         return
       else
         _u1_1[1][_u1_1[2]] = nil
         v5 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get)
         v6 = Atlas.ClientStatCache(Atlas.GameModules.ClientMonsterTools.GetMonsterCooldownReduction)
-        v1 = Atlas.Modules.MonsterTypes[Atlas.ClientStatCache(Atlas.GameModules.ClientMonsterTools.GetSpawner, "StumpSnail").MonsterType.Value].Stats.RespawnCooldown
-        v2 = v5.MonsterTimes.StumpSnail
-        if v2 then
+        local spSnail = Atlas.ClientStatCache(Atlas.GameModules.ClientMonsterTools.GetSpawner, "StumpSnail")
+        local mInfoSnail = spSnail and spSnail.MonsterType and Atlas.Modules and Atlas.Modules.MonsterTypes and Atlas.Modules.MonsterTypes[spSnail.MonsterType.Value]
+        v1 = mInfoSnail and mInfoSnail.Stats and mInfoSnail.Stats.RespawnCooldown
+        v2 = type(v5) == "table" and type(v5.MonsterTimes) == "table" and v5.MonsterTimes.StumpSnail or nil
+        if v2 and type(v1) == "number" then
           if v6 then
             v3 = v1 * (1 - v6)
             if v3 then
