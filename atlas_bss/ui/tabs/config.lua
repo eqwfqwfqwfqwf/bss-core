@@ -727,10 +727,13 @@ return function(Atlas)
 
     if Atlas.UI and type(Atlas.UI.Templates) == "table" then
       for k, v in pairs(Atlas.UI.Templates) do
-        if type(k) == "string" and string.find(k, "Tab", 1, true) and type(v) == "table" and v.Frame then
-          for _, child in ipairs(v.Frame:GetChildren()) do
-            if child.Name == "Frame" then
-              pcall(function() child.BackgroundTransparency = hasBg and 0.4 or 1 end)
+        if type(k) == "string" and string.find(k, "Tab", 1, true) and (type(v) == "table" or type(v) == "userdata") then
+          local okF, innerF = pcall(function() return v:FindFirstChild("Frame") end)
+          if okF and innerF then
+            for _, child in ipairs(innerF:GetChildren()) do
+              if child.Name == "Frame" then
+                pcall(function() child.BackgroundTransparency = hasBg and 0.4 or 1 end)
+              end
             end
           end
         end
@@ -814,7 +817,7 @@ return function(Atlas)
     mkBtn.BorderSizePixel = 0
     mkBtn.Font = Enum.Font.RobotoMono
     mkBtn.TextColor3 = C_TEXT_PRI
-    mkBtn.TextSize = 10.5
+    mkBtn.TextSize = 11
     mkBtn.Position = UDim2.new(1, -136, 0, 1)
     mkBtn.Size = UDim2.new(0, 136, 0, 24)
     mkBtn.Parent = mkRow

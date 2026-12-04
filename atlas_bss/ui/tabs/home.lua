@@ -133,7 +133,7 @@ return function(Atlas)
     badge.Font = font or Enum.Font.GothamBold
     badge.Text = text
     badge.TextColor3 = txtColor
-    badge.TextSize = 9.5
+    badge.TextSize = 10
     badge.TextXAlignment = Enum.TextXAlignment.Center
     badge.Position = UDim2.new(1, -w, 0, 1)
     badge.Size = UDim2.fromOffset(w, 18)
@@ -152,7 +152,7 @@ return function(Atlas)
     lbl.Size = UDim2.new(1, 0, 0, minH or 16)
     lbl.AutomaticSize = Enum.AutomaticSize.Y
     lbl.Font = font or Enum.Font.RobotoMono
-    lbl.TextSize = textSize or 12.5
+    lbl.TextSize = math.floor((textSize or 12) + 0.5)
     lbl.TextColor3 = color or C_TEXT_PRI
     lbl.TextXAlignment = Enum.TextXAlignment.Left
     lbl.TextYAlignment = Enum.TextYAlignment.Top
@@ -180,8 +180,8 @@ return function(Atlas)
 
   -- KPI Card 4: Session & Server Uptime
   local uptimeCard = makeStudioCard(telemetrySec.Box, "CardUptime", 4, ICON_ACTIVITY, "UPTIME & SERVER", 72, C_SUCCESS)
-  homeUI.uptime = makeCardText(uptimeCard, 2, "Uptime: 00:00:00", 12.5, Enum.Font.RobotoMono, C_TEXT_PRI, false, 16)
-  homeUI.server_uptime = makeCardText(uptimeCard, 3, "Server Uptime: 00:00:00", 11.5, Enum.Font.RobotoMono, C_TEXT_SEC, false, 15)
+  homeUI.uptime = makeCardText(uptimeCard, 2, "Uptime: 00:00:00", 12, Enum.Font.RobotoMono, C_TEXT_PRI, false, 16)
+  homeUI.server_uptime = makeCardText(uptimeCard, 3, "Server Uptime: 00:00:00", 11, Enum.Font.RobotoMono, C_TEXT_SEC, false, 15)
 
   -- KPI Card 5: Efficiency Breakdown (Segmented Visual Bar + Live Readout)
   local effCard, effHdr = makeStudioCard(telemetrySec.Box, "CardEfficiency", 5, ICON_GAUGE, "EFFICIENCY BREAKDOWN", 86, C_SUCCESS, 68)
@@ -264,13 +264,15 @@ return function(Atlas)
       end
       return homeUI.farm_efficiency.Changed
     end)
-    if okSig and sig and type(sig.Connect) == "function" then
-      local conn = sig:Connect(function(prop)
-        if prop == nil or prop == "Text" then
-          syncEfficiencyVisuals()
-        end
+    if okSig and sig then
+      local okC, conn = pcall(function()
+        return sig:Connect(function(prop)
+          if prop == nil or prop == "Text" then
+            syncEfficiencyVisuals()
+          end
+        end)
       end)
-      if Atlas.ConnectionManager and Atlas.ConnectionManager.Add then
+      if okC and conn and Atlas.ConnectionManager and Atlas.ConnectionManager.Add then
         Atlas.ConnectionManager:Add("home_eff_sync", conn)
       end
     end

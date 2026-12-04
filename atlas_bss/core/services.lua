@@ -39,7 +39,7 @@ return function(Atlas)
     return "__ATLAS_STOP__"
   end
   do
-    local pg = Atlas.Player.LocalPlayer:FindFirstChildOfClass("PlayerGui") or Atlas.Player.LocalPlayer:WaitForChild("PlayerGui", 15)
+    local pg = Atlas.Player.LocalPlayer:FindFirstChildOfClass("PlayerGui") or Atlas.Player.LocalPlayer:WaitForChild("PlayerGui", 10)
     local loadStart = os.clock()
     while pg and (os.clock() - loadStart) < 20 do
       loadingScreenGui = pg:FindFirstChild("LoadingScreenGui")
@@ -52,7 +52,11 @@ return function(Atlas)
         break
       else
         local sgReady = pg:FindFirstChild("ScreenGui")
-        if sgReady and (sgReady:FindFirstChild("MeterHUD") or sgReady:FindFirstChild("NPC")) then
+        local hasChar = Atlas.Player.LocalPlayer.Character ~= nil
+        if sgReady and (sgReady:FindFirstChild("MeterHUD") or sgReady:FindFirstChild("NPC") or hasChar or #sgReady:GetChildren() > 0) then
+          break
+        end
+        if (os.clock() - loadStart) >= 5 then
           break
         end
         Atlas.Services.RunService.Heartbeat:Wait()
@@ -175,11 +179,30 @@ return function(Atlas)
         end,
       }
       do
-        local pg = Atlas.Player.LocalPlayer:FindFirstChildOfClass("PlayerGui") or Atlas.Player.LocalPlayer:WaitForChild("PlayerGui", 15)
-        local sg = pg and (pg:FindFirstChild("ScreenGui") or pg:WaitForChild("ScreenGui", 15))
-        local mgLayer = sg and (sg:FindFirstChild("MinigameLayer") or sg:WaitForChild("MinigameLayer", 10))
-        local npcDlg = sg and (sg:FindFirstChild("NPC") or sg:WaitForChild("NPC", 10))
+        local pg = Atlas.Player.LocalPlayer:FindFirstChildOfClass("PlayerGui") or Atlas.Player.LocalPlayer:WaitForChild("PlayerGui", 8)
+        local sg = pg and (pg:FindFirstChild("ScreenGui") or pg:WaitForChild("ScreenGui", 5))
+        local needWait = sg ~= nil and (#sg:GetChildren() < 3)
+        local mgLayer = sg and (sg:FindFirstChild("MinigameLayer") or (needWait and sg:WaitForChild("MinigameLayer", 1.5)) or nil)
+        local npcDlg = sg and (sg:FindFirstChild("NPC") or (needWait and sg:WaitForChild("NPC", 1.5)) or nil)
         Atlas.State.GuiRefs = { MinigameLayer = mgLayer, Dialog = npcDlg }
+        if sg and (not mgLayer or not npcDlg) then
+          local okConn, childConn = pcall(function()
+            return sg.ChildAdded:Connect(function(ch)
+              local refs = Atlas.State and Atlas.State.GuiRefs
+              if not refs or not ch then
+                return
+              end
+              if ch.Name == "MinigameLayer" and not refs.MinigameLayer then
+                refs.MinigameLayer = ch
+              elseif ch.Name == "NPC" and not refs.Dialog then
+                refs.Dialog = ch
+              end
+            end)
+          end)
+          if okConn and childConn and Atlas.ConnectionManager and Atlas.ConnectionManager.Add then
+            Atlas.ConnectionManager:Add("guirefs_lazy", childConn)
+          end
+        end
       end
       Atlas.State.Gates = {}
       Atlas.State.Timers = {}
@@ -207,7 +230,7 @@ return function(Atlas)
         local oldGui = _G.atlas
         pcall(function() oldGui:Destroy() end)
         now = os.clock()
-        while _G.atlas == oldGui and os.clock() - now < 3 do
+        while _G.atlas == oldGui and os.clock() - now < 1.5 do
           Atlas.Services.RunService.Heartbeat:Wait()
         end
         if _G.atlas == oldGui then
@@ -217,6 +240,9 @@ return function(Atlas)
       Atlas.UI.ScreenGui = Instance.new("ScreenGui")
       Atlas.UI.ScreenGui.ResetOnSpawn = false
       Atlas.UI.ScreenGui.DisplayOrder = 10
+      pcall(function()
+        Atlas.UI.ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+      end)
       pcall(function()
         Atlas.UI.ScreenGui.ScreenInsets = Enum.ScreenInsets.None
       end)

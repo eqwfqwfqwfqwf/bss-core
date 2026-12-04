@@ -126,61 +126,61 @@ return function(Atlas)
     dot.Parent = resizeHandle
   end
 
-  local resizeDrag = Instance.new("UIDragDetector")
-  resizeDrag.ResponseStyle = Enum.UIDragDetectorResponseStyle.CustomOffset
-  resizeDrag.Parent = resizeHandle
+  local resizeDrag = T.CreateDragDetector(resizeHandle, false, false)
 
   local resizeWinStart = nil
-  resizeDrag.DragStart:Connect(function()
-    resizeWinStart = mainFrame.Position
-  end)
-  resizeDrag.DragContinue:Connect(function(pos)
-    if not pos or not resizeWinStart or not resizeWinStart.X or not resizeWinStart.Y then
-      return
-    end
-    local minSz = _R[88] or Vector2.new(580, 360)
-    local vp = getViewportSize()
-    local maxW = math.max(minSz.X, math.floor(vp.X - 16))
-    local maxH = math.max(minSz.Y, math.floor(vp.Y - 24))
-    local w = math.clamp(pos.X - resizeWinStart.X.Offset, minSz.X, maxW)
-    local h = math.clamp(pos.Y - resizeWinStart.Y.Offset, minSz.Y, maxH)
-    mainFrame.Size = UDim2.fromOffset(w, h)
-    _R[89] = Vector2.new(w, h)
+  T.BindDrag(resizeHandle, resizeDrag, {
+    onStart = function()
+      resizeWinStart = mainFrame.Position
+    end,
+    onMove = function(pos)
+      if not pos or not resizeWinStart or not resizeWinStart.X or not resizeWinStart.Y then
+        return
+      end
+      local minSz = _R[88] or Vector2.new(580, 360)
+      local vp = getViewportSize()
+      local maxW = math.max(minSz.X, math.floor(vp.X - 16))
+      local maxH = math.max(minSz.Y, math.floor(vp.Y - 24))
+      local w = math.clamp(pos.X - resizeWinStart.X.Offset, minSz.X, maxW)
+      local h = math.clamp(pos.Y - resizeWinStart.Y.Offset, minSz.Y, maxH)
+      mainFrame.Size = UDim2.fromOffset(w, h)
+      _R[89] = Vector2.new(w, h)
 
-    if Atlas.UI._searchBox then
-      Atlas.UI._searchBox.Visible = (w >= 520)
-    end
-    local targetRail = (w >= 620 and isDesktop) and 172 or 136
-    if Atlas.UI._railWidth ~= targetRail then
-      Atlas.UI._railWidth = targetRail
-      local isNarrow = (targetRail <= 140)
-      if Atlas.UI._navRail then
-        Atlas.UI._navRail.Size = UDim2.new(0, targetRail, 1, -48)
+      if Atlas.UI._searchBox then
+        Atlas.UI._searchBox.Visible = (w >= 520)
       end
-      if Atlas.UI._navPad then
-        Atlas.UI._navPad.PaddingLeft = UDim.new(0, isNarrow and 6 or 8)
-        Atlas.UI._navPad.PaddingRight = UDim.new(0, isNarrow and 6 or 8)
-      end
-      if Atlas.UI._tabs then
-        for _, tabRec in pairs(Atlas.UI._tabs) do
-          if tabRec and tabRec.label then
-            tabRec.label.TextSize = isNarrow and 11 or T.Sizes.NavItem
+      local targetRail = (w >= 620 and isDesktop) and 172 or 136
+      if Atlas.UI._railWidth ~= targetRail then
+        Atlas.UI._railWidth = targetRail
+        local isNarrow = (targetRail <= 140)
+        if Atlas.UI._navRail then
+          Atlas.UI._navRail.Size = UDim2.new(0, targetRail, 1, -48)
+        end
+        if Atlas.UI._navPad then
+          Atlas.UI._navPad.PaddingLeft = UDim.new(0, isNarrow and 6 or 8)
+          Atlas.UI._navPad.PaddingRight = UDim.new(0, isNarrow and 6 or 8)
+        end
+        if Atlas.UI._tabs then
+          for _, tabRec in pairs(Atlas.UI._tabs) do
+            if tabRec and tabRec.label then
+              tabRec.label.TextSize = isNarrow and 11 or T.Sizes.NavItem
+            end
           end
         end
+        if Atlas.UI._contentHost then
+          Atlas.UI._contentHost.Position = UDim2.new(0, targetRail, 0, 48)
+          Atlas.UI._contentHost.Size = UDim2.new(1, -targetRail, 1, -48)
+        end
       end
-      if Atlas.UI._contentHost then
-        Atlas.UI._contentHost.Position = UDim2.new(0, targetRail, 0, 48)
-        Atlas.UI._contentHost.Size = UDim2.new(1, -targetRail, 1, -48)
-      end
-    end
 
-    for sec, lbl in pairs(wrappedLabels) do
-      if lbl and sec then
-        lbl.Size = UDim2.fromScale(1, 0)
-        Atlas.UI.Controls.RefreshFolder(sec, true)
+      for sec, lbl in pairs(wrappedLabels) do
+        if lbl and sec then
+          lbl.Size = UDim2.fromScale(1, 0)
+          Atlas.UI.Controls.RefreshFolder(sec, true)
+        end
       end
-    end
-  end)
+    end,
+  })
 
   if Atlas.UI._minimizeBtn then
     Atlas.UI._minimizeBtn.MouseButton1Click:Connect(function()
@@ -233,10 +233,11 @@ return function(Atlas)
     hdr.Font = T.Fonts.Heading
     hdr.Text = catName
     hdr.TextColor3 = T.TextSecondary
-    hdr.TextSize = 9.5
+    hdr.TextSize = 10
     hdr.TextXAlignment = Enum.TextXAlignment.Left
     hdr.LayoutOrder = catOrder
     hdr.Size = UDim2.new(1, 0, 0, (catOrder == 100) and 15 or 19)
+    hdr.ZIndex = 3
     local pad = Instance.new("UIPadding")
     pad.PaddingLeft = UDim.new(0, 6)
     pad.PaddingTop = UDim.new(0, (catOrder == 100) and 1 or 5)
@@ -606,6 +607,38 @@ return function(Atlas)
     section._tplBoxKey = boxKey
     section._tplFrameKey = frameKey
     table.insert(Atlas.UI.Sections, section)
+
+    -- Live Roblox AutomaticSize sync: when cards/wrapped labels resolve height after Frame 0, snap open section cleanly
+    local boxList = findChild(box, nil, "UIListLayout")
+    if boxList then
+      pcall(function()
+        if type(boxList.GetPropertyChangedSignal) == "function" then
+          local sig = boxList:GetPropertyChangedSignal("AbsoluteContentSize")
+          if sig then
+            sig:Connect(function()
+              if not (section.Open and not section.IgnoreTween and section.Instance and section.Instance.Parent and box.Parent == section.Instance) then
+                return
+              end
+              if section.Dropdowns then
+                for dd in pairs(section.Dropdowns) do
+                  if dd and dd.Open then
+                    return
+                  end
+                end
+              end
+              local contentY = boxList.AbsoluteContentSize and boxList.AbsoluteContentSize.Y or 0
+              if type(contentY) == "number" and contentY > 0 then
+                local exactH = math.ceil(41 + contentY)
+                if math.abs((section.StartSize or 0) - exactH) >= 2 then
+                  section.StartSize = exactH
+                  section.Instance.Size = UDim2.new(1, 0, 0, exactH)
+                end
+              end
+            end)
+          end
+        end
+      end)
+    end
     return section
   end
 
@@ -730,7 +763,7 @@ return function(Atlas)
       lbl.Font = T.Fonts.Heading
       lbl.Text = string.upper(tostring(opts.Title))
       lbl.TextColor3 = T.TextSecondary
-      lbl.TextSize = 9.5
+      lbl.TextSize = 10
       lbl.TextXAlignment = Enum.TextXAlignment.Left
       lbl.Position = UDim2.fromOffset(2, 2)
       lbl.Size = UDim2.new(1, -4, 1, -2)
@@ -1792,16 +1825,18 @@ return function(Atlas)
       end
     end
 
-    drag.DragStart:Connect(function()
-      trackStartX = track.AbsolutePosition.X
-      trackWidth = track.AbsoluteSize.X
-    end)
-    drag.DragContinue:Connect(function(pos)
-      if pos then applyDragX(pos.X) end
-    end)
-    drag.DragEnd:Connect(function()
-      Atlas.Utils.SaveConfig()
-    end)
+    T.BindDrag(hitbox, drag, {
+      onStart = function()
+        trackStartX = track.AbsolutePosition.X
+        trackWidth = track.AbsoluteSize.X
+      end,
+      onMove = function(pos)
+        if pos then applyDragX(pos.X) end
+      end,
+      onEnd = function()
+        Atlas.Utils.SaveConfig()
+      end,
+    })
     hitbox.MouseButton1Down:Connect(function(x)
       trackStartX = track.AbsolutePosition.X
       trackWidth = track.AbsoluteSize.X
@@ -2081,10 +2116,7 @@ return function(Atlas)
       T.ApplyStroke(valSlider, T.Border, 1, 0.25)
       valSlider.Parent = scroll
 
-      local valDrag = Instance.new("UIDragDetector")
-      valDrag.ResponseStyle = Enum.UIDragDetectorResponseStyle.CustomOffset
-      valDrag.DragStyle = Enum.UIDragDetectorDragStyle.TranslateLine
-      valDrag.Parent = valSlider
+      local valDrag = T.CreateDragDetector(valSlider, true, false)
 
       local valGrad = Instance.new("UIGradient")
       valGrad.Color = ColorSequence.new({
@@ -2154,26 +2186,30 @@ return function(Atlas)
         end)
       end
 
-      wheelDrag.DragContinue:Connect(function(pos)
-        local sz = wheel.AbsoluteSize
-        if not pos or not sz or sz.X <= 0 or sz.Y <= 0 then return end
-        local rel = ((pos - inset - wheel.AbsolutePosition) / sz - Vector2.new(0.5, 0.5)) * Vector2.new(1, -1)
-        local mag = math.min(rel.Magnitude, 0.5)
-        local unit = (rel.Magnitude > 0) and rel.Unit or Vector2.new(0, 0)
-        local clamped = unit * mag
-        wheelCursor.Position = UDim2.fromScale(clamped.X + 0.5, clamped.Y * -1 + 0.5)
-        applyColor(math.clamp((math.atan2(clamped.Y, clamped.X) + math.pi) / (2 * math.pi), 0, 1), math.clamp(mag * 2, 0, 1), curV, true)
-      end)
-      wheelDrag.DragEnd:Connect(function() Atlas.Utils.SaveConfig() end)
+      T.BindDrag(wheel, wheelDrag, {
+        onMove = function(pos)
+          local sz = wheel.AbsoluteSize
+          if not pos or not sz or sz.X <= 0 or sz.Y <= 0 then return end
+          local rel = ((pos - inset - wheel.AbsolutePosition) / sz - Vector2.new(0.5, 0.5)) * Vector2.new(1, -1)
+          local mag = math.min(rel.Magnitude, 0.5)
+          local unit = (rel.Magnitude > 0) and rel.Unit or Vector2.new(0, 0)
+          local clamped = unit * mag
+          wheelCursor.Position = UDim2.fromScale(clamped.X + 0.5, clamped.Y * -1 + 0.5)
+          applyColor(math.clamp((math.atan2(clamped.Y, clamped.X) + math.pi) / (2 * math.pi), 0, 1), math.clamp(mag * 2, 0, 1), curV, true)
+        end,
+        onEnd = function() Atlas.Utils.SaveConfig() end,
+      })
 
-      valDrag.DragContinue:Connect(function(pos)
-        local sw = valSlider.AbsoluteSize.X
-        if not pos or not sw or sw <= 0 then return end
-        local ratio = math.clamp((pos.X - inset.X - valSlider.AbsolutePosition.X) / sw, 0, 1)
-        valKnob.Position = UDim2.new(ratio, 0, 0.5, 0)
-        applyColor(curH, curS, ratio, true)
-      end)
-      valDrag.DragEnd:Connect(function() Atlas.Utils.SaveConfig() end)
+      T.BindDrag(valSlider, valDrag, {
+        onMove = function(pos)
+          local sw = valSlider.AbsoluteSize.X
+          if not pos or not sw or sw <= 0 then return end
+          local ratio = math.clamp((pos.X - inset.X - valSlider.AbsolutePosition.X) / sw, 0, 1)
+          valKnob.Position = UDim2.new(ratio, 0, 0.5, 0)
+          applyColor(curH, curS, ratio, true)
+        end,
+        onEnd = function() Atlas.Utils.SaveConfig() end,
+      })
 
       closeBtn.Position = UDim2.new(0.5, 52, 1, -24)
       closeBtn.Size = UDim2.fromOffset(94, 30)
@@ -2366,18 +2402,18 @@ return function(Atlas)
     mResize.Size = UDim2.fromOffset(18, 18)
     mResize.ZIndex = 99
     mResize.Parent = modal
-    local mResizeDrag = Instance.new("UIDragDetector")
-    mResizeDrag.ResponseStyle = Enum.UIDragDetectorResponseStyle.CustomOffset
-    mResizeDrag.Parent = mResize
+    local mResizeDrag = T.CreateDragDetector(mResize, false, false)
     local mDragStart = nil
-    mResizeDrag.DragStart:Connect(function() mDragStart = modal.Position end)
-    mResizeDrag.DragContinue:Connect(function(pos)
-      if not pos or not mDragStart then return end
-      local w = math.max(pos.X - mDragStart.X.Offset, minSz.X)
-      local h = math.max(pos.Y - mDragStart.Y.Offset, minSz.Y)
-      modal.Size = UDim2.fromOffset(w, h)
-      curSz = Vector2.new(w, h)
-    end)
+    T.BindDrag(mResize, mResizeDrag, {
+      onStart = function() mDragStart = modal.Position end,
+      onMove = function(pos)
+        if not pos or not mDragStart then return end
+        local w = math.max(pos.X - mDragStart.X.Offset, minSz.X)
+        local h = math.max(pos.Y - mDragStart.Y.Offset, minSz.Y)
+        modal.Size = UDim2.fromOffset(w, h)
+        curSz = Vector2.new(w, h)
+      end,
+    })
 
     local bar, _, cBtn = _R[162](modal, titleText or actionName, function(expanded)
       mResize.Visible = expanded

@@ -851,6 +851,13 @@ return function(Atlas)
         end
       end)
     end
+    if type(task) == "table" and type(task.delay) == "function" then
+      task.delay(0.18, function()
+        if Atlas.UI and Atlas.UI.MainFrame and Atlas.UI.MainFrame.Parent and Atlas.UI.Controls and Atlas.UI.Controls.RefreshAllOpenFolders then
+          pcall(Atlas.UI.Controls.RefreshAllOpenFolders)
+        end
+      end)
+    end
   end
   return "__ATLAS_STOP__"
 end

@@ -3,7 +3,7 @@ if type(loadstring) ~= "function" then
   error("[Atlas] Executor missing loadstring")
 end
 local url = BASE .. "/init.lua"
-local delays = { 0.35, 0.8, 1.5 }
+local delays = { 0.2, 0.5, 1.0 }
 local chunk, lastErr
 for attempt = 1, 4 do
   local okGet, src = pcall(function()
@@ -26,7 +26,7 @@ for attempt = 1, 4 do
     lastErr = "HttpGet failed for " .. url .. " (attempt " .. attempt .. "/4): " .. tostring(src)
   end
   if attempt < 4 and type(task) == "table" and type(task.wait) == "function" then
-    task.wait(delays[attempt] or 1)
+    task.wait(delays[attempt] or 0.8)
   end
 end
 if not chunk then

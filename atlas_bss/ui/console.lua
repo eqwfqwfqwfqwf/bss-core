@@ -129,12 +129,12 @@ return function(Atlas)
 
   T.Sizes = {
     WindowTitle   = 14,
-    SectionHeader = 12.5,
+    SectionHeader = 12,
     CardHeader    = 11,
     Label         = 12,
     SubLabel      = 11,
     Badge         = 10,
-    Tiny          = 9.5,
+    Tiny          = 10,
     NavItem       = 12,
     ConsoleLine   = 12,
   }
@@ -172,13 +172,94 @@ return function(Atlas)
   T.ApplyCorner = function(inst, radius)
     if not inst then return nil end
     local c = findDirectChild(inst, nil, "UICorner") or Instance.new("UICorner")
-    if type(radius) == "table" and radius.Scale ~= nil then
+    local isUDim = (type(typeof) == "function" and typeof(radius) == "UDim")
+      or (type(radius) == "table" and radius.Scale ~= nil)
+    if isUDim then
       c.CornerRadius = radius
     else
       c.CornerRadius = UDim.new(0, tonumber(radius) or T.Radius.Control)
     end
     c.Parent = inst
     return c
+  end
+
+  T.CreateDragDetector = function(parent, isLine, useDefaultStyle)
+    if not parent then return nil end
+    local existing = findDirectChild(parent, nil, "UIDragDetector")
+    if existing then return existing end
+    local ok, drag = pcall(Instance.new, "UIDragDetector")
+    if not ok or not drag then
+      return nil
+    end
+    if not useDefaultStyle then
+      pcall(function() drag.ResponseStyle = Enum.UIDragDetectorResponseStyle.CustomOffset end)
+    end
+    if isLine then
+      pcall(function() drag.DragStyle = Enum.UIDragDetectorDragStyle.TranslateLine end)
+    end
+    local okP = pcall(function() drag.Parent = parent end)
+    if not okP then
+      pcall(function() drag:Destroy() end)
+      return nil
+    end
+    return drag
+  end
+
+  T.BindDrag = function(handle, drag, cbs)
+    if not handle or type(cbs) ~= "table" then return end
+    if drag then
+      if type(cbs.onStart) == "function" then
+        pcall(function() drag.DragStart:Connect(cbs.onStart) end)
+      end
+      if type(cbs.onMove) == "function" then
+        pcall(function() drag.DragContinue:Connect(cbs.onMove) end)
+      end
+      if type(cbs.onEnd) == "function" then
+        pcall(function() drag.DragEnd:Connect(cbs.onEnd) end)
+      end
+      return
+    end
+    -- Graceful UserInputService fallback when UIDragDetector is unavailable
+    local uis = Atlas.Services and Atlas.Services.UserInputService
+    if not uis then return end
+    local dragging = false
+    local activeInput = nil
+    pcall(function()
+      handle.InputBegan:Connect(function(inp)
+        if not inp then return end
+        local ut = inp.UserInputType
+        if ut == Enum.UserInputType.MouseButton1 or ut == Enum.UserInputType.Touch then
+          dragging = true
+          activeInput = inp
+          local p = Vector2.new(inp.Position.X, inp.Position.Y)
+          if type(cbs.onStart) == "function" then cbs.onStart(p) end
+        end
+      end)
+      local c1 = uis.InputChanged:Connect(function(inp)
+        if not dragging or not inp then return end
+        local ut = inp.UserInputType
+        if ut == Enum.UserInputType.MouseMovement or ut == Enum.UserInputType.Touch then
+          local p = Vector2.new(inp.Position.X, inp.Position.Y)
+          if type(cbs.onMove) == "function" then cbs.onMove(p) end
+        end
+      end)
+      local c2 = uis.InputEnded:Connect(function(inp)
+        if not dragging or not inp then return end
+        local ut = inp.UserInputType
+        if inp == activeInput or ut == Enum.UserInputType.MouseButton1 or ut == Enum.UserInputType.Touch then
+          dragging = false
+          activeInput = nil
+          local p = Vector2.new(inp.Position.X, inp.Position.Y)
+          if type(cbs.onEnd) == "function" then cbs.onEnd(p) end
+        end
+      end)
+      if Atlas.ConnectionManager and Atlas.ConnectionManager.Add and Atlas.State then
+        Atlas.State.SyncCounter = (Atlas.State.SyncCounter or 0) + 1
+        Atlas.ConnectionManager:Add(Atlas.State.SyncCounter, c1)
+        Atlas.State.SyncCounter = Atlas.State.SyncCounter + 1
+        Atlas.ConnectionManager:Add(Atlas.State.SyncCounter, c2)
+      end
+    end)
   end
 
   T.ApplyStroke = function(inst, color, thickness, transparency)
@@ -604,7 +685,7 @@ return function(Atlas)
     lbl.BackgroundTransparency = 1
     lbl.Font = T.Fonts.Heading
     lbl.TextColor3 = T.TextPrimary
-    lbl.TextSize = 13.5
+    lbl.TextSize = 13
     lbl.TextXAlignment = Enum.TextXAlignment.Left
     lbl.TextTruncate = Enum.TextTruncate.AtEnd
     lbl.Position = UDim2.fromOffset(30, 0)
@@ -655,6 +736,7 @@ return function(Atlas)
     btn.TextSize = T.Sizes.NavItem
     btn.TextXAlignment = Enum.TextXAlignment.Left
     btn.Size = UDim2.new(1, 0, 0, 30)
+    btn.ZIndex = 3
     T.ApplyCorner(btn, T.Radius.Control)
 
     local stroke = Instance.new("UIStroke")
@@ -672,6 +754,7 @@ return function(Atlas)
     activeBar.Position = UDim2.new(0, 2, 0.5, -9)
     activeBar.Size = UDim2.fromOffset(3, 18)
     activeBar.Visible = false
+    activeBar.ZIndex = 4
     T.ApplyCorner(activeBar, 2)
     activeBar.Parent = btn
 
@@ -681,6 +764,7 @@ return function(Atlas)
     ico.ImageColor3 = T.TextSecondary
     ico.Position = UDim2.fromOffset(10, 7)
     ico.Size = UDim2.fromOffset(16, 16)
+    ico.ZIndex = 4
     ico.Parent = btn
 
     local lbl = Instance.new("TextLabel")
@@ -694,6 +778,7 @@ return function(Atlas)
     lbl.TextTruncate = Enum.TextTruncate.AtEnd
     lbl.Position = UDim2.fromOffset(31, 0)
     lbl.Size = UDim2.new(1, -35, 1, 0)
+    lbl.ZIndex = 4
     lbl.Parent = btn
 
     return btn, activeBar, stroke, ico, lbl
@@ -1114,7 +1199,7 @@ return function(Atlas)
     titleLbl.Font = T.Fonts.Medium
     titleLbl.Text = ""
     titleLbl.TextColor3 = T.TextPrimary
-    titleLbl.TextSize = 11.5
+    titleLbl.TextSize = 12
     titleLbl.TextXAlignment = Enum.TextXAlignment.Left
     titleLbl.TextTruncate = Enum.TextTruncate.AtEnd
     titleLbl.Position = UDim2.fromOffset(9, 4)
@@ -1176,10 +1261,7 @@ return function(Atlas)
     hitbox.ZIndex = 3
     hitbox.Parent = root
 
-    local drag = Instance.new("UIDragDetector")
-    drag.ResponseStyle = Enum.UIDragDetectorResponseStyle.CustomOffset
-    drag.DragStyle = Enum.UIDragDetectorDragStyle.TranslateLine
-    drag.Parent = hitbox
+    local drag = T.CreateDragDetector(hitbox, true, false)
 
     return root, titleLbl, valPill, track, fill, thumb, thumbStroke, hitbox, drag
   end
@@ -1292,9 +1374,7 @@ return function(Atlas)
     cp.BorderSizePixel = 0
     cp.Size = UDim2.fromOffset(172, 172)
 
-    local drag = Instance.new("UIDragDetector")
-    drag.ResponseStyle = Enum.UIDragDetectorResponseStyle.CustomOffset
-    drag.Parent = cp
+    local drag = T.CreateDragDetector(cp, false, false)
 
     local wheel = Instance.new("ImageLabel")
     wheel.Name = "ImageLabel"
@@ -1347,6 +1427,7 @@ return function(Atlas)
     line.TextYAlignment = Enum.TextYAlignment.Top
     line.AutomaticSize = Enum.AutomaticSize.Y
     line.Size = UDim2.new(1, -12, 0, 0)
+    line.ZIndex = 42
     Atlas.UI.Templates.console = line
   end
 
@@ -1356,26 +1437,26 @@ return function(Atlas)
   local BAR_TWEEN = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 
   local function attachHeaderDrag(headerFrame, targetWindow)
-    local drag = findDirectChild(headerFrame, nil, "UIDragDetector") or Instance.new("UIDragDetector")
-    drag.ResponseStyle = Enum.UIDragDetectorResponseStyle.CustomOffset
-    drag.Parent = headerFrame
+    local drag = T.CreateDragDetector(headerFrame, false, false)
     local startMouse = nil
     local startPos = nil
-    drag.DragStart:Connect(function(pos)
-      startMouse = pos
-      startPos = targetWindow.Position
-    end)
-    drag.DragContinue:Connect(function(curPos)
-      if not startMouse or not startPos or not curPos then
-        return
-      end
-      local delta = curPos - startMouse
-      local vp = getViewportSize()
-      local w = (targetWindow.AbsoluteSize and targetWindow.AbsoluteSize.X > 0) and targetWindow.AbsoluteSize.X or targetWindow.Size.X.Offset
-      local nx = math.clamp(startPos.X.Offset + delta.X, -math.max(0, w - 80), math.max(16, vp.X - 80))
-      local ny = math.clamp(startPos.Y.Offset + delta.Y, 4, math.max(36, vp.Y - 48))
-      targetWindow.Position = UDim2.new(startPos.X.Scale, nx, startPos.Y.Scale, ny)
-    end)
+    T.BindDrag(headerFrame, drag, {
+      onStart = function(pos)
+        startMouse = pos
+        startPos = targetWindow.Position
+      end,
+      onMove = function(curPos)
+        if not startMouse or not startPos or not curPos then
+          return
+        end
+        local delta = curPos - startMouse
+        local vp = getViewportSize()
+        local w = (targetWindow.AbsoluteSize and targetWindow.AbsoluteSize.X > 0) and targetWindow.AbsoluteSize.X or targetWindow.Size.X.Offset
+        local nx = math.clamp(startPos.X.Offset + delta.X, -math.max(0, w - 80), math.max(16, vp.X - 80))
+        local ny = math.clamp(startPos.Y.Offset + delta.Y, 4, math.max(36, vp.Y - 48))
+        targetWindow.Position = UDim2.new(startPos.X.Scale, nx, startPos.Y.Scale, ny)
+      end,
+    })
     return drag
   end
   Atlas.UI._attachHeaderDrag = attachHeaderDrag
@@ -1439,7 +1520,14 @@ return function(Atlas)
   consoleBar.Size = UDim2.new(1, 0, 0, 38)
   consoleBar.ZIndex = 42
   consoleBar.Parent = consoleFrame
-  attachHeaderDrag(consoleBar, consoleFrame)
+  local consoleDragZone = Instance.new("Frame")
+  consoleDragZone.Name = "DragZone"
+  consoleDragZone.BackgroundTransparency = 1
+  consoleDragZone.BorderSizePixel = 0
+  consoleDragZone.Size = UDim2.fromScale(1, 1)
+  consoleDragZone.ZIndex = 42
+  consoleDragZone.Parent = consoleBar
+  attachHeaderDrag(consoleDragZone, consoleFrame)
 
   local consoleDiv = Instance.new("Frame")
   consoleDiv.Name = "Divider"
@@ -1473,7 +1561,7 @@ return function(Atlas)
   consoleTitle.Font = T.Fonts.Heading
   consoleTitle.Text = "Studio Console"
   consoleTitle.TextColor3 = T.TextPrimary
-  consoleTitle.TextSize = 12.5
+  consoleTitle.TextSize = 13
   consoleTitle.TextXAlignment = Enum.TextXAlignment.Left
   consoleTitle.Position = UDim2.fromOffset(38, 0)
   consoleTitle.Size = UDim2.fromOffset(110, 38)
@@ -1537,7 +1625,7 @@ return function(Atlas)
     fBtn.Font = T.Fonts.Heading
     fBtn.Text = spec.label
     fBtn.TextColor3 = T.TextSecondary
-    fBtn.TextSize = 9.5
+    fBtn.TextSize = 10
     fBtn.Position = UDim2.new(1, spec.xOff, 0, 8)
     fBtn.Size = UDim2.fromOffset(spec.w, 22)
     fBtn.ZIndex = 43
@@ -1559,7 +1647,7 @@ return function(Atlas)
   clearBtn.Font = T.Fonts.Heading
   clearBtn.Text = "Clear"
   clearBtn.TextColor3 = T.TextSecondary
-  clearBtn.TextSize = 10.5
+  clearBtn.TextSize = 11
   clearBtn.Position = UDim2.new(1, -84, 0, 8)
   clearBtn.Size = UDim2.fromOffset(46, 22)
   clearBtn.ZIndex = 43
@@ -1634,21 +1722,21 @@ return function(Atlas)
   consoleResize.Position = UDim2.new(1, -18, 1, -18)
   consoleResize.Size = UDim2.fromOffset(18, 18)
   consoleResize.Parent = consoleFrame
-  local cResizeDrag = Instance.new("UIDragDetector")
-  cResizeDrag.ResponseStyle = Enum.UIDragDetectorResponseStyle.CustomOffset
-  cResizeDrag.Parent = consoleResize
+  local cResizeDrag = T.CreateDragDetector(consoleResize, false, false)
   local cResizeStart = nil
-  cResizeDrag.DragStart:Connect(function()
-    cResizeStart = consoleFrame.Position
-  end)
-  cResizeDrag.DragContinue:Connect(function(pos)
-    if not pos or not cResizeStart then return end
-    local w = math.max(pos.X - cResizeStart.X.Offset, consoleMinSz.X)
-    local h = math.max(pos.Y - cResizeStart.Y.Offset, consoleMinSz.Y)
-    consoleFrame.Size = UDim2.fromOffset(w, h)
-    consoleCurSz = Vector2.new(w, h)
-    _R[76] = consoleCurSz
-  end)
+  T.BindDrag(consoleResize, cResizeDrag, {
+    onStart = function()
+      cResizeStart = consoleFrame.Position
+    end,
+    onMove = function(pos)
+      if not pos or not cResizeStart then return end
+      local w = math.max(pos.X - cResizeStart.X.Offset, consoleMinSz.X)
+      local h = math.max(pos.Y - cResizeStart.Y.Offset, consoleMinSz.Y)
+      consoleFrame.Size = UDim2.fromOffset(w, h)
+      consoleCurSz = Vector2.new(w, h)
+      _R[76] = consoleCurSz
+    end,
+  })
 
   consoleFrame.Parent = Atlas.UI.ScreenGui
   Atlas.UI.Console.main = consoleFrame
@@ -2080,20 +2168,41 @@ return function(Atlas)
       table.insert(Atlas.UI.Elements.uicolor, { mStroke, T.Accent, role = "stroke" })
     end
 
-    local mDrag = Instance.new("UIDragDetector")
-    mDrag.Parent = mobileBtn
-    local mStartPos = nil
-    mDrag.DragStart:Connect(function(pos)
-      mStartPos = pos
-    end)
-    mDrag.DragEnd:Connect(function(endPos)
-      if not endPos or not mStartPos then
-        return
-      end
-      if (endPos - mStartPos).Magnitude < 6 then
-        toggleMenuVisibility()
-      end
-    end)
+    local mDrag = T.CreateDragDetector(mobileBtn, false, true)
+    if mDrag then
+      local mStartPos = nil
+      mDrag.DragStart:Connect(function(pos)
+        mStartPos = pos
+      end)
+      mDrag.DragEnd:Connect(function(endPos)
+        if not endPos or not mStartPos then
+          return
+        end
+        if (endPos - mStartPos).Magnitude < 6 then
+          toggleMenuVisibility()
+        end
+      end)
+    else
+      local mStartMouse, mStartBtnPos, mMoved = nil, nil, false
+      T.BindDrag(mobileBtn, nil, {
+        onStart = function(pos)
+          mStartMouse = pos
+          mStartBtnPos = mobileBtn.Position
+          mMoved = false
+        end,
+        onMove = function(pos)
+          if not mStartMouse or not mStartBtnPos or not pos then return end
+          local delta = pos - mStartMouse
+          if delta.Magnitude >= 6 then mMoved = true end
+          mobileBtn.Position = UDim2.new(mStartBtnPos.X.Scale, mStartBtnPos.X.Offset + delta.X, mStartBtnPos.Y.Scale, mStartBtnPos.Y.Offset + delta.Y)
+        end,
+        onEnd = function()
+          if not mMoved then
+            toggleMenuVisibility()
+          end
+        end,
+      })
+    end
     mobileBtn.Parent = Atlas.UI.ScreenGui
   end
 
@@ -2126,6 +2235,7 @@ return function(Atlas)
   local mainFrame = _R[6] or Atlas.UI.MainFrame
   if not mainFrame then
     mainFrame = Instance.new("ImageLabel")
+    mainFrame.Visible = false
     mainFrame.Parent = Atlas.UI.ScreenGui
     _R[6] = mainFrame
     Atlas.UI.MainFrame = mainFrame
@@ -2215,7 +2325,14 @@ return function(Atlas)
   topBar.Size = UDim2.new(1, 0, 0, 48)
   topBar.ZIndex = 4
   topBar.Parent = mainFrame
-  attachHeaderDrag(topBar, mainFrame)
+  local topDragZone = Instance.new("Frame")
+  topDragZone.Name = "DragZone"
+  topDragZone.BackgroundTransparency = 1
+  topDragZone.BorderSizePixel = 0
+  topDragZone.Size = UDim2.fromScale(1, 1)
+  topDragZone.ZIndex = 4
+  topDragZone.Parent = topBar
+  attachHeaderDrag(topDragZone, mainFrame)
 
   local topDivider = Instance.new("Frame")
   topDivider.Name = "BottomDivider"
@@ -2289,7 +2406,7 @@ return function(Atlas)
   winSub.Font = T.Fonts.Heading
   winSub.Text = "HONEY STUDIO"
   winSub.TextColor3 = T.TextSecondary
-  winSub.TextSize = 8.5
+  winSub.TextSize = 9
   winSub.TextXAlignment = Enum.TextXAlignment.Left
   winSub.Position = UDim2.fromOffset(50, 27)
   winSub.Size = UDim2.fromOffset(122, 12)
@@ -2324,7 +2441,7 @@ return function(Atlas)
   statusPillLbl.Font = T.Fonts.Heading
   statusPillLbl.Text = "ACTIVE"
   statusPillLbl.TextColor3 = T.Success
-  statusPillLbl.TextSize = 9.5
+  statusPillLbl.TextSize = 10
   statusPillLbl.TextXAlignment = Enum.TextXAlignment.Left
   statusPillLbl.Position = UDim2.fromOffset(20, 0)
   statusPillLbl.Size = UDim2.new(1, -24, 1, 0)
@@ -2433,7 +2550,7 @@ return function(Atlas)
   consoleToggleBtn.Font = T.Fonts.Mono
   consoleToggleBtn.Text = ">_ LOG"
   consoleToggleBtn.TextColor3 = T.TextSecondary
-  consoleToggleBtn.TextSize = 10.5
+  consoleToggleBtn.TextSize = 11
   consoleToggleBtn.Position = UDim2.new(1, -134, 0, 9)
   consoleToggleBtn.Size = UDim2.fromOffset(56, 30)
   consoleToggleBtn.ZIndex = 5

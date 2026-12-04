@@ -271,7 +271,7 @@ return function(Atlas)
       b.Font = font or Enum.Font.GothamBold
       b.Text = text
       b.TextColor3 = txtColor
-      b.TextSize = 9.5
+      b.TextSize = 10
       b.TextXAlignment = Enum.TextXAlignment.Center
       b.Position = UDim2.new(1, -w, 0, 1)
       b.Size = UDim2.fromOffset(w, 18)
@@ -316,7 +316,7 @@ return function(Atlas)
       lbl.Size = UDim2.new(1, 0, 0, minH or 15)
       lbl.AutomaticSize = Enum.AutomaticSize.Y
       lbl.Font = font or Enum.Font.GothamMedium
-      lbl.TextSize = textSize or 11.5
+      lbl.TextSize = math.floor((textSize or 12) + 0.5)
       lbl.TextColor3 = color or C_TEXT_PRI
       lbl.TextXAlignment = Enum.TextXAlignment.Left
       lbl.TextYAlignment = Enum.TextYAlignment.Top
@@ -339,7 +339,7 @@ return function(Atlas)
     local c2 = makeCard("CardNow", 2, ICON_ACTIVITY, "NOW & WHY", 76, C_SUCCESS)
     progUI.action_now = makeText(c2, 2, "Now: Idle", 12, Enum.Font.GothamBold, C_TEXT_PRI, true, 16)
     progUI.action_why = makeText(c2, 3, "Why: Enable Auto Progression to start", 11, Enum.Font.Gotham, C_TEXT_SEC, true, 15)
-    progUI.action_last = makeText(c2, 4, "Last: —", 10.5, Enum.Font.RobotoMono, C_TEXT_SEC, true, 14)
+    progUI.action_last = makeText(c2, 4, "Last: —", 11, Enum.Font.RobotoMono, C_TEXT_SEC, true, 14)
 
     -- 3. Saving For / Next Goal Card
     local c3, h3, gIco = makeCard("CardGoal", 3, ICON_TARGET, "SAVING FOR", 92, C_ACCENT_SFT, 58)
@@ -353,7 +353,7 @@ return function(Atlas)
 
     -- 4. Hive, Slot & Tickets Card
     local c4 = makeCard("CardHive", 4, ICON_HEXAGON, "HIVE, SLOT & TICKETS", 88, C_ACCENT)
-    progUI.hive = makeText(c4, 2, "Hive: ? Bees | Avg Lv ? | Gifted ?", 11.5, Enum.Font.RobotoMono, C_TEXT_PRI, false, 15)
+    progUI.hive = makeText(c4, 2, "Hive: ? Bees | Avg Lv ? | Gifted ?", 11, Enum.Font.RobotoMono, C_TEXT_PRI, false, 15)
     local slotRow = Instance.new("Frame")
     slotRow.Name = "SlotRow"
     slotRow.BackgroundTransparency = 1
@@ -390,7 +390,7 @@ return function(Atlas)
 
     local _, slotFill = makeBar(c4, 4, C_ACCENT, 6)
     progUI.slot_fill = slotFill
-    progUI.ticket_goal = makeText(c4, 5, "Tickets: —", 10.5, Enum.Font.RobotoMono, C_CYAN, false, 14)
+    progUI.ticket_goal = makeText(c4, 5, "Tickets: —", 11, Enum.Font.RobotoMono, C_CYAN, false, 14)
 
     -- 5. Active Loadout Card (Dynamic Real BSS Field Icon)
     local c5, _, fieldIco = makeCard("CardLoadout", 5, ICON_LAYERS, "ACTIVE LOADOUT", 54, C_CYAN)
@@ -400,7 +400,7 @@ return function(Atlas)
     fiCorner.CornerRadius = UDim.new(0, 4)
     fiCorner.Parent = fieldIco
     progUI.field_icon = fieldIco
-    progUI.subsystems = makeText(c5, 2, "Active: Autofarm Off", 11.5, Enum.Font.GothamMedium, C_TEXT_PRI, true, 16)
+    progUI.subsystems = makeText(c5, 2, "Active: Autofarm Off", 12, Enum.Font.GothamMedium, C_TEXT_PRI, true, 16)
 
     -- 6. Farm Efficiency Card (3-Segment Bar + Rolling HPH)
     local c6, h6 = makeCard("CardEfficiency", 6, ICON_GAUGE, "FARM EFFICIENCY", 68, C_SUCCESS, 84)
@@ -444,7 +444,7 @@ return function(Atlas)
     progUI.eff_field = effField
     progUI.eff_travel = effTravel
     progUI.eff_convert = effConv
-    progUI.telemetry = makeText(c6, 3, "Farm: 0/s | Field 0% | Trav 0% | Conv 0% | Stuck 0", 10.5, Enum.Font.RobotoMono, C_TEXT_SEC, false, 15)
+    progUI.telemetry = makeText(c6, 3, "Farm: 0/s | Field 0% | Trav 0% | Conv 0% | Stuck 0", 10, Enum.Font.RobotoMono, C_TEXT_SEC, false, 15)
   end
   progUI.statusfolder = statusSec
   Atlas.UI.Controls.ToggleFolder(statusSec, true)

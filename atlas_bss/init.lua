@@ -97,6 +97,7 @@ local function detectBaseDir()
 end
 
 local DEFAULT_REMOTE_BASE = "https://raw.githubusercontent.com/eqwfqwfqwfqwf/bss-core/main/atlas_bss"
+local BUILD_TAG = "20261204-studio-fast1"
 local BASE_DIR = detectBaseDir()
 local REMOTE_BASE = nil
 if isSafeHttpUrl(CUSTOM_BASE) then
@@ -108,8 +109,347 @@ elseif not (type(__ATLAS_LOADFILE) == "function" or safeIsFile(BASE_DIR .. "/cor
     REMOTE_BASE = DEFAULT_REMOTE_BASE:gsub("/+$", "")
   end
 end
+
+-- Priority prefetch order: 1.2MB data/nav_graph.lua starts immediately alongside core modules
+local PREFETCH_MODULES = {
+  "core/runtime.lua",
+  "core/services.lua",
+  "data/nav_graph.lua",
+  "core/bss_modules.lua",
+  "core/config.lua",
+  "core/movement.lua",
+  "data/prog_profiles.lua",
+  "features/world_trackers.lua",
+  "features/quests.lua",
+  "features/quest_director.lua",
+  "features/autofarm.lua",
+  "features/planters.lua",
+  "features/webhooks.lua",
+  "features/rbc.lua",
+  "features/hive_amulets.lua",
+  "features/combat.lua",
+  "features/toys.lua",
+  "features/misc.lua",
+  "features/autoprog.lua",
+  "features/autofarm_tasks.lua",
+  "ui/console.lua",
+  "ui/library.lua",
+  "ui/modals.lua",
+  "ui/tabs/home.lua",
+  "ui/tabs/progression.lua",
+  "ui/tabs/farming.lua",
+  "ui/tabs/combat.lua",
+  "ui/tabs/quests.lua",
+  "ui/tabs/planters.lua",
+  "ui/tabs/toys.lua",
+  "ui/tabs/rbc.lua",
+  "ui/tabs/webhook.lua",
+  "ui/tabs/config.lua",
+  "ui/tabs/debug.lua",
+  "startup.lua",
+}
+
+local function hashShort(str)
+  local h = 5381
+  for i = 1, #str do
+    h = (h * 33 + string.byte(str, i)) % 4294967296
+  end
+  return string.format("%08x", h)
+end
+
+local CAN_DISK_CACHE = (REMOTE_BASE ~= nil)
+  and (type(__ATLAS_LOADFILE) ~= "function")
+  and (type(isfile) == "function")
+  and (type(readfile) == "function")
+  and (type(writefile) == "function")
+  and (type(makefolder) == "function")
+  and (type(loadstring) == "function")
+local CACHE_KEY = REMOTE_BASE and (BUILD_TAG .. "_" .. hashShort(REMOTE_BASE)) or nil
+local CACHE_ROOT = CACHE_KEY and ("atlas1/_cache/" .. CACHE_KEY) or nil
+local createdDirs = {}
+
+local function ensureDir(path)
+  if createdDirs[path] then return true end
+  local ok = pcall(function()
+    if type(isfolder) == "function" then
+      if not isfolder(path) then makefolder(path) end
+    else
+      makefolder(path)
+    end
+  end)
+  if ok then createdDirs[path] = true end
+  return ok
+end
+
+local function ensureCacheDirsFor(safeRel)
+  if not (CAN_DISK_CACHE and CACHE_ROOT) then return nil end
+  ensureDir("atlas1")
+  ensureDir("atlas1/_cache")
+  ensureDir(CACHE_ROOT)
+  local acc = CACHE_ROOT
+  for seg in string.gmatch(safeRel, "([^/]+)/") do
+    acc = acc .. "/" .. seg
+    ensureDir(acc)
+  end
+  return CACHE_ROOT .. "/" .. safeRel
+end
+
+-- Lightweight Obsidian Honey Studio loading pill (shows instant progress on cold/warm boot)
+local bootSplashGui, bootSplashCountLbl, bootSplashBarFill = nil, nil, nil
+local bootTotalCount = #PREFETCH_MODULES
+
+local function createBootSplash()
+  if type(Instance) ~= "table" and type(Instance) ~= "userdata" then return end
+  pcall(function()
+    local parent = nil
+    if type(gethui) == "function" then
+      local okH, rH = pcall(gethui)
+      if okH and rH then parent = rH end
+    end
+    if not parent and game and game.GetService then
+      local okC, rC = pcall(function() return game:GetService("CoreGui") end)
+      if okC and rC then parent = rC end
+    end
+    if not parent and game and game.GetService then
+      local okP, plrs = pcall(function() return game:GetService("Players") end)
+      if okP and plrs and plrs.LocalPlayer then
+        parent = plrs.LocalPlayer:FindFirstChildOfClass("PlayerGui")
+      end
+    end
+    if not parent then return end
+
+    local sg = Instance.new("ScreenGui")
+    sg.Name = "AtlasBootSplashGui"
+    sg.ResetOnSpawn = false
+    sg.DisplayOrder = 250
+    pcall(function() sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling end)
+    pcall(function() sg.ScreenInsets = Enum.ScreenInsets.None end)
+
+    local pill = Instance.new("Frame")
+    pill.Name = "BootPill"
+    pill.BackgroundColor3 = Color3.fromRGB(12, 14, 20)
+    pill.BackgroundTransparency = 0.04
+    pill.BorderSizePixel = 0
+    pill.AnchorPoint = Vector2.new(0.5, 0)
+    pill.Position = UDim2.new(0.5, 0, 0, 22)
+    pill.Size = UDim2.fromOffset(276, 46)
+    pill.Parent = sg
+
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, 12)
+    c.Parent = pill
+
+    local st = Instance.new("UIStroke")
+    st.Color = Color3.fromRGB(245, 166, 35)
+    st.Thickness = 1
+    st.Transparency = 0.25
+    st.Parent = pill
+
+    local title = Instance.new("TextLabel")
+    title.BackgroundTransparency = 1
+    title.Font = Enum.Font.GothamBold
+    title.Text = "Atlas Honey Studio"
+    title.TextColor3 = Color3.fromRGB(243, 245, 249)
+    title.TextSize = 12
+    title.TextXAlignment = Enum.TextXAlignment.Left
+    title.Position = UDim2.fromOffset(14, 7)
+    title.Size = UDim2.fromOffset(170, 18)
+    title.Parent = pill
+
+    local cnt = Instance.new("TextLabel")
+    cnt.BackgroundTransparency = 1
+    cnt.Font = Enum.Font.RobotoMono
+    cnt.Text = "Loading 0/" .. tostring(bootTotalCount)
+    cnt.TextColor3 = Color3.fromRGB(245, 166, 35)
+    cnt.TextSize = 11
+    cnt.TextXAlignment = Enum.TextXAlignment.Right
+    cnt.Position = UDim2.new(1, -104, 0, 7)
+    cnt.Size = UDim2.fromOffset(90, 18)
+    cnt.Parent = pill
+
+    local track = Instance.new("Frame")
+    track.BackgroundColor3 = Color3.fromRGB(26, 31, 46)
+    track.BorderSizePixel = 0
+    track.ClipsDescendants = true
+    track.Position = UDim2.fromOffset(14, 32)
+    track.Size = UDim2.new(1, -28, 0, 4)
+    track.Parent = pill
+    local tc = Instance.new("UICorner")
+    tc.CornerRadius = UDim.new(0, 2)
+    tc.Parent = track
+
+    local fill = Instance.new("Frame")
+    fill.BackgroundColor3 = Color3.fromRGB(245, 166, 35)
+    fill.BorderSizePixel = 0
+    fill.Size = UDim2.new(0.05, 0, 1, 0)
+    fill.Parent = track
+    local fc = Instance.new("UICorner")
+    fc.CornerRadius = UDim.new(0, 2)
+    fc.Parent = fill
+
+    sg.Parent = parent
+    bootSplashGui = sg
+    bootSplashCountLbl = cnt
+    bootSplashBarFill = fill
+  end)
+end
+
+local function updateBootSplash(done, total, phaseText)
+  if not bootSplashGui then return end
+  pcall(function()
+    local ratio = math.clamp((done or 0) / math.max(1, total or bootTotalCount), 0.05, 1)
+    if bootSplashCountLbl then
+      bootSplashCountLbl.Text = phaseText or ("Loading " .. tostring(done) .. "/" .. tostring(total))
+    end
+    if bootSplashBarFill then
+      bootSplashBarFill.Size = UDim2.new(ratio, 0, 1, 0)
+    end
+  end)
+end
+
+local function destroyBootSplash()
+  if bootSplashGui then
+    local sg = bootSplashGui
+    bootSplashGui = nil
+    bootSplashCountLbl = nil
+    bootSplashBarFill = nil
+    pcall(function() sg:Destroy() end)
+  end
+end
+
 local moduleCache = {}
 local moduleLoaded = {}
+local prefetchedChunk = {}
+local prefetchedErr = {}
+local prefetchInFlight = {}
+local bootStats = { cacheHits = 0, httpDownloads = 0, loaded = 0, buildTag = BUILD_TAG }
+
+local function fetchRemoteChunk(safeRel, maxAttempts)
+  if prefetchedChunk[safeRel] then
+    return prefetchedChunk[safeRel], nil
+  end
+  -- 1. Try verified local disk cache first (0ms network wait on warm boot)
+  if CAN_DISK_CACHE and CACHE_ROOT then
+    local cPath = CACHE_ROOT .. "/" .. safeRel
+    if safeIsFile(cPath) then
+      local okR, cachedSrc = pcall(readfile, cPath)
+      if okR and type(cachedSrc) == "string" and #cachedSrc > 0 then
+        local c = loadstring(cachedSrc, "@" .. safeRel)
+        if c then
+          prefetchedChunk[safeRel] = c
+          bootStats.cacheHits = bootStats.cacheHits + 1
+          bootStats.loaded = bootStats.loaded + 1
+          updateBootSplash(bootStats.loaded, bootTotalCount)
+          return c, nil
+        end
+      end
+    end
+  end
+
+  -- 2. Download from REMOTE_BASE with resilience (network / HTML / truncated Luau)
+  local url = REMOTE_BASE .. "/" .. safeRel
+  local totalAttempts = tonumber(maxAttempts) or 4
+  local delays = { 0.25, 0.6, 1.2 }
+  local chunk, err = nil, nil
+  for attempt = 1, totalAttempts do
+    local okGet, src = pcall(function() return game:HttpGet(url) end)
+    if okGet and type(src) == "string" and #src > 0 then
+      local trimmed = string.match(src, "^%s*(.-)%s*$") or src
+      if string.sub(trimmed, 1, 1) == "<" or string.sub(trimmed, 1, 14) == "404: Not Found" then
+        err = "HttpGet returned error page for " .. url .. " (attempt " .. attempt .. "/" .. totalAttempts .. ")"
+      else
+        local c, cErr = loadstring(src, "@" .. safeRel)
+        if c then
+          chunk, err = c, nil
+          if CAN_DISK_CACHE then
+            local cPath = ensureCacheDirsFor(safeRel)
+            if cPath then
+              pcall(writefile, cPath, src)
+            end
+          end
+          break
+        else
+          err = "Compile/truncated download for " .. url .. " (attempt " .. attempt .. "/" .. totalAttempts .. "): " .. tostring(cErr)
+        end
+      end
+    else
+      err = "HttpGet failed for " .. url .. " (attempt " .. attempt .. "/" .. totalAttempts .. "): " .. tostring(src)
+    end
+    if attempt < totalAttempts and type(task) == "table" and type(task.wait) == "function" then
+      task.wait(delays[attempt] or 0.9)
+    end
+  end
+  if chunk then
+    prefetchedChunk[safeRel] = chunk
+    bootStats.httpDownloads = bootStats.httpDownloads + 1
+    bootStats.loaded = bootStats.loaded + 1
+    updateBootSplash(bootStats.loaded, bootTotalCount)
+    return chunk, nil
+  end
+  if totalAttempts >= 4 then
+    prefetchedErr[safeRel] = err or ("HttpGet failed for " .. url)
+  end
+  return nil, err or ("HttpGet failed for " .. url)
+end
+
+local function startParallelPrefetch()
+  if not (REMOTE_BASE and type(__ATLAS_LOADFILE) ~= "function" and type(loadstring) == "function") then
+    return
+  end
+  -- If all modules are already cached on disk, skip thread-pool overhead entirely
+  if CAN_DISK_CACHE and CACHE_ROOT and safeIsFile(CACHE_ROOT .. "/startup.lua") and safeIsFile(CACHE_ROOT .. "/data/nav_graph.lua") then
+    return
+  end
+  if not (type(task) == "table" and type(task.spawn) == "function") then
+    return
+  end
+  local queueIdx = 0
+  local workerCount = 10
+  local function worker()
+    while true do
+      queueIdx = queueIdx + 1
+      local rel = PREFETCH_MODULES[queueIdx]
+      if not rel then
+        return
+      end
+      if not prefetchedChunk[rel] and not prefetchedErr[rel] and not prefetchInFlight[rel] then
+        prefetchInFlight[rel] = true
+        -- Single fast attempt in background pool so one flaky file never blocks workers;
+        -- loadModule() performs full 4-attempt retry with backoff if prefetch missed it.
+        pcall(fetchRemoteChunk, rel, 1)
+        prefetchInFlight[rel] = nil
+      end
+    end
+  end
+  for _ = 1, workerCount do
+    if queueIdx >= #PREFETCH_MODULES then
+      break
+    end
+    task.spawn(worker)
+  end
+end
+
+local function pruneStaleDiskCaches()
+  if not (CAN_DISK_CACHE and CACHE_KEY and type(listfiles) == "function" and type(delfolder) == "function") then
+    return
+  end
+  if type(task) == "table" and type(task.spawn) == "function" then
+    task.spawn(function()
+      pcall(function()
+        if type(isfolder) == "function" and not isfolder("atlas1/_cache") then return end
+        local entries = listfiles("atlas1/_cache")
+        if type(entries) ~= "table" then return end
+        for _, entry in ipairs(entries) do
+          local norm = (tostring(entry):gsub("\\", "/"):gsub("/+$", ""))
+          local base = string.match(norm, "([^/]+)$")
+          if base and base ~= CACHE_KEY and not string.find(norm, "..", 1, true) then
+            pcall(delfolder, norm)
+          end
+        end
+      end)
+    end)
+  end
+end
 
 local function loadModule(relPath)
   local safeRel = sanitizeRelPath(relPath)
@@ -124,29 +464,24 @@ local function loadModule(relPath)
   if type(__ATLAS_LOADFILE) == "function" then
     chunk, err = __ATLAS_LOADFILE(fullPath, safeRel)
   elseif REMOTE_BASE and type(loadstring) == "function" then
-    local url = REMOTE_BASE .. "/" .. safeRel
-    local delays = { 0.35, 0.8, 1.5 }
-    for attempt = 1, 4 do
-      local okGet, src = pcall(function() return game:HttpGet(url) end)
-      if okGet and type(src) == "string" and #src > 0 then
-        local trimmed = string.match(src, "^%s*(.-)%s*$") or src
-        if string.sub(trimmed, 1, 1) == "<" or string.sub(trimmed, 1, 14) == "404: Not Found" then
-          err = "HttpGet returned error page for " .. url .. " (attempt " .. attempt .. "/4)"
-        else
-          local c, cErr = loadstring(src, "@" .. safeRel)
-          if c then
-            chunk, err = c, nil
-            break
-          else
-            err = "Compile/truncated download for " .. url .. " (attempt " .. attempt .. "/4): " .. tostring(cErr)
-          end
+    if prefetchedChunk[safeRel] then
+      chunk = prefetchedChunk[safeRel]
+    elseif prefetchInFlight[safeRel] and type(task) == "table" and type(task.wait) == "function" then
+      local deadline = ((type(os) == "table" and type(os.clock) == "function") and os.clock() or 0) + 30
+      while prefetchInFlight[safeRel] and not prefetchedChunk[safeRel] and not prefetchedErr[safeRel] do
+        task.wait(0.02)
+        if type(os) == "table" and type(os.clock) == "function" and os.clock() > deadline then
+          prefetchInFlight[safeRel] = nil
+          break
         end
-      else
-        err = "HttpGet failed for " .. url .. " (attempt " .. attempt .. "/4): " .. tostring(src)
       end
-      if attempt < 4 and type(task) == "table" and type(task.wait) == "function" then
-        task.wait(delays[attempt] or 1)
-      end
+      chunk = prefetchedChunk[safeRel]
+      err = prefetchedErr[safeRel]
+    end
+    if not chunk then
+      prefetchInFlight[safeRel] = true
+      chunk, err = fetchRemoteChunk(safeRel)
+      prefetchInFlight[safeRel] = nil
     end
   elseif type(readfile) == "function" and type(loadstring) == "function" then
     local okRead, src = pcall(readfile, fullPath)
@@ -187,11 +522,18 @@ end
 _G.__ATLAS_LOADING = _nowLoad
 
 local function bootAtlas()
+  local bootT0 = (type(os) == "table" and type(os.clock) == "function") and os.clock() or 0
+  if REMOTE_BASE and type(__ATLAS_LOADFILE) ~= "function" then
+    createBootSplash()
+    startParallelPrefetch()
+  end
+
   local RuntimeMod = loadModule("core/runtime.lua")
   local Atlas = RuntimeMod.createContext()
   Atlas.BaseDir = BASE_DIR
   Atlas.RemoteBase = REMOTE_BASE
   Atlas.LoadModule = loadModule
+  Atlas.BootMetrics = bootStats
   _G.__ATLAS = Atlas
 
   local function runUiTab(relPath)
@@ -222,7 +564,10 @@ local function bootAtlas()
   local mod_core_services = loadModule("core/services.lua")
   do
     local _res = table.pack(mod_core_services(Atlas))
-    if _res[1] == "__ATLAS_STOP__" then return table.unpack(_res, 2, _res.n) end
+    if _res[1] == "__ATLAS_STOP__" then
+      destroyBootSplash()
+      return table.unpack(_res, 2, _res.n)
+    end
   end
   local mod_core_bss_modules = loadModule("core/bss_modules.lua")
   mod_core_bss_modules(Atlas)
@@ -275,6 +620,7 @@ local function bootAtlas()
   mod_features_autoprog(Atlas)
   local mod_features_autofarm_tasks = loadModule("features/autofarm_tasks.lua")
   mod_features_autofarm_tasks(Atlas)
+  updateBootSplash(bootTotalCount - 1, bootTotalCount, "Building UI...")
   local mod_ui_console = loadModule("ui/console.lua")
   mod_ui_console(Atlas)
   local mod_ui_library = loadModule("ui/library.lua")
@@ -295,19 +641,29 @@ local function bootAtlas()
   local mod_startup = loadModule("startup.lua")
   do
     local _res = table.pack(mod_startup(Atlas))
+    destroyBootSplash()
     if Atlas.UI and Atlas.UI.MainFrame then
       pcall(function() Atlas.UI.MainFrame.Visible = true end)
     end
+    local bootElapsed = ((type(os) == "table" and type(os.clock) == "function") and os.clock() or bootT0) - bootT0
+    bootStats.elapsedMs = math.floor(math.max(0, bootElapsed) * 1000)
+    if REMOTE_BASE and Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.log then
+      pcall(Atlas.UI.Console.log, string.format("[Boot] Ready in %.2fs (cache=%d, net=%d)", bootElapsed, bootStats.cacheHits, bootStats.httpDownloads))
+    end
+    pruneStaleDiskCaches()
     if _res[1] == "__ATLAS_STOP__" then if _res.n > 1 then return table.unpack(_res, 2, _res.n) end return Atlas end
   end
 
+  destroyBootSplash()
   if Atlas.UI and Atlas.UI.MainFrame then
     pcall(function() Atlas.UI.MainFrame.Visible = true end)
   end
+  pruneStaleDiskCaches()
   return Atlas
 end
 
 local _bootPacked = table.pack(pcall(bootAtlas))
+destroyBootSplash()
 _G.__ATLAS_LOADING = nil
 if not _bootPacked[1] then
   if _G.__ATLAS and _G.__ATLAS.UI and _G.__ATLAS.UI.MainFrame then

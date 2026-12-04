@@ -654,7 +654,7 @@ return function(Atlas)
       local lay = Instance.new("UIListLayout")
       lay.FillDirection = Enum.FillDirection.Horizontal
       lay.SortOrder = Enum.SortOrder.LayoutOrder
-      lay.Wraps = true
+      pcall(function() lay.Wraps = true end)
       lay.Parent = descFrame
 
       for j = 2, #item do
@@ -677,7 +677,7 @@ return function(Atlas)
           local lbl = Build.Label()
           lbl.LayoutOrder = j
           lbl.AutomaticSize = Enum.AutomaticSize.X
-          lbl.TextSize = 11.5
+          lbl.TextSize = 12
           lbl.TextColor3 = T.TextSecondary
           lbl.Text = tostring(token)
           lbl.TextWrapped = true
@@ -828,7 +828,7 @@ return function(Atlas)
         nameLbl.Font = T.Fonts.Heading
         nameLbl.Text = bName .. " Bee"
         nameLbl.TextColor3 = T.TextPrimary
-        nameLbl.TextSize = 12.5
+        nameLbl.TextSize = 13
         nameLbl.TextXAlignment = Enum.TextXAlignment.Left
         nameLbl.Position = UDim2.fromOffset(30, 0)
         nameLbl.Size = UDim2.new(1, -34, 1, 0)
@@ -1185,7 +1185,7 @@ return function(Atlas)
           local zLay = Instance.new("UIListLayout")
           zLay.FillDirection = Enum.FillDirection.Horizontal
           zLay.SortOrder = Enum.SortOrder.LayoutOrder
-          zLay.Wraps = true
+          pcall(function() zLay.Wraps = true end)
           zLay.Parent = zFrame
 
           local zOrder = 0
@@ -1198,7 +1198,7 @@ return function(Atlas)
             lbl.LayoutOrder = zOrder
             lbl.AutomaticSize = Enum.AutomaticSize.X
             lbl.RichText = true
-            lbl.TextSize = 11.5
+            lbl.TextSize = 12
             local prefix = (i2 == 1) and "Buffs: " or ", "
             local hexCol = descItem[2] and '"#FB7185"' or '"#34D399"'
             lbl.Text = prefix .. "<font color=" .. hexCol .. "> " .. escapeRichText(cleanDesc) .. "</font>"
@@ -1230,7 +1230,7 @@ return function(Atlas)
           lbl.LayoutOrder = nextModalOrder(section)
           lbl.AutomaticSize = Enum.AutomaticSize.XY
           lbl.RichText = true
-          lbl.TextSize = 11.5
+          lbl.TextSize = 12
           lbl.Text = "Buffs: " .. table.concat(parts, ", ")
           lbl.TextWrapped = true
           lbl.Parent = section.Box
