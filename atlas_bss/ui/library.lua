@@ -950,6 +950,13 @@ return function(Atlas)
     local activeCol = isDanger and T.Danger or T.Accent
 
     if track then
+      if not isOn then
+        pcall(function()
+          if track.Text ~= nil and track.Text ~= "" then
+            track.Text = ""
+          end
+        end)
+      end
       T.Tween(track, FAST_TWEEN, {
         BackgroundColor3 = isOn and activeCol or T.BgSurface,
       })
