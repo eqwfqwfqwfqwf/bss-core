@@ -109,7 +109,7 @@ return function(Atlas)
       end
 
       local tgl = Atlas.UI.AddToggle(bearName, host, Atlas.State.Timers.quests, entry, 1, nil, true)
-      Atlas.UI.Controls.ToggleSwitch(tgl, entry[1])
+      Atlas.UI.Controls.ToggleSwitch(tgl, entry[1], true)
       table.insert(row, tgl.Instance)
 
       local sld = Atlas.UI.AddSlider("Priority", host, Atlas.State.Timers.quests, 1, #bearList, entry, 2, { Left = true })
@@ -619,22 +619,23 @@ return function(Atlas)
     },
   }
 
-  local function buildPlanterRewardRows(rowList, section, cfgMap, rewardDefs)
+  local function buildPlanterRewardRows(rowList, section, cfgMap, rewardDefs, planterName)
     if type(rewardDefs) ~= "table" or not section or not section.Box then
       return
     end
     for idx, item in ipairs(rewardDefs) do
       local rewardName = item[1]
+      local storageKey = (rewardName == "Loaded Dice" and type(planterName) == "string") and (planterName .. " - " .. rewardName) or rewardName
       local row = { rewardName .. table.concat(item) }
       table.insert(rowList, row)
       local sep = addModalSpacer(section, idx == 1)
       table.insert(row, sep)
 
-      local tgl = Atlas.UI.AddToggle(rewardName, section, nil, cfgMap, rewardName, {
+      local tgl = Atlas.UI.AddToggle(rewardName, section, nil, cfgMap, storageKey, {
         Icon = getEggIcon(rewardName),
         IconColor = Color3.new(1, 1, 1),
       }, true)
-      Atlas.UI.Controls.ToggleSwitch(tgl, cfgMap[rewardName])
+      Atlas.UI.Controls.ToggleSwitch(tgl, cfgMap[storageKey], true)
       table.insert(row, tgl.Instance)
 
       local descFrame = Instance.new("Frame")
@@ -703,7 +704,7 @@ return function(Atlas)
       local sec = Atlas.UI.AddSection(planterDef[1], scroll)
       if sec and sec.Instance then sec.Instance.LayoutOrder = idx end
       sectionMap[sec] = rows
-      sec.OnFirstOpen = { buildPlanterRewardRows, rows, sec, cfgMap, planterDef[2] }
+      sec.OnFirstOpen = { buildPlanterRewardRows, rows, sec, cfgMap, planterDef[2], planterDef[1] }
     end
   end
 
@@ -1561,6 +1562,12 @@ return function(Atlas)
           tile.Visible = matchesFilter(row, filterState[1])
           if Atlas.State and Atlas.State.Timers and Atlas.State.Timers.stacker then
             pcall(Atlas.State.Timers.stacker)
+          end
+          if Atlas.Config and Atlas.Config.toys and Atlas.Config.toys.discard then
+            local discardFn = Atlas._R and Atlas._R[111]
+            if type(discardFn) == "function" then
+              pcall(discardFn, true)
+            end
           end
           if Atlas.Utils and Atlas.Utils.SaveConfig then
             Atlas.Utils.SaveConfig()

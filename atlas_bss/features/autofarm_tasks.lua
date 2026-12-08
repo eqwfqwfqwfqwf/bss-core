@@ -238,14 +238,13 @@ return function(Atlas)
       local pct = getPollenPct()
       local cCfg = Atlas.Config.convert
       if cCfg.wait then
+        local threshold = cCfg.honeyat >= 95 and 95 or cCfg.honeyat
         if not convertWaitStart then
-          local threshold = cCfg.honeyat >= 95 and 95 or cCfg.honeyat
           if pct >= threshold then
             convertWaitStart = os.clock()
             return pct
           end
-        end
-        if pct < cCfg.honeyat then
+        elseif pct < threshold then
           convertWaitStart = nil
           return pct
         end
@@ -264,7 +263,13 @@ return function(Atlas)
       local dx = spawnPos.X - Atlas.Player.HRP.Position.X
       local dz = spawnPos.Z - Atlas.Player.HRP.Position.Z
       if (dx * dx + dz * dz) > 81 then
-        Atlas.Player.ResetCharacter(15)
+        if Atlas.State then
+          Atlas.State._intentionalReset = os.clock() + 18
+        end
+        pcall(Atlas.Player.ResetCharacter, 15)
+        if Atlas.State then
+          Atlas.State._intentionalReset = nil
+        end
         return true
       end
       return nil
@@ -305,18 +310,16 @@ return function(Atlas)
 
     local function prepareBalloonConvert(ctx, activeTimes, allowActions, isConvertingNow)
       local cCfg = Atlas.Config.convert
+      if allowActions and cCfg.honeymask and Atlas.Player and Atlas.Player.Character
+        and not Atlas.Player.Character:FindFirstChild("Honey Mask")
+        and Atlas.Features.EquipGear(ctx, "Honey Mask") then
+        return "restart"
+      end
       if not isConvertingNow and (cCfg.resetconvert or cCfg.reset) and resetIfFarFromHive() then
         return "balloon"
       end
-      if allowActions then
-        if cCfg.honeymask and Atlas.Player and Atlas.Player.Character
-          and not Atlas.Player.Character:FindFirstChild("Honey Mask")
-          and Atlas.Features.EquipGear(ctx, "Honey Mask") then
-          return "restart"
-        end
-        if cCfg.instant and cCfg.instants and cCfg.instants.Whirligig and not tryWhirligig(ctx, activeTimes) then
-          return "restart"
-        end
+      if allowActions and cCfg.instant and cCfg.instants and cCfg.instants.Whirligig and not tryWhirligig(ctx, activeTimes) then
+        return "restart"
       end
       return "balloon"
     end
@@ -341,24 +344,87 @@ return function(Atlas)
           return
         end
 
-        if cCfg.honey and pct >= cCfg.honeyat and not Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Festive Blessing") then
+        local hasFestiveBlessing = Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Festive Blessing")
+        if not hasFestiveBlessing then
           local inCurField = Atlas.State.CurrentField and Atlas.Player and Atlas.Player.HRP
             and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) == Atlas.State.CurrentField
 
-          if cCfg.instant and cCfg.instants and (cCfg.instants["Micro Converter"] or cCfg.instants["Micro-Converter"]) then
-            local lastMc = activeTimes["Micro-Converter"]
-            if not (lastMc and (os.time() - lastMc) < 5) and inCurField then
-              local okMc, mcCount = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get, nil, { "Eggs", "Micro-Converter" })
-              if okMc and type(mcCount) == "number" and mcCount > 0 then
-                Atlas.Events.PlayerActivesCommand:FireServer({ Name = "Micro-Converter" })
-                activeTimes["Micro-Converter"] = os.time()
-                return
+          if cCfg.instant and cCfg.instants and pct >= cCfg.honeyat then
+            if cCfg.instants["Micro Converter"] or cCfg.instants["Micro-Converter"] then
+              local lastMc = activeTimes["Micro-Converter"]
+              if not (lastMc and (os.time() - lastMc) < 5) and inCurField then
+                local okMc, mcCount = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get, nil, { "Eggs", "Micro-Converter" })
+                if okMc and type(mcCount) == "number" and mcCount > 0 then
+                  Atlas.Events.PlayerActivesCommand:FireServer({ Name = "Micro-Converter" })
+                  activeTimes["Micro-Converter"] = os.time()
+                  return
+                end
+              end
+            end
+
+            if cCfg.instants["Honey Wreath"] and Atlas.State.IsBeesmas
+              and Atlas.Features.DoToy
+              and (Atlas.State.Trackers._honeyWreathBackoff or 0) <= os.clock() then
+              local toysFolder = workspace and workspace:FindFirstChild("Toys")
+              local wreathObj = toysFolder and toysFolder:FindFirstChild("Honey Wreath")
+              local wreathPlat = wreathObj and wreathObj:FindFirstChild("Platform")
+              if wreathObj and wreathPlat then
+                local okBtn, btnText, btnColor = pcall(Atlas.ClientStatCache, Atlas.GameModules.ToyButtonText, Atlas.Player.LocalPlayer, wreathObj)
+                if okBtn and btnText and btnColor ~= "Red" then
+                  if Atlas.Config.beesmas and Atlas.Config.beesmas.honeymaskwreath
+                    and Atlas.Player and Atlas.Player.Character
+                    and not Atlas.Player.Character:FindFirstChild("Honey Mask") then
+                    Atlas.Features.EquipGear(ctx, "Honey Mask")
+                    if ctx.cancelled then return "restart" end
+                  end
+                  Atlas.State.Trackers._honeyWreathBackoff = os.clock() + 15
+                  local res = Atlas.Features.DoToy(ctx, { Name = "Honey Wreath", Position = wreathPlat.Position })
+                  if res ~= "skip" then
+                    return "restart"
+                  end
+                end
+              end
+            end
+
+            if cCfg.instants["Ticket Converters"]
+              and Atlas.Features.DoToy
+              and hasInventoryItem("Ticket")
+              and (Atlas.State.Trackers._ticketConvBackoff or 0) <= os.clock() then
+              local toysFolder = workspace and workspace:FindFirstChild("Toys")
+              local hrpNow = Atlas.Player and Atlas.Player.HRP
+              if toysFolder and hrpNow then
+                local bestName, bestPos, bestDistSq = nil, nil, math.huge
+                for _, toyObj in ipairs(toysFolder:GetChildren()) do
+                  if toyObj and type(toyObj.Name) == "string" and string.find(toyObj.Name, "Instant Converter", 1, true) then
+                    local plat = toyObj:FindFirstChild("Platform")
+                    if plat then
+                      local okBtn, btnText, btnColor = pcall(Atlas.ClientStatCache, Atlas.GameModules.ToyButtonText, Atlas.Player.LocalPlayer, toyObj)
+                      if okBtn and btnText and btnColor ~= "Red" then
+                        local dx = plat.Position.X - hrpNow.Position.X
+                        local dz = plat.Position.Z - hrpNow.Position.Z
+                        local dSq = dx * dx + dz * dz
+                        if dSq < bestDistSq then
+                          bestDistSq = dSq
+                          bestName = toyObj.Name
+                          bestPos = plat.Position
+                        end
+                      end
+                    end
+                  end
+                end
+                if bestName and bestPos then
+                  Atlas.State.Trackers._ticketConvBackoff = os.clock() + 15
+                  local res = Atlas.Features.DoToy(ctx, { Name = bestName, Position = bestPos })
+                  if res ~= "skip" then
+                    return "restart"
+                  end
+                end
               end
             end
           end
 
-          if Atlas.Config.beesmas.snowflake and hasInventoryItem("Snowflake")
-            and pct >= Atlas.Config.beesmas.snowflakeat
+          if Atlas.Config.beesmas and Atlas.Config.beesmas.snowflake and hasInventoryItem("Snowflake")
+            and pct >= (Atlas.Config.beesmas.snowflakeat or 95)
             and (not activeTimes.Snowflake or (os.time() - activeTimes.Snowflake) > 3)
             and inCurField
             and not Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Cool Breeze") then
@@ -367,7 +433,7 @@ return function(Atlas)
             return
           end
 
-          if cCfg.coconut and pct >= cCfg.coconutat
+          if cCfg.coconut and pct >= (cCfg.coconutat or 85)
             and (not activeTimes.Coconut or (os.time() - activeTimes.Coconut) > 10)
             and hasInventoryItem("Coconut")
             and inCurField then
@@ -484,6 +550,9 @@ return function(Atlas)
 
   -- === Task: avoidsnail ===
   Atlas.TaskManager:Add("avoidsnail", function(ctx)
+    if Atlas.State.CurrentField ~= "Stump Field" then
+      return
+    end
     local prev = Atlas.State.Trackers.snailold
     if prev then
       if prev[1] and prev[1].Parent and prev[2] and prev[2].Parent then
@@ -514,9 +583,9 @@ return function(Atlas)
       else
         local target = snail:FindFirstChild("Target")
         local hrp = snail:FindFirstChild("HumanoidRootPart")
-        if not (hrp and target) then
+        if not (hrp and target and target.Value) then
           pending = true
-        elseif target.Value and target.Value.Name == Atlas.Player.LocalPlayer.Name then
+        elseif target.Value.Name == Atlas.Player.LocalPlayer.Name then
           Atlas.State.Trackers.snailold = { snail, hrp }
           return true
         end
@@ -1124,6 +1193,9 @@ return function(Atlas)
       Atlas.State.Trackers.sprinklers = nil
       Atlas.State.Trackers.sprinklerType = nil
     end
+    if Atlas.State and Atlas.State._intentionalReset and os.clock() <= Atlas.State._intentionalReset then
+      return
+    end
     if Atlas.TaskManager and Atlas.TaskManager.context then
       Atlas.TaskManager.context.cancelled = true
     end
@@ -1223,7 +1295,9 @@ return function(Atlas)
         or (ctx.onesprinkler and Atlas.State.Trackers.sprinklerType == sprinklerType)) then
       return
     end
-    if Atlas.State.Gates.followfield ~= Atlas.State.CurrentField and Atlas.Config.misc.sprinkleronly then
+    local followTarget = Atlas.Config.misc and Atlas.Config.misc.follow
+    if type(followTarget) == "string" and followTarget ~= "" and followTarget ~= "None"
+      and Atlas.State.Gates.followfield ~= Atlas.State.CurrentField and Atlas.Config.misc.sprinkleronly then
       return
     end
 
@@ -1880,8 +1954,7 @@ return function(Atlas)
               return
             end
           elseif key == "marks" then
-            local totalMarks = countMapKeys(Atlas.State.Trackers.precisemark)
-              + countMapKeys(Atlas.State.Trackers.mark)
+            local totalMarks = countMapKeys(Atlas.State.Trackers.mark)
             if totalMarks < rule[2] then
               return
             end
@@ -1985,14 +2058,15 @@ return function(Atlas)
   end, true, "dupedbear", { "loot" })
 
   Atlas.State.Timers.petals = function()
-    if not (Atlas.Config.autofarm.petals or Atlas.Config.autofarm.blooms or Atlas.Config.autoquest.petals) then
+    local aqCfg = Atlas.Config.autoquest
+    if not (Atlas.Config.autofarm.petals or Atlas.Config.autofarm.blooms or (aqCfg and aqCfg.enabled and (aqCfg.petals or aqCfg.nearblooms))) then
       Atlas.TaskManager.tasks.petals = nil
     end
   end
 
   -- === Task: petals ===
   Atlas.TaskManager:Add("petals", function(ctx)
-    if not (Atlas.Config.autofarm.petals or (Atlas.Config.autoquest.enabled and Atlas.State.Quests.tasks.petals)) then
+    if not (Atlas.Config.autofarm.petals or (Atlas.Config.autoquest.enabled and (Atlas.State.Quests.tasks.petals or Atlas.State.Quests.tasks.nearblooms))) then
       return
     end
     local fBucket = Atlas.State.Trackers.field and Atlas.State.Trackers.field[Atlas.State.CurrentField]
@@ -2449,6 +2523,10 @@ return function(Atlas)
 
   -- === Task: fuzzbombs ===
   Atlas.TaskManager:Add("fuzzbombs", function(ctx)
+    if not (Atlas.Config and Atlas.Config.autofarm and Atlas.Config.autofarm.fuzzbombs) then
+      Atlas.TaskManager.tasks.fuzzbombs = nil
+      return
+    end
     local bombs = Atlas.State.Trackers.fuzzbomb
     local hrp = Atlas.Player and Atlas.Player.HRP
     local anySeen = false
@@ -2487,7 +2565,8 @@ return function(Atlas)
   -- === Task: bubbles ===
   Atlas.TaskManager:Add("bubbles", function(ctx)
     local afCfg = Atlas.Config.autofarm
-    if not afCfg.bubbles then
+    local qBubbles = Atlas.Config.autoquest and Atlas.Config.autoquest.enabled and Atlas.State.Quests and Atlas.State.Quests.tasks and Atlas.State.Quests.tasks.bubbles
+    if not afCfg.bubbles and not qBubbles then
       if not (afCfg.pop and (Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Pop Star Aura")
         or Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Tidal Surge"))) then
         return
@@ -2538,7 +2617,8 @@ return function(Atlas)
     if afCfg.scorching then
       scorchStart, scorchScore = Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Scorching Star Aura")
     end
-    if not (afCfg.flames and flameHeatStart and (os.time() - flameHeatStart) > 4) then
+    local qFlames = Atlas.Config.autoquest and Atlas.Config.autoquest.enabled and Atlas.State.Quests and Atlas.State.Quests.tasks and Atlas.State.Quests.tasks.flames
+    if not ((afCfg.flames or qFlames) and flameHeatStart and (os.time() - flameHeatStart) > 4) and not qFlames then
       if not scorchStart then
         return
       end
@@ -3296,6 +3376,17 @@ return function(Atlas)
       end
       table.clear(Atlas.State.Session)
     end
+    if Atlas.Services and Atlas.Services.RunService and type(Atlas.Services.RunService.Set3dRenderingEnabled) == "function" then
+      pcall(function() Atlas.Services.RunService:Set3dRenderingEnabled(true) end)
+    end
+    pcall(function()
+      local lp = Atlas.Player and Atlas.Player.LocalPlayer
+      local pg = lp and lp:FindFirstChild("PlayerGui")
+      local sg = pg and pg:FindFirstChild("ScreenGui")
+      if sg then
+        sg.Enabled = true
+      end
+    end)
     if Atlas.UI and type(Atlas.UI._cleanupWaxPredictor) == "function" then
       pcall(Atlas.UI._cleanupWaxPredictor)
     end

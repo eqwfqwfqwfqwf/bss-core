@@ -128,6 +128,7 @@ return function(Atlas)
     if Atlas.ConnectionManager and Atlas.ConnectionManager.blooms then
       Atlas.ConnectionManager.blooms(enabled)
     end
+    onQuestsChanged()
   end, autoquestCfg, "nearblooms", { Icon = "rbxassetid://10709812485" })
   questsUI.dupedtokens = Atlas.UI.AddToggle("Do Duped Tokens", settingsSec, onQuestsChanged, autoquestCfg, "dupedtokens")
   questsUI.windshrine = Atlas.UI.AddToggle("Do Wind Shrine", settingsSec, onQuestsChanged, autoquestCfg, "windshrine")

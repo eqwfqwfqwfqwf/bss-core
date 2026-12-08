@@ -353,6 +353,7 @@ function M.initData(Atlas)
     local growthPct = type(p1.GrowthPercent) == "number" and p1.GrowthPercent or 0
     local fieldName = (p1.Pos and Atlas.Movement and Atlas.Movement.RawHelper) and Atlas.Movement.RawHelper(p1.Pos) or nil
 
+    local potName = (p1.PotModel and p1.PotModel.Name) or tostring(p1.Type or "Planter")
     local isQuestPlanter = false
     if Atlas.Config.autoquest and Atlas.Config.autoquest.enabled and Atlas.Config.autoquest.planters
       and Atlas.State and Atlas.State.Quests and type(Atlas.State.Quests.planters) == "table" then
@@ -360,7 +361,7 @@ function M.initData(Atlas)
         if type(q) == "table" then
           if q.Type == "Planter Items" and Atlas.State.PlanterData.itemsquest(p1.Type, fieldName, q.Item) then
             isQuestPlanter = true
-          elseif q.Type == "Planter Tokens" and (not q.Field or q.Field == fieldName) then
+          elseif q.Type == "Planter Tokens" and (not q.Field or q.Field == fieldName) and (not q.Planter or potName == q.Planter) then
             isQuestPlanter = true
           end
         end
@@ -369,16 +370,17 @@ function M.initData(Atlas)
 
     local remainingSec = nil
     local pCfg = Atlas.Config.planters
+    local maxG = getPlanterMaxGrowth(Atlas, p1.Type)
+    local growthRemSec = math.max(0, 1 - growthPct) * maxG
     if not isQuestPlanter and type(pCfg) == "table" then
       if pCfg.method == "Nectar" and type(pCfg.nectar) == "table" and pCfg.nectar.harvestaftertime then
-        local maxG = getPlanterMaxGrowth(Atlas, p1.Type)
         local remHours = (tonumber(pCfg.nectar.timetoharvest) or 0) - (growthPct * maxG / 3600)
-        remainingSec = remHours < 0 and 0 or (remHours * 3600)
+        remainingSec = math.min(growthRemSec, remHours < 0 and 0 or (remHours * 3600))
       elseif pCfg.method == "Cycles" and type(pCfg.cycles) == "table" and pCfg.cycles.lastcycle then
         local cyc = pCfg.cycles["cycle" .. tostring(pCfg.cycles.lastcycle)]
         if type(cyc) == "table" and cyc.harvestaftertime and type(pCfg.cycles.started) == "number" then
           local rem = (tonumber(cyc.timetoharvest) or 0) * 3600 - (os.time() - pCfg.cycles.started)
-          remainingSec = rem < 0 and 0 or rem
+          remainingSec = math.min(growthRemSec, rem < 0 and 0 or rem)
         end
       end
     end
@@ -387,11 +389,9 @@ function M.initData(Atlas)
       if remainingSec ~= nil then
         return math.floor(remainingSec)
       end
-      local maxG = getPlanterMaxGrowth(Atlas, p1.Type)
-      return math.floor(math.max(0, 1 - growthPct) * maxG)
+      return math.floor(growthRemSec)
     end
 
-    local potName = (p1.PotModel and p1.PotModel.Name) or tostring(p1.Type or "Planter")
     local fieldSuffix = fieldName and (" (" .. fieldName .. ")") or ""
 
     if remainingSec ~= nil then
@@ -425,6 +425,7 @@ function M.registerTasks(Atlas)
   local _nextCheckTime = nil
   local _plantFailCooldown = {}
   local _harvestFailCooldown = {}
+  local _noUpvalNotified = false
 
   Atlas.Features.GetActivePlanters = function()
     if Atlas.Runtime and Atlas.Runtime.hasGetUpvalue and not Atlas.Runtime.hasGetUpvalue() then
@@ -563,7 +564,11 @@ function M.registerTasks(Atlas)
     end
     Atlas.UI.Console.status(nil, "Harvesting", displayName, "in", fieldName)
     if not Atlas.Movement.WalkTo(ctx, pl.Pos, displayName) then
-      return true
+      if ctx and ctx.cancelled then
+        return true
+      end
+      _harvestFailCooldown[hKey] = os.clock() + 60
+      return false
     end
 
     local taskObj = Atlas.TaskManager and Atlas.TaskManager.task1
@@ -644,7 +649,7 @@ function M.registerTasks(Atlas)
       pl.Collected = nil
     end
 
-    return finish(true)
+    return finish((not pl.Active) or (ctx and ctx.cancelled == true))
   end
 
   local function plantPlanter(ctx, displayName, fieldName, reasonLabel)
@@ -679,7 +684,7 @@ function M.registerTasks(Atlas)
     end
     local curFieldNow = Atlas.Player and Atlas.Player.HRP and Atlas.Movement and Atlas.Movement.RawHelper
       and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position)
-    if curFieldNow and (NON_PLANTABLE_FIELDS[curFieldNow] or curFieldNow ~= fieldName) then
+    if curFieldNow ~= fieldName or NON_PLANTABLE_FIELDS[curFieldNow] then
       _plantFailCooldown[failKey] = os.clock() + 30
       return nil
     end
@@ -794,10 +799,10 @@ function M.registerTasks(Atlas)
 
     -- Validate Monthly Rewards configuration
     if type(rewardsCfg) == "table" and rewardsCfg.enabled then
-      local hasSmoothie = rewardsCfg.smoothie == true
+      local hasRewards = (type(rewardsCfg.rewards) == "table" and next(rewardsCfg.rewards) ~= nil)
       local hasSwirled = rewardsCfg.swirled == true and type(rewardsCfg.swirledp) == "table" and next(rewardsCfg.swirledp) ~= nil
       local hasCaustic = rewardsCfg.caustic == true and type(rewardsCfg.causticp) == "table" and next(rewardsCfg.causticp) ~= nil
-      if not (hasSmoothie or hasSwirled or hasCaustic) then
+      if not (hasRewards or hasSwirled or hasCaustic) then
         local rewardsToggle = Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.planters
           and Atlas.UI.Elements.planters.rewards and Atlas.UI.Elements.planters.rewards.enabled
         if rewardsToggle then
@@ -805,7 +810,7 @@ function M.registerTasks(Atlas)
         else
           rewardsCfg.enabled = false
         end
-        safeNotify("Auto Monthly Rewards", "You must select at least one planter")
+        safeNotify("Auto Monthly Rewards", "You must select at least one reward or planter")
       end
     end
 
@@ -825,62 +830,66 @@ function M.registerTasks(Atlas)
         end
       elseif pCfg.method == "Cycles" then
         local cCfg = pCfg.cycles
+        local function countCyclePlanters(cycObj)
+          if type(cycObj) ~= "table" then return 0 end
+          local n = 0
+          for idx = 1, 3 do
+            local slot = cycObj["planter" .. idx]
+            if type(slot) == "table" and slot.planter and slot.planter ~= "None" then
+              n = n + 1
+            end
+          end
+          return n
+        end
+        local wantAdvance = false
         if not cCfg.lastcycle or not cCfg.started then
-          nextCycle = 1
+          wantAdvance = true
         else
           local curCycleObj = cCfg["cycle" .. tostring(cCfg.lastcycle)]
           if type(curCycleObj) ~= "table" then
-            nextCycle = 1
+            wantAdvance = true
           elseif not (curCycleObj.harvestatpercentage or curCycleObj.harvestaftertime) then
             safeNotify("Auto Planters", "You must select a harvest condition")
             safeToggle(Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.planters and Atlas.UI.Elements.planters.enabled, false)
           else
-            local shouldAdvance = false
             if curCycleObj.harvestaftertime and type(cCfg.started) == "number"
               and (os.time() - cCfg.started) > (tonumber(curCycleObj.timetoharvest) or 0) * 3600 then
-              shouldAdvance = true
+              wantAdvance = true
             elseif curCycleObj.harvestatpercentage then
               local anyBelow = false
               local thresh = tonumber(curCycleObj.harvestat) or 100
               for _, pl in ipairs(activeList) do
-                if type(pl) == "table" and pl.IsMine and (tonumber(pl.GrowthPercent) or 0) * 100 < thresh then
+                if type(pl) == "table" and pl.IsMine and not (curCycleObj.ignoresmoking and pl.Puffshroom)
+                  and (tonumber(pl.GrowthPercent) or 0) * 100 < thresh then
                   anyBelow = true
                   break
                 end
               end
               if not anyBelow then
-                shouldAdvance = true
+                wantAdvance = true
               end
-            end
-            if shouldAdvance then
-              nextCycle = (cCfg.lastcycle == 5) and 1 or ((tonumber(cCfg.lastcycle) or 0) + 1)
             end
           end
         end
 
-        if nextCycle then
-          local nextObj = cCfg["cycle" .. tostring(nextCycle)]
-          if type(nextObj) == "table" then
-            local noneCount = 0
-            for idx = 1, 3 do
-              local slot = nextObj["planter" .. idx]
-              if not slot or slot.planter == "None" then
-                noneCount = noneCount + 1
-              end
-            end
-            if noneCount == 3 then
-              if nextCycle == 1 then
+        if wantAdvance then
+          local startIdx = (type(cCfg.lastcycle) == "number" and cCfg.started) and ((cCfg.lastcycle % 5) + 1) or 1
+          for step = 0, 4 do
+            local candIdx = ((startIdx - 1 + step) % 5) + 1
+            local candObj = cCfg["cycle" .. tostring(candIdx)]
+            if countCyclePlanters(candObj) > 0 then
+              if not (candObj.harvestatpercentage or candObj.harvestaftertime) then
+                safeNotify("Auto Planters", "You must select a harvest condition")
                 safeToggle(Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.planters and Atlas.UI.Elements.planters.enabled, false)
-                safeNotify("Auto Planters", "You must select at least one planter\nfor cycle 1")
               else
-                cCfg.lastcycle = nextCycle
-                Atlas.Utils.SaveConfig()
-                return true
+                nextCycle = candIdx
               end
-            elseif not (nextObj.harvestatpercentage or nextObj.harvestaftertime) then
-              safeNotify("Auto Planters", "You must select a harvest condition")
-              safeToggle(Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.planters and Atlas.UI.Elements.planters.enabled, false)
+              break
             end
+          end
+          if not nextCycle and pCfg.enabled then
+            safeToggle(Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.planters and Atlas.UI.Elements.planters.enabled, false)
+            safeNotify("Auto Planters", "You must select at least one planter\nfor cycle 1")
           end
         end
       elseif pCfg.method == "Manual" then
@@ -902,12 +911,10 @@ function M.registerTasks(Atlas)
             end
           end
         end
-        if not anyHarvest then
+        if not (anyHarvest or anyPlant) then
           safeToggle(Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.planters and Atlas.UI.Elements.planters.enabled, false)
-          safeNotify("Auto Planters", "You must enable at least one planter to harvest")
-        elseif not anyPlant then
-          safeToggle(Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.planters and Atlas.UI.Elements.planters.enabled, false)
-          safeNotify("Auto Planters", "You must enable at least one planter to plant")
+          safeNotify("Auto Planters", "You must enable at least one planter to harvest or plant")
+          return
         end
       end
     end
@@ -956,12 +963,12 @@ function M.registerTasks(Atlas)
               if type(pl) == "table" and pl.IsMine and pl.Pos then
                 local potName = getPlanterPotName(pl)
                 local fName = Atlas.Movement.RawHelper(pl.Pos)
-                if potName then
+                if potName and (not q.Field or q.Field == fName) and (not q.Planter or potName == q.Planter) then
                   if pl.GrowthPercent == 1 then
                     if harvestPlanter(ctx, pl, potName, fName) then
                       return true
                     end
-                  elseif not q.Field or q.Field == fName then
+                  else
                     questProtected[potName] = true
                   end
                 end
@@ -1005,17 +1012,19 @@ function M.registerTasks(Atlas)
             if potName and not questProtected[potName] and not (nCfg.ignoresmoking and pl.Puffshroom) then
               if shouldHarvestByCondition(pl, potName, nCfg, false) then
                 local fName = Atlas.Movement.RawHelper(pl.Pos)
-                if fName then
-                  for _, nKey in ipairs(NECTAR_LOWER) do
-                    if table.find(Atlas.State.PlanterData[nKey], fName) then
-                      nCfg[nKey .. "lastfield"] = fName
-                      Atlas.Utils.SaveConfig()
-                      break
-                    end
-                  end
-                end
-                didHarvest = true
                 if harvestPlanter(ctx, pl, potName, fName) then
+                  if not pl.Active then
+                    if fName then
+                      for _, nKey in ipairs(NECTAR_LOWER) do
+                        if table.find(Atlas.State.PlanterData[nKey], fName) then
+                          nCfg[nKey .. "lastfield"] = fName
+                          Atlas.Utils.SaveConfig()
+                          break
+                        end
+                      end
+                    end
+                    didHarvest = true
+                  end
                   return true
                 end
               end
@@ -1034,8 +1043,10 @@ function M.registerTasks(Atlas)
               if potName and not questProtected[potName] and not (cycleObj.ignoresmoking and pl.Puffshroom) then
                 if shouldHarvestByCondition(pl, potName, cycleObj, true, cCfg.started) then
                   local fName = Atlas.Movement.RawHelper(pl.Pos)
-                  didHarvest = true
                   if harvestPlanter(ctx, pl, potName, fName) then
+                    if not pl.Active then
+                      didHarvest = true
+                    end
                     return true
                   end
                 end
@@ -1052,10 +1063,12 @@ function M.registerTasks(Atlas)
             if pl and not questProtected[targetName] and not (slot.ignoresmoking and pl.Puffshroom) then
               if shouldHarvestByCondition(pl, targetName, slot, false) then
                 local fName = Atlas.Movement.RawHelper(pl.Pos)
-                slot.lastfield = fName
-                Atlas.Utils.SaveConfig()
-                didHarvest = true
                 if harvestPlanter(ctx, pl, targetName, fName) then
+                  if not pl.Active then
+                    slot.lastfield = fName
+                    Atlas.Utils.SaveConfig()
+                    didHarvest = true
+                  end
                   return true
                 end
               end
@@ -1082,7 +1095,17 @@ function M.registerTasks(Atlas)
         for _, q in ipairs(questPlanters) do
           if type(q) == "table" then
             if q.Type == "Planter Items" then
-              local rules = Atlas.State.PlanterData.items[q.Item]
+              local alreadyActive = false
+              for _, pl in ipairs(activeList) do
+                if type(pl) == "table" and pl.IsMine and pl.Pos then
+                  local fName = Atlas.Movement.RawHelper(pl.Pos)
+                  if Atlas.State.PlanterData.itemsquest(pl.Type, fName, q.Item) then
+                    alreadyActive = true
+                    break
+                  end
+                end
+              end
+              local rules = (not alreadyActive) and Atlas.State.PlanterData.items[q.Item] or nil
               if type(rules) == "table" then
                 local chosenPlanter, chosenField = nil, nil
                 for _, rule in ipairs(rules) do
@@ -1154,7 +1177,7 @@ function M.registerTasks(Atlas)
                 local nPasses = 0
                 while projectedHours * 3600 < neededSec and nPasses < 3 do
                   nPasses = nPasses + 1
-                  local bestScore = 0
+                  local bestScore = -1
                   local bestPName, bestFName = nil, nil
                   for _, fName in ipairs(nFields) do
                     if Atlas.State.FieldTokens and Atlas.State.FieldTokens[fName] and not NON_PLANTABLE_FIELDS[fName]
@@ -1255,7 +1278,7 @@ function M.registerTasks(Atlas)
             local plantedAny = false
             for _, entry in ipairs(queue) do
               local nKey = entry.name
-              local bestScore = 0
+              local bestScore = -1
               local bestPName, bestFName = nil, nil
               for _, fName in ipairs(Atlas.State.PlanterData[nKey]) do
                 if Atlas.State.FieldTokens and Atlas.State.FieldTokens[fName] and not NON_PLANTABLE_FIELDS[fName]
@@ -1313,6 +1336,8 @@ function M.registerTasks(Atlas)
                 if type(slot) == "table" and slot.planter ~= "None" then
                   local eggKey = displayNameToEggKey(slot.planter)
                   if eggKey and ownedPlanters[eggKey] and not findActivePlanter(activeList, slot.planter)
+                    and type(slot.field) == "string" and Atlas.State.FieldTokens and Atlas.State.FieldTokens[slot.field]
+                    and not NON_PLANTABLE_FIELDS[slot.field]
                     and not isFieldOccupied(activeList, slot.field) then
                     local planted = plantPlanter(ctx, slot.planter, slot.field)
                     if ctx.cancelled then
@@ -1378,7 +1403,8 @@ function M.registerTasks(Atlas)
     _nextCheckTime = nil
     local pCfg = Atlas.Config and Atlas.Config.planters
     local aq = Atlas.Config and Atlas.Config.autoquest
-    local enablePlanters = (pCfg and pCfg.enabled) or (aq and aq.enabled and aq.planters) or false
+    local rCfg = pCfg and pCfg.rewards
+    local enablePlanters = (pCfg and pCfg.enabled) or (rCfg and rCfg.enabled) or (aq and aq.enabled and aq.planters) or false
     if Atlas.TaskManager and type(Atlas.TaskManager.Cancel) == "function" then
       Atlas.TaskManager:Cancel("planters", enablePlanters, Atlas.TaskManager.task1, "cancelled", true)
       local enableFarmField = false
@@ -1415,6 +1441,13 @@ function M.registerTasks(Atlas)
     _nextCheckTime = nil
     local activePlanters = Atlas.Features.GetActivePlanters()
     if type(activePlanters) ~= "table" then
+      if Atlas.Runtime and Atlas.Runtime.hasGetUpvalue and not Atlas.Runtime.hasGetUpvalue() then
+        if not _noUpvalNotified then
+          _noUpvalNotified = true
+          safeNotify("Auto Planters", "Planter tracking requires debug.getupvalue (not available on this executor)")
+        end
+        _nextCheckTime = os.clock() + 300
+      end
       return
     end
     if runPlanterScheduler(p1, activePlanters) then

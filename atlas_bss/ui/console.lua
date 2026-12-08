@@ -2546,13 +2546,36 @@ return function(Atlas)
         or ('<font color="' .. badgeStyle.text .. '">' .. escaped .. "</font>")
       lbl.Visible = (activeFilter == "ALL") or (activeFilter == levelStr)
       lbl.Parent = consoleScroll
+      local plainLine = (idx == 1) and (plainPrefix .. lineText) or lineText
       table.insert(activeEntries, {
         label = lbl,
         level = levelStr,
-        plain = (idx == 1) and (plainPrefix .. lineText) or lineText,
+        plain = plainLine,
       })
 
       local isDisconnected = gates and gates.disconnect
+      if not isDisconnected and whCfg and whCfg.enabled and whCfg.console and type(whCfg.url) == "string" and whCfg.url ~= "" then
+        if #webhookBuffer >= MAX_WEBHOOK_BUFFER then
+          table.remove(webhookBuffer, 1)
+        end
+        table.insert(webhookBuffer, plainLine)
+        local nowWh = os.clock()
+        if #webhookBuffer >= 20 or (Atlas.State and Atlas.State._consoleWhLastFlush and (nowWh - Atlas.State._consoleWhLastFlush) >= 30) or (not (Atlas.State and Atlas.State._consoleWhLastFlush) and #webhookBuffer >= 5) then
+          if Atlas.State then
+            Atlas.State._consoleWhLastFlush = nowWh
+          end
+          local chunk = table.clone(webhookBuffer)
+          table.clear(webhookBuffer)
+          if Atlas.State and type(Atlas.State.SyncCounter) == "number" and Atlas.ThreadManager and Atlas.ThreadManager.Add then
+            Atlas.State.SyncCounter = Atlas.State.SyncCounter + 1
+            Atlas.ThreadManager:Add(Atlas.State.SyncCounter, function()
+              if Atlas.Webhooks and Atlas.Webhooks.Send then
+                Atlas.Webhooks.Send("Atlas Console", "```" .. table.concat(chunk, "\n") .. "```", true)
+              end
+            end)
+          end
+        end
+      end
       if not isDisconnected and whCfg and whCfg.dashboard and type(whCfg.key) == "string" and whCfg.key ~= "" and gates and gates.dashboard then
         local okIso, isoDate = pcall(function()
           return DateTime.now():ToIsoDate()
@@ -2601,24 +2624,6 @@ return function(Atlas)
 
       if #activeEntries > MAX_CONSOLE_LINES then
         local oldest = table.remove(activeEntries, 1)
-        if not isDisconnected and whCfg and whCfg.enabled and whCfg.console and type(whCfg.url) == "string" and whCfg.url ~= "" then
-          if #webhookBuffer >= MAX_WEBHOOK_BUFFER then
-            table.remove(webhookBuffer, 1)
-          end
-          table.insert(webhookBuffer, oldest.plain or (oldest.label and oldest.label.Text) or "")
-          if #webhookBuffer >= 20 then
-            local chunk = table.clone(webhookBuffer)
-            table.clear(webhookBuffer)
-            if Atlas.State and type(Atlas.State.SyncCounter) == "number" and Atlas.ThreadManager and Atlas.ThreadManager.Add then
-              Atlas.State.SyncCounter = Atlas.State.SyncCounter + 1
-              Atlas.ThreadManager:Add(Atlas.State.SyncCounter, function()
-                if Atlas.Webhooks and Atlas.Webhooks.Send then
-                  Atlas.Webhooks.Send("Atlas Console", "```" .. table.concat(chunk, "\n") .. "```", true)
-                end
-              end)
-            end
-          end
-        end
         recycleLabel(oldest.label)
       end
     end

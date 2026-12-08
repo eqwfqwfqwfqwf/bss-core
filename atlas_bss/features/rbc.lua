@@ -26,6 +26,50 @@ function M.initCore(Atlas)
   local minigameLayer = _R[18]
   local dialogGui = _R[19]
 
+  local function resolveDialogGui()
+    if dialogGui and dialogGui.Parent then
+      return dialogGui
+    end
+    local ref = Atlas.State and Atlas.State.GuiRefs and Atlas.State.GuiRefs.Dialog
+    if ref and ref.Parent then
+      dialogGui = ref
+      return dialogGui
+    end
+    local lp = Atlas.Player and Atlas.Player.LocalPlayer
+    local pg = lp and lp:FindFirstChild("PlayerGui")
+    local sg = pg and pg:FindFirstChild("ScreenGui")
+    local found = sg and sg:FindFirstChild("NPC")
+    if found then
+      dialogGui = found
+      if Atlas.State and Atlas.State.GuiRefs then
+        Atlas.State.GuiRefs.Dialog = found
+      end
+    end
+    return dialogGui
+  end
+
+  local function resolveMinigameLayer()
+    if minigameLayer and minigameLayer.Parent then
+      return minigameLayer
+    end
+    local ref = Atlas.State and Atlas.State.GuiRefs and Atlas.State.GuiRefs.MinigameLayer
+    if ref and ref.Parent then
+      minigameLayer = ref
+      return minigameLayer
+    end
+    local lp = Atlas.Player and Atlas.Player.LocalPlayer
+    local pg = lp and lp:FindFirstChild("PlayerGui")
+    local sg = pg and pg:FindFirstChild("ScreenGui")
+    local found = sg and sg:FindFirstChild("MinigameLayer")
+    if found then
+      minigameLayer = found
+      if Atlas.State and Atlas.State.GuiRefs then
+        Atlas.State.GuiRefs.MinigameLayer = found
+      end
+    end
+    return minigameLayer
+  end
+
   local function waitDebounce(ctx, key, screenObj, delaySec)
     local rbcData = Atlas.Data and Atlas.Data.RBCData
     if not rbcData then
@@ -310,13 +354,13 @@ function M.initCore(Atlas)
           local prio = 100
           if bee.Type == "Digital" then
             prio = 0
-          elseif type(rbcCfg.beepriority) == "table" then
-            local custom = rbcCfg.beepriority[bee.Type]
+          else
+            local custom = (type(rbcCfg.beepriority) == "table") and rbcCfg.beepriority[bee.Type] or nil
             if type(custom) == "table" and curRound >= (tonumber(custom[2]) or 0) and custom[1] then
               prio = custom[1]
+            elseif type(presetBees) == "table" and presetBees[bee.Type] then
+              prio = presetBees[bee.Type]
             end
-          elseif type(presetBees) == "table" and presetBees[bee.Type] then
-            prio = presetBees[bee.Type]
           end
 
           local isGifted = false
@@ -567,10 +611,11 @@ function M.initCore(Atlas)
       end
     end
 
-    if dialogGui and dialogGui.Visible then
+    local curDialogGui = resolveDialogGui()
+    if curDialogGui and curDialogGui.Visible then
       Atlas.State.Quests.Current = nil
       Atlas.State.Quests.lastcheck = 0
-      local closedDialog = Atlas.State.Quests.Dialog(ctx, dialogGui)
+      local closedDialog = Atlas.State.Quests.Dialog(ctx, curDialogGui)
       task.wait(0.25)
       safeStatCall(Atlas, Atlas.GameModules.ClientStatCache.Update)
       if Atlas.Features and Atlas.Features.AutoProg and Atlas.Features.AutoProg.OnQuestStateChanged then
@@ -581,8 +626,9 @@ function M.initCore(Atlas)
       end
     end
 
-    if minigameLayer and minigameLayer.Visible and Atlas.Features.MemoryMatch then
-      for _, child in ipairs(minigameLayer:GetChildren()) do
+    local curMinigameLayer = resolveMinigameLayer()
+    if curMinigameLayer and curMinigameLayer.Visible and Atlas.Features.MemoryMatch then
+      for _, child in ipairs(curMinigameLayer:GetChildren()) do
         local guiGrid = child:FindFirstChild("GuiGrid")
         local okPos, yScale = pcall(function() return child.Position.Y.Scale end)
         if guiGrid and okPos and yScale ~= 1 then
@@ -591,7 +637,13 @@ function M.initCore(Atlas)
           if countLbl and countLbl.Text ~= "0" then
             for _, item in ipairs(guiGrid:GetChildren()) do
               if item:FindFirstChild("MemoryMatchGuiSlot") then
-                if Atlas.Features.MemoryMatch:Do(ctx, child, item:GetChildren()) then
+                local mmSlots = {}
+                for _, slotChild in ipairs(item:GetChildren()) do
+                  if slotChild and slotChild.Name == "MemoryMatchGuiSlot" then
+                    table.insert(mmSlots, slotChild)
+                  end
+                end
+                if #mmSlots > 0 and Atlas.Features.MemoryMatch:Do(ctx, child, mmSlots) then
                   return true
                 else
                   break
@@ -724,12 +776,14 @@ function M.initCore(Atlas)
       end
     end
 
-    local toysTask, stackerTask, convertTask = nil, nil, nil
+    local toysTask, stackerTask, boostersTask, convertTask = nil, nil, nil, nil
     for _, t in ipairs(Atlas.TaskManager.queue or {}) do
       if t.name == "toys" then
         toysTask = t
       elseif t.name == "stacker" then
         stackerTask = t
+      elseif t.name == "boostersmaintain" then
+        boostersTask = t
       end
     end
     for _, t in ipairs(Atlas.TaskManager.fallback or {}) do
@@ -776,17 +830,33 @@ function M.initCore(Atlas)
     local cachedChal = challenge
     local cachedProgress = nil
     local lastBuffUseAt = 0
+    local lastRbcBoostAt = 0
 
     while not ctx.cancelled and Atlas.Services.RunService.Heartbeat:Wait() do
       local nowLoop = os.clock()
-      if Atlas.Config.toys and Atlas.Config.toys.enabled then
-        if (rbcCfg.stacker or Atlas.Config.toys.stacker) and (tonumber(challenge.Round) or 0) >= (tonumber(rbcCfg.stackerround) or 20)
-          and stackerTask and stackerTask.fn and stackerTask.fn(Atlas.TaskManager.context, true) then
+      local roundNumNow = tonumber(challenge.Round) or 0
+      if stackerTask and stackerTask.fn then
+        if rbcCfg.stacker then
+          if roundNumNow >= (tonumber(rbcCfg.stackerround) or 20)
+            and stackerTask.fn(Atlas.TaskManager.context, true) then
+            return true
+          end
+        elseif Atlas.Config.toys and Atlas.Config.toys.enabled and Atlas.Config.toys.stacker then
+          if stackerTask.fn(Atlas.TaskManager.context, true) then
+            return true
+          end
+        end
+      end
+      if rbcCfg.boosters and roundNumNow >= (tonumber(rbcCfg.boostersround) or 1)
+        and boostersTask and boostersTask.fn and (nowLoop - lastRbcBoostAt) >= 5 then
+        lastRbcBoostAt = nowLoop
+        if boostersTask.fn(Atlas.TaskManager.context, true) then
           return true
         end
-        if Atlas.Config.toys.wealthclock and toysTask and toysTask.fn and toysTask.fn(Atlas.TaskManager.context, true) then
-          return true
-        end
+      end
+      if Atlas.Config.toys and Atlas.Config.toys.enabled and Atlas.Config.toys.wealthclock
+        and toysTask and toysTask.fn and toysTask.fn(Atlas.TaskManager.context, true) then
+        return true
       end
 
       if challenge.Round == 10 or challenge.Round == 20 then
@@ -954,7 +1024,27 @@ function M.initCore(Atlas)
       if not desiredField then
         local colorKey = (desiredColor and desiredColor[1]) or rbcCfg.preset or "Blue"
         local lowCol = string.lower(tostring(colorKey))
-        local bestF = rbcCfg["best" .. lowCol .. "field"]
+        local bestF = nil
+        if rbcCfg.homepage and type(liveChal.ActiveUpgrades) == "table" then
+          local hpLvl = 0
+          for _, ownedUpg in ipairs(liveChal.ActiveUpgrades) do
+            if type(ownedUpg) == "table" and ownedUpg[1] == "Homepage" then
+              hpLvl = tonumber(ownedUpg[2]) or 0
+              break
+            end
+          end
+          if hpLvl >= (tonumber(rbcCfg.homepagemin) or 1) then
+            local hpField = (lowCol == "red" and "Mushroom Field")
+              or (lowCol == "blue" and "Blue Flower Field")
+              or "Sunflower Field"
+            if Atlas.State and Atlas.State.FieldTokens and Atlas.State.FieldTokens[hpField] then
+              bestF = hpField
+            end
+          end
+        end
+        if not bestF then
+          bestF = rbcCfg["best" .. lowCol .. "field"]
+        end
         if type(bestF) ~= "string" then
           local fList = trackers[lowCol .. "fields"]
           bestF = (type(fList) == "table" and fList[1]) or "Rose Field"
@@ -1227,7 +1317,7 @@ function M.registerStart(Atlas)
 
     -- Maintain 10x Precision before starting round if configured
     local precMin = tonumber(rbcCfg.precisemin) or 5
-    if rbcCfg.precise and (precMin == 1 or (type(chal) == "table" and (tonumber(chal.Round) or 0) >= precMin)) then
+    if rbcCfg.precise and (precMin == 1 or nextRoundNum >= precMin) then
       local okP, precStart, precStacks = safeStatCall(Atlas, Atlas.GameModules.BuffTile.GetBuffInfo, "Precision")
       local curStacks = okP and tonumber(precStacks) or 0
       local curStart = okP and tonumber(precStart) or nil
@@ -1325,23 +1415,22 @@ function M.registerStart(Atlas)
       return true
     end
     safeStatCall(Atlas, Atlas.Modules.NPCsButton, Atlas.Player.LocalPlayer, roboModel)
-    local dlg = Atlas.State.GuiRefs and Atlas.State.GuiRefs.Dialog
+    local dlg = resolveDialogGui()
     local openStart = os.clock()
     while not ctx.cancelled and (not dlg or not dlg.Visible) and os.clock() - openStart < 2 do
       Atlas.Services.RunService.Heartbeat:Wait()
+      dlg = resolveDialogGui()
     end
     if ctx.cancelled then
       return true
     end
     if dlg and dlg.Visible then
-      task.wait(0.2)
       Atlas.State.Quests.rbc = os.clock()
+      task.wait(0.2)
       return true
     end
     Atlas.UI.Console.error("Failed to open Robo Bear dialog")
-    if Atlas.UI and Atlas.UI.Controls and Atlas.UI.Elements and Atlas.UI.Elements.rbc and Atlas.UI.Elements.rbc.enabled then
-      pcall(Atlas.UI.Controls.ToggleSwitch, Atlas.UI.Elements.rbc.enabled, false)
-    end
+    Atlas.State.RBCNextCheck = os.clock() + 30
     return
   end
   Atlas.TaskManager:Add("rbcstart", task_Rbcstart, nil, "rbcstart")

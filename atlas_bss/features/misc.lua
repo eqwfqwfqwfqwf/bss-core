@@ -655,8 +655,10 @@ function M.registerProgression(Atlas)
     local beeCount = getBeeCount(stats)
     local gates = (Atlas.State.Gates and Atlas.State.Gates.gates) or {}
 
-    if shopName == "BasicShop" or shopName == "EventShop" or shopName == "BasicEggShop" or shopName == "RoyalJellyShop" or shopName == "TreatShop" then
+    if shopName == "BasicShop" or shopName == "EventShop" or shopName == "BasicEggShop" or shopName == "TreatShop" then
       return true
+    elseif shopName == "RoyalJellyShop" then
+      return beeCount >= 15
     elseif shopName == "ProShop" then
       return beeCount >= 10
     elseif shopName == "DiamondMaskShop" then

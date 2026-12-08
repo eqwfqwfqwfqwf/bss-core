@@ -207,6 +207,16 @@ return function(Atlas)
     end
     if not enabled then
       Atlas.ConnectionManager:Cancel("bees")
+      pcall(function()
+        local mod = require(Atlas.Services.ReplicatedStorage.LocalAnimation.LocalBees)
+        if type(mod) == "table" and type(mod.UpdateAppearance) == "function"
+          and isfunctionhooked(mod.UpdateAppearance) and type(restorefunction) == "function" then
+          restorefunction(mod.UpdateAppearance)
+          if Atlas.State and Atlas.State.Session then
+            Atlas.State.Session[mod.UpdateAppearance] = nil
+          end
+        end
+      end)
       return
     end
     if Atlas.ConnectionManager:Get("bees") then
@@ -226,6 +236,9 @@ return function(Atlas)
       local mod = require(Atlas.Services.ReplicatedStorage.LocalAnimation.LocalBees)
       if type(mod) == "table" and type(mod.UpdateAppearance) == "function" and not isfunctionhooked(mod.UpdateAppearance) then
         hookfunction(mod.UpdateAppearance, function() end)
+        if Atlas.State and Atlas.State.Session then
+          Atlas.State.Session[mod.UpdateAppearance] = true
+        end
       end
     end)
   end, antilagCfg, "bees")
@@ -242,6 +255,9 @@ return function(Atlas)
       local mod = require(Atlas.Services.ReplicatedStorage.LocalFlowerTools)
       if type(mod) == "table" and type(mod.UpdateFieldBoostParticles) == "function" and not isfunctionhooked(mod.UpdateFieldBoostParticles) then
         hookfunction(mod.UpdateFieldBoostParticles, function() end)
+        if Atlas.State and Atlas.State.Session then
+          Atlas.State.Session[mod.UpdateFieldBoostParticles] = true
+        end
       end
     end)
   end, antilagCfg, "flowers")
@@ -332,7 +348,10 @@ return function(Atlas)
         local okConn, conns = pcall(getconnections, Atlas.Events.LocalAmuletEvent.OnClientEvent)
         local fn = okConn and type(conns) == "table" and conns[1] and conns[1].Function or nil
         if type(fn) == "function" and not isfunctionhooked(fn) then
-          pcall(hookfunction, fn, function() end)
+          local okH = pcall(hookfunction, fn, function() end)
+          if okH and Atlas.State and Atlas.State.Session then
+            Atlas.State.Session[fn] = true
+          end
         end
       end
       for _, wsName in ipairs(DESTROY_WS_NAMES) do
@@ -661,7 +680,16 @@ return function(Atlas)
                 Atlas.TaskManager.task2 = assistTaskStub
                 Atlas.TaskManager.context.cancelled = nil
                 Atlas.TaskManager.context.cancelled2 = nil
-                if item.fn and item.fn(Atlas.TaskManager.context, true) then
+                local okRun, resRun = pcall(item.fn, Atlas.TaskManager.context, true)
+                if Atlas.TaskManager then
+                  if Atlas.TaskManager.task1 == assistTaskStub then
+                    Atlas.TaskManager.task1 = nil
+                  end
+                  if Atlas.TaskManager.task2 == assistTaskStub then
+                    Atlas.TaskManager.task2 = nil
+                  end
+                end
+                if okRun and resRun then
                   break
                 end
               end
@@ -677,6 +705,14 @@ return function(Atlas)
       return
     end
     Atlas.ThreadManager:Cancel("boostassist")
+    if Atlas.TaskManager then
+      if Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name == "boostassist" then
+        Atlas.TaskManager.task1 = nil
+      end
+      if Atlas.TaskManager.task2 and Atlas.TaskManager.task2.name == "boostassist" then
+        Atlas.TaskManager.task2 = nil
+      end
+    end
   end, assistCfg, "enabled")
 
   debugUI.combococonuts = Atlas.UI.AddToggle("Farm Combo Coconuts", boostSec, nil, assistCfg, "combococonuts")

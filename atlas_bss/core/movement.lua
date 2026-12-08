@@ -2191,6 +2191,7 @@ return function(Atlas)
     local jumpedInField = false
     local progJumped = false
     local cloudWaitStart = nil
+    local lastCloudCheckAt = nil
     local prevDx, prevDz, prevDistSq = nil, nil, math.huge
     local bestDistSq = math.huge
     local lastProgAt = mifStart

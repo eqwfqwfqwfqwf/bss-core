@@ -201,10 +201,17 @@ function M.registerBoosters(Atlas)
     return 0
   end
 
-  local function runBoosters(ctx, checkOnly)
-    if Atlas.Config.rbc and Atlas.Config.rbc.enabled and Atlas.Features.CheckRBCStart and Atlas.Features.CheckRBCStart() then
-      _nextBoostCheck = os.clock() + 1
-      return
+  local function runBoosters(ctx, checkOnly, fromRbc)
+    local rbcCfg = Atlas.Config and Atlas.Config.rbc
+    if not fromRbc then
+      if rbcCfg and rbcCfg.enabled and Atlas.Features.CheckRBCStart and Atlas.Features.CheckRBCStart() then
+        _nextBoostCheck = os.clock() + 1
+        return
+      end
+      if rbcCfg and rbcCfg.enabled and rbcCfg.boosters and rbcCfg.boostersrbc then
+        _nextBoostCheck = os.clock() + 2
+        return
+      end
     end
 
     local bCfg = Atlas.Config.boosters
@@ -492,8 +499,9 @@ function M.registerBoosters(Atlas)
 
   Atlas.State.Timers.boosters = function()
     _nextBoostCheck = nil
-    local enabled = Atlas.Config and Atlas.Config.boosters and Atlas.Config.boosters.enabled
-    Atlas.TaskManager:Cancel("boostersmaintain", enabled, Atlas.TaskManager.task1, "cancelled", true)
+    local enabled = (Atlas.Config and Atlas.Config.boosters and Atlas.Config.boosters.enabled) or false
+    local rbcBoost = (Atlas.Config and Atlas.Config.rbc and Atlas.Config.rbc.enabled and Atlas.Config.rbc.boosters) or false
+    Atlas.TaskManager:Cancel("boostersmaintain", enabled or rbcBoost, Atlas.TaskManager.task1, "cancelled", true)
     Atlas.TaskManager:Cancel("boostedfield", enabled, Atlas.TaskManager.task1, "cancelled", true)
     if enabled then
       if Atlas.ThreadManager:Get("boosters") then
@@ -513,7 +521,7 @@ function M.registerBoosters(Atlas)
               and Atlas.TaskManager.task1
               and Atlas.TaskManager.priority.boostersmaintain < Atlas.TaskManager.task1.priority
               and not (Atlas.Features and Atlas.Features.ShouldDeferRoutineFieldInterrupt and Atlas.Features.ShouldDeferRoutineFieldInterrupt(25)) then
-              runBoosters(nil, true)
+              runBoosters(nil, true, false)
             end
           end
         end
@@ -525,9 +533,10 @@ function M.registerBoosters(Atlas)
   end
 
   -- === Task: boostersmaintain ===
-  local task_BoostersMaintain = function(ctx)
-    if Atlas.Config.toys.enabled and Atlas.Config.boosters.allowed then
-      if runBoosters(ctx) then
+  local task_BoostersMaintain = function(ctx, fromRbc)
+    local allowRbc = (fromRbc == true and Atlas.Config.rbc and Atlas.Config.rbc.boosters == true)
+    if (Atlas.Config.toys.enabled or allowRbc) and Atlas.Config.boosters and Atlas.Config.boosters.allowed then
+      if runBoosters(ctx, false, fromRbc == true) then
         return true
       end
       Atlas.TaskManager.tasks.boostersmaintain = nil
@@ -560,8 +569,7 @@ function M.registerToysAndShrine(Atlas)
     end
     if toyName == "Night Memory Match" then
       local ct = Atlas.Services and Atlas.Services.Lighting and Atlas.Services.Lighting.ClockTime
-      local ws = Atlas.Player and Atlas.Player.Humanoid and Atlas.Player.Humanoid.WalkSpeed or 0
-      if (type(ct) == "number" and ct > 5 and ct < 19) or (Atlas.Config.vars.movement ~= "Tween" and ws > 50) then
+      if type(ct) == "number" and ct > 5 and ct < 19 then
         return false
       end
     end
@@ -861,7 +869,7 @@ function M.registerToysAndShrine(Atlas)
         Atlas.State.Timers.rbcstart()
       end
       return
-    elseif name == "Blue Portal" or name == "Red Portal" then
+    elseif name == "Blue Portal" or name == "Red Portal" or string.find(name, "Cannon", 1, true) then
       return
     end
 
@@ -1437,19 +1445,22 @@ function M.registerToysAndShrine(Atlas)
 
   Atlas.State.Timers.stacker = function()
     _nextStackerCheck = nil
-    Atlas.TaskManager:Cancel("stacker", Atlas.Config.toys.stacker, Atlas.TaskManager.task1, "cancelled", true)
+    local enableStacker = (Atlas.Config.toys and Atlas.Config.toys.stacker)
+      or (Atlas.Config.rbc and Atlas.Config.rbc.enabled and Atlas.Config.rbc.stacker)
+    Atlas.TaskManager:Cancel("stacker", enableStacker, Atlas.TaskManager.task1, "cancelled", true)
     return
   end
 
   -- === Task: stacker ===
   local task_Stacker = function(ctx, fromRbc)
-    if not Atlas.Config.toys.enabled then
+    local allowRbc = (fromRbc == true and Atlas.Config.rbc and Atlas.Config.rbc.stacker == true)
+    if not (Atlas.Config.toys.enabled or allowRbc) then
       return
     end
     if _nextStackerCheck and os.clock() < _nextStackerCheck then
       return
     end
-    if Atlas.Config.rbc and Atlas.Config.rbc.stacker and Atlas.Config.rbc.stackerrbc and not fromRbc then
+    if not fromRbc and Atlas.Config.rbc and Atlas.Config.rbc.enabled and Atlas.Config.rbc.stacker and Atlas.Config.rbc.stackerrbc then
       return
     end
 

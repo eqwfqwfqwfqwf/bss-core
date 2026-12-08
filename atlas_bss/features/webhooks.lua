@@ -1530,6 +1530,65 @@ return function(Atlas)
             if type(decoded) ~= "table" or not decoded.type then
               return
             end
+            local function replyDash(payload)
+              if Atlas.Services and Atlas.Services.HttpService and sock then
+                local okE, enc = pcall(Atlas.Services.HttpService.JSONEncode, Atlas.Services.HttpService, payload)
+                if okE and type(enc) == "string" then
+                  pcall(function() sock:Send(enc) end)
+                end
+              end
+            end
+            local cmd = string.lower(tostring(decoded.command or decoded.type or ""))
+            if cmd == "ping" then
+              replyDash({ type = "pong", ts = os.time() })
+            elseif cmd == "stop" or cmd == "pause" then
+              local stopTgl = Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.home and Atlas.UI.Elements.home.stop_everything
+              if stopTgl and Atlas.UI and Atlas.UI.Controls and Atlas.UI.Controls.ToggleSwitch then
+                pcall(Atlas.UI.Controls.ToggleSwitch, stopTgl, true)
+              else
+                if Atlas.State then Atlas.State.IsRunning = nil end
+                if Atlas.TaskManager and Atlas.TaskManager.context then Atlas.TaskManager.context.cancelled = true end
+              end
+              replyDash({ type = "ack", command = cmd, ok = true, running = false })
+            elseif cmd == "resume" or cmd == "start" then
+              local stopTgl = Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.home and Atlas.UI.Elements.home.stop_everything
+              if stopTgl and Atlas.UI and Atlas.UI.Controls and Atlas.UI.Controls.ToggleSwitch then
+                pcall(Atlas.UI.Controls.ToggleSwitch, stopTgl, false)
+              else
+                if Atlas.State then Atlas.State.IsRunning = true end
+              end
+              replyDash({ type = "ack", command = cmd, ok = true, running = true })
+            elseif cmd == "status" or cmd == "stats" then
+              local lpNow = Atlas.Player and Atlas.Player.LocalPlayer
+              local cs = lpNow and lpNow:FindFirstChild("CoreStats")
+              local hObj = cs and cs:FindFirstChild("Honey")
+              replyDash({
+                type = "status",
+                running = Atlas.State and Atlas.State.IsRunning == true or false,
+                field = Atlas.State and Atlas.State.CurrentField or nil,
+                task = Atlas.TaskManager and Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name or nil,
+                honey = hObj and tonumber(hObj.Value) or 0,
+                ts = os.time(),
+              })
+            elseif cmd == "graph" then
+              if Atlas.Webhooks and type(Atlas.Webhooks.sendgraph) == "function" then
+                task.spawn(function() pcall(Atlas.Webhooks.sendgraph, Atlas.Webhooks) end)
+              end
+              replyDash({ type = "ack", command = cmd, ok = true })
+            elseif cmd == "rejoin" then
+              replyDash({ type = "ack", command = cmd, ok = true })
+              local ts = Atlas.Services and Atlas.Services.TeleportService
+              local lpNow = Atlas.Player and Atlas.Player.LocalPlayer
+              if ts and lpNow then
+                task.spawn(function()
+                  if game and game.JobId and game.JobId ~= "" then
+                    pcall(ts.TeleportToPlaceInstance, ts, game.PlaceId, game.JobId, lpNow)
+                  else
+                    pcall(ts.Teleport, ts, game.PlaceId, lpNow)
+                  end
+                end)
+              end
+            end
           end)
         end)
         if okMsg and msgConn then

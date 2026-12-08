@@ -416,6 +416,7 @@ return function(Atlas)
   openModalButton("Beequips To Buy", "BQs To Buy", dapperSec, miscCfg, "bqbuy2")
 
   toysUI.bqdel = Atlas.UI.AddToggle("Auto Delete Beequips", dapperSec, function(enabled)
+    enableAutoToysIfNeeded(enabled)
     if enabled then
       if Atlas.ThreadManager:Get("beequipsdel") then
         return
@@ -494,10 +495,34 @@ return function(Atlas)
     return true
   end
 
+  local function restoreAndDestroyWaxPredictor()
+    for _, rowInst in ipairs(waxStatRows) do
+      pcall(function() rowInst:Destroy() end)
+    end
+    table.clear(waxStatRows)
+    local savedOpt = Atlas.UI.Templates and Atlas.UI.Templates._waxOptRowRestore
+    if type(savedOpt) == "table" and savedOpt.row and savedOpt.parent and savedOpt.parent.Parent then
+      pcall(function()
+        savedOpt.row.Size = savedOpt.size
+        savedOpt.row.Position = savedOpt.pos
+        savedOpt.row.Parent = savedOpt.parent
+      end)
+    end
+    if Atlas.UI.Templates then
+      Atlas.UI.Templates._waxOptRowRestore = nil
+      if Atlas.UI.Templates.waxpredictor then
+        pcall(function() Atlas.UI.Templates.waxpredictor:Destroy() end)
+        Atlas.UI.Templates.waxpredictor = nil
+      end
+    end
+  end
+  Atlas.UI._cleanupWaxPredictor = restoreAndDestroyWaxPredictor
+
   local function onBeequipInspected(inspector, bqData)
     if type(inspector) ~= "table" or type(bqData) ~= "table" then
       return
     end
+    restoreAndDestroyWaxPredictor()
     if miscCfg.realpot and inspector.GeneralInfoGuiBox and inspector.GeneralInfoGuiBox:FindFirstChild("BoxQuality") and type(bqData.Q) == "number" then
       local qLbl = inspector.GeneralInfoGuiBox.BoxQuality
       qLbl.Text = " Potential: " .. tostring(math.round(bqData.Q * 5 * 100) / 100)
@@ -507,25 +532,6 @@ return function(Atlas)
       lastQualityLabel = qLbl
     end
     if miscCfg.waxpredictor and not (type(bqData.W) == "table" and #bqData.W >= 5) then
-      local function restoreAndDestroyWaxPredictor()
-        local savedOpt = Atlas.UI.Templates and Atlas.UI.Templates._waxOptRowRestore
-        if type(savedOpt) == "table" and savedOpt.row and savedOpt.parent and savedOpt.parent.Parent then
-          pcall(function()
-            savedOpt.row.Size = savedOpt.size
-            savedOpt.row.Position = savedOpt.pos
-            savedOpt.row.Parent = savedOpt.parent
-          end)
-        end
-        if Atlas.UI.Templates then
-          Atlas.UI.Templates._waxOptRowRestore = nil
-          if Atlas.UI.Templates.waxpredictor then
-            pcall(function() Atlas.UI.Templates.waxpredictor:Destroy() end)
-            Atlas.UI.Templates.waxpredictor = nil
-          end
-        end
-      end
-      Atlas.UI._cleanupWaxPredictor = restoreAndDestroyWaxPredictor
-
       task.spawn(function()
         if type(setthreadidentity) == "function" then
           pcall(setthreadidentity, 8)
@@ -621,13 +627,14 @@ return function(Atlas)
           end
           for rollIdx = 1, 16 do
             local sim = Atlas.Utils.DeepCopy(bqData)
-            local okF = pcall(Atlas.ClientStatCache, beequipFromData, sim)
-            if okF and type(sim) == "table" and type(sim.GenerateModifiers) == "function" then
-              if type(sim.W) ~= "table" then
-                sim.W = {}
+            local okF, simRes = pcall(Atlas.ClientStatCache, beequipFromData, sim)
+            local simObj = (okF and type(simRes) == "table" and type(simRes.GenerateModifiers) == "function") and simRes or sim
+            if okF and type(simObj) == "table" and type(simObj.GenerateModifiers) == "function" then
+              if type(simObj.W) ~= "table" then
+                simObj.W = {}
               end
-              table.insert(sim.W, { waxId, true, rollIdx })
-              local okG, m1, m2, m3 = pcall(Atlas.ClientStatCache, sim.GenerateModifiers, sim)
+              table.insert(simObj.W, { waxId, true, rollIdx })
+              local okG, m1, m2, m3 = pcall(Atlas.ClientStatCache, simObj.GenerateModifiers, simObj)
               if okG then
                 local matched = false
                 for _, existing in ipairs(waxVariants) do
@@ -640,7 +647,7 @@ return function(Atlas)
                 if not matched then
                   table.insert(waxVariants, {
                     data = { m1, m2, m3 },
-                    waxes = sim.W,
+                    waxes = simObj.W,
                     count = 1,
                   })
                 end
@@ -683,16 +690,21 @@ return function(Atlas)
           if okSet then
             okUpd, statsGui = pcall(Atlas.ClientStatCache, inspector.StatsBox.UpdateGui, inspector.StatsBox)
           end
-          bqData.W = prevW
           if okUpd and statsGui then
             for _, child in ipairs(statsGui:GetChildren()) do
               if string.find(child.Name, "Row", 1, true) then
-                table.insert(waxStatRows, child)
-                child.Size = UDim2.new(1, 0, 0, child.Size.Y.Offset)
-                child.Parent = beequipWaxRow
+                local okClone, cloned = pcall(function() return child:Clone() end)
+                if okClone and cloned then
+                  table.insert(waxStatRows, cloned)
+                  cloned.Size = UDim2.new(1, 0, 0, cloned.Size.Y.Offset)
+                  cloned.Parent = beequipWaxRow
+                end
               end
             end
           end
+          bqData.W = prevW
+          pcall(Atlas.ClientStatCache, inspector.StatsBox.SetBeequipFile, inspector.StatsBox, bqData)
+          pcall(Atlas.ClientStatCache, inspector.StatsBox.UpdateGui, inspector.StatsBox)
         end
 
         varSlider = Atlas.UI.AddSlider("Variant", rowBox, onVariantChange, 1, 1, nil, nil, { Left = true, Scale = true, SkipColor = true })
@@ -995,11 +1007,23 @@ return function(Atlas)
     return false
   end
 
+  local function clearServerRollToMutation()
+    local okS, st = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get)
+    if okS and type(st) == "table" and type(st.Settings) == "table" and st.Settings.RollToMutation == true then
+      st.Settings.RollToMutation = false
+      if Atlas.Events and Atlas.Events.PlayerSettingsEvent then
+        pcall(Atlas.Events.PlayerSettingsEvent.FireServer, Atlas.Events.PlayerSettingsEvent, "RollToMutation", false)
+      end
+    end
+  end
+
   toysUI.mutations = Atlas.UI.AddToggle("Auto Mutations", hiveSec, function(enabled)
     if enabled and hiveCfg.feedtype == "Royal Jelly" then
       if warnIfAutoRollSettingsActive() then
         return
       end
+    elseif not enabled then
+      clearServerRollToMutation()
     end
     onHiveActionChanged()
   end, hiveCfg, "mutations", { Bee = true })
@@ -1014,6 +1038,9 @@ return function(Atlas)
       toysUI.beetypes.Instance.Visible = isRJ
     end
     Atlas.UI.Controls.RefreshFolder(hiveSec)
+    if not isRJ then
+      clearServerRollToMutation()
+    end
     if isRJ and hiveCfg.mutations and warnIfAutoRollSettingsActive() then
       return
     end

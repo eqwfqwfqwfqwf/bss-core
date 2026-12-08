@@ -238,8 +238,8 @@ return function(Atlas)
   Atlas.UI.AddButton("Reset Session Stats", masterSec, function()
     Atlas.State.SessionStartTime = os.clock()
     local lp = Atlas.Player and Atlas.Player.LocalPlayer
-    local cs = lp and (lp:FindFirstChild("CoreStats") or lp.CoreStats)
-    local honeyObj = cs and (cs:FindFirstChild("Honey") or cs.Honey)
+    local cs = lp and (type(lp.FindFirstChild) == "function" and lp:FindFirstChild("CoreStats") or (type(lp) == "table" and lp.CoreStats or nil))
+    local honeyObj = cs and (type(cs.FindFirstChild) == "function" and cs:FindFirstChild("Honey") or (type(cs) == "table" and cs.Honey or nil))
     Atlas.State.SessionStartHoney = (honeyObj and type(honeyObj.Value) == "number") and honeyObj.Value or 0
     if type(Atlas.State.FarmTelemetry) == "table" then
       Atlas.State.FarmTelemetry.startTime = os.clock()
@@ -248,6 +248,7 @@ return function(Atlas)
       Atlas.State.FarmTelemetry.convertTime = 0
       Atlas.State.FarmTelemetry.stuckAborts = 0
       Atlas.State.FarmTelemetry.pollenRate = 0
+      Atlas.State.FarmTelemetry.pollenPrev = nil
     end
     if homeUI.session_honey then homeUI.session_honey.Text = "0" end
     if homeUI.honey_per_hour then homeUI.honey_per_hour.Text = "0" end

@@ -221,14 +221,27 @@ return function(Atlas)
     local qTypes = Atlas.Modules and Atlas.Modules.QuestTypes
     local active = type(stats) == "table" and type(stats.Quests) == "table" and stats.Quests.Active
     local allowXmas = not (type(opts) == "table" and opts.do_beesmas == false)
+    local checkAqCfg = (type(opts) == "table" and type(opts.checkAutoQuestCfg) == "table") and opts.checkAutoQuestCfg or nil
+    local allowedNpcs = (type(opts) == "table" and type(opts.allowedNpcs) == "table") and opts.allowedNpcs or nil
 
     if type(active) == "table" and type(qTypes) == "table" then
       local qMod = Atlas.Modules and Atlas.Modules.Quests
       local hasQProg = type(qMod) == "table" and type(qMod.Progress) == "function"
+      local checkNpcFn = Atlas.State and Atlas.State.Quests and Atlas.State.Quests.CheckNpc
       for _, qEntry in ipairs(active) do
         local qName = type(qEntry) == "table" and qEntry.Name
         local qDef = qName and qTypes[qName]
-        if type(qDef) == "table" and type(qDef.Tasks) == "table" and not qDef.Hidden and (allowXmas or qDef.Theme ~= "Xmas") then
+        local npcOk = true
+        if type(qDef) == "table" and type(qDef.NPC) == "string" then
+          if allowedNpcs then
+            npcOk = allowedNpcs[qDef.NPC] == true
+              or (string.find(qDef.NPC, "Bee Bear", 1, true) and allowedNpcs["Bee Bear"] == true)
+              or (string.find(qDef.NPC, "Gummy Bear", 1, true) and allowedNpcs["Gummy Bear"] == true)
+          elseif checkAqCfg and type(checkNpcFn) == "function" then
+            npcOk = checkNpcFn(qDef.NPC, checkAqCfg, qDef) and true or false
+          end
+        end
+        if type(qDef) == "table" and type(qDef.Tasks) == "table" and not qDef.Hidden and npcOk and (allowXmas or qDef.Theme ~= "Xmas") then
           local npc = qDef.NPC or "Unknown"
           local tProg = type(qEntry.Tasks) == "table" and qEntry.Tasks or {}
           local liveProg = nil
@@ -293,7 +306,8 @@ return function(Atlas)
                 hasIncomplete = true
                 local rem = math.max(0, needed - prog)
                 local pct = pctOverride or ((needed > 0) and math.clamp(prog / needed, 0, 1) or 0)
-                local zone = (type(tDef.Zone) == "string" and FIELD_META[tDef.Zone]) and tDef.Zone or nil
+                local rawZone = (type(tDef.Zone) == "string" and tDef.Zone ~= "") and tDef.Zone or nil
+                local zone = (rawZone and FIELD_META[rawZone]) and rawZone or nil
                 local color = normalizeColor(tDef.Color)
                 local monster = type(tDef.MonsterType) == "string" and tDef.MonsterType or nil
                 local monsters = nil
@@ -361,6 +375,7 @@ return function(Atlas)
                   title = qName,
                   type = tType,
                   field = zone,
+                  rawZone = rawZone,
                   color = color,
                   monster = monster,
                   monsters = monsters,
@@ -442,6 +457,9 @@ return function(Atlas)
       if task.field == fieldName then
         return 1.0, true
       end
+      return 0, false
+    end
+    if task.rawZone then
       return 0, false
     end
     if task.isMob then

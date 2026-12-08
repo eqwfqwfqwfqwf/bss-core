@@ -169,7 +169,8 @@ function M.initBuffs(Atlas)
       end
       return nil
     end
-    if not Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, itemName) then
+    local buffName = (itemName == "Snowflake") and "Cool Breeze" or itemName
+    if not Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, buffName) then
       return true
     end
     return nil
@@ -337,9 +338,10 @@ function M.initBuffs(Atlas)
               fireMaterial(itemName)
             else
               local fired = false
+              local toysMatOn = Atlas.Config.toys and Atlas.Config.toys.enabled and Atlas.Config.toys.materials
               if itemName == "Stinger" then
                 local wantStarSaw = ctx.StarSaw
-                  or (Atlas.Config.toys.materials and matEntry and matEntry[1] and matEntry[4] and hasAnyStarAura)
+                  or (toysMatOn and matEntry and matEntry[1] and matEntry[4] and hasAnyStarAura)
                 if wantStarSaw and stats.Abilities and stats.Abilities["Star Saw"]
                   and (not activeTimes[itemName] or (os.time() - activeTimes[itemName]) > 10) then
                   fireMaterial(itemName)
@@ -356,7 +358,7 @@ function M.initBuffs(Atlas)
                 fired = true
               end
 
-              if not fired and not ctx.Skip and Atlas.Config.toys.materials and matEntry and matEntry[1] then
+              if not fired and not ctx.Skip and toysMatOn and matEntry and matEntry[1] then
                 if shouldUseBuff(
                   itemName,
                   activeTimes,
@@ -700,6 +702,16 @@ function M.initBuffs(Atlas)
                 targetPos = cPos
               end
             end
+
+            -- Category 6: Static cardinal Shift Lock direction when enabled and no dynamic target won
+            if not targetPos and faceCfg.shiftlock then
+              local dir = faceCfg.direction or "North"
+              local offset = (dir == "East" and Vector3.new(25, 0, 0))
+                or (dir == "South" and Vector3.new(0, 0, 25))
+                or (dir == "West" and Vector3.new(-25, 0, 0))
+                or Vector3.new(0, 0, -25)
+              targetPos = hrpPos + offset
+            end
           end
 
           local uis = Atlas.Services and Atlas.Services.UserInputService
@@ -775,7 +787,7 @@ function M.initBuffs(Atlas)
       return
     end
 
-    if not (faceCfg.balloons or faceCfg.gballoons or faceCfg.bubbles or faceCfg.gbubbles or faceCfg.blooms or faceCfg.center or faceCfg.fires) then
+    if not (faceCfg.balloons or faceCfg.gballoons or faceCfg.bubbles or faceCfg.gbubbles or faceCfg.blooms or faceCfg.center or faceCfg.fires or faceCfg.shiftlock) then
       Atlas.ThreadManager:Cancel("face")
       resetFaceState()
     end
@@ -842,6 +854,17 @@ function M.initRunner(Atlas)
       elseif itemName == "Petal Wand"
         and Atlas.Movement.WalkTo(ctx, shops["Petal Shop"], itemName) then
         arrived = true
+      else
+        local helpers = Atlas.Features and Atlas.Features.ProgHelpers
+        if helpers and type(helpers.ensureShopItemIndex) == "function" then
+          pcall(helpers.ensureShopItemIndex)
+        end
+        local shopMap = Atlas.Data and Atlas.Data.ShopItems and Atlas.Data.ShopItems.shopitems
+        local shopName = type(shopMap) == "table" and shopMap[itemName] or nil
+        local shopPos = shopName and shops and shops[shopName] or nil
+        if shopPos and Atlas.Movement.WalkTo(ctx, shopPos, itemName) then
+          arrived = true
+        end
       end
       if arrived then
         break
@@ -1397,7 +1420,7 @@ function M.initRunner(Atlas)
       end
 
       table.clear(tm.context)
-      local farmTaskName = nil
+      local farmTaskName, farmTaskItem = nil, nil
       for _, taskItem in ipairs(tm.queue) do
         if not Atlas.Config then
           return
@@ -1455,6 +1478,7 @@ function M.initRunner(Atlas)
               if res then
                 if res == "farm" then
                   farmTaskName = taskItem.name
+                  farmTaskItem = taskItem
                 end
                 break
               end
@@ -1469,7 +1493,19 @@ function M.initRunner(Atlas)
       end
 
       if farmTaskName then
-        Atlas.Features.SetTaskContext(farmTaskName)
+        local savedPrio = farmTaskItem and farmTaskItem.priority
+        local savedName = farmTaskItem and farmTaskItem.name
+        tm.task1 = farmTaskItem
+        local okFarm, farmErr = pcall(Atlas.Features.SetTaskContext, farmTaskName)
+        if farmTaskItem then
+          farmTaskItem.priority = savedPrio
+          farmTaskItem.name = savedName
+        end
+        tm.task1 = nil
+        if not okFarm and Atlas.UI and Atlas.UI.Console then
+          Atlas.UI.Console.error("[Farm:" .. tostring(farmTaskName) .. "]", farmErr)
+          reportTaskError(tostring(farmTaskName), farmErr)
+        end
       end
     end
   end)
@@ -1656,7 +1692,7 @@ function M.registerSproutsAndPuffs(Atlas)
 
         if not blocked then
           local allowed = (field == field1)
-          if not allowed then
+          if not allowed and spCfg.enabled then
             local rbl = spCfg.raritybl
             if not rbl then
               allowed = true
@@ -1690,7 +1726,7 @@ function M.registerSproutsAndPuffs(Atlas)
       Atlas.ThreadManager:Cancel("sprouts")
       Atlas.State.Trackers.sprout = {}
       Atlas.State.Trackers.sproutold = nil
-      Atlas.TaskManager:Cancel("sprouts", Atlas.TaskManager.tasks.sprouts, Atlas.TaskManager.task1, "cancelled")
+      Atlas.TaskManager:Cancel("sprouts", false, Atlas.TaskManager.task1, "cancelled", true)
       if Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name == "sprouts" then
         Atlas.TaskManager.context.cancelled = true
       end
@@ -1792,7 +1828,7 @@ function M.registerSproutsAndPuffs(Atlas)
           return
         end
 
-        local wantCollect = (not isChained) or Atlas.Config.sprouts.collect
+        local wantCollect = (Atlas.Config.sprouts.collect ~= false)
         if wantCollect then
           if Atlas.Features.SetTaskContext("sprouts", lootOpts) then
             lastTokenAt = os.clock()
@@ -1977,12 +2013,27 @@ function M.registerSproutsAndPuffs(Atlas)
     return nil
   end, nil, "sprouts")
 
-  local function pickBestPuff(ctx)
+  local function matchesQuestPuffField(qPuff, fieldName)
+    if qPuff == true then
+      return true
+    end
+    if type(qPuff) == "string" then
+      return qPuff == fieldName
+    end
+    if type(qPuff) == "table" then
+      return fieldName ~= nil and qPuff[fieldName] == true
+    end
+    return false
+  end
+
+  local function pickBestPuff(ctx, questOnly)
     local puffs = Atlas.State.Trackers.puffshroom
     local pCfg = Atlas.Config.puffshrooms
     local anySeen = nil
     local bestObj, bestInfo, bestIsPrio, bestDistSq = nil, nil, nil, nil
     local minRarity = PUFF_RARITY_BY_NAME[pCfg.rarity] or 1
+    local qPuff = (Atlas.Config.autoquest and Atlas.Config.autoquest.enabled and Atlas.State.Quests and Atlas.State.Quests.tasks)
+      and Atlas.State.Quests.tasks.puffshrooms or nil
 
     for obj, info in pairs(puffs) do
       if ctx.cancelled then
@@ -1997,23 +2048,26 @@ function M.registerSproutsAndPuffs(Atlas)
         else
           anySeen = true
           local timeSec = parsePuffTimeSec(pText)
-          if timeSec >= pCfg.mintime and info.level <= pCfg.max and info.level >= pCfg.min then
+          local passFarmLimits = questOnly or (timeSec >= pCfg.mintime and info.level <= pCfg.max and info.level >= pCfg.min)
+          if passFarmLimits then
             if not info.Field then
               info.Field = Atlas.Movement.RawHelper(info.Position)
               if not info.Field then
                 puffs[obj] = nil
               end
             end
+            local isQuestMatch = matchesQuestPuffField(qPuff, info.Field)
+            local allowedField = questOnly and isQuestMatch
+              or (not questOnly and not (pCfg.fieldsbl and pCfg.fieldsbl[info.Field]) and info.rarity >= minRarity)
+              or (not questOnly and isQuestMatch)
             if info.Field
-              and not (pCfg.fieldsbl and pCfg.fieldsbl[info.Field])
-              and info.rarity >= minRarity
+              and allowedField
               and not isFieldBlockedByBoss(Atlas, info.Field)
               and Atlas.Player and Atlas.Player.HRP and info.Position then
               local dx = info.Position.X - Atlas.Player.HRP.Position.X
               local dz = info.Position.Z - Atlas.Player.HRP.Position.Z
               local distSq = dx * dx + dz * dz
-              local isPrio = (Atlas.Config.autoquest.enabled and Atlas.State.Quests.tasks.puffshrooms == info.Field)
-                or (pCfg.priorityfields and pCfg.priorityfields[info.Field])
+              local isPrio = isQuestMatch or (pCfg.priorityfields and pCfg.priorityfields[info.Field])
 
               local isBetter = false
               if not bestObj then
@@ -2059,8 +2113,10 @@ function M.registerSproutsAndPuffs(Atlas)
           anySeen = true
         end
       end
+      local allowedSporeField = questOnly and matchesQuestPuffField(qPuff, info.Field)
+        or (not questOnly and not (pCfg.fieldsbl and pCfg.fieldsbl[info.Field]))
       if info.Field
-        and not (pCfg.fieldsbl and pCfg.fieldsbl[info.Field])
+        and allowedSporeField
         and not isFieldBlockedByBoss(Atlas, info.Field)
         and Atlas.Player and Atlas.Player.HRP then
         local dx = posKey.X - Atlas.Player.HRP.Position.X
@@ -2079,7 +2135,9 @@ function M.registerSproutsAndPuffs(Atlas)
   end
 
   Atlas.State.Timers.puffshrooms = function()
-    local enabled = Atlas.Config.puffshrooms.enabled or Atlas.Config.autoquest.puffshrooms
+    local aqCfg = Atlas.Config.autoquest
+    local enabled = (Atlas.Config.puffshrooms and Atlas.Config.puffshrooms.enabled)
+      or (aqCfg and aqCfg.enabled and aqCfg.puffshrooms)
     if not enabled then
       Atlas.ConnectionManager:Cancel("puffshrooms")
       Atlas.ConnectionManager:Cancel("puffshrooms2")
@@ -2262,20 +2320,36 @@ function M.registerSproutsAndPuffs(Atlas)
 
     local quests = Atlas.State and Atlas.State.Quests
     local qTasks = quests and quests.tasks
-    if Atlas.Config.autoquest.enabled and quests and (os.clock() - (quests.lastcheck or 0)) > 0.25 then
-      quests:Refresh()
-    end
-    if not (Atlas.Config.puffshrooms.enabled or (Atlas.Config.autoquest.enabled and qTasks and qTasks.puffshrooms)) then
-      if Atlas.Config.autoquest.enabled and quests and type(quests.puffshrooms) == "table" and qTasks then
-        for _, item in ipairs(quests.puffshrooms) do
-          qTasks.puffshrooms = item.Field or true
+    local aqCfg = Atlas.Config.autoquest
+    if aqCfg and aqCfg.enabled and aqCfg.puffshrooms and quests and qTasks then
+      if (os.clock() - (quests.lastcheck or 0)) > 0.25 then
+        quests:Refresh()
+      end
+      local qList = quests.puffshrooms
+      if type(qList) == "table" and #qList > 0 then
+        local fieldSet, anyField = {}, false
+        for _, item in ipairs(qList) do
+          if item and item.Field then
+            fieldSet[item.Field] = true
+          else
+            anyField = true
+          end
         end
+        qTasks.puffshrooms = anyField and true or (next(fieldSet) and fieldSet or nil)
+      else
+        qTasks.puffshrooms = nil
       end
-      if not (Atlas.Config.autoquest.enabled and qTasks and qTasks.puffshrooms) then
-        return
-      end
+    elseif qTasks then
+      qTasks.puffshrooms = nil
     end
-    if Atlas.Config.puffshrooms.maintain and not (qTasks and qTasks.puffshrooms) then
+
+    local wantFarmPuff = Atlas.Config.puffshrooms and Atlas.Config.puffshrooms.enabled
+    local wantQuestPuff = aqCfg and aqCfg.enabled and aqCfg.puffshrooms and qTasks and qTasks.puffshrooms
+    if not (wantFarmPuff or wantQuestPuff) then
+      Atlas.TaskManager.tasks.puffshrooms = nil
+      return
+    end
+    if wantFarmPuff and Atlas.Config.puffshrooms.maintain and not wantQuestPuff then
       local startTime, stack = Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Puffshroom Blessing")
       if startTime and stack == 100 and (os.time() - startTime) < 7500 then
         Atlas.TaskManager.tasks.puffshrooms = nil
@@ -2283,7 +2357,7 @@ function M.registerSproutsAndPuffs(Atlas)
       end
     end
 
-    local anySeen, bestObj, bestInfo, isSpore = pickBestPuff(ctx)
+    local anySeen, bestObj, bestInfo, isSpore = pickBestPuff(ctx, not wantFarmPuff)
     if ctx.cancelled then
       return true
     end

@@ -38,9 +38,24 @@ return function(Atlas)
   local isDesktop = (rightCol ~= nil) or (Atlas._R and Atlas._R[82])
   local webhookCfg = Atlas.Config.webhook
 
+  local function syncMainSocketNeeded()
+    if not (Atlas.Net and type(Atlas.Net.ToggleMain) == "function") then
+      return
+    end
+    local miscFollow = Atlas.Config and Atlas.Config.misc and Atlas.Config.misc.follow
+    local hasFollow = (type(miscFollow) == "string" and miscFollow ~= "" and miscFollow ~= "None")
+    local wantMain = (webhookCfg.graph == true) or (webhookCfg.enabled == true) or hasFollow
+    if wantMain and not Atlas.Net.MainSocket and not (Atlas.ThreadManager and Atlas.ThreadManager:Get("websocket")) then
+      pcall(Atlas.Net.ToggleMain, true)
+    elseif not wantMain and (Atlas.Net.MainSocket or (Atlas.ThreadManager and Atlas.ThreadManager:Get("websocket"))) then
+      pcall(Atlas.Net.ToggleMain, false)
+    end
+  end
+
   -- === Left Column: Webhook ===
   local webhookSec = Atlas.UI.AddSection("Webhook", leftCol)
   webhookUI.enabled = Atlas.UI.AddToggle("Enable Webhook", webhookSec, function(enabled)
+    syncMainSocketNeeded()
     if enabled then
       if Atlas.ThreadManager:Get("webhook") then
         return
@@ -111,6 +126,7 @@ return function(Atlas)
   -- === Left Column: Graph Settings ===
   local graphSec = Atlas.UI.AddSection("Graph Settings", leftCol)
   webhookUI.graphenabled = Atlas.UI.AddToggle("Enabled", graphSec, function(enabled)
+    syncMainSocketNeeded()
     if Atlas.Webhooks and Atlas.Webhooks.graphtask then
       Atlas.Webhooks:graphtask(enabled)
     end
@@ -202,6 +218,19 @@ return function(Atlas)
   webhookUI.questdone = Atlas.UI.AddToggle("Send Quest Done", settingsSec, nil, webhookCfg, "questdone")
   webhookUI.stickers = Atlas.UI.AddToggle("Send Stickers", settingsSec, nil, webhookCfg, "stickers")
 
+  local function resolveBeequipDetails(bq, cat, stats)
+    if type(bq) ~= "table" then
+      return bq
+    end
+    if cat == "Case" and type(bq.FetchBeequip) == "function" then
+      local okF, fetched = pcall(Atlas.ClientStatCache, bq.FetchBeequip, bq, stats)
+      if okF and type(fetched) == "table" then
+        return fetched
+      end
+    end
+    return bq
+  end
+
   local function collectBeequips(stats)
     local out = {}
     if type(stats) ~= "table" or type(stats.Beequips) ~= "table" then
@@ -211,8 +240,11 @@ return function(Atlas)
       local bucket = stats.Beequips[cat]
       if type(bucket) == "table" then
         for _, item in ipairs(bucket) do
-          if type(item) == "table" and type(item.IDs) == "table" and item.Q ~= nil then
-            table.insert(out, { item, cat })
+          if type(item) == "table" and type(item.IDs) == "table" then
+            local resolved = resolveBeequipDetails(item, cat, stats)
+            if type(resolved) == "table" and (resolved.Q ~= nil or item.Q ~= nil) then
+              table.insert(out, { item, cat, resolved })
+            end
           end
         end
       end
@@ -259,17 +291,11 @@ return function(Atlas)
                   end
                 end
                 if not existed then
-                  local details = bq
-                  if cat ~= "Case" and type(bq.FetchBeequip) == "function" then
-                    local okF, fetched = pcall(Atlas.ClientStatCache, bq.FetchBeequip, bq, entry)
-                    if okF and type(fetched) == "table" then
-                      details = fetched
-                    end
-                  end
+                  local details = entry[3] or resolveBeequipDetails(bq, cat, stats)
                   local bqTypes = Atlas.Modules and Atlas.Modules.BeequipTypes
                   local bqType = (type(bqTypes) == "table" and details and details.T ~= nil) and bqTypes[details.T] or nil
                   local dispName = (type(bqType) == "table" and bqType.DisplayName) or tostring(details and details.T or "Beequip")
-                  local qual = tonumber(bq.Q) or 0
+                  local qual = tonumber(details and details.Q) or tonumber(bq.Q) or 0
                   table.insert(foundLines, dispName .. " - " .. tostring(math.round(qual * 5 * 10) / 10) .. " potential")
                 end
               end

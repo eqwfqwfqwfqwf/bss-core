@@ -56,8 +56,9 @@ return function(Atlas)
       local k2, v4, k3, v5, v30, k4, v7, i2, item2
       v1, v, v3 = pairs(p1)
       i = nil
+      local isStarAmulet = string.find(tostring(p2 or ""), "Star Amulet", 1, true) ~= nil
       for v1, v in v1, v, v3 do
-        if v1 ~= "Type" and type(v) == "table" then
+        if v1 ~= "Type" and not (isStarAmulet and v1 == "P1") and type(v) == "table" then
           for k, v2 in pairs(v) do
             v8 = k ~= "Amount"
             if v8 and type(v2) == "table" and v2[1] then
@@ -139,14 +140,29 @@ return function(Atlas)
               for k4, v7 in k3, v5, v30 do
                 if k4 ~= "Amount" and type(v7) == "table" then
                   if v7[1] then
+                    local k4Tail = string.match(tostring(k4), "%s(.+)")
+                    local k4Mod = _c1_1.Modifier(k4)
                     for i2, item2 in ipairs(v2) do
-                      if string.match(item2, "%s(.+)") ~= string.match(tostring(k4), "%s(.+)") or _c1_1.Modifier(item2) ~= _c1_1.Modifier(k4) then
+                      local itemTail = string.match(item2, "%s(.+)")
+                      local tailMatches = (itemTail == k4Tail)
+                        or (k4Tail == "Bee Attack" and type(itemTail) == "string"
+                          and (itemTail == "Red Bee Attack" or itemTail == "Blue Bee Attack" or itemTail == "Colorless Bee Attack"))
+                      local itemMod = _c1_1.Modifier(item2)
+                      if not tailMatches or itemMod ~= k4Mod then
                         continue
                       else
                         v = string.match(string.gsub(item2, ",", ""), "([x+%-]?%d+%.?%d*)(%%?) (.+)")
                         if v then
                           v1 = tonumber((string.gsub(v, "^[x+]", "")))
-                          if v1 and type(v7[3]) == "number" and v7[3] <= v1 then
+                          local cmpOk = false
+                          if v1 and type(v7[3]) == "number" then
+                            if itemMod == "-%" or itemMod == "-" then
+                              cmpOk = math.abs(v7[3]) <= math.abs(v1)
+                            else
+                              cmpOk = v7[3] <= v1
+                            end
+                          end
+                          if cmpOk then
                             if v7[2] then
                               v11 = v11 + 1
                             end
@@ -790,6 +806,39 @@ return function(Atlas)
           if pairA then break end
         end
 
+        -- Check if an unmatched tile is already face-up (mid-pair) before clicking a fresh pair
+        local openIdx = nil
+        for idx, slotObj in ipairs(slots) do
+          if not matched[idx] then
+            local _, _, tObj = readTile(slotObj)
+            if isBorderVisible(tObj) then
+              openIdx = idx
+              break
+            end
+          end
+        end
+        if openIdx and pairA and pairB then
+          if openIdx == pairB then
+            pairA, pairB = pairB, pairA
+          elseif openIdx ~= pairA then
+            local openInfo = seenTiles[openIdx]
+            local openMatch = nil
+            if openInfo and openInfo.img then
+              for idx, info in pairs(seenTiles) do
+                if idx ~= openIdx and not matched[idx] and slots[idx] and info and info.img == openInfo.img and (info.count or 1) == (openInfo.count or 1) then
+                  openMatch = idx
+                  break
+                end
+              end
+            end
+            if openMatch then
+              pairA, pairB = openIdx, openMatch
+            else
+              pairA, pairB = nil, nil
+            end
+          end
+        end
+
         if pairA and pairB then
           local _, _, tileA = readTile(slots[pairA])
           local _, _, tileB = readTile(slots[pairB])
@@ -801,10 +850,16 @@ return function(Atlas)
             if clickTile(pairB, slots[pairB]) then return true end
             task.wait(0.15)
           end
-          matched[pairA] = true
-          matched[pairB] = true
-          seenTiles[pairA] = nil
-          seenTiles[pairB] = nil
+          local imgA, cntA, postTileA = readTile(slots[pairA])
+          local imgB, cntB, postTileB = readTile(slots[pairB])
+          local bothMatched = (imgA and imgA ~= "3690982763" and imgA == imgB and cntA == cntB)
+            or (isBorderVisible(postTileA) and isBorderVisible(postTileB))
+          if bothMatched then
+            matched[pairA] = true
+            matched[pairB] = true
+            seenTiles[pairA] = nil
+            seenTiles[pairB] = nil
+          end
         else
           -- Deterministic 3-tier fallback: (1) unseen tile, (2) non-blacklisted seen tile, (3) any unmatched tile.
           local pickIdx
@@ -1725,11 +1780,15 @@ return function(Atlas)
                 end
                 Atlas.ClientStatCache(want and (_c1_3 or _c1_2) or _c1_2, p1)
                 return
-              elseif v12 and Atlas.Config.amulet and Atlas.Config.amulet[item[1]] then
+              elseif Atlas.Config.amulet and Atlas.Config.amulet[item[1]] then
                 if Atlas.Config.amulet[item[1] .. "old"] then
                   Atlas.ClientStatCache(_c1_2, p1)
                   return
                 elseif type(v12) == "table" and v12.P1 and (item[1] == "kb" or v12.Type) then
+                  if item[1] ~= "kb" and type(v12.Type) == "string" and v12.Type ~= "" and v13 ~= v12.Type then
+                    Atlas.ClientStatCache(_c1_2, p1)
+                    return
+                  end
                   v10 = Atlas.ClientStatCache(_c1_1.ShouldReplace, v12, v13, p1)
                   if v10 ~= "disable" then
                     Atlas.ClientStatCache((v10 and (_c1_3 or _c1_2)) or _c1_2, p1)
@@ -2507,6 +2566,7 @@ return function(Atlas)
           return
         end
         Atlas.State.Trackers.mondo = p1
+        Atlas.State.Trackers.mondonextwake = nil
         Atlas.TaskManager.tasks.avoidmondo = true
         if Atlas.TaskManager.task1 and Atlas.TaskManager.tasks.mondo
           and Atlas.TaskManager.task1.name ~= "antchallenge"
@@ -2730,7 +2790,9 @@ return function(Atlas)
       if type(p1) ~= "table" or p1.Pos == nil then
         return
       end
-      if p1.Target == (Atlas.Player and Atlas.Player.LocalPlayer) and _c1_1 and _c1_1.showers then
+      local wantShowers = (_c1_1 and _c1_1.showers)
+        or (Atlas.Config and Atlas.Config.assist and Atlas.Config.assist.enabled and Atlas.Config.assist.showers)
+      if p1.Target == (Atlas.Player and Atlas.Player.LocalPlayer) and wantShowers then
         if Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.shower then
           Atlas.State.Trackers.shower[p1.Pos] = { Start = p2, End = p2 + 2 }
         end
@@ -2825,7 +2887,7 @@ return function(Atlas)
       if type(p1) ~= "table" or not p1.ZoneName or p1.GoalPos == nil or type(p1.Duration) ~= "number" then
         return
       end
-      if not ((_c1_1 and (_c1_1.petals or _c1_1.blooms)) or (_c1_2 and _c1_2.petals)) then
+      if not ((_c1_1 and (_c1_1.petals or _c1_1.blooms)) or (_c1_2 and _c1_2.enabled and (_c1_2.petals or _c1_2.nearblooms))) then
         return
       end
       local fBucket = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.field and Atlas.State.Trackers.field[p1.ZoneName]
@@ -2856,11 +2918,17 @@ return function(Atlas)
         return
       elseif p1.Radius == 13 and p1.Friendly then
         local dur = type(p1.Dur) == "number" and p1.Dur or 2.5
-        if p1.Combo and _c1_1 and _c1_1.combococonuts then
+        local wantCombo = (_c1_1 and _c1_1.combococonuts)
+          or (Atlas.Config and Atlas.Config.assist and Atlas.Config.assist.enabled and Atlas.Config.assist.combococonuts)
+        local wantCoconut = (_c1_1 and _c1_1.coconuts)
+          or (Atlas.Config and Atlas.Config.convert and Atlas.Config.convert.coconut)
+        if p1.Combo and wantCombo then
           local pts = type(p1.Points) == "number" and p1.Points or 0
           if Atlas.Config and Atlas.Config.detected and Atlas.Config.detected.fastcombococonut and pts < 30 then
             task.delay(math.max(0, dur - 1.5), function()
-              if Atlas.TaskManager and _c1_1 and _c1_1.combococonuts then
+              local stillWantCombo = (_c1_1 and _c1_1.combococonuts)
+                or (Atlas.Config and Atlas.Config.assist and Atlas.Config.assist.enabled and Atlas.Config.assist.combococonuts)
+              if Atlas.TaskManager and stillWantCombo then
                 Atlas.TaskManager.tasks.combococonut = true
                 if Atlas.TaskManager.task2 and Atlas.TaskManager.context and Atlas.TaskManager.priority.combococonut < Atlas.TaskManager.task2.priority then
                   Atlas.TaskManager.context.cancelled2 = true
@@ -2870,7 +2938,7 @@ return function(Atlas)
           end
           Atlas.State.Trackers.combococonut[p1.Pos] = { End = p2 + dur, Points = pts }
           Atlas.TaskManager.tasks.combococonut = true
-          if _c1_1.combofield then
+          if _c1_1 and _c1_1.combofield then
             Atlas.TaskManager.tasks.combococonutfield = true
             if Atlas.TaskManager.task1 and Atlas.TaskManager.context and Atlas.TaskManager.priority.combococonutfield < Atlas.TaskManager.task1.priority then
               Atlas.TaskManager.context.cancelled = true
@@ -2878,7 +2946,7 @@ return function(Atlas)
           elseif Atlas.TaskManager.task2 and Atlas.TaskManager.context and Atlas.TaskManager.priority.combococonut < Atlas.TaskManager.task2.priority then
             Atlas.TaskManager.context.cancelled2 = true
           end
-        elseif _c1_1 and _c1_1.coconuts then
+        elseif (not p1.Combo) and wantCoconut then
           Atlas.State.Trackers.coconut[p1.Pos] = { Start = p2, End = p2 + dur }
           Atlas.TaskManager.tasks.coconuts = true
           if Atlas.TaskManager.task2 and Atlas.TaskManager.context and Atlas.TaskManager.priority.coconuts < Atlas.TaskManager.task2.priority then
@@ -2954,31 +3022,36 @@ return function(Atlas)
         return
       end
       local v9 = Atlas.Config and Atlas.Config.puffshrooms
-      if not (v9 and v9.enabled and Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.puffshroom) then
+      local aq = Atlas.Config and Atlas.Config.autoquest
+      local farmPuffOn = v9 and v9.enabled
+      local questPuffOn = aq and aq.enabled and aq.puffshrooms
+      if not ((farmPuffOn or questPuffOn) and Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.puffshroom) then
         return
       end
       for k, v in pairs(Atlas.State.Trackers.puffshroom) do
         if not k or not k.Parent or type(v) ~= "table" then
           Atlas.State.Trackers.puffshroom[k] = nil
         elseif v.Position and v.Position.X == p1.Start.X and v.Position.Z == p1.Start.Z then
-          local okT, text = pcall(function() return v.timeleft and v.timeleft.Text end)
-          if not okT or type(text) ~= "string" then
-            return
-          end
-          local _, colons = string.gsub(text, ":", "")
-          local v12 = 0
-          if colons == 1 then
-            local mStr, sStr = string.match(text, "(%d+):(%d+)")
-            v12 = (tonumber(mStr) or 0) * 60 + (tonumber(sStr) or 0)
-          elseif colons > 0 or string.find(text, "s", 1, true) then
-            v12 = tonumber(string.match(text, "%d+")) or 0
-          end
-          if v12 < (v9.mintime or 0) then
-            return
-          end
-          local lvl = tonumber(v.level) or 0
-          if (v9.max and v9.max < lvl) or (v9.min and lvl < v9.min) then
-            return
+          if farmPuffOn then
+            local okT, text = pcall(function() return v.timeleft and v.timeleft.Text end)
+            if not okT or type(text) ~= "string" then
+              return
+            end
+            local _, colons = string.gsub(text, ":", "")
+            local v12 = 0
+            if colons == 1 then
+              local mStr, sStr = string.match(text, "(%d+):(%d+)")
+              v12 = (tonumber(mStr) or 0) * 60 + (tonumber(sStr) or 0)
+            elseif colons > 0 or string.find(text, "s", 1, true) then
+              v12 = tonumber(string.match(text, "%d+")) or 0
+            end
+            if v12 < (v9.mintime or 0) then
+              return
+            end
+            local lvl = tonumber(v.level) or 0
+            if (v9.max and v9.max < lvl) or (v9.min and lvl < v9.min) then
+              return
+            end
           end
           if not v.Field then
             v.Field = Atlas.Movement.RawHelper(v.Position)
@@ -2987,11 +3060,10 @@ return function(Atlas)
               return
             end
           end
-          if not (v9.fieldsbl and v9.fieldsbl[v.Field]) then
-            local minRarity = _c1_1[v9.rarity] or 1
-            if (tonumber(v.rarity) or 0) < minRarity then
-              return
-            elseif (v.Field ~= "Stump Field" or not _c1_2("StumpSnail")) and (v.Field ~= "Coconut Field" or not _c1_2("CoconutCrab")) and (v.Field ~= "Mountain Top Field" or not Atlas.State.Trackers.mondo) then
+          local passFieldAndRarity = (not farmPuffOn)
+            or (not (v9.fieldsbl and v9.fieldsbl[v.Field]) and (tonumber(v.rarity) or 0) >= (_c1_1[v9.rarity] or 1))
+          if passFieldAndRarity then
+            if (v.Field ~= "Stump Field" or not _c1_2("StumpSnail")) and (v.Field ~= "Coconut Field" or not _c1_2("CoconutCrab")) and (v.Field ~= "Mountain Top Field" or not Atlas.State.Trackers.mondo) then
               Atlas.State.Trackers.puffshroomspore[p1.End] = { End = p2 + (math.pow((p1.End - p1.Start).magnitude, 0.7) / 6 + 0.2) }
               if Atlas.TaskManager then
                 Atlas.TaskManager.tasks.puffshrooms = true
@@ -3178,6 +3250,35 @@ return function(Atlas)
       end
       local part = (th:IsA("BasePart") or th:IsA("Part")) and th or th:FindFirstChildWhichIsA("BasePart", true) or th:FindFirstChildWhichIsA("Part", true)
       if not part then
+        if not wtConns[th] and th.DescendantAdded then
+          local waitConn
+          waitConn = th.DescendantAdded:Connect(function(desc)
+            if desc and (desc:IsA("BasePart") or desc:IsA("Part")) then
+              if wtConns[th] then
+                for _, c in ipairs(wtConns[th]) do
+                  pcall(function() c:Disconnect() end)
+                end
+                wtConns[th] = nil
+              end
+              if wtIds[th] then
+                for _, ck in ipairs(wtIds[th]) do
+                  if Atlas.ConnectionManager and Atlas.ConnectionManager.Cancel then
+                    Atlas.ConnectionManager:Cancel(ck)
+                  end
+                end
+                wtIds[th] = nil
+              end
+              trackWaitingThorn(th)
+            end
+          end)
+          wtConns[th] = { waitConn }
+          wtSeq = wtSeq + 1
+          local cKey = "vicious_wt_wait_" .. tostring(wtSeq)
+          wtIds[th] = { cKey }
+          if Atlas.ConnectionManager and Atlas.ConnectionManager.Add then
+            Atlas.ConnectionManager:Add(cKey, waitConn)
+          end
+        end
         return
       end
       local function evaluateThorn()
@@ -3193,51 +3294,78 @@ return function(Atlas)
         if not okP or not pos then
           return
         end
+        local wasTracked = Atlas.State.Trackers.viciousSpikes[th] ~= nil
         if (tonumber(tr) or 1) < 0.85 and pos.Y > -20 and pos.Y < 260 then
           local fld = ViciousUtils.ResolveField(pos)
           if fld then
-            local wasTracked = Atlas.State.Trackers.viciousSpikes[th] ~= nil
             Atlas.State.Trackers.viciousSpikes[th] = { model = th, part = part, field = fld, pos = pos }
             if not wasTracked then
               ViciousUtils.SyncTask(true)
             end
+          elseif wasTracked then
+            Atlas.State.Trackers.viciousSpikes[th] = nil
+            ViciousUtils.SyncTask(false)
           end
-        else
+        elseif wasTracked then
           Atlas.State.Trackers.viciousSpikes[th] = nil
+          ViciousUtils.SyncTask(false)
         end
       end
       evaluateThorn()
       if not wtConns[th] and type(part.GetPropertyChangedSignal) == "function" then
-        local okSig, sig = pcall(function() return part:GetPropertyChangedSignal("Transparency") end)
-        if okSig and sig and type(sig.Connect) == "function" then
-          local conn = sig:Connect(evaluateThorn)
-          wtConns[th] = conn
-          wtSeq = wtSeq + 1
-          local connKey = "vicious_wt_" .. tostring(wtSeq)
-          wtIds[th] = connKey
-          if Atlas.ConnectionManager and Atlas.ConnectionManager.Add then
-            Atlas.ConnectionManager:Add(connKey, conn)
+        local conns, keys = {}, {}
+        for _, propName in ipairs({ "Transparency", "Position" }) do
+          local okSig, sig = pcall(function() return part:GetPropertyChangedSignal(propName) end)
+          if okSig and sig and type(sig.Connect) == "function" then
+            local conn = sig:Connect(evaluateThorn)
+            table.insert(conns, conn)
+            wtSeq = wtSeq + 1
+            local connKey = "vicious_wt_" .. tostring(wtSeq)
+            table.insert(keys, connKey)
+            if Atlas.ConnectionManager and Atlas.ConnectionManager.Add then
+              Atlas.ConnectionManager:Add(connKey, conn)
+            end
           end
+        end
+        if #conns > 0 then
+          wtConns[th] = conns
+          wtIds[th] = keys
         end
       end
     end
 
     untrackWaitingThorn = function(th)
       if wtConns[th] then
-        pcall(function() wtConns[th]:Disconnect() end)
+        if type(wtConns[th]) == "table" then
+          for _, c in ipairs(wtConns[th]) do
+            pcall(function() c:Disconnect() end)
+          end
+        else
+          pcall(function() wtConns[th]:Disconnect() end)
+        end
         wtConns[th] = nil
       end
-      local connKey = wtIds[th]
+      local connKeys = wtIds[th]
       wtIds[th] = nil
-      if connKey and Atlas.ConnectionManager and Atlas.ConnectionManager.Cancel then
-        Atlas.ConnectionManager:Cancel(connKey)
+      if connKeys and Atlas.ConnectionManager and Atlas.ConnectionManager.Cancel then
+        if type(connKeys) == "table" then
+          for _, ck in ipairs(connKeys) do
+            Atlas.ConnectionManager:Cancel(ck)
+          end
+        else
+          Atlas.ConnectionManager:Cancel(connKeys)
+        end
       end
       if Atlas.State and Atlas.State.Trackers then
+        local hadSpike = Atlas.State.Trackers.viciousSpikes and Atlas.State.Trackers.viciousSpikes[th] ~= nil
         if Atlas.State.Trackers.viciousSpikes then
           Atlas.State.Trackers.viciousSpikes[th] = nil
         end
         if Atlas.State.Trackers.viciousBackoff then
           Atlas.State.Trackers.viciousBackoff[th] = nil
+        end
+        if hadSpike then
+          ViciousUtils.SyncTask(false)
         end
       end
     end
@@ -3592,8 +3720,11 @@ return function(Atlas)
             return
           end
           local wo = Atlas.State.WorldObjects or {}
+          local isFestiveGiftPrio = (v1 == "1874564120" and Atlas.Config and Atlas.Config.convert and Atlas.Config.convert.festivegift)
+          local isExplicitPrio = (wo.autofarm and wo.autofarm[v1]) or isFestiveGiftPrio
+          local isExplicitSproutPrio = (wo.sprout and wo.sprout[v1])
           if v1 ~= "1629547638" then
-            if v1 ~= "1472135114" and v1 ~= "2028574353" then
+            if (v1 ~= "1472135114" and v1 ~= "2028574353") or isExplicitPrio or isExplicitSproutPrio then
               if Atlas.Config and Atlas.Config.detected and Atlas.Config.detected.tprare and ((wo.rares and wo.rares[v1]) or (p2.Rainbow and wo.rares and wo.rares.Sticker)) then
                 Atlas.State.Trackers.rare[p2.ID] = v6
                 if Atlas.TaskManager then
@@ -3611,7 +3742,7 @@ return function(Atlas)
                 v3 = "priotoken"
                 v4 = "priotokenloot"
                 v5 = nil
-              elseif wo.autofarm and wo.autofarm[v1] then
+              elseif isExplicitPrio then
                 now.priotoken[p2.ID] = v6
                 v3 = "priotoken"
                 v4 = nil
@@ -3621,7 +3752,7 @@ return function(Atlas)
                 v3 = "bufftoken"
                 v4 = nil
                 v5 = nil
-              elseif wo.sprout and wo.sprout[v1] then
+              elseif isExplicitSproutPrio then
                 now.priotokenloot[p2.ID] = v6
                 v3 = "priotokenloot"
                 v4 = nil
@@ -4172,7 +4303,7 @@ return function(Atlas)
         task.spawn(function()
           local sign = markModel and markModel.Parent and markModel:WaitForChild("Sign", 1)
           local decal = sign and sign:FindFirstChild("FrontDecal")
-          if Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.mark and Atlas.State.Trackers.mark[markId] and decal and decal.Texture == "http://www.roblox.com/asset/?id=8173559749" then
+          if Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.mark and Atlas.State.Trackers.mark[markId] and decal and string.find(tostring(decal.Texture or ""), "8173559749", 1, true) then
             Atlas.State.Trackers.precisemark[markId] = true
           end
         end)
@@ -4322,6 +4453,10 @@ return function(Atlas)
       else
         attachPassivesFallback(true)
       end
+      return
+    end
+    local afPass = Atlas.Config and Atlas.Config.autofarm
+    if afPass and (afPass.xflame or afPass.scorching) then
       return
     end
     if isfunctionhooked(v3) then

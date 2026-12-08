@@ -97,12 +97,24 @@ return function(Atlas)
 
   -- === Left Column: Toys ===
   local toysSec = Atlas.UI.AddSection("Toys", leftCol)
-  rbcUI.boosters = Atlas.UI.AddToggle("Auto Boosters", toysSec, nil, rbcCfg, "boosters")
-  rbcUI.boostersrbc = Atlas.UI.AddToggle("Only Use Boosters During RBC", toysSec, nil, rbcCfg, "boostersrbc", { Icon = "rbxassetid://10709812485" })
-  rbcUI.boostersround = Atlas.UI.AddSlider("Minimum Round", toysSec, nil, 1, 25, rbcCfg, "boostersround", { Left = true })
-  rbcUI.stacker = Atlas.UI.AddToggle("Auto Sticker Stacker", toysSec, syncRbcState, rbcCfg, "stacker")
-  rbcUI.stackerrbc = Atlas.UI.AddToggle("Only Use Stacker During RBC", toysSec, syncRbcState, rbcCfg, "stackerrbc", { Icon = "rbxassetid://10709812485" })
-  rbcUI.stackerround = Atlas.UI.AddSlider("Minimum Round", toysSec, syncRbcState, 1, 25, rbcCfg, "stackerround", { Left = true })
+  local function syncRbcBoosters()
+    syncRbcState()
+    if Atlas.State and Atlas.State.Timers and Atlas.State.Timers.boosters then
+      Atlas.State.Timers.boosters()
+    end
+  end
+  local function syncRbcStacker()
+    syncRbcState()
+    if Atlas.State and Atlas.State.Timers and Atlas.State.Timers.stacker then
+      Atlas.State.Timers.stacker()
+    end
+  end
+  rbcUI.boosters = Atlas.UI.AddToggle("Auto Boosters", toysSec, syncRbcBoosters, rbcCfg, "boosters")
+  rbcUI.boostersrbc = Atlas.UI.AddToggle("Only Use Boosters During RBC", toysSec, syncRbcBoosters, rbcCfg, "boostersrbc", { Icon = "rbxassetid://10709812485" })
+  rbcUI.boostersround = Atlas.UI.AddSlider("Minimum Round", toysSec, syncRbcBoosters, 1, 25, rbcCfg, "boostersround", { Left = true })
+  rbcUI.stacker = Atlas.UI.AddToggle("Auto Sticker Stacker", toysSec, syncRbcStacker, rbcCfg, "stacker")
+  rbcUI.stackerrbc = Atlas.UI.AddToggle("Only Use Stacker During RBC", toysSec, syncRbcStacker, rbcCfg, "stackerrbc", { Icon = "rbxassetid://10709812485" })
+  rbcUI.stackerround = Atlas.UI.AddSlider("Minimum Round", toysSec, syncRbcStacker, 1, 25, rbcCfg, "stackerround", { Left = true })
 
   -- === Left Column: Amulet Settings ===
   local amuletSec = Atlas.UI.AddSection("Amulet Settings", leftCol)

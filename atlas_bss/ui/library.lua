@@ -1224,6 +1224,13 @@ return function(Atlas)
           end
         else
           tb.Text = ""
+          if tbl and key ~= nil then
+            tbl[key] = false
+            Atlas.Utils.SaveConfig()
+          end
+          if type(cb) == "function" then
+            cb(nil)
+          end
         end
       else
         if tbl and key ~= nil then
@@ -1267,6 +1274,9 @@ return function(Atlas)
         end
       else
         obj.Instance.Text = ""
+        if type(obj.Callback) == "function" then
+          obj.Callback(nil)
+        end
       end
     else
       local s = tostring(val)
@@ -2510,10 +2520,14 @@ return function(Atlas)
       local query = string.lower(tostring(tb.Text or ""))
       for sec, rows in pairs(sectionRowsMap) do
         if sec and sec.Instance and sec.Instance.Parent then
-          if query ~= "" and type(sec.OnFirstOpen) == "function" then
-            local fn = sec.OnFirstOpen
+          if query ~= "" and sec.OnFirstOpen then
+            local ofo = sec.OnFirstOpen
             sec.OnFirstOpen = nil
-            pcall(fn)
+            if type(ofo) == "function" then
+              pcall(ofo)
+            elseif type(ofo) == "table" and type(ofo[1]) == "function" then
+              pcall(ofo[1], table.unpack(ofo, 2))
+            end
           end
           local anyMatched = (query == "")
           local titleMatched = (query ~= "") and (string.find(string.lower(tostring(sec.Title or "")), query, 1, true) ~= nil)
@@ -2744,6 +2758,7 @@ return function(Atlas)
     for i, item in ipairs(amuletDef.Mods) do
       if item.Pool then
         local poolOut = {
+          OrigIndex = i,
           Select = (type(item.Select) == "function") and 2 or item.Select,
           Chance = item.Chance,
           Pool = {},
@@ -2761,8 +2776,9 @@ return function(Atlas)
           table.insert(poolOut.Pool, cp)
         end
         table.insert(out, poolOut)
-      elseif i == 1 then
+      else
         local cp = Atlas.Utils.DeepCopy(item)
+        cp.OrigIndex = i
         local origVal = cp.Value
         cp.Value = (type(origVal) == "table") and (origVal[2] or origVal[1]) or origVal
         cp.Desc = Atlas.ClientStatCache(Atlas.Modules.StatModifiers.Description, cp)
@@ -2802,7 +2818,8 @@ return function(Atlas)
   local function buildAmuletPoolsUI(host, cfgMap, pools, isStar)
     local amuletUtils = Atlas.Features and Atlas.Features.AmuletUtils
     for i, item in ipairs(pools or {}) do
-      if isStar and i == 1 then
+      local pIdx = item.OrigIndex or i
+      if isStar and pIdx == 1 then
         local desc1 = tostring(item.Desc or "")
         local tail1 = string.match(desc1, "%s(.+)") or desc1
         local modPrefix = amuletUtils and amuletUtils.Modifier(desc1, item.Op) or "+"
@@ -2815,12 +2832,12 @@ return function(Atlas)
         local sep = Atlas.UI.AddDivider(host, 10)
         if sep then table.insert(host.Objects, sep) end
       end
-      local poolCfg = cfgMap["P" .. i]
+      local poolCfg = cfgMap["P" .. pIdx]
       if type(poolCfg) ~= "table" then
         poolCfg = {}
-        cfgMap["P" .. i] = poolCfg
+        cfgMap["P" .. pIdx] = poolCfg
       end
-      local poolNum = isStar and (i - 1) or i
+      local poolNum = isStar and (pIdx - 1) or pIdx
       local hdrText = item.Pool and ("Pool " .. poolNum .. " - " .. tostring(item.Select) .. " Mod(s)") or ("Pool " .. poolNum)
       local hdr = Atlas.UI.AddLabel(hdrText, host, false, { Color = T.AccentSoft, Size = 14, FontRole = "Heading" })
       table.insert(host.Objects, hdr)
@@ -2829,19 +2846,25 @@ return function(Atlas)
           local desc = tostring(sub.Desc or "")
           local minV = type(sub.Value) == "table" and sub.Value[1] or 0
           local maxV = type(sub.Value) == "table" and (sub.Value[2] or sub.Value[1]) or minV
-          local res = sub.Resolution or 0.01
+          local res = math.abs(tonumber(sub.Resolution) or 0.01)
           if string.find(desc, "%", 1, true) then
             minV, maxV, res = minV * 100, maxV * 100, res * 100
+          end
+          if minV < 0 or maxV < 0 then
+            minV, maxV = math.abs(minV), math.abs(maxV)
+          end
+          if minV > maxV then
+            minV, maxV = maxV, minV
           end
           local tail = string.match(desc, "%s(.+)") or desc
           local chancePct = nil
           if sub.Chance and sub.Chance ~= 1 then
             chancePct = math.floor(sub.Chance * 1000) / 10
-          elseif item.Chance then
+          elseif item.Chance and item.Chance ~= 1 then
             chancePct = math.floor(item.Chance * 1000) / 10
           end
           local modKey = (amuletUtils and amuletUtils.Modifier(desc, sub.Op) or "+") .. " " .. tail
-          local showReq = chancePct and (type(item.Select) == "number" and item.Select > 1) or false
+          local showReq = (type(item.Select) == "number" and item.Select > 1)
           if not (host.Box and host.Box.Parent) or (host._buildGen and host._curGen ~= host._buildGen) then return end
           addAmuletModControls(host, poolCfg, modKey, minV, maxV, res, showReq, chancePct)
         end
@@ -2849,9 +2872,15 @@ return function(Atlas)
         local desc = tostring(item.Desc or "")
         local minV = type(item.Value) == "table" and item.Value[1] or 0
         local maxV = type(item.Value) == "table" and (item.Value[2] or item.Value[1]) or minV
-        local res = item.Resolution or 0.01
+        local res = math.abs(tonumber(item.Resolution) or 0.01)
         if string.find(desc, "%", 1, true) then
           minV, maxV, res = minV * 100, maxV * 100, res * 100
+        end
+        if minV < 0 or maxV < 0 then
+          minV, maxV = math.abs(minV), math.abs(maxV)
+        end
+        if minV > maxV then
+          minV, maxV = maxV, minV
         end
         local tail = string.match(desc, "%s(.+)") or desc
         local chancePct = (item.Chance and item.Chance ~= 1) and (math.floor(item.Chance * 1000) / 10) or nil
@@ -2931,12 +2960,17 @@ return function(Atlas)
     "Black Bear",
     "Brown Bear",
     "Bucko Bee",
+    "Dapper Bear",
+    "Gummy Bear",
+    "Honey Bee",
     "Mother Bear",
     "Onett",
+    "Panda Bear",
     "Polar Bear",
     "Riley Bee",
     "Science Bear",
     "Spirit Bear",
+    "Stick Bug",
   }
   if _R[74] then
     table.remove(_R[12], 1)

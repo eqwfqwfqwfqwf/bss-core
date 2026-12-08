@@ -334,8 +334,8 @@ return function(Atlas)
       safeToggle("toys", "rj", false)
       return
     end
-    if not (hasAnyTruthyKey(hiveCfg.rjbeetypes) or hasAnyTruthyKey(hiveCfg.rjrarity)) then
-      Atlas.UI.Notify("Auto Royal Jelly", "No bees or rarities selected")
+    if not (hasAnyTruthyKey(hiveCfg.rjbeetypes) or hasAnyTruthyKey(hiveCfg.rjrarity) or hiveCfg.rjstopgifted) then
+      Atlas.UI.Notify("Auto Royal Jelly", "No bees, rarities, or gifted stop selected")
       safeToggle("toys", "rj", false)
       return
     end
@@ -463,9 +463,20 @@ return function(Atlas)
     if type(stats.Settings) ~= "table" then
       stats.Settings = {}
     end
+    local function clearRollToMutation(st)
+      if type(st) == "table" and type(st.Settings) == "table" and st.Settings.RollToMutation == true then
+        st.Settings.RollToMutation = false
+        if Atlas.Events and Atlas.Events.PlayerSettingsEvent then
+          pcall(Atlas.Events.PlayerSettingsEvent.FireServer, Atlas.Events.PlayerSettingsEvent, "RollToMutation", false)
+        end
+      end
+    end
+
     if feedType == "Royal Jelly" and stats.Settings.RollToMutation ~= true then
       stats.Settings.RollToMutation = true
       pcall(Atlas.Events.PlayerSettingsEvent.FireServer, Atlas.Events.PlayerSettingsEvent, "RollToMutation", true)
+    elseif feedType ~= "Royal Jelly" and stats.Settings.RollToMutation == true then
+      clearRollToMutation(stats)
     end
 
     local eggs = type(stats.Eggs) == "table" and stats.Eggs or {}
@@ -581,27 +592,32 @@ return function(Atlas)
         end
       end
     end
+    clearRollToMutation(stats)
     Atlas.State.Trackers.mutationsnextwake = os.clock() + 30
   end
 
   -- === LevelUpHive ===
-  Atlas.Features.LevelUpHive = function(ctx, dryRun)
+  Atlas.Features.LevelUpHive = function(ctx, dryRunOrTargetLvl, overrideBuyTreats, filterBeeType)
+    local isDryRun = (dryRunOrTargetLvl == true)
+    local overrideTarget = (type(dryRunOrTargetLvl) == "number") and dryRunOrTargetLvl or nil
     local okUp, stats = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
     if not okUp or type(stats) ~= "table" or type(stats.Honeycomb) ~= "table" then
-      if dryRun then
+      if isDryRun then
         return 0, "invalid"
       end
       Atlas.State.Trackers.lvlupnextwake = os.clock() + 30
       return nil, "invalid"
     end
 
-    local targetLvl = Atlas.Config and Atlas.Config.hive and Atlas.Config.hive.targetlvl
+    local targetLvl = overrideTarget or (Atlas.Config and Atlas.Config.hive and Atlas.Config.hive.targetlvl)
     local lvlMap = Atlas.Modules and Atlas.Modules.LvlToBond
     local targetBond = (type(lvlMap) == "table" and targetLvl ~= nil) and lvlMap[targetLvl] or nil
     if not targetBond then
-      if not dryRun then
-        Atlas.UI.Notify("Auto Level Up", "Invalid target level")
-        safeToggle("toys", "lvlup", false)
+      if not isDryRun then
+        if not overrideTarget then
+          Atlas.UI.Notify("Auto Level Up", "Invalid target level")
+          safeToggle("toys", "lvlup", false)
+        end
         return nil, "invalid"
       end
       return 0, "invalid"
@@ -613,8 +629,9 @@ return function(Atlas)
         local x = tonumber(string.sub(tostring(xKey), 2))
         for yKey, cell in pairs(col) do
           if type(cell) == "table" and type(cell.Type) == "string" then
+            local beeMatches = (type(filterBeeType) ~= "string" or filterBeeType == "" or cell.Type == filterBeeType or (cell.Type .. "Bee") == filterBeeType)
             local y = tonumber(string.sub(tostring(yKey), 2))
-            if x and y then
+            if x and y and beeMatches then
               local rarity = getBeeRarity(cell.Type) or "Common"
               local curLvl = tonumber(cell.Lvl) or 1
               local neededBond = nil
@@ -659,8 +676,10 @@ return function(Atlas)
     end
 
     if totalBond == 0 then
-      if not dryRun then
-        safeToggle("toys", "lvlup", false)
+      if not isDryRun then
+        if not overrideTarget then
+          safeToggle("toys", "lvlup", false)
+        end
         return nil, "done"
       end
       return 0
@@ -670,28 +689,32 @@ return function(Atlas)
     local missingTreats = perBeeTreats - ownedTreats
     local honeyCost = missingTreats * 10000
 
-    if dryRun then
+    if isDryRun then
       if missingTreats > 0 and honeyCost then
         return honeyCost
       end
       return 0
     end
 
+    local allowBuyTreats = (overrideBuyTreats ~= nil) and (overrideBuyTreats == true) or (Atlas.Config.hive and Atlas.Config.hive.buytreats == true)
     if missingTreats > 0 then
-      if Atlas.Config.hive.buytreats and getHoneyValue() >= honeyCost then
-        Atlas.UI.Console.status(nil, "Purchasing", missingTreats .. "x treats (" .. Atlas.Utils.FormatNumber(honeyCost) .. " honey)")
+      local curHoney = getHoneyValue()
+      local canBuyCount = allowBuyTreats and math.min(missingTreats, math.floor(curHoney / 10000)) or 0
+      if canBuyCount > 0 then
+        local buyGoal = (curHoney >= honeyCost) and missingTreats or canBuyCount
+        Atlas.UI.Console.status(nil, "Purchasing", buyGoal .. "x treats (" .. Atlas.Utils.FormatNumber(buyGoal * 10000) .. " honey)")
         local bought = 0
-        while bought < missingTreats do
+        while bought < buyGoal do
           if ctx and ctx.cancelled then
             return true, "cancelled"
           end
           if Atlas.Movement.WalkTo(ctx, Atlas.Data.Shops.TreatShop, "Treat Shop") then
             local batchAmt
-            if Atlas.Config.hive.buyall2 then
-              batchAmt = missingTreats - bought
+            if Atlas.Config.hive and Atlas.Config.hive.buyall2 then
+              batchAmt = buyGoal - bought
             else
               batchAmt = 1
-              local remTreats = missingTreats - bought
+              local remTreats = buyGoal - bought
               for _, step in ipairs(TREAT_PACK_STEPS) do
                 if step <= remTreats then
                   batchAmt = step
@@ -710,8 +733,11 @@ return function(Atlas)
               end
             else
               Atlas.UI.Console.error("Failed to buy treats")
-              Atlas.State.Trackers.lvlupnextwake = os.clock() + 300
-              return nil, "failed"
+              if ownedTreats <= 0 and bought <= 0 then
+                Atlas.State.Trackers.lvlupnextwake = os.clock() + 300
+                return nil, "failed"
+              end
+              break
             end
           elseif ctx and ctx.cancelled then
             return true, "cancelled"
@@ -724,9 +750,10 @@ return function(Atlas)
           Atlas.State.Trackers.lvlupnextwake = nil
           return true, "purchased"
         end
+      elseif ownedTreats <= 0 then
+        Atlas.State.Trackers.lvlupnextwake = os.clock() + 300
+        return nil, "failed"
       end
-      Atlas.State.Trackers.lvlupnextwake = os.clock() + 300
-      return nil, "failed"
     end
 
     local fedAny = false
@@ -816,12 +843,47 @@ return function(Atlas)
   Atlas.TaskManager:Add("hive", task_Hive, nil, "hive")
 
   -- === Auto Moon Amulet ===
-  local function waitForTrackerUpdate(ctx, trackerKey, maxSec)
+  local function handleQuestionBoxFallback(wantDoublePassive)
+    local lp = Atlas.Player and Atlas.Player.LocalPlayer
+    local pg = lp and lp:FindFirstChild("PlayerGui")
+    local sg = pg and pg:FindFirstChild("ScreenGui")
+    local qb = sg and sg:FindFirstChild("QuestionBox")
+    if not (qb and qb.Visible) then
+      return false
+    end
+    local lbl = qb:FindFirstChild("TextLabel", true) or qb:FindFirstChild("QuestionLabel", true) or qb:FindFirstChild("Prompt", true)
+    local txt = (lbl and type(lbl.Text) == "string") and lbl.Text or ""
+    local wantYes = nil
+    if string.find(txt, "500 billion", 1, true) or string.find(txt, "2 passive", 1, true) then
+      wantYes = (wantDoublePassive == true)
+    elseif string.find(txt, "Equip the new amulet", 1, true) then
+      wantYes = true
+    end
+    if wantYes == nil then
+      return false
+    end
+    local btnName = wantYes and "YesButton" or "NoButton"
+    local btn = qb:FindFirstChild(btnName, true)
+    if btn then
+      if Atlas.Runtime and type(Atlas.Runtime.clickButton) == "function" then
+        pcall(Atlas.Runtime.clickButton, btn, qb, 0.15)
+      elseif Atlas.Runtime and type(Atlas.Runtime.fireSignal) == "function" and btn.MouseButton1Click then
+        pcall(Atlas.Runtime.fireSignal, btn.MouseButton1Click)
+      end
+      return true
+    end
+    return false
+  end
+
+  local function waitForTrackerUpdate(ctx, trackerKey, maxSec, wantDoublePassive)
     local t0 = os.clock()
     while not (ctx and ctx.cancelled) and (os.clock() - t0) < maxSec do
       local lastAt = Atlas.State.Trackers[trackerKey]
       if lastAt and (os.clock() - lastAt) <= 0.5 then
         break
+      end
+      if wantDoublePassive ~= nil then
+        handleQuestionBoxFallback(wantDoublePassive)
       end
       Atlas.Services.RunService.Heartbeat:Wait()
     end
@@ -836,7 +898,7 @@ return function(Atlas)
     local frame = popup:FindFirstChild("AmuletFrame")
     local titleObj = frame and frame:FindFirstChild("Title")
     if not (titleObj and type(titleObj.Text) == "string" and string.find(titleObj.Text, titleMatch, 1, true)) then
-      return false
+      return "other_popup"
     end
     local okS, decision = pcall(amuletUtils.ShouldReplace, filterCfg, amuletTypeName)
     if not okS then
@@ -893,7 +955,7 @@ return function(Atlas)
       end
       Atlas.UI.Console.status(nil, "Doing", "Moon Amulet", "Generator")
       local popRes = checkAmuletPopup(ctx, moonCfg, "Moon Amulet", "Moon Amulet", "moonamulet")
-      if popRes == "disable" or popRes == "done" then
+      if popRes == "disable" or popRes == "done" or popRes == "other_popup" then
         return
       elseif popRes == "cancelled" then
         return true
@@ -967,14 +1029,15 @@ return function(Atlas)
         end
         Atlas.UI.Console.status(nil, "Doing", amuletName, "Generator")
         local popRes = checkAmuletPopup(ctx, starCfg, amuletName, amuletName, "staramulet")
-        if popRes == "disable" or popRes == "done" then
+        if popRes == "disable" or popRes == "done" or popRes == "other_popup" then
           return
         elseif popRes == "cancelled" then
           return true
         end
         if Atlas.Movement.WalkTo(ctx, plat.Position, genName) then
           pcall(Atlas.ClientStatCache, Atlas.Modules.Toys, Atlas.Player.LocalPlayer, gen)
-          waitForTrackerUpdate(ctx, amuletName, 4)
+          local wantDouble = (Atlas.Config and Atlas.Config.amulet and Atlas.Config.amulet.rolldouble) == true
+          waitForTrackerUpdate(ctx, amuletName, 4, wantDouble)
           if ctx and ctx.cancelled then
             return true
           end

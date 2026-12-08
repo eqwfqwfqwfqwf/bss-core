@@ -128,6 +128,7 @@ return function(Atlas)
     if not (enabled or autofarmCfg.flames) and Atlas.TaskManager and Atlas.TaskManager.tasks then
       Atlas.TaskManager.tasks.flames = nil
     end
+    callConn("passives", enabled)
   end, autofarmCfg, "scorching")
   farmingUI.scorchingscore = Atlas.UI.AddSlider("Maximum Scorching Score", farmSettingsSec, nil, 0, 250, autofarmCfg, "scorchingscore", { Left = true })
 
@@ -187,7 +188,32 @@ return function(Atlas)
       Atlas.TaskManager.tasks.flames = nil
     end
   end, autofarmCfg, "flames")
-  farmingUI.fuzzbombs = Atlas.UI.AddToggle("Farm Fuzz Bombs", farmSettingsSec, nil, autofarmCfg, "fuzzbombs")
+  farmingUI.fuzzbombs = Atlas.UI.AddToggle("Farm Fuzz Bombs", farmSettingsSec, function(enabled)
+    if not enabled then
+      if Atlas.State and Atlas.State.Trackers and type(Atlas.State.Trackers.fuzzbomb) == "table" then
+        table.clear(Atlas.State.Trackers.fuzzbomb)
+      end
+      if Atlas.TaskManager and Atlas.TaskManager.Cancel then
+        Atlas.TaskManager:Cancel("fuzzbombs", false, Atlas.TaskManager.task2, "cancelled2", true)
+      end
+      return
+    end
+    local particles = workspace and workspace:FindFirstChild("Particles")
+    if particles and Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.fuzzbomb then
+      for _, child in ipairs(particles:GetChildren()) do
+        if child and child.Name == "DustBunnyInstance" then
+          local plane = child:FindFirstChild("Plane")
+          local fName = plane and Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(plane.Position)
+          if fName then
+            Atlas.State.Trackers.fuzzbomb[child] = { Plane = plane, Field = fName }
+            if Atlas.TaskManager and Atlas.TaskManager.tasks then
+              Atlas.TaskManager.tasks.fuzzbombs = true
+            end
+          end
+        end
+      end
+    end
+  end, autofarmCfg, "fuzzbombs")
   farmingUI.leaves = Atlas.UI.AddToggle("Farm Leaves", farmSettingsSec, function(enabled)
     callConn("flowers", enabled)
   end, autofarmCfg, "leaves")
@@ -256,9 +282,9 @@ return function(Atlas)
     Pineapple = "1952681305",
     Blueberry = "1952680613",
     Coconut = "1952681863",
-    Neonberry = "6087992633",
+    Neonberry = "4483267595",
     Bitterberry = "6087985073",
-    Honey = "1952683491",
+    Honey = "1472135114",
   }
 
   local allPriorityTokens = {}
@@ -301,13 +327,18 @@ return function(Atlas)
     end
   end, autofarmCfg, "dupedtokens2", { Multiple = true })
 
-  farmingUI.sprinklerpos = Atlas.UI.AddDropdown("Sprinkler Position", farmSettingsSec, { "Top", "Center", "Bottom" }, nil, nil, autofarmCfg, "sprinklerpos")
+  farmingUI.sprinklerpos = Atlas.UI.AddDropdown("Sprinkler Position", farmSettingsSec, { "Top", "Center", "Bottom" }, nil, function()
+    if Atlas.State and Atlas.State.Trackers then
+      Atlas.State.Trackers.sprinklers = nil
+      Atlas.State.Trackers.sprinklerType = nil
+    end
+  end, autofarmCfg, "sprinklerpos")
 
   -- === Left Column: Convert Settings ===
   local convertSec = Atlas.UI.AddSection("Convert Settings", leftCol)
   local function onConvertOptionChanged()
     if Atlas.TaskManager and Atlas.TaskManager.Cancel then
-      Atlas.TaskManager:Cancel("convert", true, Atlas.TaskManager.task2, "cancelled")
+      Atlas.TaskManager:Cancel("convert", true, Atlas.TaskManager.task2, "cancelled2")
     end
   end
 
@@ -362,10 +393,7 @@ return function(Atlas)
     if type(maskName) == "string" and ch and ch:FindFirstChild(maskName) then
       return
     end
-    local wantMask = convertCfg.honeymask or beesmasCfg.honeymaskwreath
-    if Atlas.TaskManager and Atlas.TaskManager.Cancel then
-      Atlas.TaskManager:Cancel("mask", wantMask, Atlas.TaskManager.task2, "cancelled")
-    end
+    callTimer("mask")
   end, convertCfg, "defaultmask", { Width = 250 })
 
   farmingUI.balloonbag = Atlas.UI.AddToggle("Convert Balloon When Bag Full", convertSec, nil, convertCfg, "balloonbag")
@@ -485,9 +513,13 @@ return function(Atlas)
   farmingUI.center = Atlas.UI.AddToggle("Face Center", faceSec, callFaceRunner, faceCfg, "center")
   farmingUI.fires = Atlas.UI.AddToggle("Face Fires", faceSec, callFaceRunner, faceCfg, "fires")
   farmingUI.refresh = Atlas.UI.AddToggle("Refresh Flames", faceSec, nil, faceCfg, "refresh", { FaceFires = true, Icon = "rbxassetid://10709812485" })
-  farmingUI.shiftlock = Atlas.UI.AddToggle("Farm With Shift Lock", faceSec, nil, faceCfg, "shiftlock")
+  farmingUI.shiftlock = Atlas.UI.AddToggle("Farm With Shift Lock", faceSec, callFaceRunner, faceCfg, "shiftlock")
   farmingUI.method = Atlas.UI.AddDropdown("Face Method", faceSec, { "Shift Lock", "BodyGyro" }, nil, nil, faceCfg, "method")
-  farmingUI.direction = Atlas.UI.AddDropdown("Shift Lock Direction", faceSec, { "North", "East", "South", "West" }, nil, nil, faceCfg, "direction")
+  farmingUI.direction = Atlas.UI.AddDropdown("Shift Lock Direction", faceSec, { "North", "East", "South", "West" }, nil, function()
+    if faceCfg.shiftlock then
+      callFaceRunner(true)
+    end
+  end, faceCfg, "direction")
 
   -- === Right Column: Follow Player ===
   local followSec = Atlas.UI.AddSection("Follow Player", leftCol, rightCol)

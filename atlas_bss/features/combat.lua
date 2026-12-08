@@ -725,16 +725,23 @@ function M.registerBosses(Atlas)
 end
 
 function M.registerMondoAndVicious(Atlas)
-  local mondoWake = nil
+  local function getMondoWake()
+    return Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.mondonextwake or nil
+  end
+  local function setMondoWake(v)
+    if Atlas.State and Atlas.State.Trackers then
+      Atlas.State.Trackers.mondonextwake = v
+    end
+  end
 
   local function killMondo(ctx, mondoModel)
     if not (mondoModel and mondoModel:FindFirstChild("HumanoidRootPart")) then
-      mondoWake = os.clock() + 5
+      setMondoWake(os.clock() + 5)
       return
     end
     local emote = mondoModel:FindFirstChild("Emote")
     if not emote then
-      mondoWake = os.clock() + 5
+      setMondoWake(os.clock() + 5)
       return
     end
     local combatCfg = Atlas.Config.combat
@@ -743,7 +750,7 @@ function M.registerMondoAndVicious(Atlas)
       local guiAttachment = mHead and mHead:FindFirstChild("GuiAttachment")
       local monsterGui = guiAttachment and guiAttachment:FindFirstChild("MonsterGui")
       if not monsterGui then
-        mondoWake = os.clock() + 5
+        setMondoWake(os.clock() + 5)
         return
       end
       local timeScale = nil
@@ -759,11 +766,11 @@ function M.registerMondoAndVicious(Atlas)
         end
       end
       if not timeScale then
-        mondoWake = os.clock() + 5
+        setMondoWake(os.clock() + 5)
         return
       end
       if combatCfg.mondotime < timeScale * 15 then
-        mondoWake = os.clock() + (timeScale * 15 - combatCfg.mondotime) * 60
+        setMondoWake(os.clock() + (timeScale * 15 - combatCfg.mondotime) * 60)
         return
       end
     end
@@ -809,21 +816,22 @@ function M.registerMondoAndVicious(Atlas)
   end
 
   Atlas.State.Timers.mondo = function()
-    mondoWake = nil
+    setMondoWake(nil)
     Atlas.TaskManager:Cancel("mondo", Atlas.Config.combat.mondo, Atlas.TaskManager.task1, "cancelled", true)
   end
 
   -- === Task: mondo ===
   local function task_Mondo(ctx)
-    if mondoWake and os.clock() < mondoWake then
+    local mw = getMondoWake()
+    if mw and os.clock() < mw then
       return
     elseif (tonumber(Atlas.Player.BeeCount) or 0) < 25 then
-      mondoWake = os.clock() + 300
+      setMondoWake(os.clock() + 300)
       return
     end
-    mondoWake = nil
+    setMondoWake(nil)
     if Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Mondo Chick Blessing") then
-      mondoWake = os.clock() + 300
+      setMondoWake(os.clock() + 300)
       return
     end
     local mondoModel = Atlas.State.Trackers.mondo
@@ -838,7 +846,7 @@ function M.registerMondoAndVicious(Atlas)
       local clkLbl = clkSg and clkSg:FindFirstChild("TextLabel")
       local clkTxt = clkLbl and clkLbl.Text or nil
       if type(clkTxt) ~= "string" then
-        mondoWake = os.clock() + 0.5
+        setMondoWake(os.clock() + 0.5)
         return
       end
       local mins, secs = string.match(clkTxt, "(%d+):(%d+)")
@@ -1299,11 +1307,18 @@ function M.registerMobs(Atlas)
     local hasAny = nil
     local beeCount = tonumber(Atlas.Player and Atlas.Player.BeeCount) or 0
     local mTimes = type(stats) == "table" and type(stats.MonsterTimes) == "table" and stats.MonsterTimes or {}
+    local noAggro = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.mobNoAggroUntil
+    local nowClk = os.clock()
     local fz = workspace:FindFirstChild("FlowerZones")
     for spName, meta in pairs(activeSpawners) do
       if not (beeCount < meta[3]) then
         local ready = true
-        local lastKill = mTimes[spName]
+        if noAggro and type(noAggro[spName]) == "number" and nowClk < noAggro[spName] then
+          local rem = noAggro[spName] - nowClk
+          minRem = minRem and math.min(minRem, rem) or rem
+          ready = false
+        end
+        local lastKill = ready and mTimes[spName] or nil
         if lastKill then
           local effCd = (cdr and (meta[2] * (1 - cdr))) or meta[2]
           effCd = effCd + (spawnerExtraCd[spName] or 0)
@@ -2097,7 +2112,11 @@ function M.registerAntChallenge(Atlas)
         local apDisp = toysFolder:FindFirstChild("Ant Pass Dispenser")
         local apPlat = apDisp and apDisp:FindFirstChild("Platform")
         if tickets and 10 <= tickets and apPlat then
-          if Atlas.Features.DoToy(ctx, { Name = "Ant Pass Dispenser", Position = apPlat.Position }) then
+          local toyRes = Atlas.Features.DoToy(ctx, { Name = "Ant Pass Dispenser", Position = apPlat.Position })
+          if toyRes == "skip" then
+            antWake = os.clock() + 300
+            return
+          elseif toyRes then
             return true
           end
           local pollStart = os.clock()
@@ -2152,6 +2171,13 @@ function M.registerStumpSnail(Atlas)
     end
     local snailModel = Atlas.Features.CombatClock(ctx, "stumpsnail")
     if snailModel then
+      local sHrp = snailModel:FindFirstChild("HumanoidRootPart")
+      if sHrp and Atlas.State and Atlas.State.Trackers then
+        Atlas.State.Trackers.snailold = { snailModel, sHrp }
+      end
+      if Atlas.TaskManager and Atlas.TaskManager.tasks then
+        Atlas.TaskManager.tasks.avoidsnail = true
+      end
       local fightOpts = { ignoremask = true, ignoremats = true, ignoreavoidmobs = true }
       while not (ctx.cancelled or not (snailModel.Parent and Atlas.Services.RunService.Heartbeat:Wait())) do
         Atlas.Features.SetTaskContext("stumpsnail", fightOpts)

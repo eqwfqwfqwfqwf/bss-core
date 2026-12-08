@@ -354,6 +354,18 @@ return function(Atlas)
         local ui = elements.quests
         local aqCfg = Atlas.Config.autoquest
         aqCfg.enabled = true
+        local ft = Atlas.State and Atlas.State.FieldTokens
+        if type(ft) == "table" and next(ft) ~= nil then
+          if type(aqCfg.bestbluefield) ~= "string" or not ft[aqCfg.bestbluefield] then
+            aqCfg.bestbluefield = ft["Pine Tree Forest"] and "Pine Tree Forest" or (ft["Bamboo Field"] and "Bamboo Field" or "Blue Flower Field")
+          end
+          if type(aqCfg.bestredfield) ~= "string" or not ft[aqCfg.bestredfield] then
+            aqCfg.bestredfield = ft["Rose Field"] and "Rose Field" or (ft["Strawberry Field"] and "Strawberry Field" or "Mushroom Field")
+          end
+          if type(aqCfg.bestwhitefield) ~= "string" or not ft[aqCfg.bestwhitefield] then
+            aqCfg.bestwhitefield = ft["Pineapple Patch"] and "Pineapple Patch" or (ft["Spider Field"] and "Spider Field" or "Dandelion Field")
+          end
+        end
         Controls.SetDropdown(ui.bestbluefield, aqCfg.bestbluefield)
         Controls.SetDropdown(ui.bestredfield, aqCfg.bestredfield)
         Controls.SetDropdown(ui.bestwhitefield, aqCfg.bestwhitefield)
@@ -759,6 +771,9 @@ return function(Atlas)
         end
         Controls.SetTextBox(ui.background, varsCfg.background)
         Controls.SetTextBox(ui.scale, varsCfg.scale)
+        if not varsCfg.scale and ui.scale and type(ui.scale.Callback) == "function" then
+          ui.scale.Callback(1)
+        end
         if ui.theme then
           local themeName = (type(varsCfg.theme) == "string" and varsCfg.theme ~= "") and varsCfg.theme or "Obsidian Honey"
           Controls.SetDropdown(ui.theme, themeName, true)
@@ -838,6 +853,17 @@ return function(Atlas)
       Controls.ToggleSwitch(elements.home.stop_everything, not isRunning)
     end
     Atlas.State.IsRunning = isRunning
+    if Atlas.Net and type(Atlas.Net.ToggleMain) == "function" then
+      local wh = Atlas.Config and Atlas.Config.webhook
+      local mf = Atlas.Config and Atlas.Config.misc and Atlas.Config.misc.follow
+      local needMainWs = (wh and (wh.graph == true or wh.enabled == true))
+        or (type(mf) == "string" and mf ~= "" and mf ~= "None")
+      if needMainWs then
+        pcall(Atlas.Net.ToggleMain, true)
+      else
+        pcall(Atlas.Net.ToggleMain, false)
+      end
+    end
     if Atlas.Features and Atlas.Features.SyncProgressionTabControls then
       pcall(Atlas.Features.SyncProgressionTabControls, false)
     end
