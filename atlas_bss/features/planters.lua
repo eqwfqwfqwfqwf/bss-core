@@ -387,7 +387,8 @@ function M.initData(Atlas)
       if remainingSec ~= nil then
         return math.floor(remainingSec)
       end
-      return math.floor(growthPct * 100)
+      local maxG = getPlanterMaxGrowth(Atlas, p1.Type)
+      return math.floor(math.max(0, 1 - growthPct) * maxG)
     end
 
     local potName = (p1.PotModel and p1.PotModel.Name) or tostring(p1.Type or "Planter")
@@ -541,8 +542,8 @@ function M.registerTasks(Atlas)
     if okPur and type(purEggs) == "table" then
       for k, v in pairs(purEggs) do
         if type(k) == "string" and string.find(k, "Planter", 1, true) and v and (type(v) ~= "number" or v > 0) then
-          if CONSUMABLE_KEYS[k] and hasCurTable and type(curEggs[k]) == "number" and curEggs[k] <= 0 then
-            -- Consumable planter explicitly depleted in current inventory; skip to avoid infinite failed-plant loop
+          if CONSUMABLE_KEYS[k] and hasCurTable and (tonumber(curEggs[k]) or 0) <= 0 then
+            -- Consumable planter explicitly depleted (0 or absent) in current inventory; skip to avoid infinite failed-plant loop
           else
             owned[k] = true
           end
@@ -797,7 +798,13 @@ function M.registerTasks(Atlas)
       local hasSwirled = rewardsCfg.swirled == true and type(rewardsCfg.swirledp) == "table" and next(rewardsCfg.swirledp) ~= nil
       local hasCaustic = rewardsCfg.caustic == true and type(rewardsCfg.causticp) == "table" and next(rewardsCfg.causticp) ~= nil
       if not (hasSmoothie or hasSwirled or hasCaustic) then
-        safeToggle(Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.planters and Atlas.UI.Elements.planters.enabled, false)
+        local rewardsToggle = Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.planters
+          and Atlas.UI.Elements.planters.rewards and Atlas.UI.Elements.planters.rewards.enabled
+        if rewardsToggle then
+          safeToggle(rewardsToggle, false)
+        else
+          rewardsCfg.enabled = false
+        end
         safeNotify("Auto Monthly Rewards", "You must select at least one planter")
       end
     end
@@ -1017,7 +1024,8 @@ function M.registerTasks(Atlas)
         end
       elseif pCfg.method == "Cycles" and nextCycle then
         local cCfg = pCfg.cycles
-        local cycleObj = cCfg["cycle" .. tostring(nextCycle)]
+        local activeCycleIdx = cCfg.lastcycle or nextCycle
+        local cycleObj = cCfg["cycle" .. tostring(activeCycleIdx)] or cCfg["cycle" .. tostring(nextCycle)]
         if type(cycleObj) == "table" then
           for idx = #activeList, 1, -1 do
             local pl = activeList[idx]
@@ -1341,7 +1349,10 @@ function M.registerTasks(Atlas)
                 elseif slot.lastfield == slot.field3 and slot.field4 ~= "None" then
                   targetField = slot.field4
                 end
-                if not isFieldOccupied(activeList, targetField) then
+                if type(targetField) == "string" and targetField ~= "" and targetField ~= "None"
+                  and not NON_PLANTABLE_FIELDS[targetField]
+                  and Atlas.State.FieldTokens and Atlas.State.FieldTokens[targetField]
+                  and not isFieldOccupied(activeList, targetField) then
                   plantPlanter(ctx, slot.planter, targetField)
                   if ctx.cancelled then
                     return true

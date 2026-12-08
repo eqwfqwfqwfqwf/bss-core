@@ -186,10 +186,12 @@ return function(Atlas)
         local npcDlg = sg and (sg:FindFirstChild("NPC") or (needWait and sg:WaitForChild("NPC", 1.5)) or nil)
         Atlas.State.GuiRefs = { MinigameLayer = mgLayer, Dialog = npcDlg }
         if sg and (not mgLayer or not npcDlg) then
-          local okConn, childConn = pcall(function()
+          local childConn = nil
+          local okConn, connRes = pcall(function()
             return sg.ChildAdded:Connect(function(ch)
               local refs = Atlas.State and Atlas.State.GuiRefs
               if not refs or not ch then
+                if childConn then pcall(childConn.Disconnect, childConn); childConn = nil end
                 return
               end
               if ch.Name == "MinigameLayer" and not refs.MinigameLayer then
@@ -197,10 +199,23 @@ return function(Atlas)
               elseif ch.Name == "NPC" and not refs.Dialog then
                 refs.Dialog = ch
               end
+              if refs.MinigameLayer and refs.Dialog and childConn then
+                local c = childConn
+                childConn = nil
+                pcall(c.Disconnect, c)
+                if Atlas.ConnectionManager and Atlas.ConnectionManager.list and Atlas.ConnectionManager.list.guirefs_lazy == c then
+                  Atlas.ConnectionManager.list.guirefs_lazy = nil
+                end
+              end
             end)
           end)
-          if okConn and childConn and Atlas.ConnectionManager and Atlas.ConnectionManager.Add then
-            Atlas.ConnectionManager:Add("guirefs_lazy", childConn)
+          if okConn and connRes then
+            childConn = connRes
+            if Atlas.ConnectionManager and Atlas.ConnectionManager.Add then
+              Atlas.ConnectionManager:Add("guirefs_lazy", childConn)
+            else
+              Atlas.State._pendingGuiRefsConn = childConn
+            end
           end
         end
       end
@@ -687,9 +702,7 @@ return function(Atlas)
         return false
       end
       Atlas.Player.ResetCharacter = function(timeoutSec)
-        if not (Atlas.Player.Humanoid and Atlas.Player.Humanoid.Parent) then
-          Atlas.Player.SyncCharacter()
-        end
+        Atlas.Player.SyncCharacter()
         local oldChar = Atlas.Player.Character
         if Atlas.Player.Humanoid and Atlas.Player.Humanoid.Parent and Atlas.Player.Humanoid.Health > 0 then
           pcall(function() Atlas.Player.Humanoid.Health = 0 end)

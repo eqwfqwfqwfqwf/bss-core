@@ -262,8 +262,9 @@ function M.initBuffs(Atlas)
             local skipItem = false
             if rbcEntry then
               local questFilter = rbcEntry[2]
-              local matchedQuest = false
-              if questFilter then
+              local hasFilter = (type(questFilter) == "table" and next(questFilter) ~= nil)
+              local matchedQuest = not hasFilter
+              if hasFilter then
                 for qKey in pairs(questFilter) do
                   if ctx.Quests and ctx.Quests[qKey] then
                     matchedQuest = true
@@ -280,7 +281,9 @@ function M.initBuffs(Atlas)
               end
             end
 
-            if not skipItem then
+            if useGumdrops then
+              fireMaterial(itemName)
+            elseif not skipItem then
               if isDrive then
                 if rbcEntry and rbcEntry[1] and (isPostRound or not rbcEntry[3]) then
                   local driveCount = stats.Eggs and stats.Eggs[eggKey]
@@ -300,9 +303,7 @@ function M.initBuffs(Atlas)
                   end
                 end
               else
-                if useGumdrops then
-                  fireMaterial(itemName)
-                elseif itemName == "Stinger"
+                if itemName == "Stinger"
                   and rbcEntry and rbcEntry[1] and rbcEntry[4]
                   and hasAnyStarAura
                   and stats.Abilities and stats.Abilities["Star Saw"]
@@ -491,11 +492,24 @@ function M.initBuffs(Atlas)
       end
       Atlas.ThreadManager:Add("face", function()
         local afCfg = Atlas.Config.autofarm
+        local notFarmSince = nil
+        local lastMethod = nil
         while Atlas.Services.RunService.Heartbeat:Wait() do
-          if not (afCfg.enabled and Atlas.State.IsRunning and Atlas.TaskManager and Atlas.TaskManager.status == "farm") then
-            resetFaceState()
+          local isFarmingNow = afCfg.enabled and Atlas.State.IsRunning and Atlas.TaskManager and Atlas.TaskManager.status == "farm"
+          if not isFarmingNow then
+            if not (afCfg.enabled and Atlas.State.IsRunning) then
+              notFarmSince = nil
+              resetFaceState()
+            else
+              local nowT = os.clock()
+              notFarmSince = notFarmSince or nowT
+              if (nowT - notFarmSince) > 0.25 then
+                resetFaceState()
+              end
+            end
             continue
           end
+          notFarmSince = nil
 
           local hrp = Atlas.Player and Atlas.Player.HRP
           if not hrp then
@@ -506,129 +520,126 @@ function M.initBuffs(Atlas)
           local hrpPos = hrp.Position
           local curField = Atlas.Movement.RawHelper(hrpPos)
           local targetPos = nil
-          local bestMetric = nil
 
-          if curField ~= Atlas.State.CurrentField then
+          if not curField or curField ~= Atlas.State.CurrentField then
             Atlas.State.DigPaused = nil
           else
-            if faceCfg.bubbles then
+            -- Category 1: Bubbles (gold bubbles prioritized over regular bubbles)
+            if faceCfg.gbubbles or faceCfg.bubbles then
               local bubbles = Atlas.State.Trackers.bubble
+              local bestGold, bestGoldDist = nil, -1
+              local bestReg, bestRegDist = nil, -1
               for key, entry in pairs(bubbles) do
-                local bPos = entry.Position
-                if not entry.Field then
-                  entry.Field = Atlas.Movement.RawHelper(bPos)
-                  if not entry.Field then
-                    bubbles[key] = nil
-                  end
-                end
-                if entry.Field == curField then
-                  local dx = bPos.X - hrpPos.X
-                  local dz = bPos.Z - hrpPos.Z
-                  local distSq = dx * dx + dz * dz
-                  if distSq > 36 and (not targetPos or distSq > bestMetric) then
-                    targetPos = bPos
-                    bestMetric = distSq
-                  end
-                end
-              end
-            end
-
-            if faceCfg.gbubbles then
-              local bubbles = Atlas.State.Trackers.bubble
-              for key, entry in pairs(bubbles) do
-                if entry.Gold then
-                  local bPos = entry.Position
+                local bPos = entry and entry.Position
+                if not bPos then
+                  bubbles[key] = nil
+                else
                   if not entry.Field then
                     entry.Field = Atlas.Movement.RawHelper(bPos)
                     if not entry.Field then
                       bubbles[key] = nil
                     end
                   end
-                  if entry.Field == Atlas.State.CurrentField then
+                  if entry.Field == curField then
                     local dx = bPos.X - hrpPos.X
                     local dz = bPos.Z - hrpPos.Z
                     local distSq = dx * dx + dz * dz
-                    if distSq > 36 and (not targetPos or distSq > bestMetric) then
-                      targetPos = bPos
-                      bestMetric = distSq
+                    if distSq > 36 then
+                      if faceCfg.gbubbles and entry.Gold and distSq > bestGoldDist then
+                        bestGold = bPos
+                        bestGoldDist = distSq
+                      elseif faceCfg.bubbles and distSq > bestRegDist then
+                        bestReg = bPos
+                        bestRegDist = distSq
+                      end
                     end
                   end
                 end
               end
+              targetPos = bestGold or bestReg
             end
 
-            if (faceCfg.balloons or faceCfg.gballoons)
+            -- Category 2: Balloons (during Tidal Surge; gold balloons prioritized)
+            if not targetPos and (faceCfg.balloons or faceCfg.gballoons)
               and Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Tidal Surge") then
               hrp = Atlas.Player and Atlas.Player.HRP
               if not hrp then
                 continue
               end
               hrpPos = hrp.Position
-              local passes = {}
-              if faceCfg.balloons then
-                table.insert(passes, false)
-              end
-              if faceCfg.gballoons then
-                table.insert(passes, true)
-              end
               local balloons = Atlas.State.Trackers.balloon
-              for _, goldOnly in ipairs(passes) do
-                for key, entry in pairs(balloons) do
-                  if not (entry and entry.Body and entry.Body.Parent) then
+              local bestGoldB, bestGoldBDist = nil, -1
+              local bestRegB, bestRegBDist = nil, -1
+              for key, entry in pairs(balloons) do
+                if not (entry and entry.Body and entry.Body.Parent) then
+                  balloons[key] = nil
+                else
+                  local bPos = entry.Body.Position
+                  if not bPos then
                     balloons[key] = nil
-                  elseif not (goldOnly and (not entry.Body.BrickColor or entry.Body.BrickColor.Name ~= "Gold")) then
-                    local bPos = entry.Body.Position
-                    if not bPos then
-                      balloons[key] = nil
-                    else
+                  else
+                    if not entry.Field then
+                      entry.Field = Atlas.Movement.RawHelper(bPos)
                       if not entry.Field then
-                        entry.Field = Atlas.Movement.RawHelper(bPos)
-                        if not entry.Field then
-                          balloons[key] = nil
-                        end
+                        balloons[key] = nil
                       end
-                      if entry.Field == curField then
-                        local dx = bPos.X - hrpPos.X
-                        local dz = bPos.Z - hrpPos.Z
-                        local distSq = dx * dx + dz * dz
-                        if distSq > 25 and (not targetPos or distSq > bestMetric) then
-                          targetPos = (entry.Body and entry.Body.Position) or entry.Position
-                          bestMetric = distSq
+                    end
+                    if entry.Field == curField then
+                      local isGold = entry.Body.BrickColor and entry.Body.BrickColor.Name == "Gold"
+                      local dx = bPos.X - hrpPos.X
+                      local dz = bPos.Z - hrpPos.Z
+                      local distSq = dx * dx + dz * dz
+                      if distSq > 25 then
+                        if faceCfg.gballoons and isGold and distSq > bestGoldBDist then
+                          bestGoldB = bPos
+                          bestGoldBDist = distSq
+                        elseif faceCfg.balloons and distSq > bestRegBDist then
+                          bestRegB = bPos
+                          bestRegBDist = distSq
                         end
                       end
                     end
                   end
                 end
               end
+              targetPos = bestGoldB or bestRegB
             elseif not (Atlas.Player and Atlas.Player.HRP) then
               continue
             end
 
-            if faceCfg.blooms then
+            -- Category 3: Blooms (nearest in field)
+            if not targetPos and faceCfg.blooms then
               local blooms = Atlas.State.Trackers.bloom
+              local bestBloomDist = math.huge
               for key, entry in pairs(blooms) do
-                local bPos = entry.Position
-                if not entry.Field then
-                  entry.Field = Atlas.Movement.RawHelper(bPos)
+                local bPos = entry and entry.Position
+                if not bPos then
+                  blooms[key] = nil
+                else
                   if not entry.Field then
-                    blooms[key] = nil
+                    entry.Field = Atlas.Movement.RawHelper(bPos)
+                    if not entry.Field then
+                      blooms[key] = nil
+                    end
                   end
-                end
-                if entry.Field == curField then
-                  local dx = bPos.X - hrpPos.X
-                  local dz = bPos.Z - hrpPos.Z
-                  local distSq = dx * dx + dz * dz
-                  if distSq > 36 and (not targetPos or distSq < bestMetric) then
-                    targetPos = bPos
-                    bestMetric = distSq
+                  if entry.Field == curField then
+                    local dx = bPos.X - hrpPos.X
+                    local dz = bPos.Z - hrpPos.Z
+                    local distSq = dx * dx + dz * dz
+                    if distSq > 36 and distSq < bestBloomDist then
+                      targetPos = bPos
+                      bestBloomDist = distSq
+                    end
                   end
                 end
               end
             end
 
+            -- Category 4: Fires (nearest active non-dark flame)
             if faceCfg.fires and faceCfg.refresh then
               local flames = Atlas.State.Trackers.flame
               local hasHealthyFlame = nil
+              local bestFireDist = math.huge
               for fPos, entry in pairs(flames) do
                 if entry.Active and not entry.Dark then
                   if not entry.Field then
@@ -645,31 +656,34 @@ function M.initBuffs(Atlas)
                     if remaining > 3 and distSq < 900 then
                       hasHealthyFlame = true
                     end
-                    if distSq > 25 and (not targetPos or distSq < bestMetric) then
+                    if not targetPos and distSq > 25 and distSq < bestFireDist then
                       targetPos = fPos
-                      bestMetric = distSq
+                      bestFireDist = distSq
                     end
                   end
                 end
               end
               Atlas.State.DigPaused = hasHealthyFlame
             elseif faceCfg.fires then
-              local flames = Atlas.State.Trackers.flame
-              for fPos, entry in pairs(flames) do
-                if entry.Active and not entry.Dark then
-                  if not entry.Field then
-                    entry.Field = Atlas.Movement.RawHelper(fPos)
+              if not targetPos then
+                local flames = Atlas.State.Trackers.flame
+                local bestFireDist = math.huge
+                for fPos, entry in pairs(flames) do
+                  if entry.Active and not entry.Dark then
                     if not entry.Field then
-                      flames[fPos] = nil
+                      entry.Field = Atlas.Movement.RawHelper(fPos)
+                      if not entry.Field then
+                        flames[fPos] = nil
+                      end
                     end
-                  end
-                  if entry.Field == curField then
-                    local dx = fPos.X - hrpPos.X
-                    local dz = fPos.Z - hrpPos.Z
-                    local distSq = dx * dx + dz * dz
-                    if distSq > 25 and (not targetPos or distSq < bestMetric) then
-                      targetPos = fPos
-                      bestMetric = distSq
+                    if entry.Field == curField then
+                      local dx = fPos.X - hrpPos.X
+                      local dz = fPos.Z - hrpPos.Z
+                      local distSq = dx * dx + dz * dz
+                      if distSq > 25 and distSq < bestFireDist then
+                        targetPos = fPos
+                        bestFireDist = distSq
+                      end
                     end
                   end
                 end
@@ -690,7 +704,14 @@ function M.initBuffs(Atlas)
 
           local uis = Atlas.Services and Atlas.Services.UserInputService
           local touchOnly = uis and uis.TouchEnabled and not uis.KeyboardEnabled
-          if faceCfg.method ~= "BodyGyro" and not touchOnly then
+          local useShiftLock = (faceCfg.method ~= "BodyGyro" and not touchOnly)
+          local curMethod = useShiftLock and "ShiftLock" or "BodyGyro"
+          if lastMethod and lastMethod ~= curMethod then
+            resetFaceState()
+          end
+          lastMethod = curMethod
+
+          if useShiftLock then
             if targetPos then
               Atlas.Movement.ShiftLockHelper(true)
               local cam = workspace.CurrentCamera
@@ -701,6 +722,8 @@ function M.initBuffs(Atlas)
                   cam.CFrame = CFrame.lookAt(cp, tgt)
                 end
               end
+            else
+              Atlas.Movement.ShiftLockHelper(false)
             end
           else
             local gyro = Atlas.State.FarmHighlight
@@ -1356,8 +1379,10 @@ function M.initRunner(Atlas)
         ft.smoothFieldStreak = 0
       end
 
-      local curPollen = Atlas.Player and Atlas.Player.LocalPlayer and Atlas.Player.LocalPlayer.CoreStats
-        and Atlas.Player.LocalPlayer.CoreStats.Pollen and Atlas.Player.LocalPlayer.CoreStats.Pollen.Value
+      local lpObj = Atlas.Player and Atlas.Player.LocalPlayer
+      local csObj = lpObj and (lpObj:FindFirstChild("CoreStats") or (type(lpObj) == "table" and lpObj.CoreStats or nil))
+      local polObj = csObj and (csObj:FindFirstChild("Pollen") or (type(csObj) == "table" and csObj.Pollen or nil))
+      local curPollen = polObj and polObj.Value
       if type(curPollen) == "number" then
         if ft.pollenPrev ~= nil and dt > 0 then
           local dPollen = curPollen - ft.pollenPrev
@@ -1753,10 +1778,13 @@ function M.registerSproutsAndPuffs(Atlas)
       local lootStart = os.clock()
       local lastTokenAt = nil
       local plantedAnother = nil
-      local lootOpts = { loot = true }
+      local lootOpts = { loot = true, ignoreflower = true }
 
       while (os.clock() - lootStart) < 20 and Atlas.Services.RunService.Heartbeat:Wait() do
         if not (Atlas.Player and Atlas.Player.Humanoid and Atlas.Player.Humanoid.Health ~= 0) then
+          if not Atlas.State.IsRunning or not (Atlas.TaskManager and Atlas.TaskManager.tasks and Atlas.TaskManager.tasks.sprouts) then
+            break
+          end
           ctx.cancelled = nil
           continue
         end
@@ -1764,7 +1792,8 @@ function M.registerSproutsAndPuffs(Atlas)
           return
         end
 
-        if (not isChained) or Atlas.Config.sprouts.collect then
+        local wantCollect = (not isChained) or Atlas.Config.sprouts.collect
+        if wantCollect then
           if Atlas.Features.SetTaskContext("sprouts", lootOpts) then
             lastTokenAt = os.clock()
           end
@@ -1815,9 +1844,15 @@ function M.registerSproutsAndPuffs(Atlas)
                 lootStart = os.clock()
                 lastTokenAt = nil
                 plantedAnother = true
+              elseif not wantCollect then
+                return
               end
+            elseif not wantCollect then
+              return
             end
           end
+        elseif not wantCollect and not plantedAnother then
+          return
         end
       end
     end)
@@ -1844,6 +1879,7 @@ function M.registerSproutsAndPuffs(Atlas)
     local inField = Atlas.Movement.RawHelper(hrp.Position) == field1
     local stats = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get)
     if type(stats) ~= "table" or not (stats.Eggs and stats.Eggs.MagicBean and stats.Eggs.MagicBean > 0) then
+      Atlas.State.Trackers._nextSproutPlantCheck = os.clock() + 30
       return
     end
 
@@ -1921,8 +1957,19 @@ function M.registerSproutsAndPuffs(Atlas)
       return farmSprout(ctx, bestObj, bestInfo)
     end
 
-    if canPlantSproutInField(Atlas.Config.autofarm.field1) then
-      return plantSprout(ctx)
+    local spCfg = Atlas.Config.sprouts
+    local wantsPlant = spCfg and spCfg.plant and (tonumber(spCfg.left) or 0) > 0
+    if wantsPlant then
+      local nowT = os.clock()
+      local nextChk = Atlas.State.Trackers._nextSproutPlantCheck or 0
+      if nowT >= nextChk then
+        if canPlantSproutInField(Atlas.Config.autofarm.field1) then
+          return plantSprout(ctx)
+        else
+          Atlas.State.Trackers._nextSproutPlantCheck = nowT + 5
+        end
+      end
+      return nil
     end
     if not anySeen then
       Atlas.TaskManager.tasks.sprouts = nil
@@ -2012,7 +2059,10 @@ function M.registerSproutsAndPuffs(Atlas)
           anySeen = true
         end
       end
-      if info.Field and Atlas.Player and Atlas.Player.HRP then
+      if info.Field
+        and not (pCfg.fieldsbl and pCfg.fieldsbl[info.Field])
+        and not isFieldBlockedByBoss(Atlas, info.Field)
+        and Atlas.Player and Atlas.Player.HRP then
         local dx = posKey.X - Atlas.Player.HRP.Position.X
         local dz = posKey.Z - Atlas.Player.HRP.Position.Z
         local distSq = dx * dx + dz * dz
@@ -2158,6 +2208,7 @@ function M.registerSproutsAndPuffs(Atlas)
         loot = true,
         loot2 = true,
         ignoreprio = true,
+        ignoreflower = true,
       }
       while not ctx.cancelled and (os.clock() - lootStart) < 4 and Atlas.Services.RunService.Heartbeat:Wait() do
         if Atlas.Features.SetTaskContext("puffshrooms", lootOpts) then
@@ -2297,20 +2348,21 @@ function M.registerFieldModes(Atlas)
         end
       end
       if info.Field then
-        for fieldName in pairs(Atlas.State.FieldTokens) do
-          found = true
-          if fieldName ~= info.Field and not isFieldBlockedByBoss(Atlas, fieldName) then
-            local zone = fz and fz:FindFirstChild(fieldName)
-            local hrp = Atlas.Player and Atlas.Player.HRP
-            if zone and hrp then
-              local dx = zone.Position.X - hrp.Position.X
-              local dz = zone.Position.Z - hrp.Position.Z
-              local distSq = dx * dx + dz * dz
-              if not bestField or distSq < bestDistSq then
-                bestField = fieldName
-                bestDistSq = distSq
-              end
+        found = true
+        if Atlas.State.FieldTokens and Atlas.State.FieldTokens[info.Field] and not isFieldBlockedByBoss(Atlas, info.Field) then
+          local zone = fz and fz:FindFirstChild(info.Field)
+          local hrp = Atlas.Player and Atlas.Player.HRP
+          if zone and hrp then
+            local dx = zone.Position.X - hrp.Position.X
+            local dz = zone.Position.Z - hrp.Position.Z
+            local distSq = dx * dx + dz * dz
+            if not bestField or distSq < bestDistSq then
+              bestField = info.Field
+              bestDistSq = distSq
             end
+          elseif not bestField then
+            bestField = info.Field
+            bestDistSq = math.huge
           end
         end
       end

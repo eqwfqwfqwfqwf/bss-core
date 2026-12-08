@@ -174,10 +174,14 @@ return function(Atlas)
     return Atlas.Config and Atlas.Config.autoprog or {}
   end
 
+  local function escRT(s)
+    return (string.gsub(tostring(s or ""), "[&<>]", { ["&"] = "&amp;", ["<"] = "&lt;", [">"] = "&gt;" }))
+  end
+
   local function isNearHive(maxDist)
     local hrp = Atlas.Player and Atlas.Player.HRP
     local curPos = hrp and hrp.Position
-    local spawnPosVal = Atlas.Player and Atlas.Player.LocalPlayer and Atlas.Player.LocalPlayer.SpawnPos
+    local spawnPosVal = Atlas.Player and Atlas.Player.LocalPlayer and Atlas.Player.LocalPlayer:FindFirstChild("SpawnPos")
     local hivePos = spawnPosVal and spawnPosVal.Value and spawnPosVal.Value.Position
     if not (curPos and hivePos) then
       return false
@@ -1041,10 +1045,10 @@ return function(Atlas)
             matDoneSum = matDoneSum + frac
             local isCraftable = (cfg.craft_gear_mats and cost.Type and Atlas.Modules.BlenderRecipes and Atlas.Modules.BlenderRecipes[cost.Type] ~= nil) == true
             if okHas and hasIt then
-              table.insert(reqLines, "<font color=\"#5aff78\">✓ " .. math.max(haveAmt, amt) .. " / " .. amt .. " " .. display .. "</font>")
+              table.insert(reqLines, "<font color=\"#5aff78\">✓ " .. math.max(haveAmt, amt) .. " / " .. amt .. " " .. escRT(display) .. "</font>")
             else
               local craftTag = isCraftable and " <font color=\"#f5c242\">[Craft]</font>" or ""
-              table.insert(reqLines, "<font color=\"#ff6b52\">✗ " .. haveAmt .. " / " .. amt .. " " .. display .. craftTag .. "</font>")
+              table.insert(reqLines, "<font color=\"#ff6b52\">✗ " .. haveAmt .. " / " .. amt .. " " .. escRT(display) .. craftTag .. "</font>")
               table.insert(missingSummary, math.max(1, amt - haveAmt) .. "x " .. display)
               canAfford = false
               matsReady = false
@@ -1201,12 +1205,13 @@ return function(Atlas)
       if laggingGear then break end
     end
 
+    local targetBees = tonumber(cfg.target_bees) or 50
     local matsOnlyWait = (primaryGear ~= nil and primaryGear.matsReady and not primaryGear.canAfford and (primaryGear.honeyCost or 0) > 0)
     local matsBlocked = (primaryGear ~= nil and not primaryGear.matsReady)
-    local stage5Done = isStage5GearComplete(h, tel, stats, cfg, bestIdxCache, maskPref, maskRank)
-    local ssaDone = (not cfg.auto_amulets) or tel.hasTargetSsaPassive
+    local stage5Done = (targetBees < 35) or isStage5GearComplete(h, tel, stats, cfg, bestIdxCache, maskPref, maskRank)
+    local ssaDone = (targetBees < 35) or (not cfg.auto_amulets) or tel.hasTargetSsaPassive
     local hiveTargetDone = isTargetHiveReady(tel, cfg)
-    local beesDone = tel.beeCount >= (cfg.target_bees or 50)
+    local beesDone = tel.beeCount >= targetBees
     local levelDone = tel.minBeeLevel >= (cfg.target_level or 12)
 
     local floors = prof.StageLevelFloors or { 3, 5, 7, 8, 10, 12, 12 }
@@ -1215,7 +1220,6 @@ return function(Atlas)
     local stageBeeCap = 5
     local stageLevelFloor = floors[1] or 3
 
-    local targetBees = tonumber(cfg.target_bees) or 50
     if tel.beeCount < math.min(5, targetBees) then
       stage = 1
       stageName = "1. Fresh Start"
@@ -1357,8 +1361,11 @@ return function(Atlas)
 
   local function buildAllowedPlantersMap(tel)
     local map = {}
+    local pDefs = Atlas.State and Atlas.State.PlanterData and Atlas.State.PlanterData.planters
     for _, pname in ipairs(P().PlanterPreference) do
-      local disp = string.gsub(pname, "Planter$", " Planter")
+      local def = type(pDefs) == "table" and pDefs[pname] or nil
+      local disp = (type(def) == "table" and type(def.DisplayName) == "string" and def.DisplayName)
+        or string.gsub(pname, "Planter$", " Planter")
       if tel.ownedPlanters[pname] or tel.ownedPlanters[disp] then
         map[disp] = true
       end
@@ -1596,8 +1603,9 @@ return function(Atlas)
       or (type(debug) == "table" and type(debug.getupvalue) == "function")
     local canTrackPlanters = hasUpv
     local canTrackMM = hasUpv or (type(firesignal) == "function")
-    local hasPlanters = (tel.ownedPlanterCount > 0) and canTrackPlanters
-    local allowedPlanters = hasPlanters and buildAllowedPlantersMap(tel) or false
+    local rawAllowedPlanters = (tel.ownedPlanterCount > 0 and canTrackPlanters) and buildAllowedPlantersMap(tel) or nil
+    local hasPlanters = (type(rawAllowedPlanters) == "table" and next(rawAllowedPlanters) ~= nil)
+    local allowedPlanters = hasPlanters and rawAllowedPlanters or false
     local ledger = computeHoneyLedger(tel, st, stats, cfg)
     local reservedHoney = ledger.reserved
     local freeHoney = ledger.freeHoney
@@ -2081,12 +2089,12 @@ return function(Atlas)
           invigoratingmin = 15,
         },
         rewards = {
-          enabled = hasPlanters,
-          rewards = hasPlanters,
-          swirled = hasPlanters,
-          swirledp = allowedPlanters,
-          caustic = hasPlanters,
-          causticp = allowedPlanters,
+          enabled = false,
+          rewards = false,
+          swirled = false,
+          swirledp = false,
+          caustic = false,
+          causticp = false,
         },
       },
       puffshrooms = {
@@ -2854,6 +2862,20 @@ return function(Atlas)
     if not ok then
       warn("[Atlas.AutoProg.Enable]", err)
       logMsg("AutoProgErr", tostring(err))
+      Atlas.State.AutoProgLocked = nil
+      if Atlas.Config and Atlas.Config.autoprog then
+        Atlas.Config.autoprog.enabled = false
+      end
+      if Atlas.Utils and Atlas.Utils.SaveAutoProgConfig then
+        pcall(Atlas.Utils.SaveAutoProgConfig)
+      end
+      pcall(AutoProg.RestoreManualBackup)
+      if Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.progression and Atlas.UI.Elements.progression.enabled then
+        local prevSup = Atlas.State.SuppressConfigSave
+        Atlas.State.SuppressConfigSave = true
+        pcall(Atlas.UI.Controls.ToggleSwitch, Atlas.UI.Elements.progression.enabled, false, true)
+        Atlas.State.SuppressConfigSave = prevSup
+      end
     end
     AutoProg.RefreshUI()
   end
@@ -2978,14 +3000,16 @@ return function(Atlas)
       if needReturn then
         local groundPos = nil
         pcall(function()
-          if Atlas.Player.Hive and Atlas.Player.Hive.SpawnPos and Atlas.Player.Hive.SpawnPos.Value then
-            groundPos = Atlas.Player.Hive.SpawnPos.Value.Position
+          local hSp = Atlas.Player.Hive and Atlas.Player.Hive:FindFirstChild("SpawnPos")
+          if hSp and hSp.Value then
+            groundPos = hSp.Value.Position
           end
         end)
         if not groundPos then
           pcall(function()
-            if Atlas.Player.LocalPlayer and Atlas.Player.LocalPlayer.SpawnPos and Atlas.Player.LocalPlayer.SpawnPos.Value then
-              groundPos = Atlas.Player.LocalPlayer.SpawnPos.Value.Position
+            local lpSp = Atlas.Player.LocalPlayer and Atlas.Player.LocalPlayer:FindFirstChild("SpawnPos")
+            if lpSp and lpSp.Value then
+              groundPos = lpSp.Value.Position
             end
           end)
         end
@@ -3352,7 +3376,7 @@ return function(Atlas)
 
     if goal.kind == "Claimer" then
       local toyName = goal.bee .. " Bee Claimer"
-      local toysFolder = workspace:FindFirstChild("Toys") or workspace.Toys
+      local toysFolder = workspace and workspace:FindFirstChild("Toys")
       local toy = toysFolder and toysFolder:FindFirstChild(toyName)
       if toy and toy:FindFirstChild("Platform") then
         local okBtn, btnText, btnCol = pcall(Atlas.ClientStatCache, Atlas.GameModules.ToyButtonText, Atlas.Player.LocalPlayer, toy)
@@ -4269,7 +4293,7 @@ return function(Atlas)
 
       -- 2. Fallback A: ReplicatedStorage.Events.ToyEvent remote (100% headless, zero UI)
       if not offered and not c.cancelled then
-        local toyEv = Atlas.Events and (Atlas.Events:FindFirstChild("ToyEvent") or Atlas.Events.ToyEvent)
+        local toyEv = Atlas.Events and ((Atlas.Events.FindFirstChild and Atlas.Events:FindFirstChild("ToyEvent")) or (not Atlas.Events.FindFirstChild and Atlas.Events.ToyEvent))
         if toyEv and type(toyEv.FireServer) == "function" then
           logMsg("AutoProg", genName .. " fallback: firing ToyEvent(" .. tostring(toy.Name) .. ")")
           pcall(toyEv.FireServer, toyEv, toy.Name)
@@ -4978,7 +5002,8 @@ return function(Atlas)
         rsn = allNormalGiftedDone and "Quest RJ"
           or ("Gifted Discovery (" .. tostring(tel.discoveredNormalGiftedCount or 0) .. "/" .. tostring(tel.totalNormalBeeTypes or 29) .. ")")
       elseif st.stage == 7 then
-        local replaceableEvents = (tel.hasTargetSsaPassive and prof.GetStage7ReplaceableEvents)
+        local allowEventReplace = (tel.hasTargetSsaPassive == true) or (cfg.auto_amulets == false)
+        local replaceableEvents = (allowEventReplace and prof.GetStage7ReplaceableEvents)
           and prof.GetStage7ReplaceableEvents(tel.color, cfg.target_level) or {}
         -- Dynamic budget vs mythic phase: transition once surplus supports real RollToMythic sessions (>= 1B) or >= 6 Mythics
         local useBudgetPhase = (availT3 < 1000000000) and ((tel.mythicCount or 0) < 6)
@@ -5019,7 +5044,7 @@ return function(Atlas)
                 local rar = h.getBeeRarity(cell.Type)
                 local req = neededCounts[cell.Type] or 0
                 local have = curCounts[cell.Type] or 0
-                local canReplaceEvent = (rar == "Event" and replaceableEvents[cell.Type] == true and tel.hasTargetSsaPassive == true)
+                local canReplaceEvent = (rar == "Event" and replaceableEvents[cell.Type] == true and allowEventReplace)
                 if rar and (rar ~= "Event" or canReplaceEvent) and (not (req > 0 and have <= req) or (needQuestFallback and rar ~= "Mythic")) then
                   local score = (canReplaceEvent and -10 or 0) + (h.isCellGifted(cell) and 100 or 0) + (rar == "Mythic" and 50 or 0)
                   if score < bestScore then
@@ -5185,11 +5210,11 @@ return function(Atlas)
     Glue = { fruit = "Gumdrops", per = 50 },
   }
 
-  local function getIngredientReserve(ingType, tel, st)
+  local function getIngredientReserve(ingType, tel, st, forCraft)
     if not ingType then return 0 end
     if ingType == "Ticket" or ingType == "StarTreat" or ingType == "SpiritPetal"
       or (tel and ingType == tel.starTreatKey) or ingType == resolveSpiritPetalKey()
-      or FORBIDDEN_DONATE_ITEMS[ingType] then
+      or ((not forCraft) and FORBIDDEN_DONATE_ITEMS[ingType]) then
       return math.huge
     end
     local rsv = 0
@@ -5583,7 +5608,7 @@ return function(Atlas)
               if ingCat == "Honey" then
                 maxCraft = math.min(maxCraft, math.floor(tel.honey / ingAmt))
               elseif ingType then
-                local rsv = getIngredientReserve(ingType, tel, cand.forGear and nil or st)
+                local rsv = getIngredientReserve(ingType, tel, cand.forGear and nil or st, true)
                 local avail = (rsv == math.huge) and 0 or math.max(0, (eggs[ingType] or 0) - rsv)
                 maxCraft = math.min(maxCraft, math.floor(avail / ingAmt))
               end
@@ -5619,7 +5644,7 @@ return function(Atlas)
     if #(questNeeds.donate or {}) > 0 and tel.beeCount >= 35 and os.clock() >= (session.questShrineNextWake or 0) then
       local lastShrine = stats.SystemTimes and tonumber(stats.SystemTimes.WindShrine)
       if not (lastShrine and (os.time() - lastShrine) < 3600) then
-        local npcsFolder = workspace and (workspace:FindFirstChild("NPCs") or workspace.NPCs)
+        local npcsFolder = workspace and workspace:FindFirstChild("NPCs")
         local shrineObj = npcsFolder and npcsFolder:FindFirstChild("Wind Shrine")
         local shrinePlat = shrineObj and shrineObj:FindFirstChild("Platform")
         if shrinePlat and Atlas.Events and Atlas.Events.WindShrineDonation and Atlas.Events.WindShrineTrigger then
@@ -5835,7 +5860,7 @@ return function(Atlas)
           return bestX, bestY
         end
 
-        local spawnPosVal = Atlas.Player.LocalPlayer and Atlas.Player.LocalPlayer.SpawnPos
+        local spawnPosVal = Atlas.Player.LocalPlayer and Atlas.Player.LocalPlayer:FindFirstChild("SpawnPos")
         local hivePos = spawnPosVal and spawnPosVal.Value and spawnPosVal.Value.Position
         local testX, testY = pickBestFeedCell(stats.Honeycomb, readyFeeds[1].item)
         if testX and testY and hivePos and Atlas.Events and Atlas.Events.ConstructHiveCellFromEgg then
@@ -6867,25 +6892,25 @@ return function(Atlas)
       else
         questBadge = "<font color=\"#f5c242\">OFF</font>"
       end
-      local planterBadge = d.planters.enabled and "<font color=\"#5aff78\">100%+Rewards</font>" or "OFF"
+      local planterBadge = d.planters.enabled and "<font color=\"#5aff78\">Active</font>" or "OFF"
       local multStr = (dirNow and type(dirNow.activeMultipliers) == "table" and #dirNow.activeMultipliers > 0)
         and table.concat(dirNow.activeMultipliers, ", ") or "Base"
       cachedStatus.subsystemsText = string.format(
         "<b>%s</b> • Mask: %s\nQuests: %s • Planters: %s\nBoosts: <font color=\"#9ec5ff\">%s</font>",
-        tostring(fieldName or "None"),
-        ownedMaskTxt,
+        escRT(fieldName or "None"),
+        escRT(ownedMaskTxt),
         questBadge,
         planterBadge,
-        multStr
+        escRT(multStr)
       )
 
       local purpose = buildLivePurpose(tel, st, cfg, d, reservedHoney, slotCostNum, evGoal)
-      cachedStatus.nowText = "Now: <font color=\"#8ad4ff\">" .. tostring(purpose.now) .. "</font>"
+      cachedStatus.nowText = "Now: <font color=\"#8ad4ff\">" .. escRT(purpose.now) .. "</font>"
       cachedStatus.whyText = "Why: " .. tostring(purpose.why)
       cachedStatus.lastText = "Last: " .. tostring(purpose.last)
     else
       local purpose = buildLivePurpose(nil, nil, cfg, nil, 0, nil, nil)
-      cachedStatus.nowText = "Now: <font color=\"#8ad4ff\">" .. tostring(purpose.now) .. "</font>"
+      cachedStatus.nowText = "Now: <font color=\"#8ad4ff\">" .. escRT(purpose.now) .. "</font>"
       cachedStatus.whyText = "Why: " .. tostring(purpose.why)
       cachedStatus.lastText = "Last: " .. tostring(purpose.last)
     end

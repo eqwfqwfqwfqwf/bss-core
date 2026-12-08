@@ -199,8 +199,8 @@ return function(Atlas)
       Height = 88,
     })
     progUI.action_now = C.CreateText(c2, { Order = 2, Text = "Now: Idle", Size = 13, FontRole = "Heading", Color = T.TextPrimary, RichText = true, Height = 18 })
-    progUI.action_why = C.CreateText(c2, { Order = 3, Text = "Why: Enable Auto Progression to start", Size = 12, FontRole = "Body", Color = T.TextSecondary, RichText = true, Height = 17 })
-    progUI.action_last = C.CreateText(c2, { Order = 4, Text = "Last: -", Size = 11, FontRole = "MonoReg", Color = T.TextMuted, RichText = true, Height = 16 })
+    progUI.action_why = C.CreateText(c2, { Order = 3, Text = "Why: Enable Auto Progression to start", Size = 12, FontRole = "Body", Color = T.TextSecondary, RichText = false, Height = 17 })
+    progUI.action_last = C.CreateText(c2, { Order = 4, Text = "Last: -", Size = 11, FontRole = "MonoReg", Color = T.TextMuted, RichText = false, Height = 16 })
 
     -- 3. Saving For / Next Goal Card
     local c3, _, gIco, goalBadge = C.CreateCard(statusSec.Box, {

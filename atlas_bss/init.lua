@@ -97,7 +97,8 @@ local function detectBaseDir()
 end
 
 local DEFAULT_REMOTE_BASE = "https://raw.githubusercontent.com/eqwfqwfqwfqwf/bss-core/main/atlas_bss"
-local BUILD_TAG = "20261204-studio-v2"
+local BUILD_TAG = "20261208-audit22"
+local prefetchAborted = false
 local BASE_DIR = detectBaseDir()
 local REMOTE_BASE = nil
 if isSafeHttpUrl(CUSTOM_BASE) then
@@ -354,10 +355,16 @@ local function fetchRemoteChunk(safeRel, maxAttempts)
   local delays = { 0.25, 0.6, 1.2 }
   local chunk, err = nil, nil
   for attempt = 1, totalAttempts do
+    if prefetchAborted then
+      return nil, "Boot aborted"
+    end
     local okGet, src = pcall(function() return game:HttpGet(url) end)
+    if prefetchAborted then
+      return nil, "Boot aborted"
+    end
     if okGet and type(src) == "string" and #src > 0 then
-      local trimmed = string.match(src, "^%s*(.-)%s*$") or src
-      if string.sub(trimmed, 1, 1) == "<" or string.sub(trimmed, 1, 14) == "404: Not Found" then
+      local head = string.match(string.sub(src, 1, 64), "^%s*(.-)$") or ""
+      if string.sub(head, 1, 1) == "<" or string.sub(head, 1, 14) == "404: Not Found" then
         err = "HttpGet returned error page for " .. url .. " (attempt " .. attempt .. "/" .. totalAttempts .. ")"
       else
         local c, cErr = loadstring(src, "@" .. safeRel)
@@ -408,7 +415,7 @@ local function startParallelPrefetch()
   local queueIdx = 0
   local workerCount = 10
   local function worker()
-    while true do
+    while not prefetchAborted do
       queueIdx = queueIdx + 1
       local rel = PREFETCH_MODULES[queueIdx]
       if not rel then
@@ -567,6 +574,7 @@ local function bootAtlas()
   do
     local _res = table.pack(mod_core_services(Atlas))
     if _res[1] == "__ATLAS_STOP__" then
+      prefetchAborted = true
       destroyBootSplash()
       return table.unpack(_res, 2, _res.n)
     end
@@ -668,6 +676,7 @@ local _bootPacked = table.pack(pcall(bootAtlas))
 destroyBootSplash()
 _G.__ATLAS_LOADING = nil
 if not _bootPacked[1] then
+  prefetchAborted = true
   if _G.__ATLAS and _G.__ATLAS.UI and _G.__ATLAS.UI.MainFrame then
     pcall(function() _G.__ATLAS.UI.MainFrame.Visible = true end)
   end

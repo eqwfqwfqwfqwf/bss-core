@@ -140,13 +140,13 @@ return function(Atlas)
       return isNeg and ("-" .. tostring(mag)) or tostring(mag)
     end
     local idx = 0
-    local out = ""
-    while mag > 999 and idx < 100 do
+    local maxIdx = #NUM_SUFFIXES
+    while mag >= 1000 and idx < maxIdx do
       idx = idx + 1
       mag = mag / 1000
-      local trimmed = math.floor(mag * 100) / 100
-      out = trimmed .. (NUM_SUFFIXES[idx] or "?")
     end
+    local trimmed = math.floor(mag * 100) / 100
+    local out = trimmed .. (NUM_SUFFIXES[idx] or "?")
     return isNeg and ("-" .. out) or out
   end
   Atlas.Utils.WaitUntil = function(p1, p2)
@@ -309,6 +309,10 @@ return function(Atlas)
       pcall(conn.Disconnect, conn)
     end
   end
+  if Atlas.State and Atlas.State._pendingGuiRefsConn then
+    Atlas.ConnectionManager:Add("guirefs_lazy", Atlas.State._pendingGuiRefsConn)
+    Atlas.State._pendingGuiRefsConn = nil
+  end
   local rs = Atlas.Services.ReplicatedStorage
   local _bqTypesMod = safeReq(function() return require(rs.Beequips.BeequipTypes) end)
   local _hivesMod = safeReq(function() return require(rs.Activatables.Hives) end)
@@ -417,6 +421,40 @@ return function(Atlas)
     end)
     Atlas.State.IsBeesmas = (okBm and isBm == true) or false
   end
+  local function describeClientStatCaller(fn)
+    local fnDesc = tostring(fn)
+    if type(fn) == "function" and type(debug) == "table" and type(debug.info) == "function" then
+      local okF, s, l, n = pcall(debug.info, fn, "sln")
+      if okF and s then
+        fnDesc = string.format("%s:%s (%s)", tostring(s), tostring(l), tostring(n or "?"))
+      end
+    end
+    local callerDesc = "?"
+    if type(debug) == "table" and type(debug.info) == "function" then
+      local okSelf, selfSrc = pcall(debug.info, 2, "s")
+      local fallbackDesc
+      for lvl = 4, 10 do
+        local okC, s, l, n = pcall(debug.info, lvl, "sln")
+        if not okC or not s then
+          break
+        end
+        if s ~= "[C]" then
+          local desc = string.format("%s:%s (%s)", tostring(s), tostring(l), tostring(n or "?"))
+          if not fallbackDesc then
+            fallbackDesc = desc
+          end
+          if (not okSelf or s ~= selfSrc) and not string.find(tostring(s), "core/bss_modules.lua", 1, true) then
+            callerDesc = desc
+            break
+          end
+        end
+      end
+      if callerDesc == "?" and fallbackDesc then
+        callerDesc = fallbackDesc
+      end
+    end
+    return fnDesc, callerDesc
+  end
   Atlas.Events = rs.Events
   v7 = function(p1, ...)
     if not Atlas.State or Atlas.State.SyncCounter == nil then
@@ -426,61 +464,22 @@ return function(Atlas)
     local v9, v10, v12, v14
     Atlas.State.SyncCounter = Atlas.State.SyncCounter + 1
     v14 = Atlas.State.SyncCounter
-    local function describeCaller()
-      local fnDesc = tostring(p1)
-      if type(p1) == "function" and type(debug) == "table" and type(debug.info) == "function" then
-        local okF, s, l, n = pcall(debug.info, p1, "sln")
-        if okF and s then
-          fnDesc = string.format("%s:%s (%s)", tostring(s), tostring(l), tostring(n or "?"))
-        end
-      end
-      local callerDesc = "?"
-      if type(debug) == "table" and type(debug.info) == "function" then
-        local okSelf, selfSrc = pcall(debug.info, 2, "s")
-        local fallbackDesc
-        for lvl = 4, 10 do
-          local okC, s, l, n = pcall(debug.info, lvl, "sln")
-          if not okC or not s then
-            break
-          end
-          if s ~= "[C]" then
-            local desc = string.format("%s:%s (%s)", tostring(s), tostring(l), tostring(n or "?"))
-            if not fallbackDesc then
-              fallbackDesc = desc
-            end
-            if (not okSelf or s ~= selfSrc) and not string.find(tostring(s), "core/bss_modules.lua", 1, true) then
-              callerDesc = desc
-              break
-            end
-          end
-        end
-        if callerDesc == "?" and fallbackDesc then
-          callerDesc = fallbackDesc
-        end
-      end
-      return fnDesc, callerDesc
-    end
-    local function v3(...)
-      local innerArgs = table.pack(...)
+    local function v3()
       if type(getthreadidentity) == "function" and type(setthreadidentity) == "function" then
         local okId, curId = pcall(getthreadidentity)
         if okId and type(curId) == "number" and curId < 7 then
           pcall(setthreadidentity, 8)
         end
       end
-      local packed = table.pack(pcall(p1, table.unpack(innerArgs, 1, innerArgs.n)))
+      local packed = table.pack(pcall(p1, table.unpack(callArgs, 1, callArgs.n)))
       v9 = packed[1]
-      if v9 then
-        v10 = table.pack(table.unpack(packed, 2, packed.n))
-      else
-        v10 = packed[2]
-      end
+      v10 = v9 and packed or packed[2]
       v12 = true
       if Atlas.ThreadManager and Atlas.ThreadManager.list and Atlas.ThreadManager.list[v14] == coroutine.running() then
         Atlas.ThreadManager.list[v14] = nil
       end
     end
-    local co = task.spawn(v3, table.unpack(callArgs, 1, callArgs.n))
+    local co = task.spawn(v3)
     if not v12 then
       if Atlas.ThreadManager and Atlas.ThreadManager.list then
         Atlas.ThreadManager.list[v14] = co
@@ -495,7 +494,7 @@ return function(Atlas)
         end
         if type(co) == "thread" and coroutine.status(co) == "dead" then
           Atlas.ThreadManager.list[v14] = nil
-          local fnDesc, callerDesc = describeCaller()
+          local fnDesc, callerDesc = describeClientStatCaller(p1)
           local msg = "[Atlas.ClientStatCache] child thread died (Script timeout/cancel) calling " .. fnDesc .. " from " .. callerDesc
           warn(msg)
           if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.error then
@@ -508,7 +507,7 @@ return function(Atlas)
             pcall(task.cancel, co)
           end
           Atlas.ThreadManager.list[v14] = nil
-          local fnDesc, callerDesc = describeCaller()
+          local fnDesc, callerDesc = describeClientStatCaller(p1)
           local msg = "[Atlas.ClientStatCache] timeout (>15s) calling " .. fnDesc .. " from " .. callerDesc
           warn(msg)
           if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.warn then
@@ -526,7 +525,7 @@ return function(Atlas)
       error(v10)
     end
     if type(v10) == "table" then
-      return table.unpack(v10, 1, v10.n)
+      return table.unpack(v10, 2, v10.n)
     end
     return v10
   end

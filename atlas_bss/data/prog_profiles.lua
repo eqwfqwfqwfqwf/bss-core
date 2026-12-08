@@ -220,6 +220,10 @@ return function(Atlas)
     },
 
     PlanterPreference = {
+      "PlentyPlanter",
+      "HydroponicPlanter",
+      "Heat-TreatedPlanter",
+      "PetalPlanter",
       "PesticidePlanter",
       "Blue ClayPlanter",
       "Red ClayPlanter",
@@ -489,7 +493,7 @@ return function(Atlas)
         end
       end
 
-      -- 2. Core gifted support + own-color event bees
+      -- 2. Core gifted support + own-color event bees (gate Vicious >= 15 and Gummy >= 20 to avoid low-target deadlock)
       local core = isRed and {
         "Tabby", "Crimson", "Festive", "Vicious", "Gummy",
         "Basic", "Brave", "Rad", "Rascal", "Stubborn", "Looker",
@@ -503,6 +507,9 @@ return function(Atlas)
       }
       for _, b in ipairs(core) do
         if #list >= nBees then break end
+        if (b == "Vicious" and nBees < 15) or (b == "Gummy" and nBees < 20) then
+          continue
+        end
         if not seenCore[b] then
           push(b)
           seenCore[b] = true

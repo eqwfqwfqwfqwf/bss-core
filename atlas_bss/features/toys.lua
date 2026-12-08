@@ -382,7 +382,7 @@ function M.registerBoosters(Atlas)
           chosenItem = "Glitter"
         end
       else
-        local canFieldDice = cooldownElapsed(activeTimes, "Field Dice", 1) and hasItem(stats, "Field Dice")
+        local canFieldDice = allowField and cooldownElapsed(activeTimes, "Field Dice", 1) and hasItem(stats, "Field Dice")
         local fieldDiceWindow = false
         if canFieldDice then
           if not allowLoaded and not allowSmooth and scale < 0.3 and secsLeft > diceTime then
@@ -393,7 +393,7 @@ function M.registerBoosters(Atlas)
         end
         if fieldDiceWindow and (not isLastDice or cooldownElapsed(activeTimes, "Field Dice", 720)) then
           chosenItem = "Field Dice"
-        elseif cooldownElapsed(activeTimes, "Glitter", 905) and hasItem(stats, "Glitter") and (allowSmooth or allowLoaded) and minsLeft < 0.5 then
+        elseif allowGlitter and cooldownElapsed(activeTimes, "Glitter", 905) and hasItem(stats, "Glitter") and (allowSmooth or allowLoaded) and minsLeft < 0.5 then
           chosenItem = "Glitter"
         elseif allowField and canFieldDice and not allowLoaded and minsLeft < 0.5 and cooldownElapsed(activeTimes, "Field Dice", 720) then
           chosenItem = "Field Dice"
@@ -561,7 +561,7 @@ function M.registerToysAndShrine(Atlas)
     if toyName == "Night Memory Match" then
       local ct = Atlas.Services and Atlas.Services.Lighting and Atlas.Services.Lighting.ClockTime
       local ws = Atlas.Player and Atlas.Player.Humanoid and Atlas.Player.Humanoid.WalkSpeed or 0
-      if type(ct) == "number" and ct > 5 and ct < 19 and Atlas.Config.vars.movement ~= "Tween" and ws > 50 then
+      if (type(ct) == "number" and ct > 5 and ct < 19) or (Atlas.Config.vars.movement ~= "Tween" and ws > 50) then
         return false
       end
     end
@@ -834,7 +834,8 @@ function M.registerToysAndShrine(Atlas)
       end
     end
 
-    local toyObj = workspace.Toys and workspace.Toys:FindFirstChild(name)
+    local toysFolder = workspace and workspace:FindFirstChild("Toys")
+    local toyObj = toysFolder and toysFolder:FindFirstChild(name)
     if not toyObj then
       return
     end
@@ -848,7 +849,7 @@ function M.registerToysAndShrine(Atlas)
       sproutsBefore = countActiveSprouts()
     end
 
-    Atlas.ClientStatCache(Atlas.Modules.Toys, Atlas.Player.LocalPlayer, toyObj)
+    safeStatCall(Atlas, Atlas.Modules.Toys, Atlas.Player.LocalPlayer, toyObj)
 
     if name == "Ant Pass Dispenser" or name == "Free Ant Pass Dispenser" then
       if name == "Free Ant Pass Dispenser" and Atlas.State.Timers and Atlas.State.Timers.antchallenge then
@@ -1119,6 +1120,7 @@ function M.registerToysAndShrine(Atlas)
     if _nextWealthClockCheck and os.clock() < _nextWealthClockCheck then
       return
     end
+    _nextWealthClockCheck = nil
     local wcInfo = _enabledToys["Wealth Clock"]
     if not wcInfo then
       return
@@ -1258,11 +1260,12 @@ function M.registerToysAndShrine(Atlas)
 
     local buyMap = type(Atlas.Config.misc.bqbuy2) == "table" and Atlas.Config.misc.bqbuy2 or {}
     local maxSlot = tonumber(Atlas.Config.misc.dapperslots) or 5
+    local nextResetAt = nil
     for slotKey, offer in pairs(shopCache) do
       if type(offer) == "table" then
         local slotNum = tonumber(string.match(tostring(slotKey), "%d+"))
         if slotNum == 1 and type(offer.NextUpdate) == "number" then
-          _nextDapperCheck = os.clock() + math.max(10, (offer.NextUpdate - os.time()) + 2)
+          nextResetAt = os.clock() + math.max(10, (offer.NextUpdate - os.time()) + 2)
         end
         local rule = offer.DisplayName and buyMap[offer.DisplayName]
         local pack1 = type(offer.Packs) == "table" and offer.Packs[1]
@@ -1323,9 +1326,7 @@ function M.registerToysAndShrine(Atlas)
       end
     end
 
-    if not _nextDapperCheck then
-      _nextDapperCheck = os.clock() + 300
-    end
+    _nextDapperCheck = nextResetAt or (os.clock() + 300)
     return
   end
   Atlas.TaskManager:Add("dappershop", task_DapperShop, nil, "dappershop", { "passive" })
@@ -1436,7 +1437,6 @@ function M.registerToysAndShrine(Atlas)
 
   Atlas.State.Timers.stacker = function()
     _nextStackerCheck = nil
-    Atlas.TaskManager:Cancel("rbc", Atlas.Config.rbc.enabled, Atlas.TaskManager.task1, "cancelled", true)
     Atlas.TaskManager:Cancel("stacker", Atlas.Config.toys.stacker, Atlas.TaskManager.task1, "cancelled", true)
     return
   end
@@ -1556,12 +1556,10 @@ function M.registerToysAndShrine(Atlas)
   end
 
   Atlas.Features.DonateWindShrine = function(ctx, itemArg, amountArg)
-    if not _nextShrineCheck then
-      local okTs, lastDonate = safeStatCall(Atlas, Atlas.GameModules.ClientStatCache.Get, nil, { "SystemTimes", "WindShrine" })
-      if okTs and type(lastDonate) == "number" and os.time() - lastDonate < 3600 then
-        _nextShrineCheck = os.clock() + (3600 - (os.time() - lastDonate))
-        return
-      end
+    local okTs, lastDonate = safeStatCall(Atlas, Atlas.GameModules.ClientStatCache.Get, nil, { "SystemTimes", "WindShrine" })
+    if okTs and type(lastDonate) == "number" and os.time() - lastDonate < 3600 then
+      _nextShrineCheck = os.clock() + (3600 - (os.time() - lastDonate))
+      return
     end
 
     local donateItem = itemArg
@@ -1622,11 +1620,11 @@ function M.registerToysAndShrine(Atlas)
     if taskObj then
       taskObj.priority = 0
     end
-    _nextShrineCheck = os.clock() + 3600
     pcall(function()
-      pcall(function()
-        Atlas.Events.WindShrineDonation:InvokeServer(donateItem, donateAmt)
+      local okDonate, donateRes = pcall(function()
+        return Atlas.Events.WindShrineDonation:InvokeServer(donateItem, donateAmt)
       end)
+      _nextShrineCheck = (okDonate and donateRes) and (os.clock() + 3600) or (os.clock() + 60)
       task.wait(0.5)
       pcall(function()
         Atlas.Events.WindShrineTrigger:FireServer()
@@ -1671,6 +1669,7 @@ function M.registerToysAndShrine(Atlas)
       if _nextShrineCheck and os.clock() < _nextShrineCheck then
         return
       end
+      _nextShrineCheck = nil
       return Atlas.Features.DonateWindShrine(ctx)
     end
     return

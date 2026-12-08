@@ -106,7 +106,11 @@ return function(Atlas)
                 pcall(Atlas.ClientStatCache, collectFn)
               end
               task.wait(0.1)
+            else
+              task.wait(0.1)
             end
+          else
+            task.wait(0.1)
           end
         end
       end)
@@ -531,7 +535,7 @@ return function(Atlas)
   farmingUI.badges = Atlas.UI.AddToggle("Farm Badges", badgesSec, onBadgesChanged, autofarmCfg, "badges")
   farmingUI.badgesbl = Atlas.UI.AddDropdown("Allowed Badges", badgesSec, Atlas.State.FieldTokens, true, onBadgesChanged, autofarmCfg, "badgesbl", { Field = true, Multiple = true, Blacklist = true })
   farmingUI.badgesp = Atlas.UI.AddDropdown("Priority", badgesSec, { "Highest Level", "Lowest Level", "Lowest Pollen Needed" }, nil, onBadgesChanged, autofarmCfg, "badgesp")
-  farmingUI.badgesclaim = Atlas.UI.AddToggle("Auto Claim Badges", badgesSec, function()
-    callTimer("badgesclaim")
+  farmingUI.badgesclaim = Atlas.UI.AddToggle("Auto Claim Badges", badgesSec, function(enabled)
+    callTimer("badgesclaim", enabled)
   end, autofarmCfg, "badgesclaim")
 end

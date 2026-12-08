@@ -406,7 +406,7 @@ return function(Atlas)
         applyFilter()
       end)
     end
-    Atlas.UI.AddDropdown("Filter", host, { "All", "Enabled", "Disabled" }, nil, applyFilter, filterState, 1, { Width = 150 }).Button.Text = "   Filter: All"
+    Atlas.UI.AddDropdown("Filter", host, { "All", "Enabled", "Disabled" }, nil, applyFilter, filterState, 1, { Width = 150 }).Button.Text = "Filter: All"
 
     local function refreshBqDel()
       if Atlas.Config and Atlas.Config.misc and Atlas.Config.misc.bqdel and Atlas.UI.Elements and Atlas.UI.Elements.toys and Atlas.UI.Elements.toys.bqdel then
@@ -430,15 +430,15 @@ return function(Atlas)
         Icon = getBeequipIcon(bqName),
         IconColor = Color3.new(1, 1, 1),
       }, true)
-      Atlas.UI.Controls.ToggleSwitch(tgl1, cfgRow[1])
+      Atlas.UI.Controls.ToggleSwitch(tgl1, cfgRow[1], true)
       table.insert(row, tgl1.Instance)
 
       local tgl2 = Atlas.UI.AddToggle("Always Delete", host, refreshBqDel, cfgRow, 3, nil, true)
-      Atlas.UI.Controls.ToggleSwitch(tgl2, cfgRow[3])
+      Atlas.UI.Controls.ToggleSwitch(tgl2, cfgRow[3], true)
       table.insert(row, tgl2.Instance)
 
       local sld = Atlas.UI.AddSlider("Minimum Potential To Keep", host, refreshBqDel, 1, 5, cfgRow, 2, { Left = true })
-      Atlas.UI.Controls.SetSlider(sld, cfgRow[2], nil, true)
+      Atlas.UI.Controls.SetSlider(sld, cfgRow[2], true, true)
       table.insert(row, sld.Instance)
     end
   end
@@ -749,7 +749,23 @@ return function(Atlas)
     end)
 
     local maxPrio = math.max(1, #beeNames)
+    local function syncFirstRowSpacer()
+      local minOrder = math.huge
+      local firstSep = nil
+      for _, row in ipairs(searchRows) do
+        local sep = row[2]
+        local hdr = row[3]
+        if sep then sep.Visible = (hdr == nil or hdr.Visible ~= false) end
+        if hdr and hdr.Visible ~= false and hdr.LayoutOrder < minOrder then
+          minOrder = hdr.LayoutOrder
+          firstSep = sep
+        end
+      end
+      if firstSep then firstSep.Visible = false end
+    end
+
     local function applySort(mode)
+      local stride = #searchRows + 1
       for idx, row in ipairs(searchRows) do
         local order
         if mode == "Name" then
@@ -758,24 +774,32 @@ return function(Atlas)
           local entry = cfgMap[row[1]]
           order = (type(entry) == "table" and tonumber(entry[1])) or (maxPrio + idx)
         end
-        local baseOrder = 100 + order * 10
+        local baseOrder = 100 + (order * stride + idx) * 10
         for j = 2, #row do
           row[j].LayoutOrder = baseOrder + j
         end
       end
+      syncFirstRowSpacer()
     end
 
-    Atlas.UI.AddDropdown("Sort By", host, { "Name", "Priority" }, nil, applySort, sortMode, 1, { Width = 150 }).Button.Text = "   Sort By: Name"
+    Atlas.UI.AddDropdown("Sort By", host, { "Name", "Priority" }, nil, applySort, sortMode, 1, { Width = 150 }).Button.Text = "Sort By: Name"
 
     local function applyPreset(presetName)
       if type(presetName) ~= "string" then return end
       local rbcData = Atlas.Data and Atlas.Data.RBCData
       local presetMap = rbcData and rbcData[string.lower(presetName) .. "bees"]
       if type(presetMap) ~= "table" then return end
+      local prevSup = Atlas.State and Atlas.State.SuppressConfigSave
+      if Atlas.State then Atlas.State.SuppressConfigSave = true end
       for _, item in ipairs(sliderRows) do
         local prio = presetMap[item[1]] or maxPrio
-        Atlas.UI.Controls.SetSlider(item[2], prio, nil, true)
-        Atlas.UI.Controls.SetSlider(item[3], 1, nil, true)
+        Atlas.UI.Controls.SetSlider(item[2], prio, true, true)
+        Atlas.UI.Controls.SetSlider(item[3], 1, true, true)
+      end
+      if Atlas.State then Atlas.State.SuppressConfigSave = prevSup end
+      if Atlas.Utils and Atlas.Utils.SaveConfig then Atlas.Utils.SaveConfig() end
+      if sortMode[1] == "Priority" then
+        applySort("Priority")
       end
     end
     Atlas.UI.AddDropdown("Load Preset", host, { "Blue", "Red", "White" }, nil, applyPreset, nil, nil, { Width = 150, Clear = true })
@@ -836,21 +860,24 @@ return function(Atlas)
           cfgMap[bName] = cfgRow
         end
 
+        local rowIdx = #searchRows
         local function onPrioChange(newVal)
           if sortMode[1] ~= "Priority" then return end
-          local baseOrder = 100 + (tonumber(newVal) or maxPrio) * 10
+          local stride = #searchRows + 1
+          local baseOrder = 100 + ((tonumber(newVal) or maxPrio) * stride + rowIdx) * 10
           for j = 2, #row do
             row[j].LayoutOrder = baseOrder + j
           end
+          syncFirstRowSpacer()
         end
 
         local prioSld = Atlas.UI.AddSlider("Priority", host, onPrioChange, 1, maxPrio, cfgRow, 1, { Left = true })
-        Atlas.UI.Controls.SetSlider(prioSld, cfgRow[1], nil, true)
+        Atlas.UI.Controls.SetSlider(prioSld, cfgRow[1], true, true)
         table.insert(row, prioSld.Instance)
         table.insert(ctrlRow, prioSld)
 
         local rndSld = Atlas.UI.AddSlider("Minimum Round", host, nil, 1, 24, cfgRow, 2, { Left = true })
-        Atlas.UI.Controls.SetSlider(rndSld, cfgRow[2], nil, true)
+        Atlas.UI.Controls.SetSlider(rndSld, cfgRow[2], true, true)
         table.insert(row, rndSld.Instance)
         table.insert(ctrlRow, rndSld)
       end
@@ -1224,7 +1251,7 @@ return function(Atlas)
           end
           local lbl = Build.Label()
           lbl.LayoutOrder = nextModalOrder(section)
-          lbl.AutomaticSize = Enum.AutomaticSize.XY
+          lbl.AutomaticSize = Enum.AutomaticSize.Y
           lbl.RichText = true
           lbl.TextSize = 12
           lbl.Text = "Buffs: " .. table.concat(parts, ", ")
@@ -1365,7 +1392,7 @@ return function(Atlas)
       for _, item in ipairs(entries) do
         item[2].Visible = matchesFilter(item, mode)
       end
-    end, filterState, 1, { Width = 150 }).Button.Text = "   Filter: All"
+    end, filterState, 1, { Width = 150 }).Button.Text = "Filter: All"
 
     local gridFrame = Instance.new("Frame")
     gridFrame.Name = "StickerGrid"
@@ -1481,14 +1508,15 @@ return function(Atlas)
             local w1, w2 = 120, 120
             if Atlas.Services and Atlas.Services.TextService then
               local ok1, sz1 = pcall(Atlas.Services.TextService.GetTextSize, Atlas.Services.TextService, sName, 13, T.Fonts.Heading, Vector2.new(360, 100))
-              local ok2, sz2 = pcall(Atlas.Services.TextService.GetTextSize, Atlas.Services.TextService, sDesc, 11.5, T.Fonts.Body, Vector2.new(360, 100))
+              local ok2, sz2 = pcall(Atlas.Services.TextService.GetTextSize, Atlas.Services.TextService, sDesc, 12, T.Fonts.Body, Vector2.new(360, 100))
               if ok1 and sz1 then w1 = sz1.X end
               if ok2 and sz2 then w2 = sz2.X end
             end
             cachedW = math.clamp(math.max(w1, w2) + 24, 140, 340)
           end
           tl.Text = '<b>' .. escapeRichText(sName) .. '</b>\n<font color="#8B95A7">' .. escapeRichText(sDesc) .. "</font>"
-          tl.Size = UDim2.fromOffset(cachedW, 44)
+          tl.AutomaticSize = Enum.AutomaticSize.Y
+          tl.Size = UDim2.fromOffset(cachedW, 0)
           local inset = Vector2.new(0, 0)
           pcall(function()
             local gs = Atlas.Services.GetService("GuiService")

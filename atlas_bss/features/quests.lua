@@ -317,6 +317,12 @@ function M.initCore(Atlas)
                           entry.Progress = numProg
                           entry.NPC = qDef.NPC
                           table.insert(farmList, entry)
+                        elseif not tDef.Zone and (taskType == "Goo" or taskType == "Farm") then
+                          entry.Type2 = "Any"
+                          entry.Amount = amt
+                          entry.Progress = numProg
+                          entry.NPC = qDef.NPC
+                          table.insert(farmList, entry)
                         end
                       end
                     elseif taskType == "Duped" then
@@ -401,7 +407,7 @@ function M.initCore(Atlas)
     if Atlas.Config and Atlas.Config.autoprog and Atlas.Config.autoprog.enabled and Atlas.Features and Atlas.Features.QuestDirector and Atlas.Features.QuestDirector.OrderQuestList then
       local qd = Atlas.Features.QuestDirector
       local curSnap = (qd.GetSnapshot and qd.GetSnapshot()) or Atlas.State.QuestDirector
-      if qd.ScoreFields and qd.Scan and (not curSnap or (self.lastcheck or 0) == 0 or (os.clock() - (curSnap.updatedAt or 0)) > 2) then
+      if qd.ScoreFields and qd.Scan and (not curSnap or (self.lastcheck or 0) == 0 or (os.clock() - (curSnap.updatedAt or 0)) > 5) then
         pcall(function()
           local stNow = (okStats and type(stats) == "table") and stats or nil
           if not stNow then
@@ -923,14 +929,17 @@ function M.registerQuestFarming(Atlas)
       local planterMap = Atlas.State and Atlas.State.PlanterData and Atlas.State.PlanterData.planters
       for _, p in ipairs(activePlanters) do
         if type(p) == "table" and p.IsMine and type(p.GrowthPercent) == "number" and p.GrowthPercent < 1 and p.Pos then
-          local def = planterMap and planterMap[p.Type]
-          if def and def.DisplayName == targetPlanter then
+          local potName = p.PotModel and p.PotModel.Name or nil
+          local pType = p.Type
+          local def = planterMap and pType and (planterMap[pType] or (type(pType) == "string" and planterMap[pType .. "Planter"])) or nil
+          local dispName = (def and def.DisplayName) or potName
+          if (potName and potName == targetPlanter) or (dispName and dispName == targetPlanter) then
             local fieldName = Atlas.Movement.RawHelper(p.Pos)
             if type(fieldName) == "string" and #fieldName > 0 then
               if fieldName ~= Atlas.State.CurrentField then
                 Atlas.Movement.GetFieldAtPos(fieldName, true)
               end
-              Atlas.UI.Console.status(true, "Farming", fieldName, "(" .. def.DisplayName .. ")")
+              Atlas.UI.Console.status(true, "Farming", fieldName, "(" .. tostring(dispName or targetPlanter) .. ")")
               return "farm"
             end
           end
@@ -1086,6 +1095,24 @@ function M.registerQuestFarming(Atlas)
             ctx.Gumdrops = true
           end
           return "farm"
+        elseif item.Type2 == "Any" then
+          local target = Atlas.State.CurrentField
+          if not (type(target) == "string" and fieldTokens[target] and not isFieldBlockedByBoss(target)) then
+            target = (type(cfg.bestwhitefield) == "string" and fieldTokens[cfg.bestwhitefield] and not isFieldBlockedByBoss(cfg.bestwhitefield) and cfg.bestwhitefield)
+              or (fieldTokens["Dandelion Field"] and "Dandelion Field")
+              or next(fieldTokens)
+          end
+          if target then
+            if Atlas.State.Quests.Current ~= item then
+              Atlas.UI.Console.status(true, "Auto Quest: Collecting", isGoo and "goo" or "pollen", "in", target, "(" .. titleStr .. ")")
+              Atlas.Movement.GetFieldAtPos(target, true)
+              Atlas.State.Quests.Current = item
+            end
+            if isGoo and cfg.goomethod == "Gumdrops" then
+              ctx.Gumdrops = true
+            end
+            return "farm"
+          end
         elseif isGoo and cfg.goomethod == "Gumdrops" then
           ctx.Gumdrops = true
         end

@@ -10,8 +10,8 @@ for attempt = 1, 4 do
     return game:HttpGet(url)
   end)
   if okGet and type(src) == "string" and #src > 0 then
-    local trimmed = string.match(src, "^%s*(.-)%s*$") or src
-    if string.sub(trimmed, 1, 1) == "<" or string.sub(trimmed, 1, 14) == "404: Not Found" then
+    local head = string.match(string.sub(src, 1, 64), "^%s*(.-)$") or ""
+    if string.sub(head, 1, 1) == "<" or string.sub(head, 1, 14) == "404: Not Found" then
       lastErr = "HttpGet returned error page for " .. url .. " (attempt " .. attempt .. "/4)"
     else
       local c, cErr = loadstring(src, "@init.lua")

@@ -631,7 +631,7 @@ function M.registerProgression(Atlas)
       return
     end
     Atlas.State.Gates.gates = Atlas.State.Gates.gates or {}
-    local toys = workspace and (workspace:FindFirstChild("Toys") or workspace.Toys)
+    local toys = workspace and workspace:FindFirstChild("Toys")
     if not (toys and Atlas.Modules and Atlas.Modules.StatReqs) then
       return
     end
@@ -898,7 +898,7 @@ function M.registerProgression(Atlas)
       Atlas.UI.Console.warn("Auto Progression: Skipped locked hive cell x" .. tostring(x) .. " y" .. tostring(y))
       return false, "cell_locked"
     end
-    local spawnPosVal = Atlas.Player.LocalPlayer and Atlas.Player.LocalPlayer.SpawnPos
+    local spawnPosVal = Atlas.Player.LocalPlayer and Atlas.Player.LocalPlayer:FindFirstChild("SpawnPos")
     local hivePos = spawnPosVal and spawnPosVal.Value and spawnPosVal.Value.Position
     if not hivePos then
       Atlas.UI.Console.error("Auto Progression: Hive SpawnPos unavailable")
@@ -1236,7 +1236,7 @@ function M.registerProgression(Atlas)
             continue
           end
           local toyName = beeName .. " Bee Claimer"
-          local toysFolder = workspace and (workspace:FindFirstChild("Toys") or workspace.Toys)
+          local toysFolder = workspace and workspace:FindFirstChild("Toys")
           local toy = toysFolder and toysFolder:FindFirstChild(toyName)
           local platform = toy and toy:FindFirstChild("Platform")
           if toy and platform and Atlas.GameModules and Atlas.GameModules.ToyButtonText then
@@ -1788,7 +1788,7 @@ function M.registerProgression(Atlas)
     end
     -- Authoritative live check: if BSS's own ToyButtonText already says Claim/Collect, mark ready!
     if readyCount < bs.Count and Atlas.GameModules and Atlas.GameModules.ToyButtonText and Atlas.Player and Atlas.Player.LocalPlayer then
-      local toysFolder = workspace:FindFirstChild("Toys") or workspace.Toys
+      local toysFolder = workspace and workspace:FindFirstChild("Toys")
       local blenderToy = toysFolder and toysFolder:FindFirstChild("Blender")
       if blenderToy then
         local okBtn, bTxt = pcall(Atlas.ClientStatCache, Atlas.GameModules.ToyButtonText, Atlas.Player.LocalPlayer, blenderToy)
@@ -1842,7 +1842,7 @@ function M.registerProgression(Atlas)
   end
 
   local function defaultBlenderStart(ctx, recipeName, count, useTickets)
-    local toysFolder = workspace and (workspace:FindFirstChild("Toys") or workspace.Toys)
+    local toysFolder = workspace and workspace:FindFirstChild("Toys")
     local blenderToy = toysFolder and toysFolder:FindFirstChild("Blender")
     local blenderPlat = blenderToy and blenderToy:FindFirstChild("Platform")
     local guildPos = Atlas.Data and Atlas.Data.Shops and Atlas.Data.Shops.BadgeBearersGuild
@@ -1854,7 +1854,7 @@ function M.registerProgression(Atlas)
       return false
     end
     task.wait(0.25)
-    local blenderCmd = Atlas.Events and (Atlas.Events:FindFirstChild("BlenderCommand") or Atlas.Events.BlenderCommand)
+    local blenderCmd = Atlas.Events and ((Atlas.Events.FindFirstChild and Atlas.Events:FindFirstChild("BlenderCommand")) or (not Atlas.Events.FindFirstChild and Atlas.Events.BlenderCommand))
     if not (blenderCmd and blenderCmd.InvokeServer) then
       Atlas.UI.Console.error("Auto Progression: BlenderCommand remote unavailable")
       return false
@@ -1878,7 +1878,7 @@ function M.registerProgression(Atlas)
   end
 
   local function defaultBlenderSpeedUp(ctx)
-    local toysFolder = workspace:FindFirstChild("Toys") or workspace.Toys
+    local toysFolder = workspace and workspace:FindFirstChild("Toys")
     local blenderToy = toysFolder and toysFolder:FindFirstChild("Blender")
     local blenderPlat = blenderToy and blenderToy:FindFirstChild("Platform")
     local targetPos = (blenderPlat and (blenderPlat.Position + Vector3.new(0, 3, 0))) or Atlas.Data.Shops.BadgeBearersGuild
@@ -1892,7 +1892,7 @@ function M.registerProgression(Atlas)
       pcall(Atlas.Movement.SafeMove, 0, 0)
     end
     task.wait(0.25)
-    local blenderCmd = Atlas.Events and (Atlas.Events:FindFirstChild("BlenderCommand") or Atlas.Events.BlenderCommand)
+    local blenderCmd = Atlas.Events and ((Atlas.Events.FindFirstChild and Atlas.Events:FindFirstChild("BlenderCommand")) or (not Atlas.Events.FindFirstChild and Atlas.Events.BlenderCommand))
     if not (blenderCmd and type(blenderCmd.InvokeServer) == "function") then
       return false
     end
@@ -1922,7 +1922,7 @@ function M.registerProgression(Atlas)
   end
 
   local function defaultBlenderClaim(ctx, opts)
-    local toysFolder = workspace:FindFirstChild("Toys") or workspace.Toys
+    local toysFolder = workspace and workspace:FindFirstChild("Toys")
     local blenderToy = toysFolder and toysFolder:FindFirstChild("Blender")
     local blenderPlat = blenderToy and blenderToy:FindFirstChild("Platform")
     if not (blenderToy and blenderPlat) then
@@ -2012,7 +2012,7 @@ function M.registerProgression(Atlas)
     local claimed = false
 
     -- 1. Headless Primary A: fire ToyEvent("Blender") directly -> runs ServerEffect WITHOUT ClientEffect (0 BlenderGui, 0 Freeze!)
-    local toyEv = Atlas.Events and (Atlas.Events:FindFirstChild("ToyEvent") or Atlas.Events.ToyEvent)
+    local toyEv = Atlas.Events and ((Atlas.Events.FindFirstChild and Atlas.Events:FindFirstChild("ToyEvent")) or (not Atlas.Events.FindFirstChild and Atlas.Events.ToyEvent))
     if toyEv and type(toyEv.FireServer) == "function" then
       table.insert(methodsTried, "ToyEvent")
       pcall(toyEv.FireServer, toyEv, "Blender")
@@ -2025,7 +2025,7 @@ function M.registerProgression(Atlas)
     -- the green Collect/End Crafting button invokes BlenderCommand:InvokeServer("StopOrder"), which awards
     -- all finished items and clears BlenderState = nil on the server! Guarded by +5s completion buffer.
     if not claimed and isSafeForStopOrder and not (ctx and ctx.cancelled) then
-      local blenderCmd = Atlas.Events and (Atlas.Events:FindFirstChild("BlenderCommand") or Atlas.Events.BlenderCommand)
+      local blenderCmd = Atlas.Events and ((Atlas.Events.FindFirstChild and Atlas.Events:FindFirstChild("BlenderCommand")) or (not Atlas.Events.FindFirstChild and Atlas.Events.BlenderCommand))
       if blenderCmd and type(blenderCmd.InvokeServer) == "function" then
         table.insert(methodsTried, "BlenderCommand:StopOrder")
         local okStop = pcall(blenderCmd.InvokeServer, blenderCmd, "StopOrder")
@@ -2134,7 +2134,7 @@ function M.registerProgression(Atlas)
         local okClaim = claimFn(ctx)
         if okClaim then
           task.wait(0.25)
-          Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Update)
+          pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
           return true
         end
       end
@@ -2191,7 +2191,7 @@ function M.registerProgression(Atlas)
           local okCraft = startFn(ctx, recipeName, maxCraftable, req.Tickets)
           if okCraft then
             task.wait(0.25)
-            Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Update)
+            pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
             return true
           end
         end
@@ -2797,6 +2797,9 @@ function M.registerBadges(Atlas)
   end
 
   Atlas.State.Timers.badgesclaim = function(enabled)
+    if enabled == nil then
+      enabled = Atlas.Config and Atlas.Config.autofarm and Atlas.Config.autofarm.badgesclaim
+    end
     if enabled then
       if Atlas.ThreadManager:Get("badges") then
         return
@@ -2813,7 +2816,7 @@ function M.registerBadges(Atlas)
             local task1 = Atlas.TaskManager and Atlas.TaskManager.task1
             local rarePrio = Atlas.TaskManager and Atlas.TaskManager.priority and Atlas.TaskManager.priority.rare
             if cfg and cfg.enabled and Atlas.State.IsRunning and task1 and rarePrio and rarePrio < task1.priority then
-              nextClaimAt = now + 2
+              nextClaimAt = now + 20
               claimReadyBadges()
             end
           end

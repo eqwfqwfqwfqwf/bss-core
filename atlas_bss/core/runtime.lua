@@ -140,7 +140,7 @@ function Runtime.hookFunction(orig, rep)
       return res
     end
   end
-  return orig
+  return nil
 end
 
 function Runtime.hasHookFunction()
@@ -267,8 +267,35 @@ function Runtime.clickButton(btn, containerToClose, waitSec)
     return nil
   end
 
-  local function fireOneSignal(sig)
+  local hasConnIntrospect = (type(getconnections) == "function" or type(get_signal_cons) == "function")
+  local sawAnyActiveConn = false
+
+  local function collectActiveConns(sig)
+    if not hasConnIntrospect or sig == nil then
+      return nil
+    end
+    local conns = Runtime.getConnections(sig)
+    local active = {}
+    for _, c in ipairs(conns) do
+      if type(c) == "table" or type(c) == "userdata" then
+        local connActive = safeReadProp(c, "Connected")
+        if connActive ~= false then
+          table.insert(active, c)
+        end
+      end
+    end
+    if #active > 0 then
+      sawAnyActiveConn = true
+    end
+    return active
+  end
+
+  local function fireOneSignal(sig, requireActiveConns)
     if sig == nil then
+      return false
+    end
+    local activeConns = collectActiveConns(sig)
+    if requireActiveConns and activeConns ~= nil and #activeConns == 0 then
       return false
     end
     local fired = false
@@ -282,76 +309,92 @@ function Runtime.clickButton(btn, containerToClose, waitSec)
         if containerToClose == nil then
           return true
         end
-        if waitClosed(0.05) then
+        if waitClosed(math.min(tonumber(waitSec) or 0.25, 0.15)) then
           return true
         end
+        -- Container remained open after firesignal (e.g. stubbed mobile firesignal): fall through to activeConns
       end
     end
-    local conns = Runtime.getConnections(sig)
-    for _, c in ipairs(conns) do
-      if type(c) == "table" or type(c) == "userdata" then
-        local connActive = safeReadProp(c, "Connected")
-        if connActive ~= false then
-          local okFire = false
-          local fireMethod = safeReadProp(c, "Fire")
-          if type(fireMethod) == "function" then
-            okFire = pcall(fireMethod, c)
-            if okFire then
+    if activeConns then
+      for _, c in ipairs(activeConns) do
+        local okFire = false
+        local fireMethod = safeReadProp(c, "Fire")
+        if type(fireMethod) == "function" then
+          okFire = pcall(fireMethod, c)
+          if okFire then
+            fired = true
+          end
+          if isClosed() then
+            return true
+          end
+        end
+        if not okFire or (containerToClose ~= nil and not isClosed()) then
+          local fnProp = safeReadProp(c, "Function")
+          if type(fnProp) == "function" then
+            local okFn = pcall(fnProp)
+            if okFn then
               fired = true
             end
             if isClosed() then
               return true
             end
           end
-          if not okFire or (containerToClose ~= nil and not isClosed()) then
-            local fnProp = safeReadProp(c, "Function")
-            if type(fnProp) == "function" then
-              local okFn = pcall(fnProp)
-              if okFn then
-                fired = true
-              end
-              if isClosed() then
-                return true
-              end
-            end
-          end
         end
       end
+    end
+    if fired and containerToClose ~= nil then
+      waitClosed(math.min(tonumber(waitSec) or 0.25, 0.15))
     end
     return fired
   end
 
   -- Phase 1: Roblox button signals (MouseButton1Click, Activated, TouchTap, Down/Up)
   local clickSig = getSignal("MouseButton1Click")
-  if clickSig then
-    local f = fireOneSignal(clickSig)
-    if isClosed() or (containerToClose == nil and f) then
-      return true
-    end
-  end
-
   local actSig = getSignal("Activated")
-  if actSig then
-    local f = fireOneSignal(actSig)
-    if isClosed() or (containerToClose == nil and f) then
-      return true
-    end
-  end
-
   local tapSig = getSignal("TouchTap")
-  if tapSig then
-    local f = fireOneSignal(tapSig)
-    if isClosed() or (containerToClose == nil and f) then
-      return true
-    end
-  end
-
   local downSig = getSignal("MouseButton1Down")
   local upSig = getSignal("MouseButton1Up")
-  if downSig or upSig then
-    local f1 = downSig and fireOneSignal(downSig) or false
-    local f2 = upSig and fireOneSignal(upSig) or false
-    if isClosed() or (containerToClose == nil and (f1 or f2)) then
+
+  local function runSignalPass(requireActive)
+    if clickSig then
+      local f = fireOneSignal(clickSig, requireActive)
+      if isClosed() or (containerToClose == nil and f) then
+        return true
+      end
+    end
+    if actSig then
+      local f = fireOneSignal(actSig, requireActive)
+      if isClosed() or (containerToClose == nil and f) then
+        return true
+      end
+    end
+    if tapSig then
+      local f = fireOneSignal(tapSig, requireActive)
+      if isClosed() or (containerToClose == nil and f) then
+        return true
+      end
+    end
+    if downSig or upSig then
+      local f1 = downSig and fireOneSignal(downSig, requireActive) or false
+      local f2 = upSig and fireOneSignal(upSig, requireActive) or false
+      if isClosed() or (containerToClose == nil and (f1 or f2)) then
+        return true
+      end
+    end
+    return false
+  end
+
+  if hasConnIntrospect then
+    if runSignalPass(true) then
+      return true
+    end
+    if not sawAnyActiveConn and type(firesignal) == "function" then
+      if runSignalPass(false) then
+        return true
+      end
+    end
+  else
+    if runSignalPass(false) then
       return true
     end
   end

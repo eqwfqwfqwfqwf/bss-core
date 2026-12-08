@@ -19,8 +19,8 @@ return function(Atlas)
     end
     local list = cost[1] and cost or { cost }
     local lp = Atlas.Player and Atlas.Player.LocalPlayer
-    local cs = lp and (lp:FindFirstChild("CoreStats") or lp.CoreStats)
-    local honeyObj = cs and (cs:FindFirstChild("Honey") or cs.Honey)
+    local cs = lp and (lp:FindFirstChild("CoreStats") or (type(lp) == "table" and lp.CoreStats or nil))
+    local honeyObj = cs and (cs:FindFirstChild("Honey") or (type(cs) == "table" and cs.Honey or nil))
     local curHoney = (honeyObj and type(honeyObj.Value) == "number") and honeyObj.Value or 0
     for _, item in ipairs(list) do
       if type(item) == "table" then
@@ -59,6 +59,7 @@ return function(Atlas)
       background = false,
       scale = false,
       color = false,
+      theme = "Obsidian Honey",
       menukey = "RightControl",
     },
   }

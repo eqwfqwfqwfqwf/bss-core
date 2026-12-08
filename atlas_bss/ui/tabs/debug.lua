@@ -119,7 +119,7 @@ return function(Atlas)
         return
       end
       if farmingUI.field1.Button then
-        pcall(function() farmingUI.field1.Button.Text = "   Field 1: " .. field1Name end)
+        pcall(function() farmingUI.field1.Button.Text = "Field 1: " .. field1Name end)
       end
       farmingUI.field1.Text = "Field 1"
       if farmingUI.field2.Instance then farmingUI.field2.Instance.Visible = true end
@@ -128,7 +128,7 @@ return function(Atlas)
       Atlas.UI.Controls.RefreshFolder(farmingUI.farmingfolder)
     elseif isVisible then
       if farmingUI.field1.Button then
-        pcall(function() farmingUI.field1.Button.Text = "   Field: " .. field1Name end)
+        pcall(function() farmingUI.field1.Button.Text = "Field: " .. field1Name end)
       end
       farmingUI.field1.Text = "Field"
       if farmingUI.field2.Instance then farmingUI.field2.Instance.Visible = false end
@@ -150,6 +150,9 @@ return function(Atlas)
   debugUI.console = Atlas.UI.AddToggle("Show Atlas Console", debugSec, function(enabled)
     if Atlas.UI.Console and Atlas.UI.Console.main then
       Atlas.UI.Console.main.Visible = (enabled == true)
+    end
+    if Atlas.UI and type(Atlas.UI._syncConsoleButton) == "function" then
+      pcall(Atlas.UI._syncConsoleButton)
     end
   end, miscCfg, "console")
 

@@ -338,51 +338,108 @@ return function(Atlas)
     if not uis then return end
     local dragging = false
     local activeInput = nil
+    local moveConn = nil
+    local endConn = nil
+    local function getGuiInsetVec()
+      local inset = Vector2.new(0, 0)
+      pcall(function()
+        local gs = Atlas.Services and Atlas.Services.GetService and Atlas.Services.GetService("GuiService")
+        if gs and type(gs.GetGuiInset) == "function" then
+          local okI, topL = pcall(gs.GetGuiInset, gs)
+          if okI and topL then inset = topL end
+        end
+      end)
+      return inset
+    end
+    local function detachDragConns(fireEnd, endPos)
+      dragging = false
+      activeInput = nil
+      if moveConn then pcall(function() moveConn:Disconnect() end); moveConn = nil end
+      if endConn then pcall(function() endConn:Disconnect() end); endConn = nil end
+      if fireEnd and type(cbs.onEnd) == "function" then
+        cbs.onEnd(endPos)
+      end
+    end
     pcall(function()
       handle.InputBegan:Connect(function(inp)
         if not inp then return end
         local ut = inp.UserInputType
         if ut == Enum.UserInputType.MouseButton1 or ut == Enum.UserInputType.Touch then
+          detachDragConns(false)
           dragging = true
           activeInput = inp
-          local p = Vector2.new(inp.Position.X, inp.Position.Y)
+          local inset = getGuiInsetVec()
+          local p = Vector2.new(inp.Position.X + inset.X, inp.Position.Y + inset.Y)
+          moveConn = uis.InputChanged:Connect(function(mInp)
+            if not dragging or not mInp then return end
+            if not handle.Parent then
+              detachDragConns(true, p)
+              return
+            end
+            local mut = mInp.UserInputType
+            if mut == Enum.UserInputType.MouseMovement or mut == Enum.UserInputType.Touch then
+              local ins = getGuiInsetVec()
+              local mp = Vector2.new(mInp.Position.X + ins.X, mInp.Position.Y + ins.Y)
+              if type(cbs.onMove) == "function" then cbs.onMove(mp) end
+            end
+          end)
+          endConn = uis.InputEnded:Connect(function(eInp)
+            if not dragging or not eInp then return end
+            local eut = eInp.UserInputType
+            if eInp == activeInput or eut == Enum.UserInputType.MouseButton1 or eut == Enum.UserInputType.Touch then
+              local ins = getGuiInsetVec()
+              local ep = Vector2.new(eInp.Position.X + ins.X, eInp.Position.Y + ins.Y)
+              detachDragConns(true, ep)
+            end
+          end)
           if type(cbs.onStart) == "function" then cbs.onStart(p) end
         end
       end)
-      local c1 = uis.InputChanged:Connect(function(inp)
-        if not dragging or not inp then return end
-        local ut = inp.UserInputType
-        if ut == Enum.UserInputType.MouseMovement or ut == Enum.UserInputType.Touch then
-          local p = Vector2.new(inp.Position.X, inp.Position.Y)
-          if type(cbs.onMove) == "function" then cbs.onMove(p) end
-        end
-      end)
-      local c2 = uis.InputEnded:Connect(function(inp)
-        if not dragging or not inp then return end
-        local ut = inp.UserInputType
-        if inp == activeInput or ut == Enum.UserInputType.MouseButton1 or ut == Enum.UserInputType.Touch then
-          dragging = false
-          activeInput = nil
-          local p = Vector2.new(inp.Position.X, inp.Position.Y)
-          if type(cbs.onEnd) == "function" then cbs.onEnd(p) end
-        end
-      end)
-      if Atlas.ConnectionManager and Atlas.ConnectionManager.Add and Atlas.State then
-        Atlas.State.SyncCounter = (Atlas.State.SyncCounter or 0) + 1
-        Atlas.ConnectionManager:Add(Atlas.State.SyncCounter, c1)
-        Atlas.State.SyncCounter = Atlas.State.SyncCounter + 1
-        Atlas.ConnectionManager:Add(Atlas.State.SyncCounter, c2)
+      if handle.Destroying then
+        pcall(function()
+          handle.Destroying:Connect(function()
+            if dragging then detachDragConns(true) else detachDragConns(false) end
+          end)
+        end)
+      end
+      if handle.AncestryChanged then
+        pcall(function()
+          handle.AncestryChanged:Connect(function(_, par)
+            if par == nil then
+              if dragging then detachDragConns(true) else detachDragConns(false) end
+            end
+          end)
+        end)
       end
     end)
+  end
+
+  T._roleBindings = T._roleBindings or {}
+  T.BindRole = function(inst, prop, tokenKey)
+    if inst and prop and tokenKey then
+      table.insert(T._roleBindings, { inst, prop, tokenKey })
+    end
+    return inst
   end
 
   T.ApplyCardStyle = function(frame, opts)
     if not frame then return frame end
     opts = opts or {}
-    frame.BackgroundColor3 = opts.Bg or T.BgSubCard
+    local bgCol = opts.Bg or T.BgSubCard
+    frame.BackgroundColor3 = bgCol
     frame.BorderSizePixel = 0
+    if not opts.Bg then
+      T.BindRole(frame, "BackgroundColor3", "BgSubCard")
+    elseif opts.Bg == T.BgCard then
+      T.BindRole(frame, "BackgroundColor3", "BgCard")
+    elseif opts.Bg == T.BgInput then
+      T.BindRole(frame, "BackgroundColor3", "BgInput")
+    end
     T.ApplyCorner(frame, opts.Radius or T.Radius.Card)
-    T.ApplyStroke(frame, opts.Border or T.Border, opts.StrokeThickness or 1, opts.StrokeTransparency or 0.25)
+    local st = T.ApplyStroke(frame, opts.Border or T.Border, opts.StrokeThickness or 1, opts.StrokeTransparency or 0.25)
+    if st and (not opts.Border or opts.Border == T.Border) then
+      T.BindRole(st, "Color", "Border")
+    end
     if opts.Gradient then
       T.ApplyGradient(frame, opts.GradientTop or T.BgSurface, opts.GradientBottom or (opts.Bg or T.BgSubCard), opts.GradientRotation or 90)
     end
@@ -583,26 +640,58 @@ return function(Atlas)
 
     local uiColorList = Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.uicolor
     if type(uiColorList) == "table" then
-      for _, entry in ipairs(uiColorList) do
-        if type(entry) == "table" and entry[1] then
-          local inst = entry[1]
-          local role = entry.role
-          local prop = entry.prop
-          if role == "dim" then
-            pcall(function() inst[prop or "BackgroundColor3"] = dim end)
-          elseif role == "soft" then
-            pcall(function() inst[prop or "TextColor3"] = soft end)
-          elseif role == "stroke" then
-            pcall(function() inst.Color = col end)
-          elseif prop then
-            pcall(function() inst[prop] = col end)
-          elseif not entry[3] then
+      local writeIdx = 0
+      for i = 1, #uiColorList do
+        local entry = uiColorList[i]
+        local inst = type(entry) == "table" and entry[1] or nil
+        if inst then
+          local okP, par = pcall(function() return inst.Parent end)
+          if not okP or par ~= nil then
+            writeIdx = writeIdx + 1
+            if writeIdx ~= i then
+              uiColorList[writeIdx] = entry
+            end
+            local role = entry.role
+            local prop = entry.prop
             local isToggleOff = (entry.toggleObj and not entry.toggleObj.Toggled)
-            if not isToggleOff then
-              pcall(function() inst.BackgroundColor3 = col end)
+            if role == "dim" then
+              pcall(function() inst[prop or "BackgroundColor3"] = dim end)
+            elseif role == "soft" then
+              pcall(function() inst[prop or "TextColor3"] = soft end)
+            elseif role == "accentGrad" then
+              pcall(function()
+                inst.Color = ColorSequence.new({
+                  ColorSequenceKeypoint.new(0, dark),
+                  ColorSequenceKeypoint.new(1, soft),
+                })
+              end)
+            elseif role == "stroke" then
+              if not isToggleOff then
+                pcall(function() inst.Color = col end)
+              end
+            elseif prop then
+              pcall(function() inst[prop] = col end)
+            elseif not entry[3] then
+              if not isToggleOff then
+                pcall(function() inst.BackgroundColor3 = col end)
+              end
             end
           end
         end
+      end
+      for j = writeIdx + 1, #uiColorList do
+        uiColorList[j] = nil
+      end
+    end
+    if Atlas.UI then
+      if type(Atlas.UI._syncConsoleButton) == "function" then
+        pcall(Atlas.UI._syncConsoleButton)
+      end
+      if type(Atlas.UI._refreshConsoleFilters) == "function" then
+        pcall(Atlas.UI._refreshConsoleFilters)
+      end
+      if type(Atlas.UI._refreshActiveTab) == "function" then
+        pcall(Atlas.UI._refreshActiveTab)
       end
     end
   end
@@ -619,6 +708,7 @@ return function(Atlas)
     T.BgHover = p.BgHover
     T.BgInput = p.BgInput
     T.Border = p.Border
+    T.BorderSubtle = p.Border
     T.Colors.WindowBg = p.BgBase
     T.Colors.SidebarBg = p.BgRail
     T.Colors.CardBg = p.BgCard
@@ -627,6 +717,29 @@ return function(Atlas)
     T.Colors.HoverBg = p.BgHover
     T.Colors.InputBg = p.BgInput
     T.Colors.Border = p.Border
+    T.Colors.BorderSubtle = p.Border
+
+    if type(T._roleBindings) == "table" then
+      local wIdx = 0
+      for i = 1, #T._roleBindings do
+        local b = T._roleBindings[i]
+        local inst = b and b[1]
+        if inst then
+          local okP, par = pcall(function() return inst.Parent end)
+          if not okP or par ~= nil then
+            wIdx = wIdx + 1
+            if wIdx ~= i then T._roleBindings[wIdx] = b end
+            local col = T[b[3]]
+            if col ~= nil then
+              pcall(function() inst[b[2]] = col end)
+            end
+          end
+        end
+      end
+      for j = wIdx + 1, #T._roleBindings do
+        T._roleBindings[j] = nil
+      end
+    end
 
     if Atlas.UI then
       if Atlas.UI.MainFrame then pcall(function() Atlas.UI.MainFrame.BackgroundColor3 = p.BgBase end) end
@@ -1250,8 +1363,8 @@ return function(Atlas)
         if sig then
           sig:Connect(function()
             local cy = list.AbsoluteContentSize and list.AbsoluteContentSize.Y or 0
-            if type(cy) == "number" and cy > 0 then
-              scroll.CanvasSize = UDim2.new(0, 0, 0, math.ceil(cy + 28))
+            if type(cy) == "number" then
+              scroll.CanvasSize = UDim2.new(0, 0, 0, cy > 0 and math.ceil(cy + 28) or 0)
             end
           end)
         end
@@ -1270,7 +1383,9 @@ return function(Atlas)
     card.ClipsDescendants = true
     card.Size = UDim2.new(1, 0, 0, 38)
     T.ApplyCorner(card, T.Radius.Section)
-    T.ApplyStroke(card, T.Border, 1, 0.25)
+    local cardStroke = T.ApplyStroke(card, T.Border, 1, 0.25)
+    T.BindRole(card, "BackgroundColor3", "BgCard")
+    T.BindRole(cardStroke, "Color", "Border")
 
     -- Transparent header button with rounded inset hover fill: ZERO square corners poking through UICorner(10)!
     local headerBtn = Instance.new("TextButton")
@@ -1479,6 +1594,8 @@ return function(Atlas)
     box.Size = UDim2.new(1, 0, 0, 36)
     T.ApplyCorner(box, T.Radius.Control)
     local stroke = T.ApplyStroke(box, T.Border, 1, 0.22)
+    T.BindRole(box, "BackgroundColor3", "BgInput")
+    T.BindRole(stroke, "Color", "Border")
 
     local tb = Instance.new("TextBox")
     tb.Name = "TextBox"
@@ -1519,6 +1636,8 @@ return function(Atlas)
     trigger.Size = UDim2.new(1, 0, 0, 36)
     T.ApplyCorner(trigger, T.Radius.Control)
     local triggerStroke = T.ApplyStroke(trigger, T.Border, 1, 0.22)
+    T.BindRole(trigger, "BackgroundColor3", "BgInput")
+    T.BindRole(triggerStroke, "Color", "Border")
     -- Proper UIPadding instead of space-prefix hacks
     local trigPad = Instance.new("UIPadding")
     trigPad.Name = "TriggerPadding"
@@ -1537,14 +1656,16 @@ return function(Atlas)
 
     local drawer = Instance.new("Frame")
     drawer.Name = "Frame"
-    drawer.BackgroundColor3 = Color3.fromRGB(15, 19, 30)
+    drawer.BackgroundColor3 = T.BgInput
     drawer.BorderSizePixel = 0
     drawer.ClipsDescendants = true
     drawer.Position = UDim2.new(0, 0, 0, 40)
     drawer.Size = UDim2.new(1, 0, 1, -40)
     drawer.Visible = false
     T.ApplyCorner(drawer, T.Radius.Control)
-    T.ApplyStroke(drawer, T.Border, 1, 0.22)
+    local drawerStroke = T.ApplyStroke(drawer, T.Border, 1, 0.22)
+    T.BindRole(drawer, "BackgroundColor3", "BgInput")
+    T.BindRole(drawerStroke, "Color", "Border")
     drawer.Parent = root
 
     local searchRow = Instance.new("Frame")
@@ -1692,15 +1813,16 @@ return function(Atlas)
     track.Position = UDim2.new(0, 12, 0, 33)
     track.Size = UDim2.new(1, -24, 0, 6)
     T.ApplyCorner(track, 3)
+    T.BindRole(track, "BackgroundColor3", "BgInput")
     track.Parent = root
 
     local fill = Instance.new("Frame")
     fill.Name = "Frame"
-    fill.BackgroundColor3 = T.Accent
+    fill.BackgroundColor3 = Color3.new(1, 1, 1)
     fill.BorderSizePixel = 0
     fill.Size = UDim2.new(0, 0, 1, 0)
     T.ApplyCorner(fill, 3)
-    T.ApplyGradient(fill, T.AccentDark, T.AccentSoft, 0)
+    local fillGrad = T.ApplyGradient(fill, T.AccentDark, T.AccentSoft, 0)
     fill.Parent = track
 
     local thumb = Instance.new("Frame")
@@ -1728,7 +1850,7 @@ return function(Atlas)
 
     local drag = T.CreateDragDetector(hitbox, true, false)
 
-    return root, titleLbl, valPill, track, fill, thumb, thumbStroke, hitbox, drag
+    return root, titleLbl, valPill, track, fill, thumb, thumbStroke, hitbox, drag, fillGrad
   end
 
   function Build.Modal()
@@ -2044,6 +2166,7 @@ return function(Atlas)
   consoleTitle.TextXAlignment = Enum.TextXAlignment.Left
   consoleTitle.Position = UDim2.fromOffset(46, 0)
   consoleTitle.Size = UDim2.fromOffset(96, 44)
+  consoleTitle.Visible = (consoleW >= 395)
   consoleTitle.ZIndex = 43
   consoleTitle.Parent = consoleBar
 
@@ -2052,7 +2175,7 @@ return function(Atlas)
   local filterButtons = {}
   local filterStrokes = {}
   local filterSpecs = {
-    { key = "ALL",   label = "ALL",  w = 38, xOff = -286, bg = T.AccentDim,   fg = T.Accent },
+    { key = "ALL",   label = "ALL",  w = 38, xOff = -286, isAccent = true },
     { key = "Info",  label = "INFO", w = 42, xOff = -244, bg = T.InfoSoft,    fg = T.Cyan },
     { key = "Warn",  label = "WARN", w = 48, xOff = -198, bg = T.WarningSoft, fg = T.Warning },
     { key = "Error", label = "ERR",  w = 38, xOff = -146, bg = T.DangerSoft,  fg = T.Danger },
@@ -2074,15 +2197,18 @@ return function(Atlas)
       local st = filterStrokes[spec.key]
       if btn then
         local on = (activeFilter == spec.key)
-        btn.BackgroundColor3 = on and spec.bg or T.BgSurface
-        btn.TextColor3 = on and spec.fg or T.TextSecondary
+        local bgCol = spec.isAccent and T.AccentDim or spec.bg
+        local fgCol = spec.isAccent and T.Accent or spec.fg
+        btn.BackgroundColor3 = on and bgCol or T.BgSurface
+        btn.TextColor3 = on and fgCol or T.TextSecondary
         if st then
-          st.Color = on and spec.fg or T.Border
+          st.Color = on and fgCol or T.Border
           st.Transparency = on and 0.35 or 0.45
         end
       end
     end
   end
+  Atlas.UI._refreshConsoleFilters = refreshFilterButtons
 
   local function applyConsoleFilter(mode)
     activeFilter = mode or "ALL"
@@ -2157,6 +2283,11 @@ return function(Atlas)
     if Atlas.Config and Atlas.Config.misc then
       Atlas.Config.misc.console = false
     end
+    if Atlas.UI.Elements and Atlas.UI.Elements.debug and Atlas.UI.Elements.debug.console and Atlas.UI.Controls and Atlas.UI.Controls.ToggleSwitch then
+      pcall(Atlas.UI.Controls.ToggleSwitch, Atlas.UI.Elements.debug.console, false, true)
+    elseif Atlas.Utils and Atlas.Utils.SaveConfig then
+      pcall(Atlas.Utils.SaveConfig)
+    end
     if Atlas.UI._syncConsoleButton then
       Atlas.UI._syncConsoleButton()
     end
@@ -2204,16 +2335,24 @@ return function(Atlas)
   consoleResize.Size = UDim2.fromOffset(18, 18)
   consoleResize.Parent = consoleFrame
   local cResizeDrag = T.CreateDragDetector(consoleResize, false, false)
-  local cResizeStart = nil
+  local cResizeMouseStart = nil
+  local cResizeSizeStart = nil
   T.BindDrag(consoleResize, cResizeDrag, {
-    onStart = function()
-      cResizeStart = consoleFrame.Position
+    onStart = function(pos)
+      cResizeMouseStart = pos
+      cResizeSizeStart = Vector2.new(consoleFrame.Size.X.Offset, consoleFrame.Size.Y.Offset)
     end,
     onMove = function(pos)
-      if not pos or not cResizeStart then return end
-      local w = math.max(pos.X - cResizeStart.X.Offset, consoleMinSz.X)
-      local h = math.max(pos.Y - cResizeStart.Y.Offset, consoleMinSz.Y)
+      if not pos or not cResizeMouseStart or not cResizeSizeStart then return end
+      local uis = consoleFrame:FindFirstChild("UIScale")
+      local sc = (uis and type(uis.Scale) == "number" and uis.Scale > 0) and uis.Scale or 1
+      local curVp = getViewportSize()
+      local maxW = math.max(consoleMinSz.X, math.floor((curVp.X - 16) / sc))
+      local maxH = math.max(consoleMinSz.Y, math.floor((curVp.Y - 24) / sc))
+      local w = math.clamp(math.floor(cResizeSizeStart.X + (pos.X - cResizeMouseStart.X) / sc), consoleMinSz.X, maxW)
+      local h = math.clamp(math.floor(cResizeSizeStart.Y + (pos.Y - cResizeMouseStart.Y) / sc), consoleMinSz.Y, maxH)
       consoleFrame.Size = UDim2.fromOffset(w, h)
+      consoleTitle.Visible = (w >= 395)
       consoleCurSz = Vector2.new(w, h)
       _R[76] = consoleCurSz
     end,
@@ -2303,7 +2442,21 @@ return function(Atlas)
       end
       return
     end
-    local richStatus = '<font color="#F5A623"><b>[LIVE]</b></font> ' .. escapeRichText(text)
+    local ac = T.Accent or Color3.fromRGB(245, 166, 35)
+    local accentHex = string.format("#%02X%02X%02X", math.round(ac.R * 255), math.round(ac.G * 255), math.round(ac.B * 255))
+    local richStatus = '<font color="' .. accentHex .. '"><b>[LIVE]</b></font> ' .. escapeRichText(text)
+    local function snapScrollBottom()
+      local maxY = math.max(0, getListContentY(consoleScroll) - getAbsY(consoleScroll))
+      consoleScroll.CanvasPosition = Vector2.new(0, maxY)
+      if type(task) == "table" and type(task.defer) == "function" then
+        task.defer(function()
+          if consoleScroll and consoleScroll.Parent then
+            local maxY2 = math.max(0, getListContentY(consoleScroll) - getAbsY(consoleScroll))
+            consoleScroll.CanvasPosition = Vector2.new(0, maxY2)
+          end
+        end)
+      end
+    end
     if statusLabel then
       if statusText == text then
         return
@@ -2321,11 +2474,11 @@ return function(Atlas)
       statusLabel.TextWrapped = true
       statusLabel.AutomaticSize = Enum.AutomaticSize.Y
       statusLabel.Size = UDim2.new(1, -12, 0, 0)
+      statusLabel.LayoutOrder = 2147483647
       statusPersist = not skipPersist
       statusText = text
       if wasPinned then
-        local maxY = math.max(0, getListContentY(consoleScroll) - getAbsY(consoleScroll))
-        consoleScroll.CanvasPosition = Vector2.new(0, maxY)
+        snapScrollBottom()
       end
     else
       if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.fileLog and text ~= "" then
@@ -2337,7 +2490,7 @@ return function(Atlas)
       local lbl = acquireLabel()
       lbl.Active = false
       lbl.Selectable = false
-      lbl.LayoutOrder = 2
+      lbl.LayoutOrder = 2147483647
       T.ApplyFont(lbl, "Mono")
       lbl.TextSize = T.Sizes.ConsoleLine
       lbl.TextColor3 = T.TextPrimary
@@ -2352,8 +2505,7 @@ return function(Atlas)
       statusLabel = lbl
       statusText = text
       if wasPinned then
-        local maxY = math.max(0, getListContentY(consoleScroll) - getAbsY(consoleScroll))
-        consoleScroll.CanvasPosition = Vector2.new(0, maxY)
+        snapScrollBottom()
       end
     end
   end
@@ -2386,20 +2538,8 @@ return function(Atlas)
       local lbl = acquireLabel()
       consoleLineSeq = consoleLineSeq + 1
       lbl.Name = "ConsoleLine_" .. tostring(consoleLineSeq)
-      T.ApplyFont(lbl, "MonoReg")
-      lbl.TextSize = T.Sizes.ConsoleLine
       lbl.TextColor3 = textColor
-      lbl.BackgroundTransparency = 1
-      lbl.Active = false
-      lbl.Selectable = false
-      lbl.LayoutOrder = 1
-      lbl.TextWrapped = true
-      lbl.RichText = true
-      lbl.TextXAlignment = Enum.TextXAlignment.Left
-      lbl.TextYAlignment = Enum.TextYAlignment.Top
-      lbl.AutomaticSize = Enum.AutomaticSize.Y
-      lbl.Size = UDim2.new(1, -12, 0, 0)
-      lbl.ZIndex = 42
+      lbl.LayoutOrder = consoleLineSeq
       local escaped = escapeRichText(lineText)
       lbl.Text = (idx == 1)
         and (richPrefix .. '<font color="' .. badgeStyle.text .. '">' .. escaped .. "</font>")
@@ -2645,6 +2785,7 @@ return function(Atlas)
     hexGlyph.Parent = mobileBtn
 
     table.insert(Atlas.UI.Elements.uicolor, { hexIcon, T.Accent, prop = "ImageColor3" })
+    table.insert(Atlas.UI.Elements.uicolor, { hexGlyph, T.AccentSoft, role = "soft", prop = "TextColor3" })
     if mStroke then
       table.insert(Atlas.UI.Elements.uicolor, { mStroke, T.Accent, role = "stroke" })
     end
@@ -2760,10 +2901,13 @@ return function(Atlas)
     if not (winShadow and winShadow.Parent and mainFrame) then return end
     local p = mainFrame.Position
     local s = mainFrame.Size
-    winShadow.Position = UDim2.new(p.X.Scale, p.X.Offset - 6, p.Y.Scale, p.Y.Offset - 2)
-    winShadow.Size = UDim2.new(s.X.Scale, s.X.Offset + 12, s.Y.Scale, s.Y.Offset + 12)
+    local uis = mainFrame:FindFirstChild("UIScale")
+    local sc = (uis and type(uis.Scale) == "number" and uis.Scale > 0) and uis.Scale or 1
+    winShadow.Position = UDim2.new(p.X.Scale, math.floor(p.X.Offset - 6 * sc), p.Y.Scale, math.floor(p.Y.Offset - 2 * sc))
+    winShadow.Size = UDim2.new(s.X.Scale, math.floor(s.X.Offset * sc + 12 * sc), s.Y.Scale, math.floor(s.Y.Offset * sc + 12 * sc))
     winShadow.Visible = mainFrame.Visible
   end
+  Atlas.UI._syncWindowShadow = syncShadow
   pcall(function()
     if type(mainFrame.GetPropertyChangedSignal) == "function" then
       mainFrame:GetPropertyChangedSignal("Position"):Connect(syncShadow)
@@ -2921,6 +3065,7 @@ return function(Atlas)
   statusPill.BorderSizePixel = 0
   statusPill.Position = UDim2.fromOffset(196, 15)
   statusPill.Size = UDim2.fromOffset(86, 24)
+  statusPill.Visible = (mainW >= 460)
   statusPill.ZIndex = 5
   T.ApplyCorner(statusPill, 12)
   local statusStroke = T.ApplyStroke(statusPill, T.Success, 1, 0.45)
@@ -2979,6 +3124,8 @@ return function(Atlas)
   searchBox.ZIndex = 5
   T.ApplyCorner(searchBox, 9)
   local searchStroke = T.ApplyStroke(searchBox, T.Border, 1, 0.22)
+  T.BindRole(searchBox, "BackgroundColor3", "BgInput")
+  T.BindRole(searchStroke, "Color", "Border")
   searchBox.Parent = topBar
 
   Icons.Create(searchBox, "search", 14, T.TextMuted, {

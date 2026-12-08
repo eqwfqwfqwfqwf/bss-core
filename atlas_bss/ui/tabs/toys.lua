@@ -507,15 +507,31 @@ return function(Atlas)
       lastQualityLabel = qLbl
     end
     if miscCfg.waxpredictor and not (type(bqData.W) == "table" and #bqData.W >= 5) then
+      local function restoreAndDestroyWaxPredictor()
+        local savedOpt = Atlas.UI.Templates and Atlas.UI.Templates._waxOptRowRestore
+        if type(savedOpt) == "table" and savedOpt.row and savedOpt.parent and savedOpt.parent.Parent then
+          pcall(function()
+            savedOpt.row.Size = savedOpt.size
+            savedOpt.row.Position = savedOpt.pos
+            savedOpt.row.Parent = savedOpt.parent
+          end)
+        end
+        if Atlas.UI.Templates then
+          Atlas.UI.Templates._waxOptRowRestore = nil
+          if Atlas.UI.Templates.waxpredictor then
+            pcall(function() Atlas.UI.Templates.waxpredictor:Destroy() end)
+            Atlas.UI.Templates.waxpredictor = nil
+          end
+        end
+      end
+      Atlas.UI._cleanupWaxPredictor = restoreAndDestroyWaxPredictor
+
       task.spawn(function()
         if type(setthreadidentity) == "function" then
           pcall(setthreadidentity, 8)
         end
         Atlas.Services.RunService.Heartbeat:Wait()
-        if Atlas.UI.Templates.waxpredictor then
-          pcall(function() Atlas.UI.Templates.waxpredictor:Destroy() end)
-          Atlas.UI.Templates.waxpredictor = nil
-        end
+        restoreAndDestroyWaxPredictor()
         local container = inspector.Menu and inspector.Menu:FindFirstChild("Canvas") or inspector.Frame
         if not container then
           return
@@ -571,6 +587,12 @@ return function(Atlas)
         if inspector.Menu then
           local optRow = container:FindFirstChild("BeequipOptionsRowCase")
           if optRow then
+            Atlas.UI.Templates._waxOptRowRestore = {
+              row = optRow,
+              parent = optRow.Parent,
+              pos = optRow.Position,
+              size = optRow.Size,
+            }
             hostFrame.Position = UDim2.fromOffset(hostFrame.Position.X.Offset, optRow.Position.Y.Offset)
             optRow.Size = UDim2.new(1, 0, 0, optRow.Size.Y.Offset)
             optRow.Position = UDim2.new(0, 0, 0, 0)
@@ -582,6 +604,7 @@ return function(Atlas)
         local varSlider = nil
         local varLbl = nil
         local succLbl = nil
+        local onVariantChange = nil
 
         local function onWaxSelected(waxName)
           local waxId = WAX_IDS[waxName]
@@ -626,13 +649,16 @@ return function(Atlas)
           end
           if varSlider then
             varSlider.Max = math.max(1, #waxVariants)
-            Atlas.UI.Controls.SetSlider(varSlider, 1)
+            Atlas.UI.Controls.SetSlider(varSlider, 1, true)
+          end
+          if type(onVariantChange) == "function" then
+            onVariantChange(1)
           end
         end
 
         local waxDd = Atlas.UI.AddDropdown("Wax", rowBox, { "Soft", "Hard", "Caustic", "Debug" }, nil, onWaxSelected, nil, nil, { Width = math.max(80, beequipWaxRow.Size.X.Offset - 30) })
 
-        local function onVariantChange(variantIdx)
+        onVariantChange = function(variantIdx)
           for _, rowInst in ipairs(waxStatRows) do
             pcall(function() rowInst:Destroy() end)
           end
@@ -669,7 +695,7 @@ return function(Atlas)
           end
         end
 
-        varSlider = Atlas.UI.AddSlider("Variant", rowBox, onVariantChange, 1, 1, nil, nil, { Left = true, Scale = true })
+        varSlider = Atlas.UI.AddSlider("Variant", rowBox, onVariantChange, 1, 1, nil, nil, { Left = true, Scale = true, SkipColor = true })
         succLbl = Atlas.UI.AddLabel("Wax success chance: 100%", rowBox)
         varLbl = Atlas.UI.AddLabel("Variant chance: ?", rowBox)
 
@@ -694,7 +720,6 @@ return function(Atlas)
           if varSlider then
             if varSlider.Instance then
               varSlider.Instance.BackgroundColor3 = Color3.fromRGB(150, 165, 173)
-              varSlider.Instance.Size = UDim2.new(1, 0, 0, 20)
               local lbl = varSlider.Instance:FindFirstChild("TextLabel")
               if lbl then lbl.TextColor3 = Color3.new(1, 1, 1) end
             end
@@ -729,8 +754,12 @@ return function(Atlas)
       lastQualityLabel = nil
     end
     if Atlas.UI.Templates.waxpredictor and not miscCfg.waxpredictor then
-      pcall(function() Atlas.UI.Templates.waxpredictor:Destroy() end)
-      Atlas.UI.Templates.waxpredictor = nil
+      if Atlas.UI._cleanupWaxPredictor then
+        pcall(Atlas.UI._cleanupWaxPredictor)
+      else
+        pcall(function() Atlas.UI.Templates.waxpredictor:Destroy() end)
+        Atlas.UI.Templates.waxpredictor = nil
+      end
     end
 
     if miscCfg.realpot or miscCfg.waxpredictor then

@@ -140,12 +140,15 @@ return function(Atlas)
     end
     if stuckBadge then
       stuckBadge.Text = tostring(stuckNum) .. " STUCK"
+      local stStroke = stuckBadge:FindFirstChildOfClass("UIStroke")
       if stuckNum > 0 then
         stuckBadge.BackgroundColor3 = T.DangerSoft
         stuckBadge.TextColor3 = T.Danger
+        if stStroke then stStroke.Color = T.Danger end
       else
         stuckBadge.BackgroundColor3 = T.BgSurface
         stuckBadge.TextColor3 = T.TextSecondary
+        if stStroke then stStroke.Color = T.Border end
       end
     end
   end
@@ -203,6 +206,8 @@ return function(Atlas)
         statusPill.Text = "STOPPED"
         statusPill.BackgroundColor3 = T.DangerSoft
         statusPill.TextColor3 = T.Danger
+        local pStroke = statusPill:FindFirstChildOfClass("UIStroke")
+        if pStroke then pStroke.Color = T.Danger end
       end
       statusDesc.Text = "All automation paused. Disable Stop Everything below to resume."
     else
@@ -210,10 +215,13 @@ return function(Atlas)
         statusPill.Text = "RUNNING"
         statusPill.BackgroundColor3 = T.SuccessSoft
         statusPill.TextColor3 = T.Success
+        local pStroke = statusPill:FindFirstChildOfClass("UIStroke")
+        if pStroke then pStroke.Color = T.Success end
       end
       statusDesc.Text = "Engine armed. Emergency stop immediately cancels active tasks and loops."
     end
   end
+  homeUI.updateMasterStatus = updateMasterStatus
 
   local function onStopEverything(stopped)
     Atlas.State.IsRunning = (not stopped) and true or nil
@@ -281,7 +289,8 @@ return function(Atlas)
   local menuKeyName = (Atlas.Config and Atlas.Config.vars and type(Atlas.Config.vars.menukey) == "string" and Atlas.Config.vars.menukey ~= "")
     and Atlas.Config.vars.menukey
     or "RightControl"
-  C.CreateShortcutRow(shortcutsCard, 2, menuKeyName, T.Accent, T.AccentDim, "Toggle Menu Visibility")
+  local _, menuKeyCap = C.CreateShortcutRow(shortcutsCard, 2, menuKeyName, T.Accent, T.AccentDim, "Toggle Menu Visibility")
+  homeUI.menukey_badge = menuKeyCap
   C.CreateShortcutRow(shortcutsCard, 3, "Progression", T.Cyan, T.InfoSoft, "0 -> 50 Hive Director")
   C.CreateShortcutRow(shortcutsCard, 4, "Config", T.Success, T.SuccessSoft, "Presets & Studio Theme")
 

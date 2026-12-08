@@ -109,7 +109,7 @@ return function(Atlas)
               i = 1
             end
             if type(i) == "function" then
-              i = 2
+              i = (Atlas.Config and Atlas.Config.amulet and Atlas.Config.amulet.rolldouble) and 2 or 1
             end
             k3, v5, v30 = pairs(v4)
             v1 = 0
@@ -145,7 +145,7 @@ return function(Atlas)
                       else
                         v = string.match(string.gsub(item2, ",", ""), "([x+%-]?%d+%.?%d*)(%%?) (.+)")
                         if v then
-                          v1 = tonumber(string.sub(v, 2)) or tonumber(v)
+                          v1 = tonumber((string.gsub(v, "^[x+]", "")))
                           if v1 and type(v7[3]) == "number" and v7[3] <= v1 then
                             if v7[2] then
                               v11 = v11 + 1
@@ -637,7 +637,7 @@ return function(Atlas)
 
       local mmMgr = Atlas.Runtime and Atlas.Runtime.getUpvalue and Atlas.Modules and Atlas.Modules.MemoryMatchManager
         and Atlas.Runtime.getUpvalue(Atlas.Modules.MemoryMatchManager, 2)
-      local hasGrid = (type(mmMgr) == "table" and mmMgr.Grid ~= nil)
+      local hasGrid = (type(mmMgr) == "table" and mmMgr.Grid ~= nil and type(Atlas.Modules and Atlas.Modules.MemoryMatch) == "function")
       local canUiClick = (not hasGrid) and (
         type(firesignal) == "function"
         or (Atlas.Runtime and (type(Atlas.Runtime.clickButton) == "function" or type(Atlas.Runtime.fireSignal) == "function"))
@@ -1180,6 +1180,18 @@ return function(Atlas)
           v39 = minNext(v39, xf - now)
         end
       end
+      if trk.rbcmap then
+        local rawEnts = Atlas.Modules and Atlas.Modules.FlyingEntitiesRaw
+        for rId, rBucket in pairs(trk.rbcmap) do
+          local bTbl = rBucket and trk[rBucket]
+          local ent = bTbl and bTbl[rId]
+          local dead = (ent == nil) or (type(ent) == "table" and ent.Alive == false) or (type(rawEnts) == "table" and next(rawEnts) ~= nil and rawEnts[rId] ~= ent)
+          if dead then
+            if bTbl then bTbl[rId] = nil end
+            trk.rbcmap[rId] = nil
+          end
+        end
+      end
       if v39 then
         task.wait(math.clamp(v39, 0.05, 1))
       else
@@ -1225,6 +1237,9 @@ return function(Atlas)
         end
         for _, fname in ipairs(sorted) do
           pcall(Atlas.ClientStatCache, Atlas.UI.Controls.AddDropdownItem, dd, sec, fname)
+        end
+        if dd.Value1 and dd.Value2 ~= nil and Atlas.UI.Controls.SetDropdown then
+          pcall(Atlas.ClientStatCache, Atlas.UI.Controls.SetDropdown, dd, dd.Value1[dd.Value2], true)
         end
       end
     end
@@ -1650,23 +1665,25 @@ return function(Atlas)
             v12 = Atlas.Config.amulet and Atlas.Config.amulet.star
           end
           v10 = Atlas.ClientStatCache(_c1_1.ShouldReplace, v12, v13, p1)
-          if v10 ~= "disable" then
-            if not v10 and Atlas.State.Trackers then
-              Atlas.State.Trackers[v13] = os.clock()
+          local toysUI = Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.toys
+          local toggleCtrl = toysUI and ((v13 == "Moon Amulet") and toysUI.moonamulet or toysUI.staramulet) or nil
+          if v10 == "disable" then
+            if toggleCtrl and Atlas.UI and Atlas.UI.Controls and Atlas.UI.Controls.ToggleSwitch then
+              Atlas.UI.Controls.ToggleSwitch(toggleCtrl, false)
+            end
+          elseif v10 == true then
+            if Atlas.UI and Atlas.UI.Notify then
+              pcall(Atlas.UI.Notify, "Auto " .. tostring(v13), "Matching amulet found — stopped rolling so you can accept it.")
+            end
+            if toggleCtrl and Atlas.UI and Atlas.UI.Controls and Atlas.UI.Controls.ToggleSwitch then
+              Atlas.UI.Controls.ToggleSwitch(toggleCtrl, false)
             end
           else
-            local toysUI = Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.toys
-            if toysUI then
-              if v13 == "Moon Amulet" then
-                v4 = toysUI.moonamulet
-              else
-                v4 = toysUI.staramulet
-              end
-            else
-              v4 = nil
+            if _c1_2 then
+              pcall(Atlas.ClientStatCache, _c1_2, p1)
             end
-            if v4 and Atlas.UI and Atlas.UI.Controls and Atlas.UI.Controls.ToggleSwitch then
-              Atlas.UI.Controls.ToggleSwitch(v4, false)
+            if Atlas.State.Trackers then
+              Atlas.State.Trackers[v13] = os.clock()
             end
           end
           return
@@ -1712,7 +1729,7 @@ return function(Atlas)
                 if Atlas.Config.amulet[item[1] .. "old"] then
                   Atlas.ClientStatCache(_c1_2, p1)
                   return
-                elseif type(v12) == "table" and v12.P1 and v12.Type then
+                elseif type(v12) == "table" and v12.P1 and (item[1] == "kb" or v12.Type) then
                   v10 = Atlas.ClientStatCache(_c1_1.ShouldReplace, v12, v13, p1)
                   if v10 ~= "disable" then
                     Atlas.ClientStatCache((v10 and (_c1_3 or _c1_2)) or _c1_2, p1)
@@ -2373,7 +2390,10 @@ return function(Atlas)
     if active then
       Atlas.TaskManager.tasks.vicious = true
       if cancelNow and Atlas.TaskManager and Atlas.TaskManager.Cancel then
-        Atlas.TaskManager:Cancel("vicious", true, Atlas.TaskManager.task1, "cancelled", true)
+        local curT1 = Atlas.TaskManager.task1
+        if not (curT1 and curT1.name == "vicious") then
+          Atlas.TaskManager:Cancel("vicious", true, curT1, "cancelled", true)
+        end
       end
     elseif cancelNow and Atlas.TaskManager and Atlas.TaskManager.Cancel then
       Atlas.TaskManager:Cancel("vicious", nil, Atlas.TaskManager.task1, "cancelled", true)
@@ -2466,22 +2486,18 @@ return function(Atlas)
           v4 = os.clock()
           target = p1:FindFirstChild("Target")
           while p1.Parent and Atlas.TaskManager do
-            if os.clock() - v4 < 1 then
-              if target then
-                if target.Value and target.Value.Name == Atlas.Player.LocalPlayer.Name and isMobRelevant(p1) then
-                  Atlas.TaskManager:Cancel("avoidmobs", true, Atlas.TaskManager.task2, "cancelled2", true)
-                end
-              else
-                Atlas.Services.RunService.Heartbeat:Wait()
-                target = p1:FindFirstChild("Target")
-                continue
-              end
-            elseif target then
-              if target.Value and target.Value.Name == Atlas.Player.LocalPlayer.Name and isMobRelevant(p1) then
+            local tgtVal = target and target.Value or nil
+            if tgtVal then
+              if tgtVal.Name == Atlas.Player.LocalPlayer.Name and isMobRelevant(p1) then
                 Atlas.TaskManager:Cancel("avoidmobs", true, Atlas.TaskManager.task2, "cancelled2", true)
               end
+              return
             end
-            return
+            if os.clock() - v4 >= 1 then
+              return
+            end
+            Atlas.Services.RunService.Heartbeat:Wait()
+            target = target or p1:FindFirstChild("Target")
           end
         else
           return
@@ -2747,7 +2763,9 @@ return function(Atlas)
     elseif p1 == "FallingStar" or p1 == "BeesmasLightsFallingStar" then
       return p2.Target == lp and "Showers" or false
     elseif p1 == "FallingCoconut" and p2.Friendly and p2.Radius == 13 then
-      return p2.Combo and "Combo Coconuts" or false
+      return p2.Combo and "Combo Coconuts" or "Coconuts"
+    elseif p1 == "StarSaw" then
+      return "Star Saw"
     end
     return nil
   end
@@ -2854,8 +2872,8 @@ return function(Atlas)
           Atlas.TaskManager.tasks.combococonut = true
           if _c1_1.combofield then
             Atlas.TaskManager.tasks.combococonutfield = true
-            if Atlas.TaskManager.task2 and Atlas.TaskManager.context and Atlas.TaskManager.priority.combococonutfield < Atlas.TaskManager.task2.priority then
-              Atlas.TaskManager.context.cancelled2 = true
+            if Atlas.TaskManager.task1 and Atlas.TaskManager.context and Atlas.TaskManager.priority.combococonutfield < Atlas.TaskManager.task1.priority then
+              Atlas.TaskManager.context.cancelled = true
             end
           elseif Atlas.TaskManager.task2 and Atlas.TaskManager.context and Atlas.TaskManager.priority.combococonut < Atlas.TaskManager.task2.priority then
             Atlas.TaskManager.context.cancelled2 = true
@@ -3029,6 +3047,8 @@ return function(Atlas)
   end
   local lastSpikeCancel = os.clock() - 10
   local _wdAvoidKeys = {}
+  local _wdPosGen = {}
+  local _wdGenSeq = 0
   local function isViciousWarningDisk(part)
     if not part or part.Name ~= "WarningDisk" then
       return false
@@ -3070,14 +3090,21 @@ return function(Atlas)
         return
       end
       local avoidR = math.max(10.5, (part.Size and part.Size.X or 10) * 0.5 + 5.5)
-      _wdAvoidKeys[part] = posKey
+      _wdGenSeq = _wdGenSeq + 1
+      local myGen = _wdGenSeq
+      _wdAvoidKeys[part] = { key = posKey, gen = myGen }
+      _wdPosGen[posKey] = myGen
       Atlas.State.Trackers.avoid[posKey] = avoidR
       -- Safety TTL in case ChildRemoved is ever missed on StreamingEnabled / network drop
       task.delay(8, function()
-        if _wdAvoidKeys[part] == posKey then
+        local rec = _wdAvoidKeys[part]
+        if rec and rec.gen == myGen then
           _wdAvoidKeys[part] = nil
-          if Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.avoid then
-            Atlas.State.Trackers.avoid[posKey] = nil
+          if _wdPosGen[posKey] == myGen then
+            _wdPosGen[posKey] = nil
+            if Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.avoid then
+              Atlas.State.Trackers.avoid[posKey] = nil
+            end
           end
         end
       end)
@@ -3110,9 +3137,10 @@ return function(Atlas)
       return
     end
     local S = D
-    local savedKey = _wdAvoidKeys[S]
-    if savedKey or isViciousWarningDisk(S) then
-      local keyToClear = savedKey
+    local savedRec = _wdAvoidKeys[S]
+    if savedRec or isViciousWarningDisk(S) then
+      local keyToClear = type(savedRec) == "table" and savedRec.key or savedRec
+      local myGen = type(savedRec) == "table" and savedRec.gen or nil
       if not keyToClear then
         local okP, pos = pcall(function() return S.Position end)
         if okP then keyToClear = pos end
@@ -3120,8 +3148,11 @@ return function(Atlas)
       _wdAvoidKeys[S] = nil
       if keyToClear then
         task.wait(2.2)
-        if Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.avoid then
-          Atlas.State.Trackers.avoid[keyToClear] = nil
+        if (myGen == nil or _wdPosGen[keyToClear] == myGen) then
+          if myGen ~= nil then _wdPosGen[keyToClear] = nil end
+          if Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.avoid then
+            Atlas.State.Trackers.avoid[keyToClear] = nil
+          end
         end
       end
     elseif Atlas.State and Atlas.State.Trackers then
@@ -3140,6 +3171,7 @@ return function(Atlas)
     local wtConns = {}
     local wtIds = {}
     local wtSeq = 0
+    local untrackWaitingThorn
     local function trackWaitingThorn(th)
       if not th or not th.Parent or not (Atlas.State and Atlas.State.Trackers) then
         return
@@ -3150,15 +3182,11 @@ return function(Atlas)
       end
       local function evaluateThorn()
         if not (Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.viciousSpikes) then
-          if wtConns[th] then
-            pcall(function() wtConns[th]:Disconnect() end)
-            wtConns[th] = nil
-          end
-          wtIds[th] = nil
+          untrackWaitingThorn(th)
           return
         end
         if not th.Parent or not part.Parent then
-          Atlas.State.Trackers.viciousSpikes[th] = nil
+          untrackWaitingThorn(th)
           return
         end
         local okP, tr, pos = pcall(function() return part.Transparency, part.Position end)
@@ -3168,8 +3196,11 @@ return function(Atlas)
         if (tonumber(tr) or 1) < 0.85 and pos.Y > -20 and pos.Y < 260 then
           local fld = ViciousUtils.ResolveField(pos)
           if fld then
+            local wasTracked = Atlas.State.Trackers.viciousSpikes[th] ~= nil
             Atlas.State.Trackers.viciousSpikes[th] = { model = th, part = part, field = fld, pos = pos }
-            ViciousUtils.SyncTask(true)
+            if not wasTracked then
+              ViciousUtils.SyncTask(true)
+            end
           end
         else
           Atlas.State.Trackers.viciousSpikes[th] = nil
@@ -3191,7 +3222,7 @@ return function(Atlas)
       end
     end
 
-    local function untrackWaitingThorn(th)
+    untrackWaitingThorn = function(th)
       if wtConns[th] then
         pcall(function() wtConns[th]:Disconnect() end)
         wtConns[th] = nil
@@ -3215,6 +3246,9 @@ return function(Atlas)
     local function bindWTsFolder(folder)
       if not folder or folder == boundWTs then
         return
+      end
+      for oldTh in pairs(wtConns) do
+        untrackWaitingThorn(oldTh)
       end
       boundWTs = folder
       Atlas.ConnectionManager:Add("vicious_wts_add", folder.ChildAdded:Connect(trackWaitingThorn))
@@ -3402,7 +3436,7 @@ return function(Atlas)
       local okLfe, lfeMod = pcall(function() return require(Atlas.Services.ReplicatedStorage.LocalFlyingEntity) end)
       local v16 = okLfe and type(lfeMod) == "table" and type(lfeMod.new) == "function" and lfeMod.new or nil
 
-      if not (v12 and v13 and v14 and v15 and v16 and _RT.hasHookFunction()) then
+      if not (v12 and v13 and v14 and v15 and v16 and _RT.hasHookFunction() and _RT.hasGetUpvalue()) then
         if p1 then
           attachRbcFallback(true)
         elseif not keepActive then
@@ -3465,10 +3499,14 @@ return function(Atlas)
           end
         end
 
-        local ok1 = pcall(hookfunction, v12, newcclosure(fnMove))
-        local ok2 = ok1 and pcall(hookfunction, v13, newcclosure(fnMovePart))
-        local ok3 = ok2 and pcall(hookfunction, v14, newcclosure(fnCreate))
-        local ok4 = ok3 and pcall(hookfunction, v15, newcclosure(fnDestroy))
+        local ok1, r1 = pcall(hookfunction, v12, newcclosure(fnMove))
+        ok1 = ok1 and type(r1) == "function"
+        local ok2, r2 = false, nil
+        if ok1 then ok2, r2 = pcall(hookfunction, v13, newcclosure(fnMovePart)); ok2 = ok2 and type(r2) == "function" end
+        local ok3, r3 = false, nil
+        if ok2 then ok3, r3 = pcall(hookfunction, v14, newcclosure(fnCreate)); ok3 = ok3 and type(r3) == "function" end
+        local ok4, r4 = false, nil
+        if ok3 then ok4, r4 = pcall(hookfunction, v15, newcclosure(fnDestroy)); ok4 = ok4 and type(r4) == "function" end
         if ok1 and ok2 and ok3 and ok4 then
           Atlas.State.Session[v12] = true
           Atlas.State.Session[v13] = true
@@ -3664,14 +3702,14 @@ return function(Atlas)
       if enable and anyActive then
         if not Atlas.ConnectionManager:Get("bloom_spawn_fb") and ev and ev.PoppablePlant_Spawn and ev.PoppablePlant_Spawn.OnClientEvent then
           Atlas.ConnectionManager:Add("bloom_spawn_fb", ev.PoppablePlant_Spawn.OnClientEvent:Connect(function(payload)
-            if type(payload) ~= "table" or payload.ID == nil or not (Atlas.State and Atlas.State.Trackers) then
+            if type(payload) ~= "table" or payload.ID == nil or payload.Pos == nil or not (Atlas.State and Atlas.State.Trackers) then
               return
             end
-            local blField = payload.Pos and Atlas.Movement.RawHelper(payload.Pos)
+            local blField = Atlas.Movement.RawHelper(payload.Pos)
             if v10.blooms or v11.nearblooms or v13.blooms then
               Atlas.State.Trackers.bloom[payload.ID] = { Position = payload.Pos, Field = blField, AddedAt = os.clock() }
             end
-            if v10.blooms and Atlas.TaskManager then
+            if (v10.blooms or v11.nearblooms) and Atlas.TaskManager then
               Atlas.TaskManager.tasks.blooms = true
               if blField == Atlas.State.CurrentField and Atlas.TaskManager.task2 and Atlas.TaskManager.context and not Atlas.TaskManager.context.avoid and Atlas.TaskManager.priority.blooms < Atlas.TaskManager.task2.priority then
                 Atlas.TaskManager.context.cancelled2 = true
@@ -3712,12 +3750,12 @@ return function(Atlas)
       end
       local origSpawn, origUpdate, origRemove
       local fnSpawn = function(payload)
-        if type(payload) == "table" and payload.ID ~= nil and Atlas.State and Atlas.State.Trackers then
-          local blField = payload.Pos and Atlas.Movement.RawHelper(payload.Pos)
+        if type(payload) == "table" and payload.ID ~= nil and payload.Pos ~= nil and Atlas.State and Atlas.State.Trackers then
+          local blField = Atlas.Movement.RawHelper(payload.Pos)
           if v10.blooms or v11.nearblooms or v13.blooms then
             Atlas.State.Trackers.bloom[payload.ID] = { Position = payload.Pos, Field = blField, AddedAt = os.clock() }
           end
-          if v10.blooms and Atlas.TaskManager then
+          if (v10.blooms or v11.nearblooms) and Atlas.TaskManager then
             Atlas.TaskManager.tasks.blooms = true
             if blField == Atlas.State.CurrentField and Atlas.TaskManager.task2 and Atlas.TaskManager.context and not Atlas.TaskManager.context.avoid and Atlas.TaskManager.priority.blooms < Atlas.TaskManager.task2.priority then
               Atlas.TaskManager.context.cancelled2 = true
@@ -3998,11 +4036,17 @@ return function(Atlas)
             return
           end
           if (n == "LeafBurst" or n == "Sparkles") and v17.leaves then
-            local lfField = lfPar.Position and Atlas.Movement.RawHelper(lfPar.Position)
-            Atlas.State.Trackers.leaves[lfPar] = { AddedAt = os.clock(), Field = lfField }
-            if lfField == Atlas.State.CurrentField and Atlas.TaskManager and Atlas.TaskManager.task2 and Atlas.TaskManager.context and not Atlas.TaskManager.context.avoid then
-              if Atlas.TaskManager.priority.leaves < Atlas.TaskManager.task2.priority then
-                Atlas.TaskManager.context.cancelled2 = true
+            local okBp, isBp = pcall(function() return lfPar:IsA("BasePart") or lfPar:IsA("Part") end)
+            if okBp and isBp and lfPar.Position then
+              local lfField = Atlas.Movement.RawHelper(lfPar.Position)
+              Atlas.State.Trackers.leaves[lfPar] = { AddedAt = os.clock(), Field = lfField }
+              if Atlas.TaskManager then
+                Atlas.TaskManager.tasks.leaves = true
+                if lfField == Atlas.State.CurrentField and Atlas.TaskManager.task2 and Atlas.TaskManager.context and not Atlas.TaskManager.context.avoid then
+                  if Atlas.TaskManager.priority.leaves < Atlas.TaskManager.task2.priority then
+                    Atlas.TaskManager.context.cancelled2 = true
+                  end
+                end
               end
             end
           elseif n == "FireParticles" then
@@ -4037,6 +4081,9 @@ return function(Atlas)
     if Atlas.State and Atlas.State.Trackers then
       Atlas.State.Trackers.leaves = {}
       Atlas.State.Trackers.antfire = {}
+    end
+    if Atlas.TaskManager and Atlas.TaskManager.tasks then
+      Atlas.TaskManager.tasks.leaves = nil
     end
   end
   Atlas.ConnectionManager.hiddenstickers = function(p1)
@@ -4379,7 +4426,7 @@ return function(Atlas)
   local guiContainers = {}
   local okCg, cgInst = pcall(Atlas.Services.GetService, "CoreGui")
   if okCg and cgInst then
-    local okConn, connCg = pcall(function() return cgInst.DescendantAdded:Connect(v149) end)
+    local okConn, connCg = pcall(function() return cgInst.ChildAdded:Connect(v149) end)
     if okConn and connCg then
       Atlas.ConnectionManager:Add("scripts", connCg)
       table.insert(guiContainers, cgInst)

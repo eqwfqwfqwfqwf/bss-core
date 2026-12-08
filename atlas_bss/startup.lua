@@ -49,6 +49,9 @@ return function(Atlas)
     end
     if Atlas.UI.ActiveBeeSelect then
       if Atlas.UI.ActiveBeeSelect[1] then
+        if Atlas.UI._pruneModalResources then
+          pcall(Atlas.UI._pruneModalResources, Atlas.UI.ActiveBeeSelect[1])
+        end
         pcall(function() Atlas.UI.ActiveBeeSelect[1]:Destroy() end)
       end
       Atlas.UI.ActiveBeeSelect = nil
@@ -56,8 +59,8 @@ return function(Atlas)
 
     local function getHoneyStatObj()
       local lp = Atlas.Player and Atlas.Player.LocalPlayer
-      local cs = lp and (lp:FindFirstChild("CoreStats") or lp.CoreStats)
-      return cs and (cs:FindFirstChild("Honey") or cs.Honey) or nil
+      local cs = lp and (lp:FindFirstChild("CoreStats") or (type(lp) == "table" and lp.CoreStats or nil))
+      return cs and (cs:FindFirstChild("Honey") or (type(cs) == "table" and cs.Honey or nil)) or nil
     end
 
     local function getServerUptimeSec()
@@ -249,10 +252,10 @@ return function(Atlas)
         Controls.ToggleSwitch(ui.collect, spCfg.collect)
         Controls.ToggleSwitch(ui.plantday, spCfg.plantday)
         Controls.ToggleSwitch(ui.plantnight, spCfg.plantnight)
-        Controls.SetTextBox(ui.amount, spCfg.amount)
         if ui.sproutsleft then
           ui.sproutsleft.Text = "Amount Left: ?"
         end
+        Controls.SetTextBox(ui.amount, spCfg.amount)
         if Atlas.State.IsBeesmas then
           Controls.ToggleSwitch(ui.snowflake, beesmasCfg.snowflake)
           Controls.SetSlider(ui.snowflakeat, beesmasCfg.snowflakeat)
@@ -571,7 +574,7 @@ return function(Atlas)
         Controls.ToggleSwitch(ui.staramulet, false)
         Controls.ToggleSwitch(ui.rolldouble, amuletCfg.rolldouble)
         if ui.availablerolls then
-          ui.availablerolls.Text = "Available Rolls: 0?"
+          ui.availablerolls.Text = "Available Rolls: 0"
         end
         hiveCfg.bee = false
         Controls.ToggleSwitch(ui.giftedbasic, false)
@@ -779,8 +782,12 @@ return function(Atlas)
             ui.color(false)
           end
         end
+        local keyName = varsCfg.menukey or "RightControl"
         if ui.menukey and ui.menukey.SetKey then
-          ui.menukey.SetKey(varsCfg.menukey or "RightControl")
+          ui.menukey.SetKey(keyName)
+        end
+        if elements.home and elements.home.menukey_badge then
+          pcall(function() elements.home.menukey_badge.Text = tostring(keyName) end)
         end
       end)
     end
@@ -828,7 +835,7 @@ return function(Atlas)
     Atlas.State.SuppressConfigSave = nil
     Atlas.Utils.SaveConfig()
     if elements and elements.home and elements.home.stop_everything then
-      Controls.ToggleSwitch(elements.home.stop_everything, not isRunning, true)
+      Controls.ToggleSwitch(elements.home.stop_everything, not isRunning)
     end
     Atlas.State.IsRunning = isRunning
     if Atlas.Features and Atlas.Features.SyncProgressionTabControls then

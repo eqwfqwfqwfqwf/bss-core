@@ -176,9 +176,9 @@ return function(Atlas)
 
           local ownedRJ = tonumber(eggs.RoyalJelly) or 0
           local ownedBasic = tonumber(eggs.Basic) or 0
+          local useBasic = (cell.Type ~= "Basic")
           if ownedRJ > 0 then
-            if ownedBasic > 0 then
-              local useBasic = (cell.Type ~= "Basic")
+            if (not useBasic) or ownedBasic > 0 then
               local itemLabel = useBasic and "basic egg" or "royal jelly"
               local eggKey = useBasic and "Basic" or "RoyalJelly"
               Atlas.UI.Console.status(nil, "Using", itemLabel, "on cell x" .. xs .. " y" .. ys)
@@ -323,6 +323,7 @@ return function(Atlas)
         end
       end
     end
+    Atlas.State.Trackers.giftedbasicnextwake = os.clock() + 30
   end
 
   -- === Auto Royal Jelly ===
@@ -421,6 +422,7 @@ return function(Atlas)
         end
       end
     end
+    Atlas.State.Trackers.rjnextwake = os.clock() + 30
   end
 
   -- === Auto Mutations ===
@@ -461,7 +463,7 @@ return function(Atlas)
     if type(stats.Settings) ~= "table" then
       stats.Settings = {}
     end
-    if feedType == "Royal Jelly" then
+    if feedType == "Royal Jelly" and stats.Settings.RollToMutation ~= true then
       stats.Settings.RollToMutation = true
       pcall(Atlas.Events.PlayerSettingsEvent.FireServer, Atlas.Events.PlayerSettingsEvent, "RollToMutation", true)
     end
@@ -579,6 +581,7 @@ return function(Atlas)
         end
       end
     end
+    Atlas.State.Trackers.mutationsnextwake = os.clock() + 30
   end
 
   -- === LevelUpHive ===
@@ -588,6 +591,7 @@ return function(Atlas)
       if dryRun then
         return 0, "invalid"
       end
+      Atlas.State.Trackers.lvlupnextwake = os.clock() + 30
       return nil, "invalid"
     end
 
@@ -842,11 +846,17 @@ return function(Atlas)
       safeToggle("toys", toggleElemKey, false)
       return "disable"
     elseif decision then
+      safeToggle("toys", toggleElemKey, false)
       while popup.Visible do
         task.wait(1)
         if ctx and ctx.cancelled then
           return "cancelled"
         end
+      end
+      return "done"
+    else
+      if amuletUtils.ResolvePopupChoice then
+        pcall(amuletUtils.ResolvePopupChoice, false)
       end
     end
     return false
@@ -863,7 +873,8 @@ return function(Atlas)
       safeToggle("toys", "moonamulet", false)
       return
     end
-    local gen = workspace.Toys and workspace.Toys:FindFirstChild("Moon Amulet Generator")
+    local toysFolder = workspace and workspace:FindFirstChild("Toys")
+    local gen = toysFolder and toysFolder:FindFirstChild("Moon Amulet Generator")
     local plat = gen and gen:FindFirstChild("Platform")
     if not plat then
       Atlas.State.Trackers.moonamuletnextwake = os.clock() + 300
@@ -882,7 +893,7 @@ return function(Atlas)
       end
       Atlas.UI.Console.status(nil, "Doing", "Moon Amulet", "Generator")
       local popRes = checkAmuletPopup(ctx, moonCfg, "Moon Amulet", "Moon Amulet", "moonamulet")
-      if popRes == "disable" then
+      if popRes == "disable" or popRes == "done" then
         return
       elseif popRes == "cancelled" then
         return true
@@ -925,7 +936,8 @@ return function(Atlas)
 
     local amuletName = tostring(starCfg.Type) .. " Star Amulet"
     local genName = amuletName .. " Generator"
-    local gen = workspace.Toys and workspace.Toys:FindFirstChild(genName)
+    local toysFolder = workspace and workspace:FindFirstChild("Toys")
+    local gen = toysFolder and toysFolder:FindFirstChild(genName)
     local plat = gen and gen:FindFirstChild("Platform")
     if not plat then
       Atlas.State.Trackers.staramuletnextwake = os.clock() + 300
@@ -955,7 +967,7 @@ return function(Atlas)
         end
         Atlas.UI.Console.status(nil, "Doing", amuletName, "Generator")
         local popRes = checkAmuletPopup(ctx, starCfg, amuletName, amuletName, "staramulet")
-        if popRes == "disable" then
+        if popRes == "disable" or popRes == "done" then
           return
         elseif popRes == "cancelled" then
           return true

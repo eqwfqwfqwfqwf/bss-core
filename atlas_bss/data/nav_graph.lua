@@ -9,6 +9,11 @@ return function(Atlas)
   local _toU32, _prepGenIter = _RT._toU32, _RT._prepGenIter
 
   local v6, v7, v8, i, item, v140, honeycomb, stats, v143
+  local _hiveClaimStart = nil
+  local _spawnWaitStart = nil
+  local function _isNavBootAlive()
+    return Atlas.State ~= nil and Atlas.State.SyncCounter ~= nil
+  end
   local _forStack = {}
   local _pc = 64986
   while _pc do
@@ -35,8 +40,18 @@ return function(Atlas)
                 _pc = 22620
               end
             else
-              if Atlas.Player.LocalPlayer.SpawnPos.Value.Position.Y < 0 then
-                _pc = 27272
+              local spObj = Atlas.Player.LocalPlayer and Atlas.Player.LocalPlayer:FindFirstChild("SpawnPos")
+              local spVal = spObj and spObj.Value
+              if not _isNavBootAlive() then
+                return
+              end
+              if spVal and spVal.Position and spVal.Position.Y < 0 then
+                _spawnWaitStart = _spawnWaitStart or os.clock()
+                if (os.clock() - _spawnWaitStart) < 20 then
+                  _pc = 27272
+                else
+                  _pc = 23097
+                end
               else
                 _pc = 23097
               end
@@ -132,7 +147,8 @@ return function(Atlas)
               Atlas.Player.BeeCount = v140
               _pc = 24771
             else
-              v8 = Atlas.Player.LocalPlayer.Honeycomb.Value
+              local hcObj = Atlas.Player.LocalPlayer and Atlas.Player.LocalPlayer:FindFirstChild("Honeycomb")
+              v8 = hcObj and hcObj.Value or nil
               Atlas.State.Gates.gates = {}
               v6 = {}
               item = v6
@@ -158,7 +174,11 @@ return function(Atlas)
               _pc = 19396
             end
           else
-            if Atlas.Player.LocalPlayer:FindFirstChild("Honeycomb") or not Atlas.Services.RunService.Heartbeat:Wait() then
+            if not _isNavBootAlive() then
+              return
+            end
+            _hiveClaimStart = _hiveClaimStart or os.clock()
+            if Atlas.Player.LocalPlayer:FindFirstChild("Honeycomb") or (os.clock() - _hiveClaimStart) >= 45 or not Atlas.Services.RunService.Heartbeat:Wait() then
               _pc = 19396
             else
               _pc = 26301
@@ -247,7 +267,18 @@ return function(Atlas)
         else
           if _pc <= 64986 then
             if _pc <= 35277 then
-              if Atlas.ClientStatCache(Atlas.Modules.StatReqs, stats, require(workspace.Toys[item].HideRequirements)) then
+              local toysF = workspace and workspace:FindFirstChild("Toys")
+              local toyInst = toysF and toysF:FindFirstChild(item)
+              local reqMod = toyInst and toyInst:FindFirstChild("HideRequirements")
+              local okReq, reqTbl = false, nil
+              if reqMod then
+                okReq, reqTbl = pcall(require, reqMod)
+              end
+              local okMet, met = false, false
+              if okReq and reqTbl ~= nil then
+                okMet, met = pcall(Atlas.ClientStatCache, Atlas.Modules.StatReqs, stats, reqTbl)
+              end
+              if okMet and met then
                 _pc = 31509
               else
                 _pc = 28385

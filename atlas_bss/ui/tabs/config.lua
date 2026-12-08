@@ -725,17 +725,10 @@ return function(Atlas)
       end
     end
 
-    if Atlas.UI and type(Atlas.UI.Templates) == "table" then
-      for k, v in pairs(Atlas.UI.Templates) do
-        if type(k) == "string" and string.find(k, "Tab", 1, true) and (type(v) == "table" or type(v) == "userdata") then
-          local okF, innerF = pcall(function() return v:FindFirstChild("Frame") end)
-          if okF and innerF then
-            for _, child in ipairs(innerF:GetChildren()) do
-              if child.Name == "Frame" then
-                pcall(function() child.BackgroundTransparency = hasBg and 0.4 or 1 end)
-              end
-            end
-          end
+    if Atlas.UI and type(Atlas.UI.Sections) == "table" then
+      for _, sec in ipairs(Atlas.UI.Sections) do
+        if sec and sec.Instance and sec.Instance.Parent then
+          pcall(function() sec.Instance.BackgroundTransparency = hasBg and 0.35 or 0 end)
         end
       end
     end
@@ -773,13 +766,20 @@ return function(Atlas)
       end
       uiScale2.Scale = scaleVal
     end
+    if Atlas.UI and type(Atlas.UI._syncWindowShadow) == "function" then
+      pcall(Atlas.UI._syncWindowShadow)
+    end
   end, varsCfg, "scale", { Size = 200, Number = true, Clear = true })
 
   local themePresets = (T and type(T.PresetOrder) == "table" and T.PresetOrder)
     or { "Obsidian Honey", "Midnight Cyan", "Emerald Slate", "Crimson Velvet", "Nordic Mono" }
   configUI.theme = Atlas.UI.AddDropdown("Studio Theme", uiSec, themePresets, false, function(presetName)
     if T and type(T.ApplyPreset) == "function" and type(presetName) == "string" then
+      varsCfg.color = false
       if T.ApplyPreset(presetName) then
+        if Atlas.Utils and Atlas.Utils.SaveConfig then
+          Atlas.Utils.SaveConfig()
+        end
         if Atlas.UI and Atlas.UI.Notify then
           pcall(Atlas.UI.Notify, "Studio Theme", "Applied " .. presetName)
         end
@@ -791,6 +791,9 @@ return function(Atlas)
 
   -- Unified Menu Toggle Keybind Row (reuses Atlas.UI.AddKeybind — zero raw Font/Instance duplication)
   configUI.menukey = Atlas.UI.AddKeybind("Menu Toggle Key", uiSec, varsCfg.menukey or "RightControl", function(newName)
+    if Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.home and Atlas.UI.Elements.home.menukey_badge then
+      pcall(function() Atlas.UI.Elements.home.menukey_badge.Text = tostring(newName) end)
+    end
     if Atlas.UI and Atlas.UI.Notify then
       pcall(Atlas.UI.Notify, "Menu Toggle Key", "Bound to " .. tostring(newName))
     end

@@ -1463,7 +1463,7 @@ return function(Atlas)
     end
     local lp = Atlas.Player and Atlas.Player.LocalPlayer
     if not lp then
-      _dashCanStart = nil
+      _dashKey = nil
       return
     end
     local uidStr = tostring(lp.UserId)
@@ -1480,7 +1480,7 @@ return function(Atlas)
         roblox_account_id = uidStr,
         roblox_account_name = lp.Name,
       }, "Failed to create account in dashboard:", false) then
-        _dashCanStart = nil
+        _dashKey = nil
         return
       end
     end
@@ -1491,11 +1491,15 @@ return function(Atlas)
       Headers = headers,
     }, "Failed to get account tier for dashboard:")
     if not tierRaw then
-      _dashCanStart = nil
+      _dashKey = nil
       return
     end
     local tierData = safeJsonDecode(tierRaw)
-    if type(tierData) ~= "table" or not tierData.remote_control then
+    if type(tierData) ~= "table" then
+      _dashKey = nil
+      return
+    end
+    if not tierData.remote_control then
       _dashCanStart = nil
       return
     end
@@ -1574,6 +1578,9 @@ return function(Atlas)
         Atlas.ThreadManager:Cancel("websocketrose")
         closeDashboardSocket()
         return
+      end
+      if validKey ~= _dashKey then
+        _dashCanStart = true
       end
       if validKey ~= _dashKey and _dashCanStart then
         closeDashboardSocket()
@@ -2094,8 +2101,10 @@ return function(Atlas)
           pctStr = (deltaAvg > 0 and "(+" or "(") .. tostring(pct) .. "%)"
         end
       end
-      Atlas.State.Gates.honey_earned = honeyEarned
-      Atlas.State.Gates.honey_average = curAvg
+      if p2 then
+        Atlas.State.Gates.honey_earned = honeyEarned
+        Atlas.State.Gates.honey_average = curAvg
+      end
 
       local plantersOut = {}
       local rawHelper = Atlas.Movement and Atlas.Movement.RawHelper
@@ -2190,9 +2199,10 @@ return function(Atlas)
         end
       end
       table.sort(statusKeys)
+      local maxSpan = p2 and 3600 or math.max(1, nowSec - (p1.hourstart or nowSec))
       for idx, tCur in ipairs(statusKeys) do
         local statusVal = graphPayload.status_changes[tostring(tCur)]
-        local tNext = statusKeys[idx + 1] or 3600
+        local tNext = statusKeys[idx + 1] or maxSpan
         local dt = math.max(0, tNext - tCur)
         if statusVal == 1 then
           graphPayload.hourGatherTime = graphPayload.hourGatherTime + dt
@@ -2285,6 +2295,7 @@ return function(Atlas)
         p1.hourstart = os.time()
         p1.start = os.time()
         local lastBucket = -1
+        local lastSampleKey = nil
         while isScreenGuiAlive() do
           local elapsedSec = math.max(0, os.time() - p1.hourstart)
           local minuteIdx = math.floor(elapsedSec / 60)
@@ -2311,66 +2322,69 @@ return function(Atlas)
           g.honey_12h["180"] = curHoney
 
           local sampleKey = tostring(math.floor(elapsedSec / 6))
-          local buffTile = Atlas.GameModules and Atlas.GameModules.BuffTile
-          local getBuffInfo = buffTile and buffTile.GetBuffInfo
-          local getBuffTile = buffTile and buffTile.GetBuffTile
+          if sampleKey ~= lastSampleKey then
+            lastSampleKey = sampleKey
+            local buffTile = Atlas.GameModules and Atlas.GameModules.BuffTile
+            local getBuffInfo = buffTile and buffTile.GetBuffInfo
+            local getBuffTile = buffTile and buffTile.GetBuffTile
 
-          for bKey, bSeries in pairs(g.buff_values) do
-            if bKey == "guiding" then
-              local ok1, _, val = safeCallStat(getBuffInfo, "Guiding Star Aura")
-              if not (ok1 and val) then
-                local ok2, _, val2 = safeCallStat(getBuffInfo, "Guiding Star Aura+")
-                val = ok2 and val2 or nil
-              end
-              bSeries[sampleKey] = val
-            elseif bKey == "bear" then
-              local morphVal = nil
-              local morphs = Atlas.State and Atlas.State.WorldObjects and Atlas.State.WorldObjects.morphs
-              if type(morphs) == "table" then
-                for _, morphName in ipairs(morphs) do
-                  local okM, _, val = safeCallStat(getBuffInfo, morphName)
-                  if okM and val then
-                    morphVal = val
-                    break
+            for bKey, bSeries in pairs(g.buff_values) do
+              if bKey == "guiding" then
+                local ok1, _, val = safeCallStat(getBuffInfo, "Guiding Star Aura")
+                if not (ok1 and val) then
+                  local ok2, _, val2 = safeCallStat(getBuffInfo, "Guiding Star Aura+")
+                  val = ok2 and val2 or nil
+                end
+                bSeries[sampleKey] = val
+              elseif bKey == "bear" then
+                local morphVal = nil
+                local morphs = Atlas.State and Atlas.State.WorldObjects and Atlas.State.WorldObjects.morphs
+                if type(morphs) == "table" then
+                  for _, morphName in ipairs(morphs) do
+                    local okM, _, val = safeCallStat(getBuffInfo, morphName)
+                    if okM and val then
+                      morphVal = val
+                      break
+                    end
                   end
                 end
+                bSeries[sampleKey] = morphVal
+              else
+                local dispName = p1.buff_map[bKey] or string.gsub(bKey, "^%l", string.upper)
+                local okB, _, val = safeCallStat(getBuffInfo, dispName)
+                bSeries[sampleKey] = (okB and val) or nil
               end
-              bSeries[sampleKey] = morphVal
-            else
-              local dispName = p1.buff_map[bKey] or string.gsub(bKey, "^%l", string.upper)
-              local okB, _, val = safeCallStat(getBuffInfo, dispName)
-              bSeries[sampleKey] = (okB and val) or nil
             end
-          end
 
-          for bKey, bSeries in pairs(g.buff_values2) do
-            if bKey == "balloonpollen" then
-              bSeries[sampleKey] = getOwnHiveBalloonPollen()
-            elseif bKey == "flameheat" then
-              local heatVal = nil
-              local okT, tile = safeCallStat(getBuffTile, "Flame Heat")
-              if okT and tile and tile.ScalingMod and Atlas.Modules and Atlas.Modules.StatModifiers then
-                local okR, resolved = safeCallStat(Atlas.Modules.StatModifiers.ResolveModValue, tile.ScalingMod)
-                if okR and resolved then
-                  heatVal = resolved
+            for bKey, bSeries in pairs(g.buff_values2) do
+              if bKey == "balloonpollen" then
+                bSeries[sampleKey] = getOwnHiveBalloonPollen()
+              elseif bKey == "flameheat" then
+                local heatVal = nil
+                local okT, tile = safeCallStat(getBuffTile, "Flame Heat")
+                if okT and tile and tile.ScalingMod and Atlas.Modules and Atlas.Modules.StatModifiers then
+                  local okR, resolved = safeCallStat(Atlas.Modules.StatModifiers.ResolveModValue, tile.ScalingMod)
+                  if okR and resolved then
+                    heatVal = resolved
+                  end
                 end
+                bSeries[sampleKey] = heatVal
+              else
+                local dispName = p1.buff_map[bKey] or string.gsub(bKey, "^%l", string.upper)
+                local okB, _, val = safeCallStat(getBuffInfo, dispName)
+                bSeries[sampleKey] = (okB and val) or nil
               end
-              bSeries[sampleKey] = heatVal
-            else
-              local dispName = p1.buff_map[bKey] or string.gsub(bKey, "^%l", string.upper)
-              local okB, _, val = safeCallStat(getBuffInfo, dispName)
-              bSeries[sampleKey] = (okB and val) or nil
             end
-          end
 
-          for _, sKey in ipairs(STATIC_BUFF_KEYS) do
-            local okS, _, val = safeCallStat(getBuffInfo, p1.buff_map[sKey])
-            g.static_buff_values[sKey] = (okS and val) or nil
-          end
+            for _, sKey in ipairs(STATIC_BUFF_KEYS) do
+              local okS, _, val = safeCallStat(getBuffInfo, p1.buff_map[sKey])
+              g.static_buff_values[sKey] = (okS and val) or nil
+            end
 
-          for _, nName in ipairs(NECTAR_NAMES) do
-            local scale = getNectarScale(nName)
-            g.static_buff_values[string.lower(nName)] = scale and math.floor(scale * 100) or nil
+            for _, nName in ipairs(NECTAR_NAMES) do
+              local scale = getNectarScale(nName)
+              g.static_buff_values[string.lower(nName)] = scale and math.floor(scale * 100) or nil
+            end
           end
 
           if minuteIdx > 59 then
@@ -2394,6 +2408,7 @@ return function(Atlas)
             nextGraph.otherTime = g.otherTime
             p1.graph = nextGraph
             lastBucket = -1
+            lastSampleKey = nil
           else
             task.wait(1)
           end

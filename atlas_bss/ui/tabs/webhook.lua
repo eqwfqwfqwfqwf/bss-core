@@ -67,6 +67,14 @@ return function(Atlas)
     end
     if isValidDiscordWebhook(url) then
       webhookCfg.url = url
+      if url ~= rawUrl then
+        if webhookUI.url and webhookUI.url.Instance then
+          webhookUI.url.Instance.Text = url
+        end
+        if Atlas.Utils and Atlas.Utils.SaveConfig then
+          Atlas.Utils.SaveConfig()
+        end
+      end
       return
     end
     webhookCfg.url = ""
@@ -116,6 +124,14 @@ return function(Atlas)
     end
     if isValidDiscordWebhook(url) then
       webhookCfg.graphurl = url
+      if url ~= rawUrl then
+        if webhookUI.graphurl and webhookUI.graphurl.Instance then
+          webhookUI.graphurl.Instance.Text = url
+        end
+        if Atlas.Utils and Atlas.Utils.SaveConfig then
+          Atlas.Utils.SaveConfig()
+        end
+      end
       return
     end
     webhookCfg.graphurl = ""

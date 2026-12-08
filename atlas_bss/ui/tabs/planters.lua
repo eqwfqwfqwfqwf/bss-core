@@ -183,12 +183,16 @@ return function(Atlas)
   nectarUI.preset = Atlas.UI.AddDropdown("Preset", nectarSec, { "Blue", "Red", "White", "Custom" }, nil, function(presetName)
     local order = NECTAR_PRESETS[presetName]
     if order then
+      local prevSup = Atlas.State and Atlas.State.SuppressConfigSave
+      if Atlas.State then Atlas.State.SuppressConfigSave = true end
       for idx, nName in ipairs(order) do
         local minHours = (idx < 4 and 18) or (idx == 4 and 15) or 10
         Atlas.UI.Controls.ToggleSwitch(nectarUI["farm" .. nName], true, true)
         Atlas.UI.Controls.SetSlider(nectarUI[nName .. "p"], idx, true)
         Atlas.UI.Controls.SetSlider(nectarUI[nName .. "min"], minHours, true)
       end
+      if Atlas.State then Atlas.State.SuppressConfigSave = prevSup end
+      if Atlas.Utils and Atlas.Utils.SaveConfig then Atlas.Utils.SaveConfig() end
     end
     onPlantersChanged()
   end, nectarCfg, "preset", { Width = 250 })

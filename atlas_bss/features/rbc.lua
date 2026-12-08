@@ -120,21 +120,30 @@ function M.initCore(Atlas)
     local rbcCfg = Atlas.Config.rbc
     local curRound = tonumber(challenge.Round) or 1
 
+    local function hasConvertTask(q)
+      for _, t in ipairs(q.tasks) do
+        if t.Type == "Convert Pollen" then
+          return true
+        end
+      end
+      return false
+    end
+
     if rbcCfg.rerollquests and curRound >= (tonumber(rbcCfg.rerollquestsmin) or 10)
       and rerollBtn and rerollBtn.Visible and rerollBtn.BackgroundTransparency == 0 then
-      local shouldReroll = false
-      if hasConvertOption and (rbcCfg.cogconvert or not (rbcCfg.highestcog and curRound <= (tonumber(rbcCfg.highestcogmax) or 9))) then
-        shouldReroll = true
-      else
-        local preset = tostring(rbcCfg.preset or "Red")
-        local trackers = Atlas.State and Atlas.State.Trackers or {}
-        local presetMap = trackers[string.lower(preset) .. "fieldsmap"]
-        local whiteMap = trackers.whitefieldsmap
-        local allBad = true
-        for _, q in ipairs(quests) do
+      local preset = tostring(rbcCfg.preset or "Red")
+      local trackers = Atlas.State and Atlas.State.Trackers or {}
+      local presetMap = trackers[string.lower(preset) .. "fieldsmap"]
+      local whiteMap = trackers.whitefieldsmap
+      local allBad = true
+      for _, q in ipairs(quests) do
+        local qHasConvert = hasConvertTask(q)
+        if not (qHasConvert and not rbcCfg.cogconvert) then
           for _, t in ipairs(q.tasks) do
             local isGood = false
-            if not t.Color and not t.Zone and (t.Type == "Collect Goo" or t.Type == "Make Honey" or t.Type == "Collect Pollen") then
+            if t.Type == "Convert Pollen" and rbcCfg.cogconvert then
+              isGood = true
+            elseif not t.Color and not t.Zone and (t.Type == "Collect Goo" or t.Type == "Make Honey" or t.Type == "Collect Pollen") then
               isGood = true
             elseif t.Color == preset or (t.Zone and type(presetMap) == "table" and presetMap[t.Zone]) then
               isGood = true
@@ -146,12 +155,12 @@ function M.initCore(Atlas)
               break
             end
           end
-          if not allBad then
-            break
-          end
         end
-        shouldReroll = allBad
+        if not allBad then
+          break
+        end
       end
+      local shouldReroll = allBad
 
       if shouldReroll then
         if waitDebounce(ctx, "reroll", questScreen, 0.3) then
@@ -172,15 +181,6 @@ function M.initCore(Atlas)
       end
     end
 
-    local function hasConvertTask(q)
-      for _, t in ipairs(q.tasks) do
-        if t.Type == "Convert Pollen" then
-          return true
-        end
-      end
-      return false
-    end
-
     local function totalTaskScore(q)
       local s = 0
       for _, t in ipairs(q.tasks) do
@@ -191,6 +191,12 @@ function M.initCore(Atlas)
 
     local preferHighestCog = rbcCfg.highestcog and curRound <= (tonumber(rbcCfg.highestcogmax) or 9)
     table.sort(quests, function(a, b)
+      if not rbcCfg.cogconvert then
+        local aConv, bConv = hasConvertTask(a), hasConvertTask(b)
+        if aConv ~= bConv then
+          return not aConv
+        end
+      end
       if preferHighestCog then
         if rbcCfg.cogconvert or not (hasConvertTask(a) or hasConvertTask(b)) then
           if a.reward ~= b.reward then
@@ -251,6 +257,18 @@ function M.initCore(Atlas)
             end
             if hasDigital then
               break
+            end
+          end
+        end
+        if not hasDigital and type(challenge.ActiveBeeOptions) == "table" then
+          for _, coord in ipairs(challenge.ActiveBeeOptions) do
+            if type(coord) == "table" and coord[1] ~= nil and coord[2] ~= nil then
+              local colTbl = honeycomb["x" .. tostring(coord[1])]
+              local optBee = type(colTbl) == "table" and colTbl["y" .. tostring(coord[2])] or nil
+              if type(optBee) == "table" and optBee.Type == "Digital" then
+                hasDigital = true
+                break
+              end
             end
           end
         end
@@ -384,10 +402,6 @@ function M.initCore(Atlas)
           end
         end
 
-        if curCogs < upgCost then
-          canReroll = false
-        end
-
         local wantBuy = isCogUpgrade == true
         if not wantBuy and rbcCfg.upgrades and type(rbcCfg.upgrades2) == "table" then
           local rule = rbcCfg.upgrades2[upgName]
@@ -409,6 +423,10 @@ function M.initCore(Atlas)
               wantBuy = true
             end
           end
+        end
+
+        if wantBuy and curCogs < upgCost then
+          canReroll = false
         end
 
         if wantBuy and curCogs >= upgCost then
@@ -507,7 +525,7 @@ function M.initCore(Atlas)
             elseif bVis then
               handleBeeSelect(ctx, stats, challenge)
             elseif uVis then
-              if (Atlas.Config.rbc.cogupgrades or Atlas.Config.rbc.upgrades) and handleUpgradeSelect(ctx, stats, challenge) then
+              if (Atlas.Config.rbc.cogupgrades or Atlas.Config.rbc.upgrades or Atlas.Config.rbc.rerollupgrades) and handleUpgradeSelect(ctx, stats, challenge) then
                 lastProgressClock = os.clock()
                 continue
               end
@@ -753,9 +771,16 @@ function M.initCore(Atlas)
     local trackers = Atlas.State and Atlas.State.Trackers or {}
     local equipGear = Atlas.Features.EquipGear
 
+    local lastStatPollAt = 0
+    local cachedStats = stats
+    local cachedChal = challenge
+    local cachedProgress = nil
+    local lastBuffUseAt = 0
+
     while not ctx.cancelled and Atlas.Services.RunService.Heartbeat:Wait() do
+      local nowLoop = os.clock()
       if Atlas.Config.toys and Atlas.Config.toys.enabled then
-        if Atlas.Config.toys.stacker and (tonumber(challenge.Round) or 0) >= (tonumber(rbcCfg.stackerround) or 20)
+        if (rbcCfg.stacker or Atlas.Config.toys.stacker) and (tonumber(challenge.Round) or 0) >= (tonumber(rbcCfg.stackerround) or 20)
           and stackerTask and stackerTask.fn and stackerTask.fn(Atlas.TaskManager.context, true) then
           return true
         end
@@ -766,20 +791,28 @@ function M.initCore(Atlas)
 
       if challenge.Round == 10 or challenge.Round == 20 then
         local redMask = rbcCfg.redmask
-        if rbcCfg.mask and redMask and Atlas.Player.Character and not Atlas.Player.Character:FindFirstChild(redMask)
+        if rbcCfg.mask and (tonumber(challenge.Round) or 0) >= (tonumber(rbcCfg.maskmin) or 5)
+          and redMask and Atlas.Player.Character and not Atlas.Player.Character:FindFirstChild(redMask)
           and equipGear and equipGear(ctx, redMask) then
           return true
         end
       end
 
-      local okS, curStats = safeStatCall(Atlas, Atlas.GameModules.ClientStatCache.Get)
-      local liveChal = okS and type(curStats) == "table" and type(curStats.RoboChallenges) == "table" and curStats.RoboChallenges.ActiveChallenge or nil
-      if not liveChal or liveChal.RoundState == "Complete" or liveChal.RoundState == "Lost" then
-        Atlas.TaskManager.tasks.rbc = nil
-        return
+      if not cachedProgress or (nowLoop - lastStatPollAt) >= 0.2 then
+        lastStatPollAt = nowLoop
+        local okS, freshStats = safeStatCall(Atlas, Atlas.GameModules.ClientStatCache.Get)
+        cachedStats = okS and freshStats or nil
+        cachedChal = type(cachedStats) == "table" and type(cachedStats.RoboChallenges) == "table" and cachedStats.RoboChallenges.ActiveChallenge or nil
+        if not cachedChal or cachedChal.RoundState == "Complete" or cachedChal.RoundState == "Lost" then
+          Atlas.TaskManager.tasks.rbc = nil
+          return
+        end
+        cachedProgress = computeTasksProgress(questTasks, cachedStats)
       end
 
-      local progress = computeTasksProgress(questTasks, curStats)
+      local curStats = cachedStats
+      local liveChal = cachedChal
+      local progress = cachedProgress
       local gooTasks = {}
 
       if targetMob and not targetMob.Alive then
@@ -818,6 +851,9 @@ function M.initCore(Atlas)
             end
           end
 
+          if t.Type == "Collect Goo" then
+            table.insert(gooTasks, t)
+          end
           if t.Type == "Convert Pollen" then
             local lp = Atlas.Player and Atlas.Player.LocalPlayer
             local cs = lp and lp:FindFirstChild("CoreStats")
@@ -856,8 +892,6 @@ function M.initCore(Atlas)
                 desiredField = { t.Zone, 3 }
               end
             end
-          elseif t.Type == "Collect Goo" then
-            table.insert(gooTasks, t)
           end
         end
       end
@@ -977,14 +1011,15 @@ function M.initCore(Atlas)
             gearColor = "white"
           end
         end
-        if liveChal.Round ~= 10 and liveChal.Round ~= 20 and rbcCfg.mask then
+        local liveRoundNum = tonumber(liveChal.Round) or 1
+        if liveRoundNum ~= 10 and liveRoundNum ~= 20 and rbcCfg.mask and liveRoundNum >= (tonumber(rbcCfg.maskmin) or 5) then
           local maskName = rbcCfg[gearColor .. "mask"]
           if maskName and Atlas.Player.Character and not Atlas.Player.Character:FindFirstChild(maskName)
             and equipGear and equipGear(ctx, maskName) then
             return true
           end
         end
-        if rbcCfg.tool then
+        if rbcCfg.tool and liveRoundNum >= (tonumber(rbcCfg.toolmin) or 4) then
           local toolName = rbcCfg[gearColor .. "tool"]
           if toolName and Atlas.Player.Character and not Atlas.Player.Character:FindFirstChild(toolName)
             and equipGear and equipGear(ctx, toolName) then
@@ -1046,10 +1081,13 @@ function M.initCore(Atlas)
 
       farmOpts.avoid = next(avoidMap) and avoidMap or nil
       Atlas.Features.SetTaskContext("rbc", farmOpts)
-      if matContext then
-        matContext.Gumdrops = true
+      local wantGooGumdrops = needGooHere and (rbcCfg.goomethod == "Gumdrops")
+      if (matContext or wantGooGumdrops) and (nowLoop - lastBuffUseAt) >= 0.2 then
+        lastBuffUseAt = nowLoop
+        local buffOpts = matContext or { Skip = true }
+        buffOpts.Gumdrops = wantGooGumdrops or nil
         if type(Atlas.Features.UseBuffs) == "function" then
-          Atlas.Features.UseBuffs(matContext, curStats, hasDigitalBee)
+          Atlas.Features.UseBuffs(buffOpts, curStats, hasDigitalBee)
         end
       end
     end
@@ -1148,13 +1186,18 @@ function M.registerStart(Atlas)
         Atlas.State.RBCNextCheck = os.clock() + 60
         return
       end
-      if Atlas.Features.DoToy(ctx, { Name = "Robo Pass Dispenser", Position = dispPlat.Position }) then
+      local toyRes = Atlas.Features.DoToy(ctx, { Name = "Robo Pass Dispenser", Position = dispPlat.Position })
+      if toyRes == "skip" then
+        Atlas.State.RBCNextCheck = os.clock() + 60
+        return
+      elseif toyRes then
         return true
       end
       local waitStart = os.clock()
       while not ctx.cancelled and os.clock() - waitStart < 4 do
         local okP, passes = safeStatCall(Atlas, Atlas.GameModules.ClientStatCache.Get, nil, { "Eggs", "RoboPass" })
         if okP and (tonumber(passes) or 0) > 0 then
+          Atlas.Data.RBCData.pass = os.clock()
           break
         end
         Atlas.Services.RunService.Heartbeat:Wait()
@@ -1165,15 +1208,16 @@ function M.registerStart(Atlas)
     local rbcCfg = Atlas.Config.rbc
     local presetLower = string.lower(tostring(rbcCfg.preset or "Red"))
     local equipGear = Atlas.Features.EquipGear
+    local nextRoundNum = (type(chal) == "table" and ((tonumber(chal.Round) or 0) + 1)) or 1
 
-    if rbcCfg.mask then
+    if rbcCfg.mask and nextRoundNum >= (tonumber(rbcCfg.maskmin) or 5) then
       local maskName = rbcCfg[presetLower .. "mask"]
       if maskName and Atlas.Player.Character and not Atlas.Player.Character:FindFirstChild(maskName)
         and equipGear and equipGear(ctx, maskName) then
         return true
       end
     end
-    if rbcCfg.tool then
+    if rbcCfg.tool and nextRoundNum >= (tonumber(rbcCfg.toolmin) or 4) then
       local toolName = rbcCfg[presetLower .. "tool"]
       if toolName and Atlas.Player.Character and not Atlas.Player.Character:FindFirstChild(toolName)
         and equipGear and equipGear(ctx, toolName) then
@@ -1186,16 +1230,20 @@ function M.registerStart(Atlas)
     if rbcCfg.precise and (precMin == 1 or (type(chal) == "table" and (tonumber(chal.Round) or 0) >= precMin)) then
       local okP, precStart, precStacks = safeStatCall(Atlas, Atlas.GameModules.BuffTile.GetBuffInfo, "Precision")
       local curStacks = okP and tonumber(precStacks) or 0
-      local stalePrec = not okP or not precStacks or curStacks < 10 or (type(precStart) == "number" and os.time() - precStart > 30)
-      if stalePrec then
+      local curStart = okP and tonumber(precStart) or nil
+      local function isPrecStale()
+        return curStacks < 10 or (curStart ~= nil and (os.time() - curStart) > 30)
+      end
+      if isPrecStale() then
         Atlas.UI.Console.status(true, "Maintaining 10x Precision")
         Atlas.Movement.GetFieldAtPos("Rose Field")
         local startClock = os.clock()
         local precOpts = { ignoremask = true, ignoremats = true }
-        while not ctx.cancelled and os.clock() - startClock < 90 and curStacks < 10 and Atlas.Services.RunService.Heartbeat:Wait() do
+        while not ctx.cancelled and os.clock() - startClock < 90 and isPrecStale() and Atlas.Services.RunService.Heartbeat:Wait() do
           Atlas.Features.SetTaskContext("rbcstart", precOpts)
-          local ok2, _, st2 = safeStatCall(Atlas, Atlas.GameModules.BuffTile.GetBuffInfo, "Precision")
+          local ok2, stStart2, st2 = safeStatCall(Atlas, Atlas.GameModules.BuffTile.GetBuffInfo, "Precision")
           curStacks = ok2 and tonumber(st2) or 0
+          curStart = ok2 and tonumber(stStart2) or nil
         end
         if ctx.cancelled then
           return true
@@ -1282,7 +1330,10 @@ function M.registerStart(Atlas)
     while not ctx.cancelled and (not dlg or not dlg.Visible) and os.clock() - openStart < 2 do
       Atlas.Services.RunService.Heartbeat:Wait()
     end
-    if ctx.cancelled or (dlg and dlg.Visible) then
+    if ctx.cancelled then
+      return true
+    end
+    if dlg and dlg.Visible then
       task.wait(0.2)
       Atlas.State.Quests.rbc = os.clock()
       return true

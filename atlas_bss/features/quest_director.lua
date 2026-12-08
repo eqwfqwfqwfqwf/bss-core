@@ -499,6 +499,11 @@ return function(Atlas)
     if crabAlive == nil and Atlas.Features and type(Atlas.Features.IsMonsterReady) == "function" then
       crabAlive = Atlas.Features.IsMonsterReady("CoconutCrab") == true
     end
+    local mondoAlive = ctxInfo.mondoAlive
+    if mondoAlive == nil then
+      local mObj = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.mondo
+      mondoAlive = (mObj ~= nil and (mObj == true or mObj.Parent ~= nil))
+    end
     local farmSnail = (ctxInfo.farmSnail ~= nil) and (ctxInfo.farmSnail == true)
       or (type(ctxInfo.progCfg) == "table" and ctxInfo.progCfg.farm_snail == true)
     local weights = QD.GetBearWeights(stage, color, ctxInfo)
@@ -512,6 +517,9 @@ return function(Atlas)
         accessible = false
       end
       if accessible and fieldName == "Coconut Field" and crabAlive then
+        accessible = false
+      end
+      if accessible and fieldName == "Mountain Top Field" and mondoAlive then
         accessible = false
       end
 
@@ -561,15 +569,37 @@ return function(Atlas)
         local nBears = #bearList
         local boostStacks = 0
         local windStacks = 0
+        local buffCache = Atlas.State and Atlas.State._qdBuffCache
+        if ctxInfo.now == nil and Atlas.State then
+          local clkNow = os.clock()
+          if type(buffCache) ~= "table" or (clkNow - (buffCache.ts or 0)) >= 5 then
+            buffCache = { ts = clkNow, vals = {} }
+            Atlas.State._qdBuffCache = buffCache
+          end
+        else
+          buffCache = nil
+        end
+        local function getCachedBuffStacks(bName)
+          if buffCache then
+            local cached = buffCache.vals[bName]
+            if cached ~= nil then
+              return cached
+            end
+            local v = safeGetBuffStacks(bName)
+            buffCache.vals[bName] = v
+            return v
+          end
+          return safeGetBuffStacks(bName)
+        end
         if activeBoosts then
           boostStacks = tonumber(activeBoosts[fieldName]) or 0
         elseif nBears > 0 then
-          boostStacks = safeGetBuffStacks(fieldName .. " Boost")
+          boostStacks = getCachedBuffStacks(fieldName .. " Boost")
         end
         if activeWinds then
           windStacks = tonumber(activeWinds[fieldName]) or 0
         elseif nBears > 0 then
-          windStacks = safeGetBuffStacks(fieldName .. " Winds")
+          windStacks = getCachedBuffStacks(fieldName .. " Winds")
         end
 
         local synergyMult = 1.0 + 0.35 * math.max(0, nBears - 1)
