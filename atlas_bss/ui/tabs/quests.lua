@@ -107,10 +107,10 @@ return function(Atlas)
 
   -- === Right Column: Quest Settings ===
   local settingsSec = Atlas.UI.AddSection("Quest Settings", leftCol, rightCol)
-  questsUI.bestbluefield = Atlas.UI.AddDropdown("Best Blue Field", settingsSec, Atlas.State.Trackers.bluefields, nil, nil, autoquestCfg, "bestbluefield", { Field = true, Width = 250 })
-  questsUI.bestredfield = Atlas.UI.AddDropdown("Best Red Field", settingsSec, Atlas.State.Trackers.redfields, nil, nil, autoquestCfg, "bestredfield", { Field = true, Width = 250 })
-  questsUI.bestwhitefield = Atlas.UI.AddDropdown("Best White Field", settingsSec, Atlas.State.Trackers.whitefields, nil, nil, autoquestCfg, "bestwhitefield", { Field = true, Width = 250 })
-  questsUI.goomethod = Atlas.UI.AddDropdown("Goo Method", settingsSec, { "Passive", "Gumdrops" }, nil, nil, autoquestCfg, "goomethod")
+  questsUI.bestbluefield = Atlas.UI.AddDropdown("Best Blue Field", settingsSec, Atlas.State.Trackers.bluefields, nil, onQuestsChanged, autoquestCfg, "bestbluefield", { Field = true, FieldColor = "blue", Width = 250 })
+  questsUI.bestredfield = Atlas.UI.AddDropdown("Best Red Field", settingsSec, Atlas.State.Trackers.redfields, nil, onQuestsChanged, autoquestCfg, "bestredfield", { Field = true, FieldColor = "red", Width = 250 })
+  questsUI.bestwhitefield = Atlas.UI.AddDropdown("Best White Field", settingsSec, Atlas.State.Trackers.whitefields, nil, onQuestsChanged, autoquestCfg, "bestwhitefield", { Field = true, FieldColor = "white", Width = 250 })
+  questsUI.goomethod = Atlas.UI.AddDropdown("Goo Method", settingsSec, { "Passive", "Gumdrops" }, nil, onQuestsChanged, autoquestCfg, "goomethod")
 
   if Atlas.State.IsBeesmas then
     questsUI.xmas = Atlas.UI.AddToggle("Do Xmas Quests", settingsSec, onQuestsChanged, autoquestCfg, "xmas")
@@ -126,7 +126,7 @@ return function(Atlas)
   questsUI.petals = Atlas.UI.AddToggle("Farm Petals", settingsSec, onQuestsChanged, autoquestCfg, "petals")
   questsUI.nearblooms = Atlas.UI.AddToggle("Farm Near Blooms", settingsSec, function(enabled)
     if Atlas.ConnectionManager and Atlas.ConnectionManager.blooms then
-      Atlas.ConnectionManager.blooms(enabled)
+      Atlas.ConnectionManager.blooms((autoquestCfg.enabled and enabled) or false)
     end
     onQuestsChanged()
   end, autoquestCfg, "nearblooms", { Icon = "rbxassetid://10709812485" })

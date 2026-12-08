@@ -605,7 +605,8 @@ return function(Atlas)
             end
           end
           if not matched then
-            cfg.P1["+Passive: " .. targetPassive] = { true, false, 0 }
+            cfg.P6 = cfg.P6 or {}
+            cfg.P6["+Passive: " .. targetPassive] = { true, false, 0 }
           end
         else
           -- Lower Star Amulet tier upgrade: allow Pool 1 (single mod or pool) so tier upgrade always matches

@@ -52,6 +52,35 @@ return function(Atlas)
     end
   end
 
+  local function restartWebhookThread(sendInitial)
+    Atlas.ThreadManager:Cancel("webhook")
+    if not webhookCfg.enabled then
+      return
+    end
+    Atlas.ThreadManager:Add("webhook", function()
+      if sendInitial then
+        if not (Atlas.State and Atlas.State.SyncCounter ~= nil and task.wait(4)) then
+          return
+        end
+        if Atlas.Webhooks and Atlas.Webhooks.honey then
+          pcall(Atlas.Webhooks.honey, Atlas.Webhooks, true)
+        end
+      end
+      while Atlas.State and Atlas.State.SyncCounter ~= nil do
+        local mins = math.clamp(math.floor(tonumber(webhookCfg.interval) or 5), 1, 60)
+        if not task.wait(mins * 60) then
+          break
+        end
+        if not (Atlas.State and Atlas.State.SyncCounter ~= nil and webhookCfg.enabled) then
+          break
+        end
+        if Atlas.Webhooks and Atlas.Webhooks.honey then
+          pcall(Atlas.Webhooks.honey, Atlas.Webhooks, true)
+        end
+      end
+    end)
+  end
+
   -- === Left Column: Webhook ===
   local webhookSec = Atlas.UI.AddSection("Webhook", leftCol)
   webhookUI.enabled = Atlas.UI.AddToggle("Enable Webhook", webhookSec, function(enabled)
@@ -60,15 +89,7 @@ return function(Atlas)
       if Atlas.ThreadManager:Get("webhook") then
         return
       end
-      Atlas.ThreadManager:Add("webhook", function()
-        while Atlas.State and Atlas.State.SyncCounter ~= nil and task.wait(4) do
-          if Atlas.Webhooks and Atlas.Webhooks.honey then
-            pcall(Atlas.Webhooks.honey, Atlas.Webhooks, true)
-          end
-          local mins = math.clamp(math.floor(tonumber(webhookCfg.interval) or 5), 1, 60)
-          task.wait(mins * 60)
-        end
-      end)
+      restartWebhookThread(true)
       return
     end
     Atlas.ThreadManager:Cancel("webhook")
@@ -102,17 +123,9 @@ return function(Atlas)
     Atlas.UI.Notify("Webhook", "Invalid webhook URL")
   end, webhookCfg, "url")
 
-  webhookUI.interval = Atlas.UI.AddSlider("Webhook Interval (minutes)", webhookSec, function(val)
-    Atlas.ThreadManager:Cancel("webhook")
-    if webhookCfg.enabled then
-      local mins = math.clamp(math.floor(tonumber(val) or tonumber(webhookCfg.interval) or 5), 1, 60)
-      Atlas.ThreadManager:Add("webhook", function()
-        while Atlas.State and Atlas.State.SyncCounter ~= nil and task.wait(mins * 60) do
-          if Atlas.Webhooks and Atlas.Webhooks.honey then
-            pcall(Atlas.Webhooks.honey, Atlas.Webhooks, true)
-          end
-        end
-      end)
+  webhookUI.interval = Atlas.UI.AddSlider("Webhook Interval (minutes)", webhookSec, function()
+    if webhookCfg.enabled and Atlas.ThreadManager:Get("webhook") then
+      restartWebhookThread(false)
     end
   end, 1, 60, webhookCfg, "interval", { Left = true })
 

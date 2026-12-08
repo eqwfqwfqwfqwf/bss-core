@@ -72,8 +72,13 @@ return function(Atlas)
   farmingUI.fieldinterval = Atlas.UI.AddSlider("Field Interval (minutes)", farmSec, nil, 1, 60, autofarmCfg, "fieldinterval", { Left = true })
 
   farmingUI.autofarm = Atlas.UI.AddToggle("Autofarm", farmSec, function(enabled)
-    if not enabled and Atlas.TaskManager and Atlas.TaskManager.context then
-      Atlas.TaskManager.context.cancelled = true
+    if not enabled then
+      if Atlas.TaskManager and Atlas.TaskManager.context then
+        Atlas.TaskManager.context.cancelled = true
+      end
+      if Atlas.State and Atlas.State.IsRunning and Atlas.Movement and Atlas.Movement.SafeMove then
+        pcall(Atlas.Movement.SafeMove, 0, 0)
+      end
     end
   end, autofarmCfg, "enabled")
 
@@ -170,9 +175,14 @@ return function(Atlas)
   farmingUI.combococonuts = Atlas.UI.AddToggle("Farm Combo Coconuts", farmSettingsSec, function(enabled)
     if not enabled and Atlas.TaskManager and Atlas.TaskManager.tasks then
       Atlas.TaskManager.tasks.combococonut = nil
+      Atlas.TaskManager.tasks.combococonutfield = nil
     end
   end, autofarmCfg, "combococonuts")
-  farmingUI.combofield = Atlas.UI.AddToggle("Change Field (Alt)", farmSettingsSec, nil, autofarmCfg, "combofield", { Icon = "rbxassetid://10709812485" })
+  farmingUI.combofield = Atlas.UI.AddToggle("Change Field (Alt)", farmSettingsSec, function(enabled)
+    if not enabled and Atlas.TaskManager and Atlas.TaskManager.tasks then
+      Atlas.TaskManager.tasks.combococonutfield = nil
+    end
+  end, autofarmCfg, "combofield", { Icon = "rbxassetid://10709812485" })
   farmingUI.comboamount = Atlas.UI.AddSlider("Maximum Combo Amount", farmSettingsSec, nil, 1, 100, autofarmCfg, "comboamount", { Left = true })
   Atlas.UI.AddLabel("Set this to 100 to always farm", farmSettingsSec)
 
@@ -278,12 +288,12 @@ return function(Atlas)
     Snowflake = "6087969886",
     ["Gingerbread Bear"] = "6077173317",
     ["Sunflower Seed"] = "1952682401",
-    Strawberry = "1952679735",
-    Pineapple = "1952681305",
-    Blueberry = "1952680613",
-    Coconut = "1952681863",
+    Strawberry = "1952740625",
+    Pineapple = "1952796032",
+    Blueberry = "2028453802",
+    Coconut = "3012679515",
     Neonberry = "4483267595",
-    Bitterberry = "6087985073",
+    Bitterberry = "4483236276",
     Honey = "1472135114",
   }
 

@@ -315,17 +315,17 @@ return function(Atlas)
         and Atlas.Features.EquipGear(ctx, "Honey Mask") then
         return "restart"
       end
-      if not isConvertingNow and (cCfg.resetconvert or cCfg.reset) and resetIfFarFromHive() then
-        return "balloon"
-      end
       if allowActions and cCfg.instant and cCfg.instants and cCfg.instants.Whirligig and not tryWhirligig(ctx, activeTimes) then
         return "restart"
+      end
+      if not isConvertingNow and (cCfg.resetconvert or cCfg.reset) and resetIfFarFromHive() then
+        return "balloon"
       end
       return "balloon"
     end
 
     Atlas.Features.ConvertPollen = function(ctx, allowActions, isConvertingNow)
-      if ctx.cancelled then
+      if ctx.cancelled or ctx.cancelled2 then
         return
       end
       local pct = checkPollenPctAndWaitTimer()
@@ -397,7 +397,10 @@ return function(Atlas)
                 for _, toyObj in ipairs(toysFolder:GetChildren()) do
                   if toyObj and type(toyObj.Name) == "string" and string.find(toyObj.Name, "Instant Converter", 1, true) then
                     local plat = toyObj:FindFirstChild("Platform")
-                    if plat then
+                    local beeCntNow = tonumber(Atlas.Player and Atlas.Player.BeeCount) or 0
+                    local zoneReq = (plat and Atlas.Movement and Atlas.Movement.GetZoneBeeRequirement)
+                      and (Atlas.Movement.GetZoneBeeRequirement(plat.Position) or 0) or 0
+                    if plat and zoneReq <= beeCntNow then
                       local okBtn, btnText, btnColor = pcall(Atlas.ClientStatCache, Atlas.GameModules.ToyButtonText, Atlas.Player.LocalPlayer, toyObj)
                       if okBtn and btnText and btnColor ~= "Red" then
                         local dx = plat.Position.X - hrpNow.Position.X
@@ -453,7 +456,7 @@ return function(Atlas)
         end
       end
 
-      if isConvertingNow and pct > 0 then
+      if isConvertingNow and (cCfg.honey or cCfg.balloon) and pct > 0 then
         return "honey"
       end
 
@@ -510,6 +513,9 @@ return function(Atlas)
       end
 
       if cCfg.honey and not Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Festive Blessing") then
+        if allowActions and cCfg.instant and cCfg.instants and cCfg.instants.Whirligig and not tryWhirligig(ctx, activeTimes) then
+          return "restart"
+        end
         if cCfg.resetconvert or cCfg.reset then
           resetIfFarFromHive()
         end
@@ -690,6 +696,14 @@ return function(Atlas)
     Atlas.TaskManager:Add("convert", function(ctx, forceConvert)
       local hive = (Atlas.Player and Atlas.Player.Hive) or initialHive
       if not hive then
+        local lpH = Atlas.Player and Atlas.Player.LocalPlayer
+        local hcObj = lpH and lpH:FindFirstChild("Honeycomb")
+        hive = hcObj and hcObj.Value or nil
+        if hive and Atlas.Player then
+          Atlas.Player.Hive = hive
+        end
+      end
+      if not hive then
         return
       end
       if not forceConvert and Atlas.State and Atlas.State.Trackers and (Atlas.State.Trackers.convertBackoffUntil or 0) > os.clock() then
@@ -725,7 +739,7 @@ return function(Atlas)
       end
       Atlas.UI.Console.status(true, "Converting", mode)
       local failPresses = 0
-      while Atlas.Features.ConvertPollen(ctx, nil, true) and Atlas.Services.RunService.Heartbeat:Wait() do
+      while not (ctx.cancelled or ctx.cancelled2) and Atlas.Features.ConvertPollen(ctx, nil, true) and Atlas.Services.RunService.Heartbeat:Wait() do
         hive = (Atlas.Player and Atlas.Player.Hive) or hive
         local hiveSpawn = getSpawnPos()
         if not hive or not hiveSpawn or not (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
@@ -759,7 +773,7 @@ return function(Atlas)
             Atlas.ClientStatCache(Atlas.Modules.Hives, Atlas.Player.LocalPlayer, hive.Platform.Value)
           end
           local pressWait = os.clock()
-          while hive.Phase and hive.Phase.Value == "Idle" and (os.clock() - pressWait) < 2 do
+          while not (ctx.cancelled or ctx.cancelled2) and hive.Phase and hive.Phase.Value == "Idle" and (os.clock() - pressWait) < 2 do
             Atlas.Services.RunService.Heartbeat:Wait()
           end
           if hive.Phase and hive.Phase.Value == "Idle" then
@@ -785,13 +799,13 @@ return function(Atlas)
         end
 
         local tickWait = os.clock()
-        while not ctx.cancelled and (os.clock() - tickWait) < 1 do
+        while not (ctx.cancelled or ctx.cancelled2) and (os.clock() - tickWait) < 1 do
           Atlas.Services.RunService.Heartbeat:Wait()
         end
       end
 
       local settleStart = os.clock()
-      while not ctx.cancelled and (os.clock() - settleStart) < 5 do
+      while not (ctx.cancelled or ctx.cancelled2) and (os.clock() - settleStart) < 5 do
         hive = (Atlas.Player and Atlas.Player.Hive) or hive
         local elapsed = os.clock() - settleStart
         if elapsed >= 0.5 and hive and hive.Phase and hive.Phase.Value == "Idle" then
@@ -2859,7 +2873,9 @@ return function(Atlas)
     local afCfg = Atlas.Config.autofarm
     local useAreaFilter = (not ctx.avoid) and (not ctx.loot) and (afCfg.marks or afCfg.balloons)
       and overlapTracker and type(overlapTracker.check) == "function"
-    local includeTreat = ctx.loot2 or (not afCfg.ignorehoney)
+    local wantQuestHoney = Atlas.Config and Atlas.Config.autoquest and Atlas.Config.autoquest.enabled
+      and Atlas.State and Atlas.State.Quests and Atlas.State.Quests.tasks and Atlas.State.Quests.tasks.honeytokens
+    local includeTreat = ctx.loot2 or (not afCfg.ignorehoney) or wantQuestHoney
     local rangeSq = (ctx.range and ctx.origin) and (ctx.range * ctx.range) or nil
 
     local bestAreaScore, bestAreaPos, bestAreaTbl, bestAreaId
@@ -3345,12 +3361,6 @@ return function(Atlas)
       pcall(Atlas.Net.ToggleDashboard, false)
       pcall(Atlas.Net.ToggleMain, false)
     end
-    local stopWait = os.clock()
-    pcall(function()
-      while Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.AssemblyLinearVelocity.Magnitude > 0.1 and (os.clock() - stopWait) < 2 do
-        Atlas.Services.RunService.Heartbeat:Wait()
-      end
-    end)
     if Atlas.Player and Atlas.Player.Humanoid then
       pcall(function() Atlas.Player.Humanoid.AutoRotate = true end)
     end
@@ -3370,9 +3380,17 @@ return function(Atlas)
       end
       table.clear(Atlas.ThreadManager.list)
     end
-    if Atlas.State and Atlas.State.Session and type(restorefunction) == "function" then
+    if Atlas.State and Atlas.State.Session then
+      local fnsToRestore = {}
       for fn in pairs(Atlas.State.Session) do
-        pcall(restorefunction, fn)
+        table.insert(fnsToRestore, fn)
+      end
+      for _, fn in ipairs(fnsToRestore) do
+        if Atlas.Runtime and Atlas.Runtime.restoreFunction then
+          Atlas.Runtime.restoreFunction(Atlas, fn)
+        elseif type(restorefunction) == "function" then
+          pcall(restorefunction, fn)
+        end
       end
       table.clear(Atlas.State.Session)
     end

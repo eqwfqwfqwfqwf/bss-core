@@ -301,7 +301,7 @@ return function(Atlas)
                   end
                 end
               end
-              local taskDone = (pctOverride ~= nil and pctOverride >= 1) or (prog >= needed)
+              local taskDone = (pctOverride ~= nil) and (pctOverride >= 1) or (prog >= needed)
               if not taskDone then
                 hasIncomplete = true
                 local rem = math.max(0, needed - prog)
@@ -531,7 +531,7 @@ return function(Atlas)
 
     for fieldName, meta in pairs(FIELD_META) do
       local accessible = (meta.zone <= beeCount)
-      if accessible and fieldName == "Stump Field" and snailAlive and not farmSnail then
+      if accessible and fieldName == "Stump Field" and snailAlive then
         accessible = false
       end
       if accessible and fieldName == "Coconut Field" and crabAlive then

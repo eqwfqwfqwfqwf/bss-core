@@ -377,7 +377,7 @@ return function(Atlas)
               return
             end
             local mut = mInp.UserInputType
-            if mut == Enum.UserInputType.MouseMovement or mut == Enum.UserInputType.Touch then
+            if mut == Enum.UserInputType.MouseMovement or (mut == Enum.UserInputType.Touch and mInp == activeInput) then
               local ins = getGuiInsetVec()
               local mp = Vector2.new(mInp.Position.X + ins.X, mInp.Position.Y + ins.Y)
               if type(cbs.onMove) == "function" then cbs.onMove(mp) end
@@ -386,7 +386,7 @@ return function(Atlas)
           endConn = uis.InputEnded:Connect(function(eInp)
             if not dragging or not eInp then return end
             local eut = eInp.UserInputType
-            if eInp == activeInput or eut == Enum.UserInputType.MouseButton1 or eut == Enum.UserInputType.Touch then
+            if eInp == activeInput or (activeInput and activeInput.UserInputType == Enum.UserInputType.MouseButton1 and eut == Enum.UserInputType.MouseButton1) then
               local ins = getGuiInsetVec()
               local ep = Vector2.new(eInp.Position.X + ins.X, eInp.Position.Y + ins.Y)
               detachDragConns(true, ep)
@@ -2084,8 +2084,8 @@ return function(Atlas)
   local isDesktop = (_R[82] == true)
   local vp = getViewportSize()
 
-  local consoleMinSz = Vector2.new(isDesktop and 400 or 270, isDesktop and 220 or 170)
-  local consoleW = isDesktop and 500 or math.min(460, math.max(270, math.floor(vp.X * 0.86)))
+  local consoleMinSz = Vector2.new(isDesktop and 400 or 334, isDesktop and 220 or 170)
+  local consoleW = isDesktop and 500 or math.min(460, math.max(334, math.floor(vp.X * 0.86)))
   local consoleH = isDesktop and 320 or math.min(250, math.max(170, math.floor(vp.Y * 0.56)))
   consoleW = math.min(consoleW, math.max(270, math.floor(vp.X - 24)))
   consoleH = math.min(consoleH, math.max(170, math.floor(vp.Y - 48)))
@@ -3046,7 +3046,7 @@ return function(Atlas)
   winTitle.TextXAlignment = Enum.TextXAlignment.Left
   winTitle.TextTruncate = Enum.TextTruncate.AtEnd
   winTitle.Position = UDim2.fromOffset(54, 8)
-  winTitle.Size = UDim2.fromOffset(132, 20)
+  winTitle.Size = isDesktop and UDim2.fromOffset(132, 20) or UDim2.new(1, -224, 0, 20)
   winTitle.ZIndex = 5
   winTitle.Parent = topBar
 
@@ -3058,8 +3058,9 @@ return function(Atlas)
   winSub.TextColor3 = T.TextMuted
   winSub.TextSize = 11
   winSub.TextXAlignment = Enum.TextXAlignment.Left
+  winSub.TextTruncate = Enum.TextTruncate.AtEnd
   winSub.Position = UDim2.fromOffset(54, 29)
-  winSub.Size = UDim2.fromOffset(132, 14)
+  winSub.Size = isDesktop and UDim2.fromOffset(132, 14) or UDim2.new(1, -224, 0, 14)
   winSub.ZIndex = 5
   winSub.Parent = topBar
 

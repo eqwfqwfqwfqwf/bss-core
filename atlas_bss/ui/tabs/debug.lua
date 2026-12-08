@@ -210,11 +210,8 @@ return function(Atlas)
       pcall(function()
         local mod = require(Atlas.Services.ReplicatedStorage.LocalAnimation.LocalBees)
         if type(mod) == "table" and type(mod.UpdateAppearance) == "function"
-          and isfunctionhooked(mod.UpdateAppearance) and type(restorefunction) == "function" then
-          restorefunction(mod.UpdateAppearance)
-          if Atlas.State and Atlas.State.Session then
-            Atlas.State.Session[mod.UpdateAppearance] = nil
-          end
+          and isfunctionhooked(mod.UpdateAppearance) and Atlas.Runtime and Atlas.Runtime.restoreFunction then
+          Atlas.Runtime.restoreFunction(Atlas, mod.UpdateAppearance)
         end
       end)
       return
@@ -233,11 +230,13 @@ return function(Atlas)
       end))
     end
     pcall(function()
-      local mod = require(Atlas.Services.ReplicatedStorage.LocalAnimation.LocalBees)
-      if type(mod) == "table" and type(mod.UpdateAppearance) == "function" and not isfunctionhooked(mod.UpdateAppearance) then
-        hookfunction(mod.UpdateAppearance, function() end)
-        if Atlas.State and Atlas.State.Session then
-          Atlas.State.Session[mod.UpdateAppearance] = true
+      if Atlas.Runtime and Atlas.Runtime.hasHookFunction and Atlas.Runtime.hasHookFunction() then
+        local mod = require(Atlas.Services.ReplicatedStorage.LocalAnimation.LocalBees)
+        if type(mod) == "table" and type(mod.UpdateAppearance) == "function" and not isfunctionhooked(mod.UpdateAppearance) then
+          local orig = hookfunction(mod.UpdateAppearance, function() end)
+          if type(orig) == "function" and Atlas.State and Atlas.State.Session then
+            Atlas.State.Session[mod.UpdateAppearance] = orig
+          end
         end
       end
     end)
@@ -252,11 +251,13 @@ return function(Atlas)
       flowers:Destroy()
     end
     pcall(function()
-      local mod = require(Atlas.Services.ReplicatedStorage.LocalFlowerTools)
-      if type(mod) == "table" and type(mod.UpdateFieldBoostParticles) == "function" and not isfunctionhooked(mod.UpdateFieldBoostParticles) then
-        hookfunction(mod.UpdateFieldBoostParticles, function() end)
-        if Atlas.State and Atlas.State.Session then
-          Atlas.State.Session[mod.UpdateFieldBoostParticles] = true
+      if Atlas.Runtime and Atlas.Runtime.hasHookFunction and Atlas.Runtime.hasHookFunction() then
+        local mod = require(Atlas.Services.ReplicatedStorage.LocalFlowerTools)
+        if type(mod) == "table" and type(mod.UpdateFieldBoostParticles) == "function" and not isfunctionhooked(mod.UpdateFieldBoostParticles) then
+          local orig = hookfunction(mod.UpdateFieldBoostParticles, function() end)
+          if type(orig) == "function" and Atlas.State and Atlas.State.Session then
+            Atlas.State.Session[mod.UpdateFieldBoostParticles] = orig
+          end
         end
       end
     end)
@@ -344,13 +345,13 @@ return function(Atlas)
       if not enabled then
         return
       end
-      if type(getconnections) == "function" and Atlas.Events and Atlas.Events.LocalAmuletEvent then
-        local okConn, conns = pcall(getconnections, Atlas.Events.LocalAmuletEvent.OnClientEvent)
-        local fn = okConn and type(conns) == "table" and conns[1] and conns[1].Function or nil
-        if type(fn) == "function" and not isfunctionhooked(fn) then
-          local okH = pcall(hookfunction, fn, function() end)
-          if okH and Atlas.State and Atlas.State.Session then
-            Atlas.State.Session[fn] = true
+      if Atlas.Runtime and Atlas.Runtime.hasHookFunction and Atlas.Runtime.hasHookFunction() and Atlas.Events and Atlas.Events.LocalAmuletEvent then
+        local conns = Atlas.Runtime.getConnections and Atlas.Runtime.getConnections(Atlas.Events.LocalAmuletEvent.OnClientEvent) or {}
+        local okFn, fn = pcall(function() return conns[1] and conns[1].Function end)
+        if okFn and type(fn) == "function" and not isfunctionhooked(fn) then
+          local okH, orig = pcall(hookfunction, fn, function() end)
+          if okH and type(orig) == "function" and Atlas.State and Atlas.State.Session then
+            Atlas.State.Session[fn] = orig
           end
         end
       end

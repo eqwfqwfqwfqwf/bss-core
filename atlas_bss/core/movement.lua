@@ -201,15 +201,17 @@ return function(Atlas)
       return false
     end
     local moveFn
-    if hum == _cachedMoveHum then
+    if type(hum) ~= "table" and hum == _cachedMoveHum then
       moveFn = _cachedMoveFn
     else
       local okFn, resFn = pcall(function()
         return hum.Move
       end)
       moveFn = (okFn and type(resFn) == "function") and resFn or nil
-      _cachedMoveHum = hum
-      _cachedMoveFn = moveFn
+      if type(hum) ~= "table" then
+        _cachedMoveHum = hum
+        _cachedMoveFn = moveFn
+      end
     end
     if not moveFn then
       return false
@@ -594,7 +596,8 @@ return function(Atlas)
       if ctrlGui then
         local blc = ctrlGui:FindFirstChild("BottomLeftControl")
         lbl = blc and blc:FindFirstChild("MouseLockLabel")
-      elseif slBtn then
+      end
+      if not lbl and slBtn then
         lbl = slBtn:FindFirstChild("MouseLockLabel")
       end
       if lbl then
@@ -990,12 +993,15 @@ return function(Atlas)
       local jumped = false
       while true do
         if not Atlas.Player.IsAlive() then
+          Atlas.Movement.SafeMove(0, 0)
           return
         end
         if ctx and ctx.cancelled then
+          Atlas.Movement.SafeMove(0, 0)
           return
         end
         if os.clock() - startT > 15 then
+          Atlas.Movement.SafeMove(0, 0)
           Atlas.Movement.RecordStuckAbort(ctx, pos - Atlas.Player.HRP.Position)
           return
         end
@@ -1017,6 +1023,7 @@ return function(Atlas)
             Atlas.Movement.JumpHelper()
           end
           if stuckDur > 0.9 and stuckFrames >= 4 then
+            Atlas.Movement.SafeMove(0, 0)
             Atlas.Movement.RecordStuckAbort(ctx, pos - curP)
             return
           end
@@ -1972,6 +1979,7 @@ return function(Atlas)
         local jumped = false
         while true do
           if not Atlas.Player.IsAlive() or (ctx and ctx.cancelled) then
+            Atlas.Movement.SafeMove(0, 0)
             return
           end
           local curPos = Atlas.Player.HRP.Position
@@ -1992,6 +2000,7 @@ return function(Atlas)
             end
           end
           if (os.clock() - wpStart) > 20 then
+            Atlas.Movement.SafeMove(0, 0)
             Atlas.Movement.RecordStuckAbort(ctx, wp.Position - curPos)
             return
           end
@@ -2009,6 +2018,7 @@ return function(Atlas)
               Atlas.Movement.JumpHelper()
             end
             if stuckDur > 0.9 and stuckFrames >= 4 then
+              Atlas.Movement.SafeMove(0, 0)
               Atlas.Movement.RecordStuckAbort(ctx, wp.Position - curP)
               return
             end
@@ -2028,18 +2038,6 @@ return function(Atlas)
     if not targetPos or not (Atlas.Player and Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
       return
     end
-    if (Atlas.Player.HRP.Position - targetPos).Magnitude <= 9 then
-      return true
-    end
-    if not skipGummyCheck then
-      local gummyShop = Atlas.Data.Shops and Atlas.Data.Shops.GummyBearShop
-      if gummyShop and (Atlas.Player.HRP.Position - gummyShop).Magnitude < 500 and (targetPos - gummyShop).Magnitude >= 500 then
-        if not Atlas.Movement.TalkToNPC(ctx) then
-          return
-        end
-      end
-    end
-
     local moveMode = Atlas.Config and Atlas.Config.vars and Atlas.Config.vars.movement
     local tweenTarget = targetPos
     if isHive and moveMode == "Tween" then
@@ -2055,6 +2053,18 @@ return function(Atlas)
         end
       else
         tweenTarget = targetPos + Vector3.new(0, 0, 6)
+      end
+    end
+    if (Atlas.Player.HRP.Position - targetPos).Magnitude <= 9
+      or (isHive and moveMode == "Tween" and (Atlas.Player.HRP.Position - tweenTarget).Magnitude <= 9) then
+      return true
+    end
+    if not skipGummyCheck then
+      local gummyShop = Atlas.Data.Shops and Atlas.Data.Shops.GummyBearShop
+      if gummyShop and (Atlas.Player.HRP.Position - gummyShop).Magnitude < 500 and (targetPos - gummyShop).Magnitude >= 500 then
+        if not Atlas.Movement.TalkToNPC(ctx) then
+          return
+        end
       end
     end
 
@@ -2235,6 +2245,7 @@ return function(Atlas)
 
       if ctx then
         if ctx.cancelled or ctx.cancelled2 then
+          Atlas.Movement.SafeMove(0, 0)
           return true
         end
         if ctx.avoid and next(ctx.avoid) ~= nil and not ctx._evadingAvoid then
@@ -2373,6 +2384,7 @@ return function(Atlas)
             Atlas.Movement.MarkRecentlyReached(p5, p6, 5.0)
           end
           local dirVec = targetPos and curP and (targetPos - curP) or nil
+          Atlas.Movement.SafeMove(0, 0)
           Atlas.Movement.RecordStuckAbort(ctx, dirVec)
           return true
         end
@@ -2625,6 +2637,22 @@ return function(Atlas)
   end
 
   local function runDiamondCamGlide(ctx, p2, upY)
+    local uis = Atlas.Services and Atlas.Services.UserInputService
+    local isTouchOnly = (uis and uis.TouchEnabled and not uis.KeyboardEnabled) == true
+    if isTouchOnly then
+      local hrp = Atlas.Player and Atlas.Player.HRP
+      if hrp and hrp.Parent then
+        local lookDir = Vector3.new(0, 0, (upY and upY > 0) and -1 or 1)
+        pcall(function()
+          hrp.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + lookDir)
+        end)
+      end
+      task.wait(0.1)
+      if not Atlas.Player.IsAlive() or (ctx and ctx.cancelled) then
+        return
+      end
+      return Atlas.Movement.SpecialActions.Diamond(ctx, p2)
+    end
     if Atlas.Movement.ShiftLockHelper(true, ctx) then
       return
     end

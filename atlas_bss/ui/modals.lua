@@ -631,11 +631,11 @@ return function(Atlas)
       local sep = addModalSpacer(section, idx == 1)
       table.insert(row, sep)
 
-      local tgl = Atlas.UI.AddToggle(rewardName, section, nil, cfgMap, storageKey, {
+      local tgl = Atlas.UI.AddToggle(rewardName, section, Atlas.State.Timers.planters, cfgMap, storageKey, {
         Icon = getEggIcon(rewardName),
         IconColor = Color3.new(1, 1, 1),
       }, true)
-      Atlas.UI.Controls.ToggleSwitch(tgl, cfgMap[storageKey], true)
+      Atlas.UI.Controls.ToggleSwitch(tgl, cfgMap[storageKey] == true, true)
       table.insert(row, tgl.Instance)
 
       local descFrame = Instance.new("Frame")

@@ -775,26 +775,27 @@ return function(Atlas)
     end
 
     if miscCfg.realpot or miscCfg.waxpredictor then
-      for _, fn in ipairs(fns) do
-        if not isfunctionhooked(fn) then
-          local origFn = nil
-          local okH, orig = pcall(hookfunction, fn, newcclosure(function(a, b)
-            if origFn then
-              origFn(a, b)
+      if Atlas.Runtime and Atlas.Runtime.hasHookFunction and Atlas.Runtime.hasHookFunction() then
+        for _, fn in ipairs(fns) do
+          if not isfunctionhooked(fn) then
+            local origFn = nil
+            local okH, orig = pcall(hookfunction, fn, newcclosure(function(a, b)
+              if origFn then
+                origFn(a, b)
+              end
+              onBeequipInspected(a, b)
+            end))
+            if okH and type(orig) == "function" then
+              origFn = orig
+              Atlas.State.Session[fn] = orig
             end
-            onBeequipInspected(a, b)
-          end))
-          if okH then
-            origFn = orig
-            Atlas.State.Session[fn] = true
           end
         end
       end
     else
       for _, fn in ipairs(fns) do
-        if isfunctionhooked(fn) and type(restorefunction) == "function" then
-          pcall(restorefunction, fn)
-          Atlas.State.Session[fn] = nil
+        if isfunctionhooked(fn) and Atlas.Runtime and Atlas.Runtime.restoreFunction then
+          Atlas.Runtime.restoreFunction(Atlas, fn)
         end
       end
     end
@@ -807,48 +808,48 @@ return function(Atlas)
     local okBun, bunMod = pcall(function() return require(Atlas.Services.ReplicatedStorage.ItemPackages.Bundle) end)
     local bunFn = (okBun and type(bunMod) == "table" and type(bunMod.Description) == "function") and bunMod.Description or nil
     if enabled then
-      if rowFn and not isfunctionhooked(rowFn) then
-        local origRow = nil
-        local okH, orig = pcall(hookfunction, rowFn, newcclosure(function(self)
-          if origRow then
-            origRow(self)
-          end
-          if type(self) == "table" and self.Gui and self.Gui.Parent and type(self.File) == "table" and type(self.File.Q) == "number" then
-            local bqType = Atlas.Modules and Atlas.Modules.BeequipTypes and Atlas.Modules.BeequipTypes[self.File.T]
-            local typeLbl = self.Gui:FindFirstChild("TypeName")
-            if bqType and typeLbl then
-              typeLbl.Text = tostring(bqType.DisplayName or self.File.T) .. " [⭐" .. tostring(math.round(self.File.Q * 5 * 100) / 100) .. "]"
+      if Atlas.Runtime and Atlas.Runtime.hasHookFunction and Atlas.Runtime.hasHookFunction() then
+        if rowFn and not isfunctionhooked(rowFn) then
+          local origRow = nil
+          local okH, orig = pcall(hookfunction, rowFn, newcclosure(function(self)
+            if origRow then
+              origRow(self)
             end
+            if type(self) == "table" and self.Gui and self.Gui.Parent and type(self.File) == "table" and type(self.File.Q) == "number" then
+              local bqType = Atlas.Modules and Atlas.Modules.BeequipTypes and Atlas.Modules.BeequipTypes[self.File.T]
+              local typeLbl = self.Gui:FindFirstChild("TypeName")
+              if bqType and typeLbl then
+                typeLbl.Text = tostring(bqType.DisplayName or self.File.T) .. " [⭐" .. tostring(math.round(self.File.Q * 5 * 100) / 100) .. "]"
+              end
+            end
+          end))
+          if okH and type(orig) == "function" then
+            origRow = orig
+            Atlas.State.Session[rowFn] = orig
           end
-        end))
-        if okH then
-          origRow = orig
-          Atlas.State.Session[rowFn] = true
         end
-      end
-      if bunFn and not isfunctionhooked(bunFn) then
-        local origBun = nil
-        local okH, orig = pcall(hookfunction, bunFn, newcclosure(function(self)
-          local okB, bInfo = pcall(Atlas.ClientStatCache, Atlas.Modules.CyclingShopTools.GetBundleInfo, type(self) == "table" and self.Type or nil)
-          local baseDesc = origBun and origBun(self) or ""
-          if okB and type(bInfo) == "table" and type(bInfo.Packs) == "table" and type(bInfo.Packs[1]) == "table" and type(bInfo.Packs[1].Quality) == "number" and type(baseDesc) == "string" then
-            return string.gsub(baseDesc, "Potential:[^\n]*", "Potential: " .. tostring(math.round(bInfo.Packs[1].Quality * 5 * 100) / 100))
+        if bunFn and not isfunctionhooked(bunFn) then
+          local origBun = nil
+          local okH, orig = pcall(hookfunction, bunFn, newcclosure(function(self)
+            local okB, bInfo = pcall(Atlas.ClientStatCache, Atlas.Modules.CyclingShopTools.GetBundleInfo, type(self) == "table" and self.Type or nil)
+            local baseDesc = origBun and origBun(self) or ""
+            if okB and type(bInfo) == "table" and type(bInfo.Packs) == "table" and type(bInfo.Packs[1]) == "table" and type(bInfo.Packs[1].Quality) == "number" and type(baseDesc) == "string" then
+              return string.gsub(baseDesc, "Potential:[^\n]*", "Potential: " .. tostring(math.round(bInfo.Packs[1].Quality * 5 * 100) / 100))
+            end
+            return baseDesc
+          end))
+          if okH and type(orig) == "function" then
+            origBun = orig
+            Atlas.State.Session[bunFn] = orig
           end
-          return baseDesc
-        end))
-        if okH then
-          origBun = orig
-          Atlas.State.Session[bunFn] = true
         end
       end
     else
-      if rowFn and isfunctionhooked(rowFn) and type(restorefunction) == "function" then
-        pcall(restorefunction, rowFn)
-        Atlas.State.Session[rowFn] = nil
+      if rowFn and isfunctionhooked(rowFn) and Atlas.Runtime and Atlas.Runtime.restoreFunction then
+        Atlas.Runtime.restoreFunction(Atlas, rowFn)
       end
-      if bunFn and isfunctionhooked(bunFn) and type(restorefunction) == "function" then
-        pcall(restorefunction, bunFn)
-        Atlas.State.Session[bunFn] = nil
+      if bunFn and isfunctionhooked(bunFn) and Atlas.Runtime and Atlas.Runtime.restoreFunction then
+        Atlas.Runtime.restoreFunction(Atlas, bunFn)
       end
     end
   end, miscCfg, "realpot")

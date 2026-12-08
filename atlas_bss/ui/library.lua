@@ -127,6 +127,7 @@ return function(Atlas)
   end
 
   local resizeDrag = T.CreateDragDetector(resizeHandle, false, false)
+  local activeTabRec = nil
 
   local resizeMouseStart = nil
   local resizeSizeStart = nil
@@ -246,7 +247,6 @@ return function(Atlas)
 
   local createdCategories = {}
   local extraTabOrder = 500
-  local activeTabRec = nil
   Atlas.UI._tabs = {}
 
   local function ensureCategoryHeader(catName, catOrder)
@@ -780,7 +780,7 @@ return function(Atlas)
       local firstOpen = section.OnFirstOpen
       section.OnFirstOpen = nil
       if type(firstOpen) == "table" and type(firstOpen[1]) == "function" then
-        firstOpen[1](firstOpen[2], firstOpen[3], firstOpen[4], firstOpen[5])
+        firstOpen[1](table.unpack(firstOpen, 2))
       end
     end
     section.Open = (open == true)
@@ -1636,7 +1636,7 @@ return function(Atlas)
     end
 
     if opts and opts.Field and Atlas.UI.Elements and Atlas.UI.Elements.fields then
-      table.insert(Atlas.UI.Elements.fields, { dd, section })
+      table.insert(Atlas.UI.Elements.fields, { dd, section, opts.FieldColor })
     end
     if section.Dropdowns then
       section.Dropdowns[dd] = true
@@ -2007,10 +2007,13 @@ return function(Atlas)
     end
 
     T.BindDrag(hitbox, drag, {
-      onStart = function()
+      onStart = function(pos)
         trackStartX = track.AbsolutePosition.X
         trackWidth = track.AbsoluteSize.X
         setAncestorScrollLocked(true)
+        if pos and trackWidth > 0 then
+          applyDragX(pos.X)
+        end
       end,
       onMove = function(pos)
         if pos then applyDragX(pos.X) end
@@ -2192,8 +2195,12 @@ return function(Atlas)
       closeActiveModal()
       local inset = Vector2.new(0, 0)
       pcall(function()
-        local gs = Atlas.Services.GetService("GuiService")
-        if gs then inset = gs:GetGuiInset() end
+        local sg = Atlas.UI and Atlas.UI.ScreenGui
+        local ignoreIns = sg and (sg.IgnoreGuiInset == true or (Enum and Enum.ScreenInsets and sg.ScreenInsets == Enum.ScreenInsets.None))
+        if not ignoreIns then
+          local gs = Atlas.Services.GetService("GuiService")
+          if gs then inset = gs:GetGuiInset() end
+        end
       end)
       local vp = getViewportSize()
       local modalW, modalH = 316, 478

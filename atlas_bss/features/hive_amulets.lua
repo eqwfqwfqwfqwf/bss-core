@@ -597,7 +597,7 @@ return function(Atlas)
   end
 
   -- === LevelUpHive ===
-  Atlas.Features.LevelUpHive = function(ctx, dryRunOrTargetLvl, overrideBuyTreats, filterBeeType)
+  Atlas.Features.LevelUpHive = function(ctx, dryRunOrTargetLvl, overrideBuyTreats, filterBeeType, maxBees)
     local isDryRun = (dryRunOrTargetLvl == true)
     local overrideTarget = (type(dryRunOrTargetLvl) == "number") and dryRunOrTargetLvl or nil
     local okUp, stats = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
@@ -656,9 +656,30 @@ return function(Atlas)
         end
       end
     end
-    table.sort(cells, function(a, b)
-      return a.priority < b.priority
-    end)
+    if type(maxBees) == "number" and maxBees > 0 then
+      local needOnly = {}
+      for _, c in ipairs(cells) do
+        if c.neededbond then
+          table.insert(needOnly, c)
+        end
+      end
+      table.sort(needOnly, function(a, b)
+        if a.neededbond ~= b.neededbond then
+          return a.neededbond < b.neededbond
+        end
+        return a.priority < b.priority
+      end)
+      local capped = {}
+      local lim = math.min(#needOnly, math.floor(maxBees))
+      for i = 1, lim do
+        capped[i] = needOnly[i]
+      end
+      cells = capped
+    else
+      table.sort(cells, function(a, b)
+        return a.priority < b.priority
+      end)
+    end
 
     local multTbl = stats.ModifierCaches and stats.ModifierCaches.Value and stats.ModifierCaches.Value.TreatBondMultiplier
     local bondMult = (type(multTbl) == "table" and tonumber(multTbl._)) or 1
@@ -875,11 +896,11 @@ return function(Atlas)
     return false
   end
 
-  local function waitForTrackerUpdate(ctx, trackerKey, maxSec, wantDoublePassive)
+  local function waitForTrackerUpdate(ctx, trackerKey, maxSec, wantDoublePassive, prevAt)
     local t0 = os.clock()
     while not (ctx and ctx.cancelled) and (os.clock() - t0) < maxSec do
       local lastAt = Atlas.State.Trackers[trackerKey]
-      if lastAt and (os.clock() - lastAt) <= 0.5 then
+      if lastAt and lastAt ~= prevAt and (os.clock() - lastAt) <= maxSec then
         break
       end
       if wantDoublePassive ~= nil then
@@ -961,13 +982,14 @@ return function(Atlas)
         return true
       end
       if Atlas.Movement.WalkTo(ctx, plat.Position, "Moon Amulet Generator") then
+        local prevAt = Atlas.State.Trackers["Moon Amulet"]
         pcall(Atlas.ClientStatCache, Atlas.Modules.Toys, Atlas.Player.LocalPlayer, gen)
-        waitForTrackerUpdate(ctx, "Moon Amulet", 4)
+        waitForTrackerUpdate(ctx, "Moon Amulet", 4, nil, prevAt)
         if ctx and ctx.cancelled then
           return true
         end
         local lastAt = Atlas.State.Trackers["Moon Amulet"]
-        if lastAt and (os.clock() - lastAt) <= 0.6 then
+        if lastAt and lastAt ~= prevAt then
           rollFails = 0
         else
           rollFails = rollFails + 1
@@ -1035,14 +1057,21 @@ return function(Atlas)
           return true
         end
         if Atlas.Movement.WalkTo(ctx, plat.Position, genName) then
-          pcall(Atlas.ClientStatCache, Atlas.Modules.Toys, Atlas.Player.LocalPlayer, gen)
+          local prevAt = Atlas.State.Trackers[amuletName]
           local wantDouble = (Atlas.Config and Atlas.Config.amulet and Atlas.Config.amulet.rolldouble) == true
-          waitForTrackerUpdate(ctx, amuletName, 4, wantDouble)
+          local hasHook = (Atlas.Runtime and Atlas.Runtime.hasHookFunction and Atlas.Runtime.hasHookFunction()) == true
+          if hasHook then
+            pcall(Atlas.ClientStatCache, Atlas.Modules.Toys, Atlas.Player.LocalPlayer, gen)
+          else
+            -- Mobile / no-hookfunction: spawn Toys asynchronously so waitForTrackerUpdate can click QuestionBox concurrently
+            task.spawn(pcall, Atlas.ClientStatCache, Atlas.Modules.Toys, Atlas.Player.LocalPlayer, gen)
+          end
+          waitForTrackerUpdate(ctx, amuletName, hasHook and 4 or 6, wantDouble, prevAt)
           if ctx and ctx.cancelled then
             return true
           end
           local lastAt = Atlas.State.Trackers[amuletName]
-          if lastAt and (os.clock() - lastAt) <= 0.6 then
+          if lastAt and lastAt ~= prevAt then
             rollFails = 0
           else
             rollFails = rollFails + 1

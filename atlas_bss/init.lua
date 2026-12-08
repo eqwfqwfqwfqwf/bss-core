@@ -97,7 +97,7 @@ local function detectBaseDir()
 end
 
 local DEFAULT_REMOTE_BASE = "https://raw.githubusercontent.com/eqwfqwfqwfqwf/bss-core/main/atlas_bss"
-local BUILD_TAG = "20261208-audit23"
+local BUILD_TAG = "20261208-audit24"
 local prefetchAborted = false
 local BASE_DIR = detectBaseDir()
 local REMOTE_BASE = nil
@@ -543,6 +543,7 @@ local function bootAtlas()
   Atlas.RemoteBase = REMOTE_BASE
   Atlas.LoadModule = loadModule
   Atlas.BootMetrics = bootStats
+  Atlas.BUILD_TAG = BUILD_TAG
   _G.__ATLAS = Atlas
 
   local function runUiTab(relPath)

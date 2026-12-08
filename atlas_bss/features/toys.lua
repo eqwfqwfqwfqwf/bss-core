@@ -459,28 +459,33 @@ function M.registerBoosters(Atlas)
       end
 
       if chosenItem == "Glitter" or chosenItem == "Loaded Dice" then
+        if not targetField then
+          _nextBoostCheck = os.clock() + 15
+          return
+        end
         Atlas.UI.Console.status(nil, "Using", chosenItem, "for", targetField, "boost")
-        if targetField and Atlas.Movement.GetFieldAtPos then
+        if Atlas.Movement.GetFieldAtPos then
           Atlas.Movement.GetFieldAtPos(targetField)
         end
         if isInGummyLair(Atlas) and not Atlas.Movement.TalkToNPC(ctx) then
-          return true
+          if ctx and ctx.cancelled then return true end
+          _nextBoostCheck = os.clock() + 30
+          return
         end
         local hrp = Atlas.Player and Atlas.Player.HRP
         local curF = hrp and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(hrp.Position)
         if curF ~= targetField then
+          local arrived = false
           if Atlas.Config.vars.movement == "Tween" then
-            if not Atlas.Movement.TweenTo(ctx, Atlas.State.CurrentFieldPos) then
-              return true
-            end
+            arrived = Atlas.Movement.TweenTo(ctx, Atlas.State.CurrentFieldPos) == true
           elseif Atlas.Config.vars.movement == "Walk" then
-            if not Atlas.Movement.FindPath(ctx, Atlas.State.CurrentFieldPos, targetField) then
-              return true
-            end
+            arrived = Atlas.Movement.FindPath(ctx, Atlas.State.CurrentFieldPos, targetField) == true
           end
           hrp = Atlas.Player and Atlas.Player.HRP
-          if not hrp or Atlas.Movement.RawHelper(hrp.Position) ~= targetField then
-            return true
+          if not arrived or not hrp or Atlas.Movement.RawHelper(hrp.Position) ~= targetField then
+            if ctx and ctx.cancelled then return true end
+            _nextBoostCheck = os.clock() + 30
+            return
           end
         end
       else
@@ -901,21 +906,29 @@ function M.registerToysAndShrine(Atlas)
       end
       pcall(function()
         if name ~= "Stockings" then
-          local csStart = os.clock()
-          local csMaxWait = (name == "Beesmas Feast") and 10 or 5
-          local activeCutscene = nil
-          while not ctx.cancelled and os.clock() - csStart < csMaxWait and Atlas.Services.RunService.Heartbeat:Wait() do
-            local csList = Atlas.Runtime.getUpvalue(Atlas.Modules.CameraCutScenes, 3)
-            local cs = type(csList) == "table" and csList[1] or nil
-            if cs and not cs.Completed and ((name ~= "Beesmas Feast" or cs.ShowDur == 0.41) and os.time() - (tonumber(cs.StartTick) or 0) < 5) then
-              activeCutscene = cs
-              break
-            end
-          end
-          if activeCutscene then
-            local waitDone = os.clock()
-            while not ctx.cancelled and not activeCutscene.Completed and os.clock() - waitDone < 5 do
+          local hasUpv = (Atlas.Runtime and Atlas.Runtime.hasGetUpvalue and Atlas.Runtime.hasGetUpvalue()) == true
+          if not hasUpv or not Atlas.Modules.CameraCutScenes then
+            local waitFixed = os.clock()
+            while not ctx.cancelled and os.clock() - waitFixed < 1.8 do
               Atlas.Services.RunService.Heartbeat:Wait()
+            end
+          else
+            local csStart = os.clock()
+            local csMaxWait = (name == "Beesmas Feast") and 10 or 5
+            local activeCutscene = nil
+            while not ctx.cancelled and os.clock() - csStart < csMaxWait and Atlas.Services.RunService.Heartbeat:Wait() do
+              local csList = Atlas.Runtime.getUpvalue(Atlas.Modules.CameraCutScenes, 3)
+              local cs = type(csList) == "table" and csList[1] or nil
+              if cs and not cs.Completed and ((name ~= "Beesmas Feast" or cs.ShowDur == 0.41) and os.time() - (tonumber(cs.StartTick) or 0) < 5) then
+                activeCutscene = cs
+                break
+              end
+            end
+            if activeCutscene then
+              local waitDone = os.clock()
+              while not ctx.cancelled and not activeCutscene.Completed and os.clock() - waitDone < 5 do
+                Atlas.Services.RunService.Heartbeat:Wait()
+              end
             end
           end
         end
@@ -1311,7 +1324,9 @@ function M.registerToysAndShrine(Atlas)
             if shopPos then
               Atlas.UI.Console.status(nil, "Buying", offer.DisplayName, "from Dapper Bear Shop")
               if not Atlas.Movement.WalkTo(ctx, shopPos, "Dapper Bear") then
-                return true
+                if ctx and ctx.cancelled then return true end
+                _nextDapperCheck = os.clock() + 60
+                return
               end
               task.wait(0.25)
               Atlas.UI.Console.status(true)
@@ -1325,6 +1340,8 @@ function M.registerToysAndShrine(Atlas)
                 if okUp and type(updated) == "table" then
                   stats = updated
                 end
+                local freshHoney = lp and lp:FindFirstChild("CoreStats") and lp.CoreStats:FindFirstChild("Honey") and lp.CoreStats.Honey.Value or 0
+                availHoney = math.max(0, freshHoney - apReserved)
               else
                 Atlas.UI.Console.error("Failed to buy", offer.DisplayName)
               end
@@ -1408,7 +1425,9 @@ function M.registerToysAndShrine(Atlas)
     end
     Atlas.UI.Console.status(nil, "Condensing", string.lower(table.concat(toCondense, ", ")), "nectars")
     if not Atlas.Movement.WalkTo(ctx, condPos, "Nectar Condenser") then
-      return true
+      if ctx and ctx.cancelled then return true end
+      _nextCondenserCheck = os.clock() + 60
+      return
     end
     for _, nName in ipairs(toCondense) do
       if ctx.cancelled then
@@ -1487,7 +1506,7 @@ function M.registerToysAndShrine(Atlas)
     end
 
     local selStickers = type(Atlas.Config.toys.stickers1) == "table" and Atlas.Config.toys.stickers1 or nil
-    if not selStickers and _stackerReqs and not select(2, safeStatCall(Atlas, Atlas.Modules.StatReqs, stats, _stackerReqs)) then
+    if _stackerReqs and not select(2, safeStatCall(Atlas, Atlas.Modules.StatReqs, stats, _stackerReqs)) then
       _nextStackerCheck = os.clock() + 300
       return
     end
@@ -1537,11 +1556,15 @@ function M.registerToysAndShrine(Atlas)
       return
     end
     if isInGummyLair(Atlas) and not Atlas.Movement.TalkToNPC(ctx) then
-      return true
+      if ctx and ctx.cancelled then return true end
+      _nextStackerCheck = os.clock() + 60
+      return
     end
     Atlas.UI.Console.status(nil, "Doing Sticker Stacker", "(" .. tostring(chosenName or "Tickets") .. ")")
     if not Atlas.Movement.WalkTo(ctx, stackPos, "Sticker Stack", nil, true) then
-      return true
+      if ctx and ctx.cancelled then return true end
+      _nextStackerCheck = os.clock() + 60
+      return
     end
     local okBtn2, text2, color2 = safeStatCall(Atlas, Atlas.GameModules.ToyButtonText, Atlas.Player.LocalPlayer, stackObj)
     if okBtn2 and text2 and color2 ~= "Red" then
@@ -1567,6 +1590,10 @@ function M.registerToysAndShrine(Atlas)
   end
 
   Atlas.Features.DonateWindShrine = function(ctx, itemArg, amountArg)
+    if (tonumber(Atlas.Player and Atlas.Player.BeeCount) or 0) < 35 then
+      _nextShrineCheck = os.clock() + 300
+      return
+    end
     local okTs, lastDonate = safeStatCall(Atlas, Atlas.GameModules.ClientStatCache.Get, nil, { "SystemTimes", "WindShrine" })
     if okTs and type(lastDonate) == "number" and os.time() - lastDonate < 3600 then
       _nextShrineCheck = os.clock() + (3600 - (os.time() - lastDonate))
@@ -1623,7 +1650,9 @@ function M.registerToysAndShrine(Atlas)
     local shrinePos = shrinePlat.Position
     Atlas.UI.Console.status(nil, "Donating", tostring(donateAmt) .. "x", donateItem, "to Wind Shrine")
     if not Atlas.Movement.WalkTo(ctx, shrinePos, "Wind Shrine") then
-      return true
+      if ctx and ctx.cancelled then return true end
+      _nextShrineCheck = os.clock() + 60
+      return
     end
 
     local taskObj = Atlas.TaskManager and Atlas.TaskManager.task1
@@ -1641,6 +1670,9 @@ function M.registerToysAndShrine(Atlas)
         Atlas.Events.WindShrineTrigger:FireServer()
       end)
       task.wait(0.5)
+      if Atlas.GameModules and Atlas.GameModules.ClientStatCache and type(Atlas.GameModules.ClientStatCache.Update) == "function" then
+        pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
+      end
 
       local lootOpts = {
         origin = shrinePos,

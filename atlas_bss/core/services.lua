@@ -704,12 +704,19 @@ return function(Atlas)
       Atlas.Player.ResetCharacter = function(timeoutSec)
         Atlas.Player.SyncCharacter()
         local oldChar = Atlas.Player.Character
+        local dur = timeoutSec or 15
+        if Atlas.State then
+          Atlas.State._intentionalReset = os.clock() + dur + 3
+        end
         if Atlas.Player.Humanoid and Atlas.Player.Humanoid.Parent and Atlas.Player.Humanoid.Health > 0 then
           pcall(function() Atlas.Player.Humanoid.Health = 0 end)
         end
-        local ok = Atlas.Player.WaitForAliveCharacter(timeoutSec or 15, oldChar)
+        local ok = Atlas.Player.WaitForAliveCharacter(dur, oldChar)
         if ok then
           task.wait(0.5)
+        end
+        if Atlas.State then
+          Atlas.State._intentionalReset = nil
         end
         return ok
       end

@@ -13,9 +13,14 @@ return function(Atlas)
 
   local v6, v8, v11, v12, v13, v14, v15, v16, v143, v144, v145, v149
   local function getConnFn(signal)
-    local ok, conns = pcall(getconnections, signal)
-    if ok and type(conns) == "table" and conns[1] and type(conns[1].Function) == "function" then
-      return conns[1].Function
+    local conns = (_RT and _RT.getConnections) and _RT.getConnections(signal) or {}
+    for _, c in ipairs(conns) do
+      local okF, fn = pcall(function()
+        return c and c.Function
+      end)
+      if okF and type(fn) == "function" then
+        return fn
+      end
     end
     return nil
   end
@@ -231,21 +236,32 @@ return function(Atlas)
     end
 
     local function closePopupSilently()
-      if Atlas.Modules and type(Atlas.Modules.RewardsPopUp) == "table" then
-        for _, fnName in ipairs({ "Close", "Hide", "ClosePopUp" }) do
-          local fn = Atlas.Modules.RewardsPopUp[fnName]
-          if type(fn) == "function" then
-            pcall(fn)
+      local function doHide()
+        if Atlas.Modules and type(Atlas.Modules.RewardsPopUp) == "table" then
+          for _, fnName in ipairs({ "Close", "Hide", "ClosePopUp" }) do
+            local fn = Atlas.Modules.RewardsPopUp[fnName]
+            if type(fn) == "function" then
+              pcall(fn)
+            end
+          end
+        end
+        if popupRef then
+          pcall(function() popupRef.Visible = false end)
+        end
+        if Atlas.Modules and type(Atlas.Modules.CameraTools) == "table" then
+          if Atlas.Modules.CameraTools.PlayerFrozen == true then
+            pcall(function() Atlas.Modules.CameraTools.PlayerFrozen = false end)
+          end
+          if type(Atlas.Modules.CameraTools.EnablePlayerMovement) == "function" then
+            pcall(Atlas.Modules.CameraTools.EnablePlayerMovement)
           end
         end
       end
-      if popupRef then
-        pcall(function() popupRef.Visible = false end)
-        task.defer(function()
-          if popupRef then
-            pcall(function() popupRef.Visible = false end)
-          end
-        end)
+      doHide()
+      task.defer(doHide)
+      if type(task) == "table" and type(task.delay) == "function" then
+        task.delay(0.15, doHide)
+        task.delay(0.45, doHide)
       end
     end
 
@@ -861,17 +877,17 @@ return function(Atlas)
             seenTiles[pairB] = nil
           end
         else
-          -- Deterministic 3-tier fallback: (1) unseen tile, (2) non-blacklisted seen tile, (3) any unmatched tile.
+          -- Deterministic 3-tier fallback: (1) unseen tile, (2) non-blacklisted seen tile, (3) any unmatched tile (never re-click openIdx).
           local pickIdx
           for idx = 1, #slots do
-            if not matched[idx] and not seenTiles[idx] then
+            if idx ~= openIdx and not matched[idx] and not seenTiles[idx] then
               pickIdx = idx
               break
             end
           end
           if not pickIdx then
             for idx = 1, #slots do
-              if not matched[idx] and seenTiles[idx] and not bl[seenTiles[idx].img] then
+              if idx ~= openIdx and not matched[idx] and seenTiles[idx] and not bl[seenTiles[idx].img] then
                 pickIdx = idx
                 break
               end
@@ -879,7 +895,7 @@ return function(Atlas)
           end
           if not pickIdx then
             for idx = 1, #slots do
-              if not matched[idx] then
+              if idx ~= openIdx and not matched[idx] then
                 pickIdx = idx
                 break
               end
@@ -891,7 +907,20 @@ return function(Atlas)
           if clickTile(pickIdx, slots[pickIdx]) then
             return true
           end
-          task.wait(0.15)
+          if not hasGrid and openIdx ~= nil then
+            -- Mobile / UI-click path: after completing a 2nd flip of a mismatched turn, wait for BSS flip-back animation (~1.2s)
+            local flipWait = os.clock()
+            while not ctx.cancelled and (os.clock() - flipWait < 1.3) do
+              local _, _, tOpen = readTile(slots[openIdx])
+              local _, _, tPick = readTile(slots[pickIdx])
+              if not isBorderVisible(tOpen) and not isBorderVisible(tPick) then
+                break
+              end
+              Atlas.Services.RunService.Heartbeat:Wait()
+            end
+          else
+            task.wait(0.15)
+          end
         end
       end
       return
@@ -1284,13 +1313,21 @@ return function(Atlas)
     end
     table.sort(sorted)
     for _, entry in ipairs(Atlas.UI.Elements.fields) do
-      local dd, sec = entry[1], entry[2]
+      local dd, sec, fColor = entry[1], entry[2], entry[3]
       if dd then
+        local srcList = sorted
+        if fColor == "blue" and type(Atlas.State.Trackers.bluefields) == "table" then
+          srcList = Atlas.State.Trackers.bluefields
+        elseif fColor == "red" and type(Atlas.State.Trackers.redfields) == "table" then
+          srcList = Atlas.State.Trackers.redfields
+        elseif fColor == "white" and type(Atlas.State.Trackers.whitefields) == "table" then
+          srcList = Atlas.State.Trackers.whitefields
+        end
         pcall(Atlas.ClientStatCache, Atlas.UI.Controls.RemoveAllDropdownItems, dd)
         if dd.Options and dd.Options.Start then
           pcall(Atlas.ClientStatCache, Atlas.UI.Controls.AddDropdownItem, dd, sec, dd.Options.Start)
         end
-        for _, fname in ipairs(sorted) do
+        for _, fname in ipairs(srcList) do
           pcall(Atlas.ClientStatCache, Atlas.UI.Controls.AddDropdownItem, dd, sec, fname)
         end
         if dd.Value1 and dd.Value2 ~= nil and Atlas.UI.Controls.SetDropdown then
@@ -1605,7 +1642,7 @@ return function(Atlas)
       local okH, oldH = pcall(hookfunction, alertTarget, newcclosure(wrapAlert))
       if okH and type(oldH) == "function" then
         origAlert = oldH
-        Atlas.State.Session[alertTarget] = true
+        Atlas.State.Session[alertTarget] = oldH
         alertHooked = true
       end
     end
@@ -1785,9 +1822,12 @@ return function(Atlas)
                   Atlas.ClientStatCache(_c1_2, p1)
                   return
                 elseif type(v12) == "table" and v12.P1 and (item[1] == "kb" or v12.Type) then
-                  if item[1] ~= "kb" and type(v12.Type) == "string" and v12.Type ~= "" and v13 ~= v12.Type then
-                    Atlas.ClientStatCache(_c1_2, p1)
-                    return
+                  if item[1] ~= "kb" and type(v12.Type) == "string" and v12.Type ~= "" then
+                    local expectedType = string.find(v12.Type, item[2], 1, true) and v12.Type or (v12.Type .. " " .. item[2])
+                    if v13 ~= expectedType then
+                      Atlas.ClientStatCache(_c1_2, p1)
+                      return
+                    end
                   end
                   v10 = Atlas.ClientStatCache(_c1_1.ShouldReplace, v12, v13, p1)
                   if v10 ~= "disable" then
@@ -1830,7 +1870,7 @@ return function(Atlas)
       local okH, oldH = pcall(hookfunction, rewardOfferTarget, newcclosure(wrapOffer))
       if okH and type(oldH) == "function" then
         origOffer = oldH
-        Atlas.State.Session[rewardOfferTarget] = true
+        Atlas.State.Session[rewardOfferTarget] = oldH
         rewardHooked = true
       end
     end
@@ -2059,7 +2099,7 @@ return function(Atlas)
       local okH, oldH = pcall(hookfunction, clientCallTarget, newcclosure(wrapClientCall))
       if okH and type(oldH) == "function" then
         origClientCall = oldH
-        Atlas.State.Session[clientCallTarget] = true
+        Atlas.State.Session[clientCallTarget] = oldH
       end
     end
   end
@@ -2117,8 +2157,11 @@ return function(Atlas)
       Atlas.ThreadManager:Cancel("clouds")
       Atlas.ConnectionManager:Cancel("clouds")
       Atlas.ConnectionManager:Cancel("clouds2")
-      if Atlas.State and Atlas.State.Trackers then
-        Atlas.State.Trackers.cloud = {}
+      if Atlas.State and Atlas.State.Trackers and type(Atlas.State.Trackers.cloud) == "table" then
+        table.clear(Atlas.State.Trackers.cloud)
+      end
+      if Atlas.TaskManager and Atlas.TaskManager.Cancel then
+        Atlas.TaskManager:Cancel("clouds", false, Atlas.TaskManager.task2, "cancelled2", true)
       end
       return
     end
@@ -2671,7 +2714,7 @@ return function(Atlas)
       local okH, oldH = pcall(hookfunction, monsterEvTarget, newcclosure(wrapMonsterEv))
       if okH and type(oldH) == "function" then
         origMonsterEv = oldH
-        Atlas.State.Session[monsterEvTarget] = true
+        Atlas.State.Session[monsterEvTarget] = oldH
       end
     end
   end
@@ -2724,7 +2767,7 @@ return function(Atlas)
       local okH, oldH = pcall(hookfunction, disableMoveTarget, newcclosure(wrapDisableMove))
       if okH and type(oldH) == "function" then
         origDisableMove = oldH
-        Atlas.State.Session[disableMoveTarget] = true
+        Atlas.State.Session[disableMoveTarget] = oldH
       end
     end
   end
@@ -2963,7 +3006,9 @@ return function(Atlas)
       end
       if p1.Action == "Spawn" then
         local faceCfg = Atlas.Config and Atlas.Config.face
-        if not ((_c1_1 and (_c1_1.bubbles or _c1_1.pop)) or (faceCfg and (faceCfg.bubbles or faceCfg.gbubbles))) then
+        local aqBub = Atlas.Config and Atlas.Config.autoquest and Atlas.Config.autoquest.enabled
+          and Atlas.State and Atlas.State.Quests and Atlas.State.Quests.tasks and Atlas.State.Quests.tasks.bubbles
+        if not ((_c1_1 and (_c1_1.bubbles or _c1_1.pop)) or (faceCfg and (faceCfg.bubbles or faceCfg.gbubbles)) or aqBub) then
           return
         end
         if p1.Pos == nil then
@@ -2991,7 +3036,9 @@ return function(Atlas)
       end
       local lp = Atlas.Player and Atlas.Player.LocalPlayer
       local faceCfg = Atlas.Config and Atlas.Config.face
-      if not lp or p1.PID ~= lp.UserId or not ((_c1_1 and (_c1_1.flames or _c1_1.scorching)) or (faceCfg and faceCfg.fires)) then
+      local aqFlame = Atlas.Config and Atlas.Config.autoquest and Atlas.Config.autoquest.enabled
+        and Atlas.State and Atlas.State.Quests and Atlas.State.Quests.tasks and Atlas.State.Quests.tasks.flames
+      if not lp or p1.PID ~= lp.UserId or not ((_c1_1 and (_c1_1.flames or _c1_1.scorching)) or (faceCfg and faceCfg.fires) or aqFlame) then
         return
       end
       if not (Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.flame) then
@@ -3104,7 +3151,7 @@ return function(Atlas)
       local okH, oldH = pcall(hookfunction, localFxTarget, newcclosure(wrapFx))
       if okH and type(oldH) == "function" then
         origFx = oldH
-        Atlas.State.Session[localFxTarget] = true
+        Atlas.State.Session[localFxTarget] = oldH
         fxHooked = true
       end
     end
@@ -3454,7 +3501,7 @@ return function(Atlas)
     end
 
     local function scanExistingRbcMobs()
-      if type(getupvalue) ~= "function" or not (Atlas.State and Atlas.State.Trackers) then
+      if not (_RT and _RT.hasGetUpvalue and _RT.hasGetUpvalue()) or not (Atlas.State and Atlas.State.Trackers) then
         return
       end
       local animFolder = Atlas.Services and Atlas.Services.ReplicatedStorage and Atlas.Services.ReplicatedStorage:FindFirstChild("LocalAnimation")
@@ -3488,13 +3535,36 @@ return function(Atlas)
       local ev = Atlas.Events
       if enable then
         local lastCancel = os.clock() - 10
-        local function onMoveFb(id)
+        local function findTrackedEntity(id)
           local raw = Atlas.Modules and Atlas.Modules.FlyingEntitiesRaw
           local ent = raw and raw[id]
-          if ent and (ent.TypeName == "Cogmower" or ent.TypeName == "Cogturret") then
-            if os.clock() - lastCancel > 1 and Atlas.TaskManager and Atlas.TaskManager.status == "farm" and Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name == "rbc" and Atlas.TaskManager.context then
-              lastCancel = os.clock()
-              Atlas.TaskManager.context.cancelled2 = true
+          if ent then
+            return ent
+          end
+          local rmap = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.rbcmap
+          local bkt = rmap and rmap[id]
+          return (bkt and Atlas.State.Trackers[bkt]) and Atlas.State.Trackers[bkt][id] or nil
+        end
+        local function onMoveFb(id, destArg)
+          local ent = findTrackedEntity(id)
+          if ent then
+            if ent._synth then
+              if typeof and typeof(destArg) == "Vector3" then
+                ent.PosNext = destArg
+                ent.Pos = destArg
+                ent.Moving = true
+              elseif typeof and typeof(destArg) == "Instance" and destArg.Position then
+                ent.Part = destArg
+                ent.Pos = destArg.Position
+                ent.PosNext = destArg.Position
+                ent.Moving = true
+              end
+            end
+            if ent.TypeName == "Cogmower" or ent.TypeName == "Cogturret" then
+              if os.clock() - lastCancel > 1 and Atlas.TaskManager and Atlas.TaskManager.status == "farm" and Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name == "rbc" and Atlas.TaskManager.context then
+                lastCancel = os.clock()
+                Atlas.TaskManager.context.cancelled2 = true
+              end
             end
           end
         end
@@ -3505,21 +3575,33 @@ return function(Atlas)
           Atlas.ConnectionManager:Add("rbc_movepart_fb", ev.FlyingEntityMoveToPart.OnClientEvent:Connect(onMoveFb))
         end
         if not Atlas.ConnectionManager:Get("rbc_create_fb") and ev and ev.FlyingEntityCreate and ev.FlyingEntityCreate.OnClientEvent then
-          Atlas.ConnectionManager:Add("rbc_create_fb", ev.FlyingEntityCreate.OnClientEvent:Connect(function(id, _, _, params)
+          Atlas.ConnectionManager:Add("rbc_create_fb", ev.FlyingEntityCreate.OnClientEvent:Connect(function(id, posArg, _, params)
             if type(params) ~= "table" or id == nil then
               return
             end
             local bucket = classifyRbcByParams(params.TypeName, params.ClientParams)
-            if not bucket then
-              return
-            end
+            local tName = params.TypeName
             local function reg()
-              if not (Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers[bucket]) then
+              if not (Atlas.State and Atlas.State.Trackers) then
                 return
               end
               local raw = Atlas.Modules and Atlas.Modules.FlyingEntitiesRaw
               local ent = raw and raw[id]
-              if ent then
+              if not ent and tName and tName ~= "Bee" then
+                local initPos = (typeof and typeof(posArg) == "Vector3") and posArg or nil
+                ent = { ID = id, Pos = initPos, PosNext = initPos, TypeName = tName, Alive = true, Moving = false, _synth = true }
+                if type(raw) == "table" then
+                  raw[id] = ent
+                end
+                local fe = Atlas.Modules and Atlas.Modules.FlyingEntities
+                if type(fe) == "table" then
+                  if type(fe[tName]) ~= "table" then
+                    fe[tName] = {}
+                  end
+                  fe[tName][ent] = true
+                end
+              end
+              if ent and bucket and Atlas.State.Trackers[bucket] then
                 Atlas.State.Trackers[bucket][id] = ent
                 Atlas.State.Trackers.rbcmap[id] = bucket
               end
@@ -3534,6 +3616,18 @@ return function(Atlas)
         end
         if not Atlas.ConnectionManager:Get("rbc_destroy_fb") and ev and ev.FlyingEntityDestroy and ev.FlyingEntityDestroy.OnClientEvent then
           Atlas.ConnectionManager:Add("rbc_destroy_fb", ev.FlyingEntityDestroy.OnClientEvent:Connect(function(id)
+            local ent = findTrackedEntity(id)
+            if ent and ent._synth then
+              ent.Alive = false
+              local raw = Atlas.Modules and Atlas.Modules.FlyingEntitiesRaw
+              if type(raw) == "table" and raw[id] == ent then
+                raw[id] = nil
+              end
+              local fe = Atlas.Modules and Atlas.Modules.FlyingEntities
+              if type(fe) == "table" and ent.TypeName and type(fe[ent.TypeName]) == "table" then
+                fe[ent.TypeName][ent] = nil
+              end
+            end
             if Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.rbcmap then
               local bucket = Atlas.State.Trackers.rbcmap[id]
               if bucket and Atlas.State.Trackers[bucket] then
@@ -3578,33 +3672,50 @@ return function(Atlas)
           return
         end
         local v17 = os.clock() - 10
+        local origMove, origMovePart, origCreate, origDestroy
         local fnMove = function(id, pos, dur)
-          local raw = Atlas.Modules and Atlas.Modules.FlyingEntitiesRaw
+          if not (Atlas.State and Atlas.Modules and Atlas.Config) then
+            if origMove then return origMove(id, pos, dur) end
+            return
+          end
+          local raw = Atlas.Modules.FlyingEntitiesRaw
           local ent = raw and raw[id]
-          local hideBees = Atlas.Config and Atlas.Config.antilag and Atlas.Config.antilag.bees
+          local hideBees = Atlas.Config.antilag and Atlas.Config.antilag.bees
           if ent and (ent.TypeName ~= "Bee" or not hideBees) then
             ent:MoveTo(pos, dur)
             if 1 < os.clock() - v17 and (ent.TypeName == "Cogmower" or ent.TypeName == "Cogturret") and Atlas.TaskManager and Atlas.TaskManager.status == "farm" and Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name == "rbc" and Atlas.TaskManager.context then
               v17 = os.clock()
               Atlas.TaskManager.context.cancelled2 = true
             end
+          elseif not ent and origMove then
+            return origMove(id, pos, dur)
           end
         end
         local fnMovePart = function(id, a2, a3, a4, a5, a6, a7, a8)
-          local raw = Atlas.Modules and Atlas.Modules.FlyingEntitiesRaw
+          if not (Atlas.State and Atlas.Modules and Atlas.Config) then
+            if origMovePart then return origMovePart(id, a2, a3, a4, a5, a6, a7, a8) end
+            return
+          end
+          local raw = Atlas.Modules.FlyingEntitiesRaw
           local ent = raw and raw[id]
-          local hideBees = Atlas.Config and Atlas.Config.antilag and Atlas.Config.antilag.bees
+          local hideBees = Atlas.Config.antilag and Atlas.Config.antilag.bees
           if ent and (ent.TypeName ~= "Bee" or not hideBees) then
             if 1 < os.clock() - v17 and (ent.TypeName == "Cogmower" or ent.TypeName == "Cogturret") and Atlas.TaskManager and Atlas.TaskManager.status == "farm" and Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name == "rbc" and Atlas.TaskManager.context then
               v17 = os.clock()
               Atlas.TaskManager.context.cancelled2 = true
             end
             ent:MoveToPart(a2, a3, a4, a5, a6, a7, a8)
+          elseif not ent and origMovePart then
+            return origMovePart(id, a2, a3, a4, a5, a6, a7, a8)
           end
         end
         local fnCreate = function(id, a2, a3, params)
+          if not (Atlas.State and Atlas.Modules and Atlas.Config) then
+            if origCreate then return origCreate(id, a2, a3, params) end
+            return
+          end
           local ent = v16(id, a2, a3, params)
-          if type(params) == "table" and id ~= nil and Atlas.State and Atlas.State.Trackers then
+          if type(params) == "table" and id ~= nil and Atlas.State.Trackers then
             local bucket = classifyRbcByParams(params.TypeName, params.ClientParams)
             if bucket and Atlas.State.Trackers[bucket] then
               Atlas.State.Trackers[bucket][id] = ent
@@ -3613,10 +3724,14 @@ return function(Atlas)
           end
         end
         local fnDestroy = function(id)
-          local raw = Atlas.Modules and Atlas.Modules.FlyingEntitiesRaw
+          if not (Atlas.State and Atlas.Modules and Atlas.Config) then
+            if origDestroy then return origDestroy(id) end
+            return
+          end
+          local raw = Atlas.Modules.FlyingEntitiesRaw
           local ent = raw and raw[id]
           if ent then
-            if ent.TypeName ~= "Bee" and Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.rbcmap then
+            if ent.TypeName ~= "Bee" and Atlas.State.Trackers and Atlas.State.Trackers.rbcmap then
               local bucket = Atlas.State.Trackers.rbcmap[id]
               if bucket and Atlas.State.Trackers[bucket] then
                 Atlas.State.Trackers[bucket][id] = nil
@@ -3624,28 +3739,31 @@ return function(Atlas)
               Atlas.State.Trackers.rbcmap[id] = nil
             end
             ent:Destroy()
+          elseif origDestroy then
+            return origDestroy(id)
           end
         end
 
         local ok1, r1 = pcall(hookfunction, v12, newcclosure(fnMove))
         ok1 = ok1 and type(r1) == "function"
+        if ok1 then origMove = r1 end
         local ok2, r2 = false, nil
-        if ok1 then ok2, r2 = pcall(hookfunction, v13, newcclosure(fnMovePart)); ok2 = ok2 and type(r2) == "function" end
+        if ok1 then ok2, r2 = pcall(hookfunction, v13, newcclosure(fnMovePart)); ok2 = ok2 and type(r2) == "function"; if ok2 then origMovePart = r2 end end
         local ok3, r3 = false, nil
-        if ok2 then ok3, r3 = pcall(hookfunction, v14, newcclosure(fnCreate)); ok3 = ok3 and type(r3) == "function" end
+        if ok2 then ok3, r3 = pcall(hookfunction, v14, newcclosure(fnCreate)); ok3 = ok3 and type(r3) == "function"; if ok3 then origCreate = r3 end end
         local ok4, r4 = false, nil
-        if ok3 then ok4, r4 = pcall(hookfunction, v15, newcclosure(fnDestroy)); ok4 = ok4 and type(r4) == "function" end
+        if ok3 then ok4, r4 = pcall(hookfunction, v15, newcclosure(fnDestroy)); ok4 = ok4 and type(r4) == "function"; if ok4 then origDestroy = r4 end end
         if ok1 and ok2 and ok3 and ok4 then
-          Atlas.State.Session[v12] = true
-          Atlas.State.Session[v13] = true
-          Atlas.State.Session[v14] = true
-          Atlas.State.Session[v15] = true
+          Atlas.State.Session[v12] = r1
+          Atlas.State.Session[v13] = r2
+          Atlas.State.Session[v14] = r3
+          Atlas.State.Session[v15] = r4
           scanExistingRbcMobs()
         else
-          if ok1 then pcall(restorefunction, v12) end
-          if ok2 then pcall(restorefunction, v13) end
-          if ok3 then pcall(restorefunction, v14) end
-          if ok4 then pcall(restorefunction, v15) end
+          if ok1 then _RT.restoreFunction(Atlas, v12) end
+          if ok2 then _RT.restoreFunction(Atlas, v13) end
+          if ok3 then _RT.restoreFunction(Atlas, v14) end
+          if ok4 then _RT.restoreFunction(Atlas, v15) end
           attachRbcFallback(true)
         end
         return
@@ -3655,14 +3773,10 @@ return function(Atlas)
         return
       end
       if isfunctionhooked(v12) then
-        pcall(restorefunction, v12)
-        pcall(restorefunction, v13)
-        pcall(restorefunction, v14)
-        pcall(restorefunction, v15)
-        Atlas.State.Session[v12] = nil
-        Atlas.State.Session[v13] = nil
-        Atlas.State.Session[v14] = nil
-        Atlas.State.Session[v15] = nil
+        _RT.restoreFunction(Atlas, v12)
+        _RT.restoreFunction(Atlas, v13)
+        _RT.restoreFunction(Atlas, v14)
+        _RT.restoreFunction(Atlas, v15)
       end
       attachRbcFallback(false)
     end
@@ -3784,19 +3898,21 @@ return function(Atlas)
       end
     end)(v11)
     local collHooked = false
-    local antiLagRef = v12
     if collectibleTarget and _RT.hasHookFunction() and not isfunctionhooked(collectibleTarget) then
       local origColl = nil
       local wrapColl = function(p1, p2)
-        handleCollectible(p1, p2)
+        if Atlas.State and Atlas.Config then
+          handleCollectible(p1, p2)
+        end
         if not origColl then
           return
         end
         if p1 == "Collect" then
           return origColl(p1, p2)
         elseif p1 == "Spawn" and type(p2) == "table" and p2.Dur then
-          if antiLagRef and antiLagRef.tokens then
-            if antiLagRef.honeytokens and p2.Icon ~= "rbxassetid://1472135114" then
+          local antiLag = Atlas.Config and Atlas.Config.antilag
+          if antiLag and antiLag.tokens then
+            if antiLag.honeytokens and p2.Icon ~= "rbxassetid://1472135114" then
               return origColl(p1, p2)
             end
             return
@@ -3809,7 +3925,7 @@ return function(Atlas)
       local okH, oldH = pcall(hookfunction, collectibleTarget, newcclosure(wrapColl))
       if okH and type(oldH) == "function" then
         origColl = oldH
-        Atlas.State.Session[collectibleTarget] = true
+        Atlas.State.Session[collectibleTarget] = oldH
         collHooked = true
       end
     end
@@ -3826,21 +3942,26 @@ return function(Atlas)
     local v11 = Atlas.Config and Atlas.Config.autoquest or {}
     local v12 = Atlas.Config and Atlas.Config.antilag or {}
     local v13 = Atlas.Config and Atlas.Config.face or {}
-    local trackActive = v10.blooms or v11.nearblooms or v13.blooms
+    local aqBlooms = (v11.enabled == true and v11.nearblooms == true)
+    local trackActive = v10.blooms or aqBlooms or v13.blooms
     local anyActive = trackActive or v12.blooms
 
     local function attachBloomsFallback(enable)
       if enable and anyActive then
         if not Atlas.ConnectionManager:Get("bloom_spawn_fb") and ev and ev.PoppablePlant_Spawn and ev.PoppablePlant_Spawn.OnClientEvent then
           Atlas.ConnectionManager:Add("bloom_spawn_fb", ev.PoppablePlant_Spawn.OnClientEvent:Connect(function(payload)
-            if type(payload) ~= "table" or payload.ID == nil or payload.Pos == nil or not (Atlas.State and Atlas.State.Trackers) then
+            if type(payload) ~= "table" or payload.ID == nil or payload.Pos == nil or not (Atlas.State and Atlas.State.Trackers and Atlas.Config) then
               return
             end
+            local afB = Atlas.Config.autofarm or {}
+            local aqB = Atlas.Config.autoquest or {}
+            local fcB = Atlas.Config.face or {}
+            local nearOn = (aqB.enabled == true and aqB.nearblooms == true)
             local blField = Atlas.Movement.RawHelper(payload.Pos)
-            if v10.blooms or v11.nearblooms or v13.blooms then
+            if afB.blooms or nearOn or fcB.blooms then
               Atlas.State.Trackers.bloom[payload.ID] = { Position = payload.Pos, Field = blField, AddedAt = os.clock() }
             end
-            if (v10.blooms or v11.nearblooms) and Atlas.TaskManager then
+            if (afB.blooms or nearOn) and Atlas.TaskManager then
               Atlas.TaskManager.tasks.blooms = true
               if blField == Atlas.State.CurrentField and Atlas.TaskManager.task2 and Atlas.TaskManager.context and not Atlas.TaskManager.context.avoid and Atlas.TaskManager.priority.blooms < Atlas.TaskManager.task2.priority then
                 Atlas.TaskManager.context.cancelled2 = true
@@ -3868,7 +3989,7 @@ return function(Atlas)
       return
     end
 
-    if not (v10.blooms or v11.nearblooms) then
+    if not (v10.blooms or aqBlooms) then
       if Atlas.TaskManager then Atlas.TaskManager.tasks.blooms = nil end
       if not v13.blooms and Atlas.State and Atlas.State.Trackers then
         Atlas.State.Trackers.bloom = {}
@@ -3881,19 +4002,23 @@ return function(Atlas)
       end
       local origSpawn, origUpdate, origRemove
       local fnSpawn = function(payload)
-        if type(payload) == "table" and payload.ID ~= nil and payload.Pos ~= nil and Atlas.State and Atlas.State.Trackers then
+        if type(payload) == "table" and payload.ID ~= nil and payload.Pos ~= nil and Atlas.State and Atlas.State.Trackers and Atlas.Config then
+          local afB = Atlas.Config.autofarm or {}
+          local aqB = Atlas.Config.autoquest or {}
+          local fcB = Atlas.Config.face or {}
+          local nearOn = (aqB.enabled == true and aqB.nearblooms == true)
           local blField = Atlas.Movement.RawHelper(payload.Pos)
-          if v10.blooms or v11.nearblooms or v13.blooms then
+          if afB.blooms or nearOn or fcB.blooms then
             Atlas.State.Trackers.bloom[payload.ID] = { Position = payload.Pos, Field = blField, AddedAt = os.clock() }
           end
-          if (v10.blooms or v11.nearblooms) and Atlas.TaskManager then
+          if (afB.blooms or nearOn) and Atlas.TaskManager then
             Atlas.TaskManager.tasks.blooms = true
             if blField == Atlas.State.CurrentField and Atlas.TaskManager.task2 and Atlas.TaskManager.context and not Atlas.TaskManager.context.avoid and Atlas.TaskManager.priority.blooms < Atlas.TaskManager.task2.priority then
               Atlas.TaskManager.context.cancelled2 = true
             end
           end
         end
-        if v12.blooms then
+        if Atlas.Config and Atlas.Config.antilag and Atlas.Config.antilag.blooms then
           return
         end
         if origSpawn then
@@ -3901,7 +4026,7 @@ return function(Atlas)
         end
       end
       local fnUpdate = function(a1, a2)
-        if v12.blooms then
+        if Atlas.Config and Atlas.Config.antilag and Atlas.Config.antilag.blooms then
           return
         end
         if origUpdate then
@@ -3929,13 +4054,13 @@ return function(Atlas)
         if ok3 and type(o3) == "function" then origRemove = o3 else ok3 = false end
       end
       if ok1 and ok2 and ok3 then
-        Atlas.State.Session[v2] = true
-        Atlas.State.Session[v6] = true
-        Atlas.State.Session[v8] = true
+        Atlas.State.Session[v2] = o1
+        Atlas.State.Session[v6] = o2
+        Atlas.State.Session[v8] = o3
       else
-        if ok1 then pcall(restorefunction, v2) end
-        if ok2 then pcall(restorefunction, v6) end
-        if ok3 then pcall(restorefunction, v8) end
+        if ok1 then _RT.restoreFunction(Atlas, v2) end
+        if ok2 then _RT.restoreFunction(Atlas, v6) end
+        if ok3 then _RT.restoreFunction(Atlas, v8) end
         attachBloomsFallback(true)
       end
       return
@@ -3945,12 +4070,9 @@ return function(Atlas)
       return
     end
     if isfunctionhooked(v2) then
-      pcall(restorefunction, v2)
-      pcall(restorefunction, v6)
-      pcall(restorefunction, v8)
-      Atlas.State.Session[v2] = nil
-      Atlas.State.Session[v6] = nil
-      Atlas.State.Session[v8] = nil
+      _RT.restoreFunction(Atlas, v2)
+      _RT.restoreFunction(Atlas, v6)
+      _RT.restoreFunction(Atlas, v8)
     end
     attachBloomsFallback(false)
   end
@@ -3962,14 +4084,17 @@ return function(Atlas)
     local v12 = ev and ev.DupedTokenUncharge and getConnFn(ev.DupedTokenUncharge.OnClientEvent) or nil
     local v14 = Atlas.Config and Atlas.Config.autofarm or {}
     local v15 = Atlas.Config and Atlas.Config.autoquest or {}
+    local aqDuped = (v15.enabled == true and v15.dupedtokens == true)
     local antiDuped = Atlas.Config and Atlas.Config.antilag and Atlas.Config.antilag.dupedtokens
-    local anyActive = v14.dupedtokens or v15.dupedtokens or antiDuped
+    local anyActive = v14.dupedtokens or aqDuped or antiDuped
 
     local function attachDupedFallback(enable)
       if enable and anyActive then
         if not Atlas.ConnectionManager:Get("duped_create_fb") and ev and ev.DupedTokenCreate and ev.DupedTokenCreate.OnClientEvent then
           Atlas.ConnectionManager:Add("duped_create_fb", ev.DupedTokenCreate.OnClientEvent:Connect(function(payload)
-            if (v14.dupedtokens or v15.dupedtokens) and type(payload) == "table" and payload.ID ~= nil and Atlas.State and Atlas.State.Trackers then
+            local afD = Atlas.Config and Atlas.Config.autofarm or {}
+            local aqD = Atlas.Config and Atlas.Config.autoquest or {}
+            if (afD.dupedtokens or (aqD.enabled == true and aqD.dupedtokens == true)) and type(payload) == "table" and payload.ID ~= nil and Atlas.State and Atlas.State.Trackers then
               local dField = payload.Pos and Atlas.Movement.RawHelper(payload.Pos)
               local tData = { Position = payload.Pos, Icon = payload.Icon, Start = os.clock(), Field = dField }
               local dmap = Atlas.State.WorldObjects and Atlas.State.WorldObjects.dupedmap
@@ -4034,7 +4159,7 @@ return function(Atlas)
       return
     end
 
-    if not (v14.dupedtokens or v15.dupedtokens) and Atlas.TaskManager then
+    if not (v14.dupedtokens or aqDuped) and Atlas.TaskManager then
       Atlas.TaskManager.tasks.dupedsmiley = nil
       Atlas.TaskManager.tasks.dupedbear = nil
       Atlas.TaskManager.tasks.dupedtokens = nil
@@ -4046,7 +4171,9 @@ return function(Atlas)
       end
       local origCreate, origDestroy, origCharge, origUncharge
       local fnCreate = function(payload)
-        if (v14.dupedtokens or v15.dupedtokens) and type(payload) == "table" and payload.ID ~= nil and Atlas.State and Atlas.State.Trackers then
+        local afD = Atlas.Config and Atlas.Config.autofarm or {}
+        local aqD = Atlas.Config and Atlas.Config.autoquest or {}
+        if (afD.dupedtokens or (aqD.enabled == true and aqD.dupedtokens == true)) and type(payload) == "table" and payload.ID ~= nil and Atlas.State and Atlas.State.Trackers then
           local dField = payload.Pos and Atlas.Movement.RawHelper(payload.Pos)
           local tData = { Position = payload.Pos, Icon = payload.Icon, Start = os.clock(), Field = dField }
           local dmap = Atlas.State.WorldObjects and Atlas.State.WorldObjects.dupedmap
@@ -4120,15 +4247,15 @@ return function(Atlas)
         if ok4 and type(o4) == "function" then origUncharge = o4 else ok4 = false end
       end
       if ok1 and ok2 and ok3 and ok4 then
-        Atlas.State.Session[v2] = true
-        Atlas.State.Session[v8] = true
-        Atlas.State.Session[v10] = true
-        Atlas.State.Session[v12] = true
+        Atlas.State.Session[v2] = o1
+        Atlas.State.Session[v8] = o2
+        Atlas.State.Session[v10] = o3
+        Atlas.State.Session[v12] = o4
       else
-        if ok1 then pcall(restorefunction, v2) end
-        if ok2 then pcall(restorefunction, v8) end
-        if ok3 then pcall(restorefunction, v10) end
-        if ok4 then pcall(restorefunction, v12) end
+        if ok1 then _RT.restoreFunction(Atlas, v2) end
+        if ok2 then _RT.restoreFunction(Atlas, v8) end
+        if ok3 then _RT.restoreFunction(Atlas, v10) end
+        if ok4 then _RT.restoreFunction(Atlas, v12) end
         attachDupedFallback(true)
       end
       return
@@ -4138,14 +4265,10 @@ return function(Atlas)
       return
     end
     if isfunctionhooked(v2) then
-      pcall(restorefunction, v2)
-      pcall(restorefunction, v8)
-      pcall(restorefunction, v10)
-      pcall(restorefunction, v12)
-      Atlas.State.Session[v2] = nil
-      Atlas.State.Session[v8] = nil
-      Atlas.State.Session[v10] = nil
-      Atlas.State.Session[v12] = nil
+      _RT.restoreFunction(Atlas, v2)
+      _RT.restoreFunction(Atlas, v8)
+      _RT.restoreFunction(Atlas, v10)
+      _RT.restoreFunction(Atlas, v12)
     end
     attachDupedFallback(false)
   end
@@ -4204,7 +4327,16 @@ return function(Atlas)
       end
       return
     end
-    if (Atlas.Config and Atlas.Config.autofarm and Atlas.Config.autofarm.leaves) or (Atlas.Config and Atlas.Config.autoquest and Atlas.Config.autoquest.ants) or (Atlas.Config and Atlas.Config.combat and Atlas.Config.combat.ant) then
+    if not (Atlas.Config and Atlas.Config.autofarm and Atlas.Config.autofarm.leaves) then
+      if Atlas.State and Atlas.State.Trackers and type(Atlas.State.Trackers.leaves) == "table" then
+        table.clear(Atlas.State.Trackers.leaves)
+      end
+      if Atlas.TaskManager and Atlas.TaskManager.tasks then
+        Atlas.TaskManager.tasks.leaves = nil
+      end
+    end
+    local aqAnts = Atlas.Config and Atlas.Config.autoquest and Atlas.Config.autoquest.enabled and Atlas.Config.autoquest.ants
+    if (Atlas.Config and Atlas.Config.autofarm and Atlas.Config.autofarm.leaves) or aqAnts or (Atlas.Config and Atlas.Config.combat and Atlas.Config.combat.ant) then
       return
     end
     Atlas.ConnectionManager:Cancel("flowers")
@@ -4256,7 +4388,7 @@ return function(Atlas)
       local okH, oldH = pcall(hookfunction, v11, newcclosure(wrapHs))
       if okH and type(oldH) == "function" then
         origHs = oldH
-        Atlas.State.Session[v11] = true
+        Atlas.State.Session[v11] = oldH
       else
         attachHsFallback(true)
       end
@@ -4266,8 +4398,7 @@ return function(Atlas)
       return
     end
     if isfunctionhooked(v11) then
-      pcall(restorefunction, v11)
-      Atlas.State.Session[v11] = nil
+      _RT.restoreFunction(Atlas, v11)
     end
     attachHsFallback(false)
   end
@@ -4367,7 +4498,7 @@ return function(Atlas)
       local okH, oldH = pcall(hookfunction, v3, newcclosure(wrapMarks))
       if okH and type(oldH) == "function" then
         origMarks = oldH
-        Atlas.State.Session[v3] = true
+        Atlas.State.Session[v3] = oldH
       else
         attachMarksFallback(true)
       end
@@ -4377,8 +4508,7 @@ return function(Atlas)
       return
     end
     if isfunctionhooked(v3) then
-      pcall(restorefunction, v3)
-      Atlas.State.Session[v3] = nil
+      _RT.restoreFunction(Atlas, v3)
     end
     attachMarksFallback(false)
   end
@@ -4418,11 +4548,15 @@ return function(Atlas)
     end
 
     local function attachPassivesFallback(enable)
+      local afPass = Atlas.Config and Atlas.Config.autofarm
       if enable then
         if not Atlas.ConnectionManager:Get("passives_fb") and ev and ev.OnClientEvent then
           Atlas.ConnectionManager:Add("passives_fb", ev.OnClientEvent:Connect(processPassives))
         end
       else
+        if afPass and (afPass.xflame or afPass.scorching) then
+          return
+        end
         Atlas.ConnectionManager:Cancel("passives_fb")
         if Atlas.State and Atlas.State.Trackers then
           Atlas.State.Trackers.xflame = nil
@@ -4449,7 +4583,7 @@ return function(Atlas)
       local okH, oldH = pcall(hookfunction, v3, newcclosure(wrapPassives))
       if okH and type(oldH) == "function" then
         origPassives = oldH
-        Atlas.State.Session[v3] = true
+        Atlas.State.Session[v3] = oldH
       else
         attachPassivesFallback(true)
       end
@@ -4460,8 +4594,7 @@ return function(Atlas)
       return
     end
     if isfunctionhooked(v3) then
-      pcall(restorefunction, v3)
-      Atlas.State.Session[v3] = nil
+      _RT.restoreFunction(Atlas, v3)
     end
     attachPassivesFallback(false)
   end
@@ -4491,7 +4624,7 @@ return function(Atlas)
       local okH, oldH = pcall(hookfunction, qbTarget, newcclosure(wrapAsk))
       if okH and type(oldH) == "function" then
         origAsk = oldH
-        Atlas.State.Session[qbTarget] = true
+        Atlas.State.Session[qbTarget] = oldH
       end
     end
   end
@@ -4511,7 +4644,7 @@ return function(Atlas)
       local okS, oldS = pcall(hookfunction, rpMod.Show, newcclosure(showWrap))
       if okS and type(oldS) == "function" then
         origShow = oldS
-        Atlas.State.Session[rpMod.Show] = true
+        Atlas.State.Session[rpMod.Show] = oldS
       end
     end
     local okBG, bgMod = pcall(function() return require(Atlas.Services.ReplicatedStorage.Gui.BlenderGui) end)
@@ -4530,7 +4663,7 @@ return function(Atlas)
         local okO, oldO = pcall(hookfunction, bgMod.Open, newcclosure(openWrap))
         if okO and type(oldO) == "function" then
           origOpen = oldO
-          Atlas.State.Session[bgMod.Open] = true
+          Atlas.State.Session[bgMod.Open] = oldO
         end
       end
     end

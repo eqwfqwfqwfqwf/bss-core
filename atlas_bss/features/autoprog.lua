@@ -612,6 +612,7 @@ return function(Atlas)
       gCount = gCount + 1
     end
     tel.discoveredGiftedCount = gCount
+    tel.discoveredGifted = giftedMap
 
     -- Count total discovered bee types from live stats.DiscoveredBees (for Red/Blue/Yellow Cannon & Slingshot reqs!)
     local totalDiscMap = {}
@@ -990,11 +991,16 @@ return function(Atlas)
       end
       local shopName = resolveShopName(h, itemName)
       local canReachShop = false
+      local shopBlocked = false
       if shopName == "LavaShop" then
         -- C4 fix: allow one-shot safe WithTempTween to LavaShop (Demon Mask) even in Walk mode
         canReachShop = h.canAccessShop("RedHQ", stats) and (tel.beeCount >= 15)
       elseif shopName == "DiamondMaskShop" then
         canReachShop = (tel.beeCount >= 15) and (cfg.movement_mode ~= "Walk" or tel.hasGlider)
+      elseif shopName == "CoconutShop" then
+        -- Keep CoconutShop targets planned/reserved at 35+ bees even while Coconut Crab is alive!
+        canReachShop = (tel.beeCount >= 35)
+        shopBlocked = not h.canAccessShop("CoconutShop", stats)
       elseif shopName then
         canReachShop = h.canAccessShop(shopName, stats)
       end
@@ -1080,11 +1086,15 @@ return function(Atlas)
         end
       end
 
+      if shopBlocked then
+        canAfford = false
+      end
       local goalPct = (totalParts > 0) and math.floor((doneRatioSum / totalParts) * 100 + 0.5) or (canAfford and 100 or 0)
       local matsProgress = (matParts > 0) and (matDoneSum / matParts) or 1.0
       return {
         itemName = itemName,
         shopName = shopName,
+        shopBlocked = shopBlocked,
         pkg = pkg,
         stage = stageNum,
         honeyCost = honeyCost,
@@ -1571,9 +1581,39 @@ return function(Atlas)
     if session.completedClaimBears[bearName] then
       return true
     end
+    if type(stats) == "table" and bearName == "Black Bear" then
+      local completed = stats.Quests and stats.Quests.Completed
+      if type(completed) == "table" then
+        if completed["Mythic In The Making"] then
+          return true
+        end
+        for _, v in ipairs(completed) do
+          if v == "Mythic In The Making" then
+            return true
+          end
+        end
+      end
+      local qTypes = Atlas.Modules and Atlas.Modules.QuestTypes
+      local active = stats.Quests and stats.Quests.Active
+      if type(qTypes) == "table" and type(active) == "table" then
+        for _, q in ipairs(active) do
+          local def = q and q.Name and qTypes[q.Name]
+          if type(def) == "table" and def.NPC == "Black Bear" and def.Repeatable == true then
+            return true
+          end
+        end
+      end
+    end
     local npcs = Atlas.Modules and Atlas.Modules.NPCs
     if type(npcs) == "table" and type(npcs.GetNextEventPhase) == "function" and type(stats) == "table" then
       local okP, phase = pcall(Atlas.ClientStatCache, npcs.GetNextEventPhase, bearName, stats)
+      if okP and bearName == "Black Bear" and type(phase) == "number" then
+        local bbDef = Atlas.Modules and Atlas.Modules.NPCTypes and Atlas.Modules.NPCTypes["Black Bear"]
+        local evTbl = type(bbDef) == "table" and type(bbDef.Events) == "table" and bbDef.Events[phase] or nil
+        if type(evTbl) == "table" and evTbl.Type == "Repeat Quest" then
+          return true
+        end
+      end
       if okP and phase == nil then
         -- Only treat GetNextEventPhase == nil as finished if this bear has NO active quest AND >= 1 completed quest of its own
         local qTypes = Atlas.Modules and Atlas.Modules.QuestTypes
@@ -3184,7 +3224,9 @@ return function(Atlas)
         for yKey, cell in pairs(col) do
           local y = tonumber(string.match(tostring(yKey), "^y(%d+)$"))
           if y and type(cell) == "table" and type(cell.Type) == "string" then
-            if h.getBeeRarity(cell.Type) == "Mythic" and not h.isCellGifted(cell) and not tel.hiveGifted[cell.Type] then
+            if h.getBeeRarity(cell.Type) == "Mythic" and not h.isCellGifted(cell)
+              and not (tel.discoveredGifted and tel.discoveredGifted[cell.Type])
+              and not tel.hiveGifted[cell.Type] then
               return { x = x, y = y, bee = cell.Type }
             end
           end
@@ -3247,6 +3289,23 @@ return function(Atlas)
       session.equipFailBeeCount = tel.beeCount
     end
 
+    local aqToolsOn = (Atlas.Config and Atlas.Config.autoquest and Atlas.Config.autoquest.tools == true)
+    local hasActiveQuestTool = false
+    if aqToolsOn and Atlas.State and Atlas.State.Quests then
+      if type(Atlas.State.Quests.PrevCollector) == "string" and Atlas.State.Quests.PrevCollector ~= "" then
+        hasActiveQuestTool = true
+      elseif type(Atlas.State.Quests.list) == "table" then
+        for _, qe in ipairs(Atlas.State.Quests.list) do
+          if type(qe) == "table" and type(qe.Tool) == "string" and qe.Tool ~= "" and tel.ownedByName[qe.Tool] then
+            hasActiveQuestTool = true
+            break
+          end
+        end
+      end
+    end
+    local convCfg = Atlas.Config and Atlas.Config.convert
+    local honeyMaskPreserved = (convCfg and convCfg.honeymask == true and equippedAcc.Hat == "Honey Mask")
+
     for cat, bestIdx in pairs(tel.bestOwned) do
       if bestIdx and bestIdx > 0 and cat ~= "planters" then
         local bestName = itemsByCat[cat] and itemsByCat[cat][bestIdx]
@@ -3254,6 +3313,11 @@ return function(Atlas)
           bestName = tel.bestOwnedMask
         end
         if bestName == "Sticker-Seeker" then
+          bestName = nil
+        end
+        if cat == "tools" and hasActiveQuestTool then
+          bestName = nil
+        elseif cat == "Hat" and honeyMaskPreserved and bestName == (convCfg and convCfg.defaultmask) then
           bestName = nil
         end
         if bestName and tel.ownedByName[bestName] and now >= (session.equipCooldowns[bestName] or 0) then
@@ -3316,7 +3380,7 @@ return function(Atlas)
 
   local function tryBuyNextGear(ctx, tel, st, stats, cfg)
     local ng = st.nextGear
-    if not (ng and ng.canAfford) then
+    if not (ng and ng.canAfford and not ng.shopBlocked) then
       return nil
     end
     if tel.beeCount > (session.gearFailBeeCount or 0) then
@@ -3595,6 +3659,30 @@ return function(Atlas)
             end
           end
         end
+        -- Fallback when all 29 normal bees in hive are unique Gifted: hatch Star Egg on duplicate Gifted normal or duplicate ungifted Mythic
+        if not (tx and ty) then
+          local fbScore = math.huge
+          for xKey, col in pairs(stats.Honeycomb) do
+            local x = tonumber(string.match(tostring(xKey), "^x(%d+)$"))
+            if x and type(col) == "table" then
+              for yKey, cell in pairs(col) do
+                local y = tonumber(string.match(tostring(yKey), "^y(%d+)$"))
+                if y and type(cell) == "table" and type(cell.Type) == "string" then
+                  local rar = h.getBeeRarity(cell.Type)
+                  local gifted = h.isCellGifted(cell)
+                  local dup = (tel.hiveCounts[cell.Type] or 0) > 1
+                  if dup and ((rar and rar ~= "Event" and rar ~= "Mythic") or (rar == "Mythic" and not gifted)) then
+                    local sc = (rar == "Mythic" and 50 or 0) + (gifted and 10 or 0)
+                    if sc < fbScore then
+                      fbScore = sc
+                      tx, ty = x, y
+                    end
+                  end
+                end
+              end
+            end
+          end
+        end
       end
       if tx and ty then
         slotInfo.text = "Next hive slot: Hatching Star Egg"
@@ -3811,11 +3899,27 @@ return function(Atlas)
           local fedAny = false
           while feedRem > 0 and not (ctx and ctx.cancelled) do
             local chunk = math.min(feedRem, 1000)
+            local sinceFeed = os.clock() - (session._lastDirectFeedAt or 0)
+            if sinceFeed < 0.36 then
+              task.wait(0.36 - sinceFeed)
+            end
+            if ctx and ctx.cancelled then break end
             local okCall, remT, okFeed, newHc, newDisc, newUses = pcall(
               Atlas.Events.ConstructHiveCellFromEgg.InvokeServer,
               Atlas.Events.ConstructHiveCellFromEgg,
               vs.x, vs.y, "Treat", chunk, false
             )
+            session._lastDirectFeedAt = os.clock()
+            if not (okCall and okFeed) and not (ctx and ctx.cancelled) then
+              task.wait(0.45)
+              if ctx and ctx.cancelled then break end
+              okCall, remT, okFeed, newHc, newDisc, newUses = pcall(
+                Atlas.Events.ConstructHiveCellFromEgg.InvokeServer,
+                Atlas.Events.ConstructHiveCellFromEgg,
+                vs.x, vs.y, "Treat", chunk, false
+              )
+              session._lastDirectFeedAt = os.clock()
+            end
             if okCall and okFeed then
               fedAny = true
               feedRem = feedRem - chunk
@@ -3824,7 +3928,6 @@ return function(Atlas)
               if type(newHc) == "table" then stats.Honeycomb = newHc end
               if newDisc then stats.DiscoveredBees = newDisc end
               if stats.Totals and newUses then stats.Totals.EggUses = newUses end
-              task.wait(0.15)
             else
               break
             end
@@ -3835,7 +3938,13 @@ return function(Atlas)
             session.levelUpNextWake = os.clock() + 30
             logMsg("AutoProg", "Fed Treats to Vicious Bee toward Lv12")
             return "restart"
+          elseif ctx and ctx.cancelled then
+            session.levelUpNextWake = 0
+            return "restart"
           end
+        elseif ctx and ctx.cancelled then
+          session.levelUpNextWake = 0
+          return "restart"
         end
       end
     end
@@ -3924,11 +4033,27 @@ return function(Atlas)
             local remForCell = math.min(c.planTreats or 0, tonumber(haveTreats) or 0)
             while remForCell > 0 and not (ctx and ctx.cancelled) do
               local chunk = math.min(remForCell, 1000)
+              local sinceFeed = os.clock() - (session._lastDirectFeedAt or 0)
+              if sinceFeed < 0.36 then
+                task.wait(0.36 - sinceFeed)
+              end
+              if ctx and ctx.cancelled then break end
               local okCall, remT, okFeed, newHc, newDisc, newUses = pcall(
                 Atlas.Events.ConstructHiveCellFromEgg.InvokeServer,
                 Atlas.Events.ConstructHiveCellFromEgg,
                 c.x, c.y, "Treat", chunk, false
               )
+              session._lastDirectFeedAt = os.clock()
+              if not (okCall and okFeed) and not (ctx and ctx.cancelled) then
+                task.wait(0.45)
+                if ctx and ctx.cancelled then break end
+                okCall, remT, okFeed, newHc, newDisc, newUses = pcall(
+                  Atlas.Events.ConstructHiveCellFromEgg.InvokeServer,
+                  Atlas.Events.ConstructHiveCellFromEgg,
+                  c.x, c.y, "Treat", chunk, false
+                )
+                session._lastDirectFeedAt = os.clock()
+              end
               if okCall and okFeed then
                 fedBees = fedBees + 1
                 remForCell = remForCell - chunk
@@ -3937,7 +4062,6 @@ return function(Atlas)
                 if type(newHc) == "table" then stats.Honeycomb = newHc end
                 if newDisc then stats.DiscoveredBees = newDisc end
                 if stats.Totals and newUses then stats.Totals.EggUses = newUses end
-                task.wait(0.15)
               else
                 break
               end
@@ -4073,11 +4197,27 @@ return function(Atlas)
               local remForCell = math.min(c.treats, tonumber(haveTreats) or 0)
               while remForCell > 0 and not (ctx and ctx.cancelled) do
                 local chunk = math.min(remForCell, 1000)
+                local sinceFeed = os.clock() - (session._lastDirectFeedAt or 0)
+                if sinceFeed < 0.36 then
+                  task.wait(0.36 - sinceFeed)
+                end
+                if ctx and ctx.cancelled then break end
                 local okCall, remT, okFeed, newHc, newDisc, newUses = pcall(
                   Atlas.Events.ConstructHiveCellFromEgg.InvokeServer,
                   Atlas.Events.ConstructHiveCellFromEgg,
                   c.x, c.y, "Treat", chunk, false
                 )
+                session._lastDirectFeedAt = os.clock()
+                if not (okCall and okFeed) and not (ctx and ctx.cancelled) then
+                  task.wait(0.45)
+                  if ctx and ctx.cancelled then break end
+                  okCall, remT, okFeed, newHc, newDisc, newUses = pcall(
+                    Atlas.Events.ConstructHiveCellFromEgg.InvokeServer,
+                    Atlas.Events.ConstructHiveCellFromEgg,
+                    c.x, c.y, "Treat", chunk, false
+                  )
+                  session._lastDirectFeedAt = os.clock()
+                end
                 if okCall and okFeed then
                   fedBees = fedBees + 1
                   remForCell = remForCell - chunk
@@ -4086,7 +4226,6 @@ return function(Atlas)
                   if type(newHc) == "table" then stats.Honeycomb = newHc end
                   if newDisc then stats.DiscoveredBees = newDisc end
                   if stats.Totals and newUses then stats.Totals.EggUses = newUses end
-                  task.wait(0.15)
                 else
                   break
                 end
@@ -4147,7 +4286,8 @@ return function(Atlas)
         want = true
       else
         local okS, res = false, nil
-        if filterCfg and Atlas.Features.AmuletUtils and Atlas.Features.AmuletUtils.ShouldReplace then
+        local missingDef = not (Atlas.Modules and Atlas.Modules.AmuletTypes and Atlas.Modules.AmuletTypes[amuletTypeName])
+        if not missingDef and filterCfg and Atlas.Features.AmuletUtils and Atlas.Features.AmuletUtils.ShouldReplace then
           okS, res = pcall(Atlas.Features.AmuletUtils.ShouldReplace, filterCfg, amuletTypeName, freshRewardData)
           want = (okS and res == true)
         end
@@ -4172,7 +4312,6 @@ return function(Atlas)
             want = (capNum ~= nil and capNum >= 250000) and (prof.IsGoodMoonDesc and prof.IsGoodMoonDesc(txt) == true)
           end
         end
-        local missingDef = not (Atlas.Modules and Atlas.Modules.AmuletTypes and Atlas.Modules.AmuletTypes[amuletTypeName])
         if not want and (not filterCfg or not okS or res == "disable" or missingDef) and fallbackPassive and type(txt) == "string" then
           want = (string.find(txt, "+Passive: " .. fallbackPassive, 1, true) ~= nil)
             or (string.find(txt, fallbackPassive, 1, true) ~= nil)
@@ -4349,9 +4488,26 @@ return function(Atlas)
       end
 
       local preOfferTime = (Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.lastOfferedReward and Atlas.State.Trackers.lastOfferedReward.time) or 0
+      local function dismissDoublePassiveQuestionBox()
+        local lpQ = Atlas.Player and Atlas.Player.LocalPlayer
+        local pgQ = lpQ and lpQ:FindFirstChild("PlayerGui")
+        local sgQ = pgQ and pgQ:FindFirstChild("ScreenGui")
+        local qb = sgQ and sgQ:FindFirstChild("QuestionBox")
+        if qb and qb.Visible then
+          local lbl = qb:FindFirstChild("TextLabel", true) or qb:FindFirstChild("QuestionLabel", true) or qb:FindFirstChild("Prompt", true)
+          local txt = (lbl and type(lbl.Text) == "string") and lbl.Text or ""
+          if string.find(txt, "500 billion", 1, true) or string.find(txt, "2 passive", 1, true) then
+            local noBtn = qb:FindFirstChild("NoButton", true)
+            if noBtn and Atlas.Runtime and Atlas.Runtime.clickButton then
+              pcall(Atlas.Runtime.clickButton, noBtn, qb, 0.15)
+            end
+          end
+        end
+      end
       local function waitForOffer(maxSec)
         local t0 = os.clock()
         while not c.cancelled and (os.clock() - t0) < maxSec do
+          dismissDoublePassiveQuestionBox()
           local offNow = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.lastOfferedReward
           if (rewardsPopUp and rewardsPopUp.Visible) or (type(offNow) == "table" and (offNow.time or 0) > preOfferTime) then
             return true
@@ -4367,9 +4523,14 @@ return function(Atlas)
         Atlas.State._headlessAmuletUntil = os.clock() + 6
       end
 
-      -- 1. Primary: official BSS Activatables.Toys.ButtonEffect
-      pcall(Atlas.ClientStatCache, Atlas.Modules.Toys, Atlas.Player.LocalPlayer, toy)
-      local offered = waitForOffer(1.2)
+      -- 1. Primary: official BSS Activatables.Toys.ButtonEffect (async on mobile without hookfunction so QuestionBox never hangs 15s!)
+      local hasHook = (Atlas.Runtime and Atlas.Runtime.hasHookFunction and Atlas.Runtime.hasHookFunction()) == true
+      if hasHook or genName ~= "Supreme Star Amulet Generator" then
+        pcall(Atlas.ClientStatCache, Atlas.Modules.Toys, Atlas.Player.LocalPlayer, toy)
+      else
+        task.spawn(pcall, Atlas.ClientStatCache, Atlas.Modules.Toys, Atlas.Player.LocalPlayer, toy)
+      end
+      local offered = waitForOffer(hasHook and 1.2 or 2.5)
 
       -- 2. Fallback A: ReplicatedStorage.Events.ToyEvent remote (100% headless, zero UI)
       if not offered and not c.cancelled then
@@ -4818,6 +4979,28 @@ return function(Atlas)
               end
             end
           end
+          if not (sjX and sjY) and not (cfg.auto_star_egg and (tel.starEggs or 0) > 0) then
+            local NON_ESSENTIAL_RARES = {
+              Brave = true, Bomber = true, Rascal = true, Stubborn = true,
+              Rad = true, Cool = true, Hasty = true, Looker = true, Bumble = true,
+            }
+            for xKey, col in pairs(stats.Honeycomb) do
+              local x = tonumber(string.match(tostring(xKey), "^x(%d+)$"))
+              if x and type(col) == "table" then
+                for yKey, cell in pairs(col) do
+                  local y = tonumber(string.match(tostring(yKey), "^y(%d+)$"))
+                  if y and type(cell) == "table" and type(cell.Type) == "string" then
+                    local rar = h.getBeeRarity(cell.Type)
+                    if rar == "Rare" and NON_ESSENTIAL_RARES[cell.Type] and (tel.discoveredGifted and tel.discoveredGifted[cell.Type]) then
+                      sjX, sjY = x, y
+                      break
+                    end
+                  end
+                end
+              end
+              if sjX then break end
+            end
+          end
           if not (sjX and sjY) then break end
           local okSJ, sjReason = h.applyHiveEgg(ctx, stats, sjX, sjY, "StarJelly", "Star Jelly (Gifted 40)", { batch = true, skipWalkIfNear = (sjStep > 1) })
           if okSJ then
@@ -4862,7 +5045,7 @@ return function(Atlas)
                 if y and type(cell) == "table" and type(cell.Type) == "string" and not h.isCellGifted(cell) and not seenSpecies[cell.Type] then
                   local def = beeTypes[cell.Type]
                   local fav = type(def) == "table" and def.FavoriteTreat
-                  if fav and FRUIT_TO_MAT[fav] and not tel.hiveGifted[cell.Type] then
+                  if fav and FRUIT_TO_MAT[fav] and not (tel.discoveredGifted and tel.discoveredGifted[cell.Type]) and not tel.hiveGifted[cell.Type] then
                     local rar = def.Rarity
                     if rar == "Mythic" or rar == "Legendary" or rar == "Epic" then
                       local matNeed = (reqMats[FRUIT_TO_MAT[fav]] or 0) * 50 + (reqMats[fav] or 0)
@@ -4891,17 +5074,32 @@ return function(Atlas)
               local fedTotal = 0
               for _, ff in ipairs(fruitFeeds) do
                 if ctx and ctx.cancelled then return "restart" end
+                local sinceFeed = os.clock() - (session._lastDirectFeedAt or 0)
+                if sinceFeed < 0.36 then
+                  task.wait(0.36 - sinceFeed)
+                end
+                if ctx and ctx.cancelled then return "restart" end
                 Atlas.UI.Console.status(nil, "AutoProg: Feeding", ff.batch .. "x", ff.fruit, "(Gifted 40)")
                 local okCall, remF, okF, newHc = pcall(
                   Atlas.Events.ConstructHiveCellFromEgg.InvokeServer,
                   Atlas.Events.ConstructHiveCellFromEgg,
                   ff.x, ff.y, ff.fruit, ff.batch, false
                 )
+                session._lastDirectFeedAt = os.clock()
+                if not (okCall and okF) and not (ctx and ctx.cancelled) then
+                  task.wait(0.45)
+                  if ctx and ctx.cancelled then return "restart" end
+                  okCall, remF, okF, newHc = pcall(
+                    Atlas.Events.ConstructHiveCellFromEgg.InvokeServer,
+                    Atlas.Events.ConstructHiveCellFromEgg,
+                    ff.x, ff.y, ff.fruit, ff.batch, false
+                  )
+                  session._lastDirectFeedAt = os.clock()
+                end
                 if okCall and okF then
                   fedTotal = fedTotal + 1
                   if stats.Eggs and remF ~= nil then stats.Eggs[ff.fruit] = remF end
                   if type(newHc) == "table" then stats.Honeycomb = newHc end
-                  task.wait(0.15)
                 end
               end
               session.favFruitNextWake = os.clock() + 30
@@ -5087,6 +5285,38 @@ return function(Atlas)
             end
           end
         end
+        if not (sX and sY) and not (cfg.auto_star_egg and (tel.starEggs or 0) > 0) then
+          -- Stage 6 unique-Gifted deadlock fallback: SSA counts permanent DiscGiftTypes, so an already-discovered non-essential Rare can be rolled safely
+          local NON_ESSENTIAL_RARES = {
+            Brave = true, Bomber = true, Rascal = true, Stubborn = true,
+            Rad = true, Cool = true, Hasty = true, Looker = true, Bumble = true,
+          }
+          local fbScore = math.huge
+          for xKey, col in pairs(curHc) do
+            local x = tonumber(string.match(tostring(xKey), "^x(%d+)$"))
+            if x and type(col) == "table" then
+              for yKey, cell in pairs(col) do
+                local y = tonumber(string.match(tostring(yKey), "^y(%d+)$"))
+                if y and type(cell) == "table" and type(cell.Type) == "string" and not isCellOnFailCooldown(x, y) then
+                  local rar = h.getBeeRarity(cell.Type)
+                  local gifted = h.isCellGifted(cell)
+                  local dup = (curCounts[cell.Type] or 0) > 1
+                  if rar == "Rare" and NON_ESSENTIAL_RARES[cell.Type] and (tel.discoveredGifted and tel.discoveredGifted[cell.Type]) then
+                    if 10 < fbScore then
+                      fbScore = 10
+                      sX, sY = x, y
+                    end
+                  elseif rar == "Mythic" and not gifted and dup then
+                    if 50 < fbScore then
+                      fbScore = 50
+                      sX, sY = x, y
+                    end
+                  end
+                end
+              end
+            end
+          end
+        end
         if not allNormalGiftedDone and (ownedRJ >= 100 or allowBuyRJ) then
           jSet = { RollToGifted = true }
           mRj = allowBuyRJ and 100 or 1
@@ -5143,11 +5373,16 @@ return function(Atlas)
         if not hasRollableNeed and not needQuestFallback then
           return nil
         end
-        if hasRollableNeed and allNeedMythic and (ownedRJ >= 100 or allowBuyRJ) then
-          jSet = { RollToMythic = true }
-          mRj = 100
-        elseif hasRollableNeed and allNeedMythic and ownedRJ < 100 and not allowBuyRJ and not needQuestFallback then
-          return nil
+        local totalRjBank = ownedRJ + (allowBuyRJ and math.floor(availT3 / 1000000) or 0)
+        local isRollToMythic = false
+        if hasRollableNeed and allNeedMythic then
+          if totalRjBank >= 500 then
+            jSet = { RollToMythic = true }
+            mRj = math.min(1000, totalRjBank)
+            isRollToMythic = true
+          elseif not needQuestFallback then
+            return nil
+          end
         end
         local bestScore = math.huge
         for xKey, col in pairs(curHc) do
@@ -5159,10 +5394,13 @@ return function(Atlas)
                 local rar = h.getBeeRarity(cell.Type)
                 local req = neededCounts[cell.Type] or 0
                 local have = curCounts[cell.Type] or 0
+                local isGiftedCell = h.isCellGifted(cell)
                 local canReplaceEvent = (rar == "Event" and replaceableEvents[cell.Type] == true and allowEventReplace)
                 local protectedBudgetMythic = (useBudgetPhase and rar == "Mythic")
-                if rar and not protectedBudgetMythic and (rar ~= "Event" or canReplaceEvent) and (not (req > 0 and have <= req) or (needQuestFallback and rar ~= "Mythic")) then
-                  local score = (canReplaceEvent and -10 or 0) + (h.isCellGifted(cell) and 100 or 0) + (rar == "Mythic" and 50 or 0)
+                local isUniqueGifted = isGiftedCell and (have <= 1)
+                local protectedHighValRoll = isRollToMythic and (rar == "Mythic" or isUniqueGifted) and totalRjBank < 25000
+                if rar and not protectedBudgetMythic and not protectedHighValRoll and (rar ~= "Event" or canReplaceEvent) and (not (req > 0 and have <= req) or (needQuestFallback and rar ~= "Mythic")) then
+                  local score = (canReplaceEvent and -10 or 0) + (isGiftedCell and 100 or 0) + (rar == "Mythic" and 50 or 0)
                   if score < bestScore then
                     bestScore = score
                     sX, sY = x, y
@@ -5424,7 +5662,9 @@ return function(Atlas)
     for _, qEntry in ipairs(active) do
       local qName = type(qEntry) == "table" and qEntry.Name or nil
       local qDef = qName and qTypes[qName]
-      if type(qDef) == "table" and type(qDef.Tasks) == "table" and (not qDef.Hidden) and (qDef.Theme ~= "Xmas" or (cfg and cfg.do_beesmas == true and Atlas.State.IsBeesmas == true)) then
+      if type(qDef) == "table" and type(qDef.Tasks) == "table" and (not qDef.Hidden)
+        and not (qDef.NPC == "Black Bear" and qDef.Repeatable == true and not (Atlas.Config and Atlas.Config.autoquest and Atlas.Config.autoquest.blackbear2))
+        and (qDef.Theme ~= "Xmas" or (cfg and cfg.do_beesmas == true and Atlas.State.IsBeesmas == true)) then
         local okProg, prog = pcall(Atlas.ClientStatCache, qMods.Progress, nil, qDef.Name or qName, stats)
         if okProg and type(prog) == "table" then
           for tIdx, p in pairs(prog) do
@@ -5596,6 +5836,7 @@ return function(Atlas)
     local eggs = type(stats.Eggs) == "table" and stats.Eggs or {}
     local rawCandidates = {}
     local genericQuestCraft = 0
+    local primaryGearName = st.primaryGear and st.primaryGear.itemName or nil
     if cfg.craft_gear_mats and st.nextGear then
       for _, req in ipairs(st.nextGear.allMissingMats or st.nextGear.missingMats or {}) do
         local rName = req.Cost and req.Cost.Type
@@ -5605,6 +5846,7 @@ return function(Atlas)
             needed = math.max(1, (req.Cost.Amount or 1) - (eggs[rName] or 0)),
             label = req.Item,
             forGear = true,
+            forPrimaryGear = (primaryGearName == nil or req.Item == primaryGearName),
           })
         end
       end
@@ -5648,6 +5890,7 @@ return function(Atlas)
                           needed = math.max(1, needAmt - (eggs[cost.Type] or 0)),
                           label = itemName,
                           forGear = true,
+                          forPrimaryGear = (itemName == primaryGearName),
                         })
                       end
                     end
@@ -5675,13 +5918,30 @@ return function(Atlas)
 
     local candidates = {}
     local seenRecipe = {}
-    local function pushCand(rName, neededAmt, lbl, forGear)
+    local function pushCand(rName, neededAmt, lbl, forGear, forPrimaryGear)
       if not rName or seenRecipe[rName] then return end
       seenRecipe[rName] = true
-      table.insert(candidates, { recipe = rName, needed = neededAmt, label = lbl, forGear = (forGear == true) })
+      table.insert(candidates, {
+        recipe = rName,
+        needed = neededAmt,
+        label = lbl,
+        forGear = (forGear == true),
+        forPrimaryGear = (forPrimaryGear == true),
+      })
+    end
+    local function reserveForBlenderIng(ingType, cand)
+      local exemptPrimary = (cand.forPrimaryGear == true)
+      if exemptPrimary and st and st.primaryGear and type(st.primaryGear.reqMatTypes) == "table" then
+        local directReq = tonumber(st.primaryGear.reqMatTypes[ingType]) or 0
+        if directReq > 0 then
+          -- Never consume a direct material of primaryGear to craft a different material!
+          exemptPrimary = false
+        end
+      end
+      return getIngredientReserve(ingType, tel, exemptPrimary and nil or st, true)
     end
     for _, cand in ipairs(rawCandidates) do
-      pushCand(cand.recipe, cand.needed, cand.label, cand.forGear)
+      pushCand(cand.recipe, cand.needed, cand.label, cand.forGear, cand.forPrimaryGear)
       local parentRec = cand.recipe and Atlas.Modules.BlenderRecipes and Atlas.Modules.BlenderRecipes[cand.recipe]
       local pIng = type(parentRec) == "table" and (parentRec.Ingredients or parentRec.Costs)
       if type(pIng) == "table" then
@@ -5691,12 +5951,12 @@ return function(Atlas)
           elseif type(k) == "string" and type(v) == "number" then ingCat, ingType, ingAmt = "Eggs", k, v
           end
           if ingCat ~= "Honey" and ingType and type(ingAmt) == "number" and ingAmt > 0 and Atlas.Modules.BlenderRecipes[ingType] then
-            local rsv = getIngredientReserve(ingType, tel, cand.forGear and nil or st, true)
+            local rsv = reserveForBlenderIng(ingType, cand)
             if rsv ~= math.huge then
               local needSub = ingAmt * cand.needed
               local availSub = math.max(0, (eggs[ingType] or 0) - rsv)
               if availSub < needSub then
-                pushCand(ingType, math.max(1, needSub - availSub), tostring(cand.label) .. " -> " .. tostring(cand.recipe), cand.forGear)
+                pushCand(ingType, math.max(1, needSub - availSub), tostring(cand.label) .. " -> " .. tostring(cand.recipe), cand.forGear, cand.forPrimaryGear)
               end
             end
           end
@@ -5731,7 +5991,7 @@ return function(Atlas)
               if ingCat == "Honey" then
                 maxCraft = math.min(maxCraft, math.floor(tel.honey / ingAmt))
               elseif ingType then
-                local rsv = getIngredientReserve(ingType, tel, cand.forGear and nil or st, true)
+                local rsv = reserveForBlenderIng(ingType, cand)
                 local avail = (rsv == math.huge) and 0 or math.max(0, (eggs[ingType] or 0) - rsv)
                 maxCraft = math.min(maxCraft, math.floor(avail / ingAmt))
               end
@@ -5829,16 +6089,43 @@ return function(Atlas)
             if dItem and dAmt > 0 then
               Atlas.UI.Console.status(nil, "AutoProg: Donating", dAmt .. "x", dItem, "to Wind Shrine for", need.npc or "Quest")
               if Atlas.Movement.WalkTo(ctx, shrinePlat.Position, "Wind Shrine") then
-                local okDon = pcall(Atlas.Events.WindShrineDonation.InvokeServer, Atlas.Events.WindShrineDonation, dItem, dAmt)
-                task.wait(0.5)
-                pcall(Atlas.Events.WindShrineTrigger.FireServer, Atlas.Events.WindShrineTrigger)
-                task.wait(0.5)
-                pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
-                session.questShrineNextWake = os.clock() + 30
-                if okDon then
+                local okDon, donRes = pcall(Atlas.Events.WindShrineDonation.InvokeServer, Atlas.Events.WindShrineDonation, dItem, dAmt)
+                if okDon and donRes then
+                  task.wait(0.5)
+                  pcall(Atlas.Events.WindShrineTrigger.FireServer, Atlas.Events.WindShrineTrigger)
+                  task.wait(0.5)
+                  local lootOpts = {
+                    origin = shrinePlat.Position,
+                    range = 50,
+                    loot = true,
+                    loot2 = true,
+                    ignoreprio = true,
+                    ignoreflower = true,
+                    ignorefield = true,
+                    ignoremask = true,
+                    ignoremats = true,
+                    ignoreconvert = true,
+                    ignoresprinklers = true,
+                    ignoreavoidmobs = true,
+                    ignorestatus = true,
+                  }
+                  local lootStart = os.clock()
+                  local lastTok = nil
+                  while not (ctx and ctx.cancelled) and (os.clock() - lootStart) < 8 and Atlas.Services.RunService.Heartbeat:Wait() do
+                    if Atlas.Features and Atlas.Features.SetTaskContext and Atlas.Features.SetTaskContext("windshrine", lootOpts) then
+                      lastTok = os.clock()
+                    end
+                    if lastTok and (os.clock() - lastTok) > 1 then
+                      break
+                    end
+                  end
+                  pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
+                  session.questShrineNextWake = os.clock() + 3600
                   logMsg("AutoProg", "Donated " .. dAmt .. "x " .. dItem .. " to Wind Shrine for " .. tostring(need.quest))
                   return "restart"
                 end
+                pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
+                session.questShrineNextWake = os.clock() + 60
                 return nil
               elseif ctx and ctx.cancelled then
                 return "restart"
@@ -6003,9 +6290,24 @@ return function(Atlas)
                 local fx, fy = pickBestFeedCell(stats.Honeycomb, rf.item)
                 if not (fx and fy) then break end
                 local chunk = math.min(remAmt, 1000)
+                local sinceFeed = os.clock() - (session._lastDirectFeedAt or 0)
+                if sinceFeed < 0.36 then
+                  task.wait(0.36 - sinceFeed)
+                end
+                if ctx and ctx.cancelled then
+                  return "restart"
+                end
                 Atlas.UI.Console.status(nil, "AutoProg: Feeding", chunk .. "x", rf.item, "for", rf.need.npc or "Quest")
                 local okCall, remCount, okFeed, newHc, newDisc, newUses =
                   pcall(Atlas.Events.ConstructHiveCellFromEgg.InvokeServer, Atlas.Events.ConstructHiveCellFromEgg, fx, fy, rf.item, chunk, false)
+                session._lastDirectFeedAt = os.clock()
+                if not (okCall and okFeed) and not (ctx and ctx.cancelled) then
+                  task.wait(0.45)
+                  if ctx and ctx.cancelled then return "restart" end
+                  okCall, remCount, okFeed, newHc, newDisc, newUses =
+                    pcall(Atlas.Events.ConstructHiveCellFromEgg.InvokeServer, Atlas.Events.ConstructHiveCellFromEgg, fx, fy, rf.item, chunk, false)
+                  session._lastDirectFeedAt = os.clock()
+                end
                 if okCall and okFeed then
                   fedCount = fedCount + 1
                   remAmt = remAmt - chunk
@@ -6014,7 +6316,6 @@ return function(Atlas)
                   if newDisc then stats.DiscoveredBees = newDisc end
                   if stats.Totals and newUses then stats.Totals.EggUses = newUses end
                   logMsg("AutoProg", "Fed " .. chunk .. "x " .. rf.item .. " for " .. tostring(rf.need.quest))
-                  task.wait(0.15)
                 else
                   break
                 end
@@ -6634,6 +6935,27 @@ return function(Atlas)
         for _, c in ipairs(candidates) do
           if feasible(c, nil, nil) then
             return plan("MoveToCase", c)
+          end
+        end
+        -- P2b: same-type upgrade swap even while Case has open slots (e.g. 5-pot Pinecone replacing 1-pot Pinecone at EquipLimit=1)
+        for _, c in ipairs(candidates) do
+          local weakestSame = nil
+          for _, ex in ipairs(caseInfos) do
+            if ex.T == c.T and not cooled(ex) and ex.score >= 0 then
+              if not weakestSame or ex.score < weakestSame.score then
+                weakestSame = ex
+              end
+            end
+          end
+          if weakestSame and c.score >= weakestSame.score + 15 and feasible(c, weakestSame, weakestSame.cellKey) then
+            if storageHasSpace or weakestSame.def.Permanent == true then
+              if weakestSame.equipped then
+                return plan("Unequip", weakestSame)
+              end
+              return plan("Store", weakestSame)
+            elseif worstNonPermStorage and worstNonPermStorage.key ~= c.key and c.score >= worstNonPermStorage.score + 15 then
+              return plan("Discard", worstNonPermStorage)
+            end
           end
         end
       end

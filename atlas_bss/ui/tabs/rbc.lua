@@ -124,9 +124,9 @@ return function(Atlas)
 
   -- === Right Column: Quest Settings ===
   local questSec = Atlas.UI.AddSection("Quest Settings", leftCol, rightCol)
-  rbcUI.bestbluefield = Atlas.UI.AddDropdown("Best Blue Field", questSec, Atlas.State.Trackers.bluefields, nil, syncRbcState, rbcCfg, "bestbluefield", { Field = true, Width = 250 })
-  rbcUI.bestredfield = Atlas.UI.AddDropdown("Best Red Field", questSec, Atlas.State.Trackers.redfields, nil, syncRbcState, rbcCfg, "bestredfield", { Field = true, Width = 250 })
-  rbcUI.bestwhitefield = Atlas.UI.AddDropdown("Best White Field", questSec, Atlas.State.Trackers.whitefields, nil, syncRbcState, rbcCfg, "bestwhitefield", { Field = true, Width = 250 })
+  rbcUI.bestbluefield = Atlas.UI.AddDropdown("Best Blue Field", questSec, Atlas.State.Trackers.bluefields, nil, syncRbcState, rbcCfg, "bestbluefield", { Field = true, FieldColor = "blue", Width = 250 })
+  rbcUI.bestredfield = Atlas.UI.AddDropdown("Best Red Field", questSec, Atlas.State.Trackers.redfields, nil, syncRbcState, rbcCfg, "bestredfield", { Field = true, FieldColor = "red", Width = 250 })
+  rbcUI.bestwhitefield = Atlas.UI.AddDropdown("Best White Field", questSec, Atlas.State.Trackers.whitefields, nil, syncRbcState, rbcCfg, "bestwhitefield", { Field = true, FieldColor = "white", Width = 250 })
   rbcUI.goomethod = Atlas.UI.AddDropdown("Goo Method", questSec, { "Passive", "Gumdrops" }, nil, nil, rbcCfg, "goomethod")
   rbcUI.homepage = Atlas.UI.AddToggle("Auto Homepage", questSec, syncRbcState, rbcCfg, "homepage")
   rbcUI.homepagemin = Atlas.UI.AddSlider("Minimum Level", questSec, syncRbcState, 1, 10, rbcCfg, "homepagemin", { Left = true })

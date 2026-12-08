@@ -130,7 +130,7 @@ function Runtime.isFunctionHooked(Atlas, fn)
       return res == true
     end
   end
-  return (Atlas and Atlas.State and Atlas.State.Session and Atlas.State.Session[fn] == true) or false
+  return (Atlas and Atlas.State and Atlas.State.Session and Atlas.State.Session[fn] ~= nil) or false
 end
 
 function Runtime.hookFunction(orig, rep)
@@ -141,6 +141,30 @@ function Runtime.hookFunction(orig, rep)
     end
   end
   return nil
+end
+
+function Runtime.restoreFunction(Atlas, fn)
+  if type(fn) ~= "function" then
+    return false
+  end
+  local session = Atlas and Atlas.State and Atlas.State.Session
+  local restored = false
+  if type(restorefunction) == "function" then
+    local ok = pcall(restorefunction, fn)
+    if ok then
+      restored = true
+    end
+  end
+  if not restored and session and type(session[fn]) == "function" and type(hookfunction) == "function" then
+    local ok = pcall(hookfunction, fn, session[fn])
+    if ok then
+      restored = true
+    end
+  end
+  if restored and session then
+    session[fn] = nil
+  end
+  return restored
 end
 
 function Runtime.hasHookFunction()
@@ -299,7 +323,7 @@ function Runtime.clickButton(btn, containerToClose, waitSec)
       return false
     end
     local fired = false
-    if type(firesignal) == "function" then
+    if type(firesignal) == "function" and (containerToClose ~= nil or not (activeConns and #activeConns > 0)) then
       local okF = pcall(firesignal, sig)
       if okF then
         fired = true
@@ -416,7 +440,19 @@ function Runtime.clickButton(btn, containerToClose, waitSec)
     local size = safeReadProp(btn, "AbsoluteSize")
     if pos and size and type(pos.X) == "number" and type(pos.Y) == "number" and type(size.X) == "number" and type(size.Y) == "number" and size.X > 0 and size.Y > 0 then
       local insetX, insetY = 0, 0
-      local getInset = (okGuiSvc and guiSvc) and safeReadProp(guiSvc, "GetGuiInset") or nil
+      local needInset = true
+      local findAnc = safeReadProp(btn, "FindFirstAncestorOfClass")
+      if type(findAnc) == "function" then
+        local okAnc, sg = pcall(findAnc, btn, "ScreenGui")
+        if okAnc and sg then
+          local ign = safeReadProp(sg, "IgnoreGuiInset")
+          local scrIns = safeReadProp(sg, "ScreenInsets")
+          if ign == true or (Enum and Enum.ScreenInsets and scrIns == Enum.ScreenInsets.None) then
+            needInset = false
+          end
+        end
+      end
+      local getInset = needInset and (okGuiSvc and guiSvc) and safeReadProp(guiSvc, "GetGuiInset") or nil
       if type(getInset) == "function" then
         local okIn, topLeft = pcall(getInset, guiSvc)
         if okIn and topLeft and type(topLeft.X) == "number" and type(topLeft.Y) == "number" then

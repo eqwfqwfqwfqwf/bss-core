@@ -22,6 +22,7 @@ local NECTAR_LOWER = {
 }
 
 local CONSUMABLE_DISPLAY = {
+  ["Paper Planter"] = true,
   ["Ticket Planter"] = true,
   ["Sticker Planter"] = true,
   ["Festive Planter"] = true,
@@ -353,7 +354,9 @@ function M.initData(Atlas)
     local growthPct = type(p1.GrowthPercent) == "number" and p1.GrowthPercent or 0
     local fieldName = (p1.Pos and Atlas.Movement and Atlas.Movement.RawHelper) and Atlas.Movement.RawHelper(p1.Pos) or nil
 
-    local potName = (p1.PotModel and p1.PotModel.Name) or tostring(p1.Type or "Planter")
+    local pDefFallback = type(p1.Type) == "string" and Atlas.State.PlanterData and Atlas.State.PlanterData.planters
+      and Atlas.State.PlanterData.planters[normalizePlanterKey(p1.Type)] or nil
+    local potName = (p1.PotModel and p1.PotModel.Name) or (pDefFallback and pDefFallback.DisplayName) or tostring(p1.Type or "Planter")
     local isQuestPlanter = false
     if Atlas.Config.autoquest and Atlas.Config.autoquest.enabled and Atlas.Config.autoquest.planters
       and Atlas.State and Atlas.State.Quests and type(Atlas.State.Quests.planters) == "table" then
@@ -363,6 +366,11 @@ function M.initData(Atlas)
             isQuestPlanter = true
           elseif q.Type == "Planter Tokens" and (not q.Field or q.Field == fieldName) and (not q.Planter or potName == q.Planter) then
             isQuestPlanter = true
+          elseif q.Type == "Planter Nectar" and type(q.NectarType) == "string" then
+            local nf = Atlas.State.PlanterData[string.lower(q.NectarType)]
+            if type(nf) == "table" and fieldName and table.find(nf, fieldName) then
+              isQuestPlanter = true
+            end
           end
         end
       end
@@ -381,6 +389,15 @@ function M.initData(Atlas)
         if type(cyc) == "table" and cyc.harvestaftertime and type(pCfg.cycles.started) == "number" then
           local rem = (tonumber(cyc.timetoharvest) or 0) * 3600 - (os.time() - pCfg.cycles.started)
           remainingSec = math.min(growthRemSec, rem < 0 and 0 or rem)
+        end
+      elseif pCfg.method == "Manual" and type(pCfg.manual) == "table" then
+        for slotIdx = 1, 3 do
+          local slot = pCfg.manual["planter" .. slotIdx]
+          if type(slot) == "table" and slot.planter == potName and slot.harvestaftertime then
+            local remHours = (tonumber(slot.timetoharvest) or 0) - (growthPct * maxG / 3600)
+            remainingSec = math.min(growthRemSec, remHours < 0 and 0 or (remHours * 3600))
+            break
+          end
         end
       end
     end
@@ -554,9 +571,32 @@ function M.registerTasks(Atlas)
     return owned
   end
 
+  local function isFieldBlockedByBoss(fieldName)
+    if type(fieldName) ~= "string" then
+      return false
+    end
+    local isMon = Atlas.Features and Atlas.Features.IsMonsterReady
+    if fieldName == "Coconut Field" and isMon and isMon("CoconutCrab") then
+      return true
+    end
+    if fieldName == "Stump Field" and isMon and isMon("StumpSnail") then
+      return true
+    end
+    if fieldName == "Mountain Top Field" then
+      local m = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.mondo
+      if m ~= nil and (m == true or m.Parent ~= nil) then
+        return true
+      end
+    end
+    return false
+  end
+
   local function harvestPlanter(ctx, pl, displayName, fieldName)
     if type(pl) ~= "table" or pl.Collected or not pl.Active then
       return true
+    end
+    if fieldName == "Coconut Field" and Atlas.Features and Atlas.Features.IsMonsterReady and Atlas.Features.IsMonsterReady("CoconutCrab") then
+      return false
     end
     local hKey = tostring(pl.ActorID or displayName or "")
     if _harvestFailCooldown[hKey] and os.clock() < _harvestFailCooldown[hKey] then
@@ -731,7 +771,7 @@ function M.registerTasks(Atlas)
     local bestPlanter = nil
     local bestField = nil
     for fName in pairs(fieldSet) do
-      if not NON_PLANTABLE_FIELDS[fName] and not isFieldOccupied(activeList, fName) then
+      if not NON_PLANTABLE_FIELDS[fName] and not isFieldBlockedByBoss(fName) and not isFieldOccupied(activeList, fName) then
         if forcedEggKey then
           local pDef = Atlas.State.PlanterData.planters[forcedEggKey]
           if type(pDef) == "table" then
@@ -799,7 +839,15 @@ function M.registerTasks(Atlas)
 
     -- Validate Monthly Rewards configuration
     if type(rewardsCfg) == "table" and rewardsCfg.enabled then
-      local hasRewards = (type(rewardsCfg.rewards) == "table" and next(rewardsCfg.rewards) ~= nil)
+      local hasRewards = false
+      if type(rewardsCfg.rewards) == "table" then
+        for _, v in pairs(rewardsCfg.rewards) do
+          if v == true then
+            hasRewards = true
+            break
+          end
+        end
+      end
       local hasSwirled = rewardsCfg.swirled == true and type(rewardsCfg.swirledp) == "table" and next(rewardsCfg.swirledp) ~= nil
       local hasCaustic = rewardsCfg.caustic == true and type(rewardsCfg.causticp) == "table" and next(rewardsCfg.causticp) ~= nil
       if not (hasRewards or hasSwirled or hasCaustic) then
@@ -814,7 +862,35 @@ function M.registerTasks(Atlas)
       end
     end
 
+    -- Precompute quest-protected active planters so Cycle validation ignores them
+    if Atlas.Config.autoquest and Atlas.Config.autoquest.enabled and Atlas.Config.autoquest.planters
+      and Atlas.State.Quests and type(Atlas.State.Quests.planters) == "table" then
+      for _, q in ipairs(Atlas.State.Quests.planters) do
+        if type(q) == "table" then
+          for _, pl in ipairs(activeList) do
+            if type(pl) == "table" and pl.IsMine and pl.Pos and pl.GrowthPercent ~= 1 then
+              local fName = Atlas.Movement.RawHelper(pl.Pos)
+              local potName = getPlanterPotName(pl)
+              if potName then
+                if q.Type == "Planter Items" and Atlas.State.PlanterData.itemsquest(pl.Type, fName, q.Item) then
+                  questProtected[potName] = true
+                elseif q.Type == "Planter Tokens" and (not q.Field or q.Field == fName) and (not q.Planter or potName == q.Planter) then
+                  questProtected[potName] = true
+                elseif q.Type == "Planter Nectar" and type(q.NectarType) == "string" then
+                  local nf = Atlas.State.PlanterData[string.lower(q.NectarType)]
+                  if type(nf) == "table" and fName and table.find(nf, fName) then
+                    questProtected[potName] = true
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+
     local nextCycle = nil
+    local hasPendingCycleHarvest = false
     if pCfg.enabled then
       if pCfg.method == "Nectar" then
         local nCfg = pCfg.nectar
@@ -841,6 +917,19 @@ function M.registerTasks(Atlas)
           end
           return n
         end
+        local myCurPlanters = 0
+        for _, pl in ipairs(activeList) do
+          if type(pl) == "table" and pl.IsMine then
+            myCurPlanters = myCurPlanters + 1
+          end
+        end
+        if myCurPlanters >= 3 and type(cCfg.started) ~= "number" then
+          cCfg.started = os.time()
+          if not cCfg.lastcycle then
+            cCfg.lastcycle = 1
+          end
+          Atlas.Utils.SaveConfig()
+        end
         local wantAdvance = false
         if not cCfg.lastcycle or not cCfg.started then
           wantAdvance = true
@@ -859,7 +948,9 @@ function M.registerTasks(Atlas)
               local anyBelow = false
               local thresh = tonumber(curCycleObj.harvestat) or 100
               for _, pl in ipairs(activeList) do
-                if type(pl) == "table" and pl.IsMine and not (curCycleObj.ignoresmoking and pl.Puffshroom)
+                local potName = type(pl) == "table" and getPlanterPotName(pl) or nil
+                if type(pl) == "table" and pl.IsMine and not (potName and questProtected[potName])
+                  and not (curCycleObj.ignoresmoking and pl.Puffshroom)
                   and (tonumber(pl.GrowthPercent) or 0) * 100 < thresh then
                   anyBelow = true
                   break
@@ -1048,6 +1139,8 @@ function M.registerTasks(Atlas)
                       didHarvest = true
                     end
                     return true
+                  else
+                    hasPendingCycleHarvest = true
                   end
                 end
               end
@@ -1139,8 +1232,15 @@ function M.registerTasks(Atlas)
               local forcedName = q.Planter
               local forcedKey = forcedName and displayNameToEggKey(forcedName) or nil
               local okForced = true
-              if forcedKey then
-                okForced = qAllowed[forcedName] and ownedPlanters[forcedKey] and not findActivePlanter(activeList, forcedName)
+              if forcedName ~= nil then
+                okForced = forcedKey ~= nil and qAllowed[forcedName] and ownedPlanters[forcedKey] and not findActivePlanter(activeList, forcedName)
+              elseif q.Field == nil then
+                for _, pl in ipairs(activeList) do
+                  if type(pl) == "table" and pl.IsMine and pl.Active ~= false then
+                    okForced = false
+                    break
+                  end
+                end
               end
               if okForced then
                 local candFields = q.Field and { q.Field } or nil
@@ -1181,6 +1281,7 @@ function M.registerTasks(Atlas)
                   local bestPName, bestFName = nil, nil
                   for _, fName in ipairs(nFields) do
                     if Atlas.State.FieldTokens and Atlas.State.FieldTokens[fName] and not NON_PLANTABLE_FIELDS[fName]
+                      and not isFieldBlockedByBoss(fName)
                       and not isFieldOccupied(activeList, fName) then
                       for eggKey, pDef in pairs(Atlas.State.PlanterData.planters) do
                         local dName = pDef.DisplayName
@@ -1280,24 +1381,31 @@ function M.registerTasks(Atlas)
               local nKey = entry.name
               local bestScore = -1
               local bestPName, bestFName = nil, nil
-              for _, fName in ipairs(Atlas.State.PlanterData[nKey]) do
-                if Atlas.State.FieldTokens and Atlas.State.FieldTokens[fName] and not NON_PLANTABLE_FIELDS[fName]
-                  and not isFieldOccupied(activeList, fName)
-                  and (nCfg.ignorefielddeg or nCfg[nKey .. "lastfield"] ~= fName)
-                  and not (blacklisted and blacklisted[fName]) then
-                  for eggKey, pDef in pairs(Atlas.State.PlanterData.planters) do
-                    local dName = pDef.DisplayName
-                    if allowedMap[dName] and ownedPlanters[eggKey] and not findActivePlanter(activeList, dName) then
-                      local nScore = (type(pDef.NectarTypes) == "table" and pDef.NectarTypes[nKey]) or 0
-                      local gScore = (type(pDef.GrowthFields) == "table" and pDef.GrowthFields[fName]) or 0
-                      if nScore + gScore > bestScore then
-                        bestScore = nScore + gScore
-                        bestPName = dName
-                        bestFName = fName
+              local function scanNectarFields(ignoreDeg)
+                for _, fName in ipairs(Atlas.State.PlanterData[nKey]) do
+                  if Atlas.State.FieldTokens and Atlas.State.FieldTokens[fName] and not NON_PLANTABLE_FIELDS[fName]
+                    and not isFieldBlockedByBoss(fName)
+                    and not isFieldOccupied(activeList, fName)
+                    and (ignoreDeg or nCfg[nKey .. "lastfield"] ~= fName)
+                    and not (blacklisted and blacklisted[fName]) then
+                    for eggKey, pDef in pairs(Atlas.State.PlanterData.planters) do
+                      local dName = pDef.DisplayName
+                      if allowedMap[dName] and ownedPlanters[eggKey] and not findActivePlanter(activeList, dName) then
+                        local nScore = (type(pDef.NectarTypes) == "table" and pDef.NectarTypes[nKey]) or 0
+                        local gScore = (type(pDef.GrowthFields) == "table" and pDef.GrowthFields[fName]) or 0
+                        if nScore + gScore > bestScore then
+                          bestScore = nScore + gScore
+                          bestPName = dName
+                          bestFName = fName
+                        end
                       end
                     end
                   end
                 end
+              end
+              scanNectarFields(nCfg.ignorefielddeg == true)
+              if not bestPName and not nCfg.ignorefielddeg then
+                scanNectarFields(true)
               end
               if bestPName and bestFName then
                 local planted = plantPlanter(ctx, bestPName, bestFName, nKey)
@@ -1327,8 +1435,8 @@ function M.registerTasks(Atlas)
               myNowCount = myNowCount + 1
             end
           end
-          if nextCycle or myNowCount < 3 then
-            local targetIdx = nextCycle or cCfg.lastcycle or 1
+          if (nextCycle and not hasPendingCycleHarvest) or (not nextCycle and myNowCount < 3) then
+            local targetIdx = (nextCycle and not hasPendingCycleHarvest) and nextCycle or cCfg.lastcycle or 1
             local cycObj = cCfg["cycle" .. tostring(targetIdx)]
             if type(cycObj) == "table" then
               for slotIdx = 1, 3 do
@@ -1338,6 +1446,7 @@ function M.registerTasks(Atlas)
                   if eggKey and ownedPlanters[eggKey] and not findActivePlanter(activeList, slot.planter)
                     and type(slot.field) == "string" and Atlas.State.FieldTokens and Atlas.State.FieldTokens[slot.field]
                     and not NON_PLANTABLE_FIELDS[slot.field]
+                    and not isFieldBlockedByBoss(slot.field)
                     and not isFieldOccupied(activeList, slot.field) then
                     local planted = plantPlanter(ctx, slot.planter, slot.field)
                     if ctx.cancelled then
@@ -1376,6 +1485,7 @@ function M.registerTasks(Atlas)
                 end
                 if type(targetField) == "string" and targetField ~= "" and targetField ~= "None"
                   and not NON_PLANTABLE_FIELDS[targetField]
+                  and not isFieldBlockedByBoss(targetField)
                   and Atlas.State.FieldTokens and Atlas.State.FieldTokens[targetField]
                   and not isFieldOccupied(activeList, targetField) then
                   plantPlanter(ctx, slot.planter, targetField)

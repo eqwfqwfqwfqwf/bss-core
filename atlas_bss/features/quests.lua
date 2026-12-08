@@ -282,7 +282,7 @@ function M.initCore(Atlas)
                     taskType = "Blooms"
                   elseif cfg.rj and tt == "Use Items" and tDef.Item == "RoyalJelly" then
                     taskType = "RJ"
-                  elseif cfg.feedbees and tt == "Use Items" and tDef.Item ~= "RoyalJelly" then
+                  elseif (cfg.feedbees or cfg.items) and tt == "Use Items" and tDef.Item ~= "RoyalJelly" then
                     taskType = "Items"
                   elseif cfg.levelbees and tt == "Have Bees" and tDef.Level then
                     taskType = "Level"
@@ -292,7 +292,10 @@ function M.initCore(Atlas)
                     taskType = "Planter Items"
                   elseif cfg.planters and tt == "Collect Nectar" and tDef.NectarType then
                     taskType = "Planter Nectar"
-                  elseif cfg.pollen and tt == "Collect Tokens" then
+                  elseif cfg.pollen and tt == "Collect Tokens"
+                    and tDef.Tag ~= "Duped Ability"
+                    and tDef.Tag ~= "Rage"
+                    and not (type(tDef.Tag) == "string" and string.find(tDef.Tag, "Planter", 1, true)) then
                     taskType = "Tokens"
                   elseif cfg.pollen and tt == "Pop Bubbles" then
                     taskType = "Bubbles"
@@ -379,6 +382,7 @@ function M.initCore(Atlas)
                       end
                     elseif taskType == "Donate" or taskType == "Craft" or taskType == "Share" or taskType == "RJ" or taskType == "Items" or taskType == "Level" then
                       entry.Item = tDef.Item
+                      entry.Ingredient = tDef.Ingredient
                       entry.Tag = tDef.Tag
                       entry.Recipe = tDef.Recipe
                       entry.Level = tonumber(tDef.Level) or tonumber(string.match(desc, "Level (%d+)"))
@@ -441,7 +445,9 @@ function M.initCore(Atlas)
                           table.insert(planterList, entry)
                         end
                       else
-                        entry.Planter = tDef.Tag
+                        if tDef.Tag ~= "Planter" then
+                          entry.Planter = (tDef.Tag == "Planter Of Plenty") and "The Planter Of Plenty" or tDef.Tag
+                        end
                         table.insert(planterList, entry)
                       end
                     elseif taskType == "Planter Items" then
@@ -695,7 +701,9 @@ function M.registerClaimQuests(Atlas)
     end
     if (ctx and ctx.cancelled) or (dlg and dlg.Visible) then
       npcFailUntil[npcName] = nil
-      npcLastPhaseSig[npcName] = { sig = phaseSig, at = os.clock() }
+      if dlg and dlg.Visible then
+        npcLastPhaseSig[npcName] = { sig = phaseSig, at = os.clock() }
+      end
       task.wait(0.2)
       return true
     end
@@ -777,15 +785,14 @@ function M.registerClaimQuests(Atlas)
     for bearName, enabled in pairs(claimCfg) do
       if enabled then
         if bearName == "Bee Bear" then
-          local bbKey = resolveBeeBearKey()
-          if bbKey then
-            if tryClaimNpc(ctx, stats, bbKey) then
-              return true
-            end
-          else
-            claimCfg[bearName] = nil
-            if Atlas.UI and Atlas.UI.Controls and Atlas.UI.Elements and Atlas.UI.Elements.quests and Atlas.UI.Elements.quests.claim then
-              pcall(Atlas.UI.Controls.SetDropdown, Atlas.UI.Elements.quests.claim, claimCfg)
+          if (npcFailUntil["Bee Bear"] or 0) <= nowG then
+            local bbKey = resolveBeeBearKey()
+            if bbKey then
+              if tryClaimNpc(ctx, stats, bbKey) then
+                return true
+              end
+            else
+              npcFailUntil["Bee Bear"] = nowG + 60
             end
           end
         else
@@ -860,12 +867,33 @@ function M.registerQuestPriority(Atlas)
   local TOY_BEE_REQS = {
     ["Blue Field Booster"] = 0,
     ["Blue Portal"] = 0,
+    ["Blueberry Dispenser"] = 0,
+    ["Red Cannon"] = 0,
+    ["Yellow Cannon"] = 10,
+    Samovar = 10,
+    ["Snow Machine"] = 10,
+    ["Treat Dispenser"] = 10,
+    ["Memory Match"] = 10,
     ["Red Field Booster"] = 15,
     ["Red Portal"] = 15,
-    ["Field Booster"] = 25,
     ["Blue Cannon"] = 15,
-    ["Yellow Cannon"] = 10,
-    ["Red Cannon"] = 0,
+    ["Sprout Summoner"] = 15,
+    ["Mythic Meteor Shower"] = 15,
+    ["Mega Memory Match"] = 15,
+    ["Beesmas Feast"] = 15,
+    ["Strawberry Dispenser"] = 15,
+    ["Honeyday Candles"] = 15,
+    ["Glue Dispenser"] = 20,
+    ["Free Ant Pass Dispenser"] = 20,
+    ["Gummy Beacon"] = 20,
+    ["Field Booster"] = 25,
+    ["Free Royal Jelly Dispenser"] = 25,
+    ["Sticker Printer"] = 25,
+    ["Onett's Lid Art"] = 30,
+    ["Night Memory Match"] = 30,
+    ["Free Robo Pass Dispenser"] = 30,
+    ["Extreme Memory Match"] = 35,
+    ["Coconut Dispenser"] = 35,
   }
 
   local function monsterMatchesQuest(item, mobName)
@@ -900,25 +928,73 @@ function M.registerQuestPriority(Atlas)
     "Treat", "SunflowerSeed", "Strawberry", "Pineapple", "Blueberry",
     "FieldDice", "CloudVial", "AntPass", "Gumdrops",
   }
+  local SAFE_FRUIT_ORDER = {
+    "SunflowerSeed", "Strawberry", "Pineapple", "Blueberry",
+  }
   local SAFE_FEED_ORDER = {
     "Treat", "SunflowerSeed", "Strawberry", "Pineapple", "Blueberry",
-    "Bitterberry", "Neonberry", "MoonCharm", "Coconut",
+    "Bitterberry", "Neonberry", "MoonCharm",
   }
   local SAFE_FEED_SET = {}
   for _, fk in ipairs(SAFE_FEED_ORDER) do
     SAFE_FEED_SET[fk] = true
   end
+  local SAFE_ACTIVE_MAP = {
+    Gumdrops = { active = "Gumdrops", needField = true },
+    FieldDice = { active = "Field Dice", needField = false },
+    ["Field Dice"] = { active = "Field Dice", needField = false },
+    MicroConverter = { active = "Micro-Converter", needField = false },
+    ["Micro-Converter"] = { active = "Micro-Converter", needField = false },
+    Whirligig = { active = "Whirligig", needField = false },
+    Snowflake = { active = "Snowflake", needField = false },
+    Coconut = { active = "Coconut", needField = true },
+    Stinger = { active = "Stinger", needField = true },
+    Enzymes = { active = "Enzymes", needField = false },
+    Glue = { active = "Glue", needField = false },
+    Oil = { active = "Oil", needField = false },
+    BlueExtract = { active = "Blue Extract", needField = false },
+    ["Blue Extract"] = { active = "Blue Extract", needField = false },
+    RedExtract = { active = "Red Extract", needField = false },
+    ["Red Extract"] = { active = "Red Extract", needField = false },
+    CloudVial = { active = "Cloud Vial", needField = true },
+    ["Cloud Vial"] = { active = "Cloud Vial", needField = true },
+    TropicalDrink = { active = "Tropical Drink", needField = false },
+    ["Tropical Drink"] = { active = "Tropical Drink", needField = false },
+    Glitter = { active = "Glitter", needField = true },
+  }
+  local KNOWN_QUEST_RECIPES = {
+    "Gumdrops", "RedExtract", "BlueExtract", "Enzymes", "Oil", "Glue", "Glitter",
+    "TropicalDrink", "MoonCharm", "SoftWax", "HardWax", "SwirledWax", "CausticWax",
+    "PurplePotion", "SuperSmoothie", "Turpentine",
+  }
+  local SAFE_GENERIC_CRAFT_ORDER = {
+    "Gumdrops", "RedExtract", "BlueExtract", "Enzymes", "Oil", "Glue", "Glitter", "TropicalDrink",
+  }
   local questActionBackoff = {}
 
   local function checkToyGateOk(toyName, gates)
-    if toyName == "Mega Memory Match" then
+    if toyName == "Mega Memory Match" or toyName == "Blender" then
       return gates.BadgeGuild == true
-    elseif toyName == "Blue Field Booster" or toyName == "Blue Portal" then
+    elseif toyName == "Blue Field Booster" or toyName == "Blue Portal" or toyName == "Blueberry Dispenser" then
       return gates.BlueHQ == true
-    elseif toyName == "Red Field Booster" or toyName == "Red Portal" then
+    elseif toyName == "Red Field Booster" or toyName == "Red Portal" or toyName == "Strawberry Dispenser" or toyName == "Honeyday Candles" then
       return gates.RedHQ == true
+    elseif toyName == "Coconut Dispenser" then
+      return not (isMonsterReady and isMonsterReady("CoconutCrab"))
     end
     return true
+  end
+
+  local function isSamePriorityQuest(cur, item)
+    return type(cur) == "table" and type(item) == "table"
+      and cur.Title == item.Title
+      and cur.Description == item.Description
+      and cur.Type == item.Type
+  end
+
+  local function isMondoAliveNow()
+    local m = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.mondo
+    return m ~= nil and (m == true or m.Parent ~= nil)
   end
 
   local function walkToOwnHive(ctx)
@@ -983,7 +1059,7 @@ function M.registerQuestPriority(Atlas)
         local allowSnailRage = not (Atlas.Config and Atlas.Config.autoprog and Atlas.Config.autoprog.enabled)
           or (beeCount >= 25 and Atlas.Config.autoprog.farm_snail == true)
         if isRage and allowSnailRage and beeCount >= 10 and isMonsterReady and isMonsterReady("StumpSnail") then
-          if Atlas.State.Quests.Current ~= item then
+          if not isSamePriorityQuest(Atlas.State.Quests.Current, item) then
             Atlas.UI.Console.status(true, "Auto Quest: Collecting rage tokens from Stump Snail", "(" .. titleStr .. ")")
             Atlas.Movement.GetFieldAtPos("Stump Field")
             Atlas.State.Quests.Current = item
@@ -1007,7 +1083,7 @@ function M.registerQuestPriority(Atlas)
         if chosen then
           local deferred = (chosen.field ~= Atlas.State.CurrentField) and shouldDefer and shouldDefer(25)
           if not deferred then
-            if Atlas.State.Quests.Current ~= item then
+            if not isSamePriorityQuest(Atlas.State.Quests.Current, item) then
               local prefix = isRage and "Auto Quest: Collecting rage tokens from" or "Auto Quest: Defeating"
               Atlas.UI.Console.status(true, prefix, chosen.monster, "(" .. titleStr .. ")")
               Atlas.State.Quests.Current = item
@@ -1042,6 +1118,8 @@ function M.registerQuestPriority(Atlas)
                     local res = Atlas.Features.DoToy(ctx, { Name = mmName, Position = plat.Position })
                     if res == "skip" then
                       questActionBackoff[bKey] = os.clock() + 30
+                    elseif res == true and not (ctx and ctx.cancelled) then
+                      questActionBackoff[bKey] = os.clock() + 30
                     else
                       return true
                     end
@@ -1058,18 +1136,23 @@ function M.registerQuestPriority(Atlas)
           local canCannon = (not Atlas.Movement or not Atlas.Movement.CanUseCannon or Atlas.Movement.CanUseCannon(item.Toy))
           local toyObj = toysFolder:FindFirstChild(item.Toy)
           local plat = toyObj and toyObj:FindFirstChild("Platform")
-          local meetsReqs = (reqB and beeCount >= reqB) or (reqB == nil)
+          local zoneBeeReq = (plat and Atlas.Movement and Atlas.Movement.GetZoneBeeRequirement)
+            and (Atlas.Movement.GetZoneBeeRequirement(plat.Position) or 0) or 0
+          local meetsReqs = (reqB and beeCount >= reqB) or (reqB == nil and beeCount >= zoneBeeReq)
           if meetsReqs and toyObj and plat and canCannon and checkToyGateOk(item.Toy, gates) then
-            if reqB == nil and Atlas.Modules and Atlas.Modules.StatReqs then
-              local reqMod = toyObj:FindFirstChild("HideRequirements") or toyObj:FindFirstChild("Requirements")
-              if reqMod then
-                local okR, reqTbl = pcall(require, reqMod)
-                if okR and reqTbl ~= nil then
-                  local okS, stNow = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get)
-                  if okS and type(stNow) == "table" then
-                    local okChk, passed = pcall(Atlas.ClientStatCache, Atlas.Modules.StatReqs, stNow, reqTbl)
-                    if okChk and passed == false then
-                      meetsReqs = false
+            if Atlas.Modules and Atlas.Modules.StatReqs then
+              local okS, stNow = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get)
+              if okS and type(stNow) == "table" then
+                for _, reqName in ipairs({ "HideRequirements", "Requirements" }) do
+                  local reqMod = toyObj:FindFirstChild(reqName)
+                  if reqMod then
+                    local okR, reqTbl = pcall(require, reqMod)
+                    if okR and reqTbl ~= nil then
+                      local okChk, passed = pcall(Atlas.ClientStatCache, Atlas.Modules.StatReqs, stNow, reqTbl)
+                      if okChk and passed == false then
+                        meetsReqs = false
+                        break
+                      end
                     end
                   end
                 end
@@ -1080,6 +1163,8 @@ function M.registerQuestPriority(Atlas)
               if okBtn and btnTxt and btnCol ~= "Red" then
                 local res = Atlas.Features.DoToy(ctx, { Name = item.Toy, Position = plat.Position })
                 if res == "skip" then
+                  questActionBackoff[bKey] = os.clock() + 30
+                elseif res == true and not (ctx and ctx.cancelled) then
                   questActionBackoff[bKey] = os.clock() + 30
                 else
                   if string.find(item.Toy, "Cannon", 1, true) then
@@ -1106,18 +1191,46 @@ function M.registerQuestPriority(Atlas)
           if lastDon and (os.time() - lastDon) < 3600 then
             questActionBackoff[bKey] = nowClk + math.max(15, 3600 - (os.time() - lastDon))
           elseif okS and type(stats) == "table" and type(stats.Eggs) == "table" then
+            local eggTypes = Atlas.Modules and Atlas.Modules.EggTypes
+            local function isSafeDonateKey(k)
+              if type(k) ~= "string" or k == "" or SAFE_FORBIDDEN_DONATE[k] then
+                return false
+              end
+              if type(eggTypes) == "table" and type(eggTypes[k]) == "table" and eggTypes[k].DonatableToWindShrine == false then
+                return false
+              end
+              return true
+            end
             local donateKey, donateAmt = nil, nil
-            local reqItem = type(item.Item) == "string" and item.Item or nil
+            local reqItem = (type(item.Item) == "string" and item.Item ~= "" and item.Item)
+              or (type(item.Ingredient) == "string" and item.Ingredient ~= "" and item.Ingredient)
+              or nil
+            local reqTag = type(item.Tag) == "string" and item.Tag ~= "" and item.Tag or nil
             if reqItem then
-              local cleanKey = stats.Eggs[reqItem] and reqItem or string.gsub(reqItem, " ", "")
-              if not SAFE_FORBIDDEN_DONATE[cleanKey] and (tonumber(stats.Eggs[cleanKey]) or 0) >= 1 then
+              local cleanKey = stats.Eggs[reqItem] ~= nil and reqItem or string.gsub(reqItem, " ", "")
+              local owned = tonumber(stats.Eggs[cleanKey]) or 0
+              if isSafeDonateKey(cleanKey) and owned >= 1 then
                 donateKey = cleanKey
-                donateAmt = math.min(tonumber(stats.Eggs[cleanKey]) or 1, math.max(1, tonumber(item.Remaining) or 1))
+                donateAmt = math.min(owned, math.max(1, tonumber(item.Remaining) or 1))
+              end
+            elseif reqTag then
+              local pool = (reqTag == "Fruit" or reqTag == "Fruits") and SAFE_FRUIT_ORDER
+                or ((reqTag == "Treat" or reqTag == "Treats") and { "Treat" } or SAFE_DONATE_ORDER)
+              for _, cand in ipairs(pool) do
+                local owned = tonumber(stats.Eggs[cand]) or 0
+                local def = type(eggTypes) == "table" and eggTypes[cand] or nil
+                local tagOk = (reqTag == "Fruit" or reqTag == "Fruits" or reqTag == "Treat" or reqTag == "Treats")
+                  or (type(def) == "table" and type(def.Tags) == "table" and def.Tags[reqTag] == true)
+                if owned >= 1 and isSafeDonateKey(cand) and tagOk then
+                  donateKey = cand
+                  donateAmt = math.min(owned, math.max(1, tonumber(item.Remaining) or 1), 10)
+                  break
+                end
               end
             else
               for _, cand in ipairs(SAFE_DONATE_ORDER) do
                 local owned = tonumber(stats.Eggs[cand]) or 0
-                if owned >= 1 and not SAFE_FORBIDDEN_DONATE[cand] then
+                if owned >= 1 and isSafeDonateKey(cand) then
                   donateKey = cand
                   donateAmt = math.min(owned, math.max(1, tonumber(item.Remaining) or 1), 10)
                   break
@@ -1150,41 +1263,101 @@ function M.registerQuestPriority(Atlas)
               end
             else
               local recipes = Atlas.Modules and Atlas.Modules.BlenderRecipes
+              local eggTypes = Atlas.Modules and Atlas.Modules.EggTypes
               local eggs = type(stats.Eggs) == "table" and stats.Eggs or {}
               local chosenRecipe, chosenCount = nil, 1
+              local curHoney = (Atlas.Player and Atlas.Player.LocalPlayer and Atlas.Player.LocalPlayer:FindFirstChild("CoreStats")
+                and Atlas.Player.LocalPlayer.CoreStats:FindFirstChild("Honey")
+                and tonumber(Atlas.Player.LocalPlayer.CoreStats.Honey.Value)) or 0
               local function canCraftRecipe(rName, rDef, wantCnt)
-                if type(rDef) ~= "table" or type(rDef.Ingredients) ~= "table" then
+                if type(rDef) ~= "table" then
                   return false, 0
                 end
-                local maxCraft = wantCnt
-                for ingKey, ingAmt in pairs(rDef.Ingredients) do
-                  local needOne = tonumber(ingAmt) or 0
-                  if needOne > 0 then
-                    if SAFE_FORBIDDEN_DONATE[ingKey] then
-                      return false, 0
-                    end
-                    local have = tonumber(eggs[ingKey]) or 0
-                    if have < needOne then
-                      return false, 0
-                    end
-                    maxCraft = math.min(maxCraft, math.floor(have / needOne))
+                local ingList = (type(rDef.Ingredients) == "table" and rDef.Ingredients)
+                  or (type(rDef.Costs) == "table" and rDef.Costs)
+                  or nil
+                if not ingList then
+                  return false, 0
+                end
+                if type(rDef.Requirements) == "table" and Atlas.Modules and Atlas.Modules.StatReqs then
+                  local okReq, passed = pcall(Atlas.ClientStatCache, Atlas.Modules.StatReqs, stats, rDef.Requirements)
+                  if okReq and passed == false then
+                    return false, 0
                   end
                 end
-                return maxCraft >= 1, maxCraft
+                local maxCraft = wantCnt
+                local sawCost = false
+                for ingKey, ingVal in pairs(ingList) do
+                  local cat, iType, needOne = "Eggs", nil, 0
+                  if type(ingVal) == "table" then
+                    cat = ingVal.Category or "Eggs"
+                    iType = ingVal.Type or (type(ingKey) == "string" and ingKey or nil)
+                    needOne = tonumber(ingVal.Amount) or 0
+                  elseif type(ingKey) == "string" and type(ingVal) == "number" then
+                    iType = ingKey
+                    needOne = ingVal
+                  end
+                  if needOne > 0 then
+                    sawCost = true
+                    if cat == "Honey" then
+                      if curHoney < needOne then
+                        return false, 0
+                      end
+                      maxCraft = math.min(maxCraft, math.floor(curHoney / needOne))
+                    elseif iType then
+                      if SAFE_FORBIDDEN_DONATE[iType] then
+                        return false, 0
+                      end
+                      local have = tonumber(eggs[iType]) or 0
+                      if have < needOne then
+                        return false, 0
+                      end
+                      maxCraft = math.min(maxCraft, math.floor(have / needOne))
+                    end
+                  end
+                end
+                return (sawCost and maxCraft >= 1), (sawCost and maxCraft or 0)
               end
               local wantQty = math.max(1, math.min(tonumber(item.Remaining) or 1, 5))
-              local targetRec = (type(item.Recipe) == "string" and item.Recipe) or (type(item.Item) == "string" and item.Item) or nil
-              if targetRec and type(recipes) == "table" and recipes[targetRec] then
-                local okC, cntC = canCraftRecipe(targetRec, recipes[targetRec], wantQty)
-                if okC then
-                  chosenRecipe, chosenCount = targetRec, cntC
+              local rawTarget = (type(item.Recipe) == "string" and item.Recipe ~= "" and item.Recipe)
+                or (type(item.Item) == "string" and item.Item ~= "" and item.Item)
+                or (type(item.Ingredient) == "string" and item.Ingredient ~= "" and item.Ingredient)
+                or nil
+              local resolvedTarget = nil
+              if type(recipes) == "table" then
+                if rawTarget then
+                  local stripped = string.gsub(rawTarget, " ", "")
+                  if recipes[rawTarget] ~= nil then
+                    resolvedTarget = rawTarget
+                  elseif recipes[stripped] ~= nil then
+                    resolvedTarget = stripped
+                  end
+                elseif type(item.Description) == "string" and item.Description ~= "" then
+                  for _, rName in ipairs(KNOWN_QUEST_RECIPES) do
+                    if recipes[rName] ~= nil then
+                      local disp = (type(eggTypes) == "table" and type(eggTypes[rName]) == "table" and eggTypes[rName].DisplayName) or rName
+                      if string.find(item.Description, disp, 1, true) or string.find(item.Description, rName, 1, true) then
+                        resolvedTarget = rName
+                        break
+                      end
+                    end
+                  end
                 end
-              elseif type(recipes) == "table" then
-                for _, cand in ipairs({ "RedExtract", "BlueExtract", "Enzymes", "Oil", "Glue", "Glitter", "Gumdrops", "TropicalDrink" }) do
-                  local okC, cntC = canCraftRecipe(cand, recipes[cand], wantQty)
-                  if okC then
-                    chosenRecipe, chosenCount = cand, cntC
-                    break
+                if rawTarget ~= nil or resolvedTarget ~= nil then
+                  -- Quest asks for a specific recipe: NEVER fall back to crafting a different recipe!
+                  if resolvedTarget and recipes[resolvedTarget] ~= nil then
+                    local okC, cntC = canCraftRecipe(resolvedTarget, recipes[resolvedTarget], wantQty)
+                    if okC then
+                      chosenRecipe, chosenCount = resolvedTarget, cntC
+                    end
+                  end
+                else
+                  for _, cand in ipairs(SAFE_GENERIC_CRAFT_ORDER) do
+                    local okC, cntC = canCraftRecipe(cand, recipes[cand], wantQty)
+                    if okC then
+                      chosenRecipe, chosenCount = cand, cntC
+                      break
+                    end
                   end
                 end
               end
@@ -1207,27 +1380,58 @@ function M.registerQuestPriority(Atlas)
           local jbCount = okS and type(stats) == "table" and stats.Eggs and tonumber(stats.Eggs.JellyBeans) or 0
           local lastJb = okS and type(stats) == "table" and stats.PlayerActiveTimes and tonumber(stats.PlayerActiveTimes["Jelly Beans"]) or 0
           if jbCount > 0 and (os.time() - lastJb) >= 35 then
-            local hrp = Atlas.Player and Atlas.Player.HRP
-            local curF = hrp and Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(hrp.Position)
-            if curF then
-              Atlas.Events.PlayerActivesCommand:FireServer({ Name = "Jelly Beans" })
-              if type(stats.PlayerActiveTimes) == "table" then
-                stats.PlayerActiveTimes["Jelly Beans"] = os.time()
+            -- BSS "Share Jelly Beans" ONLY counts tokens picked up by OTHER players: find a field with another alive player!
+            local lp = Atlas.Player and Atlas.Player.LocalPlayer
+            local playersSvc = Atlas.Services and Atlas.Services.Players
+            local fieldTokens = (Atlas.State and Atlas.State.FieldTokens) or {}
+            local bestField, bestPos, bestDist = nil, nil, math.huge
+            local myHrp = Atlas.Player and Atlas.Player.HRP
+            if playersSvc and type(playersSvc.GetPlayers) == "function" then
+              local okPl, plList = pcall(playersSvc.GetPlayers, playersSvc)
+              if okPl and type(plList) == "table" then
+                for _, other in ipairs(plList) do
+                  if other and other ~= lp then
+                    local ch = other.Character
+                    local oHrp = ch and ch:FindFirstChild("HumanoidRootPart")
+                    local oHum = ch and ch:FindFirstChildOfClass("Humanoid")
+                    if oHrp and (not oHum or oHum.Health > 0) then
+                      local oField = Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(oHrp.Position)
+                      if oField and fieldTokens[oField] then
+                        local bossBlocked = (oField == "Stump Field" and isMonsterReady and isMonsterReady("StumpSnail"))
+                          or (oField == "Coconut Field" and isMonsterReady and isMonsterReady("CoconutCrab"))
+                          or (oField == "Mountain Top Field" and isMondoAliveNow())
+                        if not bossBlocked then
+                          local d = myHrp and (myHrp.Position - oHrp.Position).Magnitude or 0
+                          if d < bestDist then
+                            bestDist = d
+                            bestField = oField
+                            bestPos = oHrp.Position
+                          end
+                        end
+                      end
+                    end
+                  end
+                end
               end
-              questActionBackoff[bKey] = nowClk + 36
-              Atlas.UI.Console.status(nil, "Auto Quest: Sharing Jelly Beans in", curF, "(" .. titleStr .. ")")
-              return true
-            else
-              local f1 = (Atlas.Config and Atlas.Config.autofarm and Atlas.Config.autofarm.field1) or "Sunflower Field"
-              Atlas.Movement.GetFieldAtPos(f1, true)
-              if Atlas.State.CurrentFieldPos and Atlas.Movement.WalkTo(ctx, Atlas.State.CurrentFieldPos, f1) then
+            end
+            if bestField and bestPos then
+              local curF = myHrp and Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(myHrp.Position)
+              local readyToThrow = (curF == bestField and bestDist <= 45)
+              if not readyToThrow then
+                Atlas.Movement.GetFieldAtPos(bestField, true)
+                readyToThrow = Atlas.Movement.WalkTo(ctx, bestPos, bestField) == true
+              end
+              if readyToThrow then
                 Atlas.Events.PlayerActivesCommand:FireServer({ Name = "Jelly Beans" })
                 if type(stats.PlayerActiveTimes) == "table" then
                   stats.PlayerActiveTimes["Jelly Beans"] = os.time()
                 end
                 questActionBackoff[bKey] = nowClk + 36
+                Atlas.UI.Console.status(nil, "Auto Quest: Sharing Jelly Beans in", bestField, "(" .. titleStr .. ")")
                 return true
               end
+              questActionBackoff[bKey] = nowClk + 30
+            else
               questActionBackoff[bKey] = nowClk + 30
             end
           else
@@ -1246,12 +1450,13 @@ function M.registerQuestPriority(Atlas)
             for colKey, colTbl in pairs(stats.Honeycomb) do
               if type(colTbl) == "table" then
                 for rowKey, cell in pairs(colTbl) do
-                  if type(cell) == "table" and type(cell.EL) == "string" and cell.EL ~= "" then
-                    local bt = helpers.normalizeBeeName and helpers.normalizeBeeName(cell.EL) or cell.EL
+                  local cellType = (type(cell) == "table" and type(cell.Type) == "string" and cell.Type ~= "") and cell.Type or nil
+                  if cellType then
+                    local bt = helpers.normalizeBeeName and helpers.normalizeBeeName(cellType) or cellType
                     local rar = helpers.getBeeRarity and helpers.getBeeRarity(bt) or ""
                     local isGifted = helpers.isCellGifted and helpers.isCellGifted(cell) or false
                     local isBlocked = rjbl and (rjbl[bt] or rjbl[bt .. "Bee"])
-                    if not isGifted and not evMap[bt] and rar ~= "Mythic" and rar ~= "Event" and not isBlocked then
+                    if not isGifted and not evMap[bt] and (rar == "Common" or rar == "Rare") and not isBlocked then
                       targetX = tonumber(colKey) or tonumber(string.match(tostring(colKey), "%d+"))
                       targetY = tonumber(rowKey) or tonumber(string.match(tostring(rowKey), "%d+"))
                       if targetX and targetY then
@@ -1265,10 +1470,10 @@ function M.registerQuestPriority(Atlas)
             end
             if targetX and targetY and walkToOwnHive(ctx) then
               if helpers.disableAutoJellySettings then
-                pcall(helpers.disableAutoJellySettings)
+                pcall(helpers.disableAutoJellySettings, stats)
               end
               Atlas.UI.Console.status(nil, "Auto Quest: Using Royal Jelly (" .. titleStr .. ")")
-              helpers.applyHiveEgg(ctx, targetX, targetY, "RoyalJelly", 1)
+              helpers.applyHiveEgg(ctx, stats, targetX, targetY, "RoyalJelly", "Royal Jelly (" .. titleStr .. ")")
               questActionBackoff[bKey] = nowClk + 3
               return true
             end
@@ -1282,47 +1487,102 @@ function M.registerQuestPriority(Atlas)
         if (questActionBackoff[bKey] or 0) <= nowClk and not (shouldDefer and shouldDefer(25)) then
           local okS, stats = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get)
           local eggs = okS and type(stats) == "table" and type(stats.Eggs) == "table" and stats.Eggs or nil
-          if eggs and type(stats.Honeycomb) == "table" and Atlas.Events and Atlas.Events.ConstructHiveCellFromEgg then
-            local feedKey, feedAmt = nil, nil
-            local reqItem = type(item.Item) == "string" and item.Item or nil
-            if reqItem then
-              local cleanKey = eggs[reqItem] and reqItem or string.gsub(reqItem, " ", "")
-              if SAFE_FEED_SET[cleanKey] and (tonumber(eggs[cleanKey]) or 0) >= 1 then
-                feedKey = cleanKey
-                feedAmt = math.min(tonumber(eggs[cleanKey]) or 1, math.max(1, tonumber(item.Remaining) or 1), 50)
-              end
-            else
-              for _, cand in ipairs(SAFE_FEED_ORDER) do
-                local have = tonumber(eggs[cand]) or 0
-                if have >= 1 then
-                  feedKey = cand
-                  feedAmt = math.min(have, math.max(1, tonumber(item.Remaining) or 1), 50)
-                  break
-                end
-              end
-            end
-            local cellX, cellY = nil, nil
-            if feedKey then
-              for colKey, colTbl in pairs(stats.Honeycomb) do
-                if type(colTbl) == "table" then
-                  for rowKey, cell in pairs(colTbl) do
-                    if type(cell) == "table" and type(cell.EL) == "string" and cell.EL ~= "" then
-                      cellX = tonumber(colKey) or tonumber(string.match(tostring(colKey), "%d+"))
-                      cellY = tonumber(rowKey) or tonumber(string.match(tostring(rowKey), "%d+"))
-                      if cellX and cellY then break end
-                    end
+          if eggs then
+            local reqItem = (type(item.Item) == "string" and item.Item ~= "" and item.Item)
+              or (type(item.Ingredient) == "string" and item.Ingredient ~= "" and item.Ingredient)
+              or nil
+            local reqTag = type(item.Tag) == "string" and item.Tag ~= "" and item.Tag or nil
+            local cleanReq = reqItem and (eggs[reqItem] ~= nil and reqItem or string.gsub(reqItem, " ", "")) or nil
+
+            -- Path A: Explicit active consumable item (Use Items toggle) via PlayerActivesCommand
+            local activeSpec = cleanReq and (SAFE_ACTIVE_MAP[reqItem] or SAFE_ACTIVE_MAP[cleanReq]) or nil
+            if cfg.items and activeSpec and not SAFE_FEED_SET[cleanReq] and not SAFE_FORBIDDEN_DONATE[cleanReq] then
+              local ownedAct = tonumber(eggs[cleanReq]) or (reqItem and tonumber(eggs[reqItem])) or 0
+              if ownedAct >= 1 and Atlas.Events and Atlas.Events.PlayerActivesCommand then
+                local actName = activeSpec.active
+                local readyAct = true
+                if activeSpec.needField then
+                  local myHrp = Atlas.Player and Atlas.Player.HRP
+                  local curF = myHrp and Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(myHrp.Position)
+                  if not curF then
+                    local f1 = (Atlas.Config and Atlas.Config.autofarm and Atlas.Config.autofarm.field1) or "Sunflower Field"
+                    Atlas.Movement.GetFieldAtPos(f1, true)
+                    readyAct = (Atlas.State.CurrentFieldPos ~= nil and Atlas.Movement.WalkTo(ctx, Atlas.State.CurrentFieldPos, f1) == true)
                   end
                 end
-                if cellX then break end
+                if readyAct then
+                  Atlas.UI.Console.status(nil, "Auto Quest: Using", actName, "(" .. titleStr .. ")")
+                  pcall(Atlas.Events.PlayerActivesCommand.FireServer, Atlas.Events.PlayerActivesCommand, { Name = actName })
+                  if type(stats.PlayerActiveTimes) == "table" then
+                    stats.PlayerActiveTimes[actName] = os.time()
+                  end
+                  questActionBackoff[bKey] = nowClk + 5
+                  return true
+                end
               end
+              questActionBackoff[bKey] = nowClk + 30
+            -- Path B: Feeding Treats / Fruits / Berries to a bee in Honeycomb (Feed Bees toggle)
+            elseif cfg.feedbees and type(stats.Honeycomb) == "table" and Atlas.Events and Atlas.Events.ConstructHiveCellFromEgg then
+              local feedKey, feedAmt = nil, nil
+              if cleanReq then
+                if SAFE_FEED_SET[cleanReq] and (tonumber(eggs[cleanReq]) or 0) >= 1 then
+                  feedKey = cleanReq
+                  feedAmt = math.min(tonumber(eggs[cleanReq]) or 1, math.max(1, tonumber(item.Remaining) or 1), 50)
+                end
+              elseif reqTag == "Fruit" or reqTag == "Fruits" then
+                for _, cand in ipairs(SAFE_FRUIT_ORDER) do
+                  local have = tonumber(eggs[cand]) or 0
+                  if have >= 1 then
+                    feedKey = cand
+                    feedAmt = math.min(have, math.max(1, tonumber(item.Remaining) or 1), 50)
+                    break
+                  end
+                end
+              elseif reqTag == "Treat" or reqTag == "Treats" then
+                local have = tonumber(eggs.Treat) or 0
+                if have >= 1 then
+                  feedKey = "Treat"
+                  feedAmt = math.min(have, math.max(1, tonumber(item.Remaining) or 1), 50)
+                end
+              else
+                for _, cand in ipairs(SAFE_FEED_ORDER) do
+                  local have = tonumber(eggs[cand]) or 0
+                  if have >= 1 then
+                    feedKey = cand
+                    feedAmt = math.min(have, math.max(1, tonumber(item.Remaining) or 1), 50)
+                    break
+                  end
+                end
+              end
+              local cellX, cellY = nil, nil
+              if feedKey then
+                for colKey, colTbl in pairs(stats.Honeycomb) do
+                  if type(colTbl) == "table" then
+                    for rowKey, cell in pairs(colTbl) do
+                      if type(cell) == "table" and type(cell.Type) == "string" and cell.Type ~= "" then
+                        cellX = tonumber(colKey) or tonumber(string.match(tostring(colKey), "%d+"))
+                        cellY = tonumber(rowKey) or tonumber(string.match(tostring(rowKey), "%d+"))
+                        if cellX and cellY then break end
+                      end
+                    end
+                  end
+                  if cellX then break end
+                end
+              end
+              if feedKey and cellX and cellY and walkToOwnHive(ctx) then
+                Atlas.UI.Console.status(nil, "Auto Quest: Feeding", feedAmt .. "x", feedKey, "(" .. titleStr .. ")")
+                local okFeed, remFeed, okApply, newHc = pcall(Atlas.Events.ConstructHiveCellFromEgg.InvokeServer, Atlas.Events.ConstructHiveCellFromEgg, cellX, cellY, feedKey, feedAmt, false)
+                if okFeed and okApply then
+                  if remFeed ~= nil then eggs[feedKey] = remFeed end
+                  if type(newHc) == "table" then stats.Honeycomb = newHc end
+                end
+                questActionBackoff[bKey] = nowClk + 4
+                return true
+              end
+              questActionBackoff[bKey] = nowClk + 30
+            else
+              questActionBackoff[bKey] = nowClk + 30
             end
-            if feedKey and cellX and cellY and walkToOwnHive(ctx) then
-              Atlas.UI.Console.status(nil, "Auto Quest: Feeding", feedAmt .. "x", feedKey, "(" .. titleStr .. ")")
-              pcall(Atlas.Events.ConstructHiveCellFromEgg.InvokeServer, Atlas.Events.ConstructHiveCellFromEgg, cellX, cellY, feedKey, feedAmt, false)
-              questActionBackoff[bKey] = nowClk + 4
-              return true
-            end
-            questActionBackoff[bKey] = nowClk + 30
           else
             questActionBackoff[bKey] = nowClk + 45
           end
@@ -1341,7 +1601,10 @@ function M.registerQuestPriority(Atlas)
               if Atlas.Features and type(Atlas.Features.LevelUpHive) == "function" then
                 Atlas.UI.Console.status(nil, "Auto Quest: Leveling bees to Lv." .. tostring(item.Level), "(" .. titleStr .. ")")
                 questActionBackoff[bKey] = nowClk + 15
-                if Atlas.Features.LevelUpHive(ctx, item.Level, cfg.treats == true, item.BeeType) then
+                local lvRes, lvStatus = Atlas.Features.LevelUpHive(ctx, item.Level, cfg.treats == true, item.BeeType, item.Remaining)
+                if lvRes == true or lvStatus == "fed" or lvStatus == "purchased" or lvStatus == "done" then
+                  Atlas.State.Quests.lastcheck = 0
+                  questActionBackoff[bKey] = nowClk + 5
                   return true
                 end
               end
@@ -1368,8 +1631,11 @@ function M.registerQuestFarming(Atlas)
     if fieldName == "Coconut Field" and isMonsterReady and isMonsterReady("CoconutCrab") then
       return true
     end
-    if fieldName == "Mountain Top Field" and Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.mondo then
-      return true
+    if fieldName == "Mountain Top Field" then
+      local m = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.mondo
+      if m ~= nil and (m == true or m.Parent ~= nil) then
+        return true
+      end
     end
     return false
   end
@@ -1456,6 +1722,7 @@ function M.registerQuestFarming(Atlas)
       if Atlas.ConnectionManager.duped then Atlas.ConnectionManager.duped((enabled and aqCfg.dupedtokens) or false) end
       if Atlas.ConnectionManager.alerts then Atlas.ConnectionManager.alerts((enabled and aqCfg.dupedtokens) or false) end
       if Atlas.ConnectionManager.flowers then Atlas.ConnectionManager.flowers((enabled and aqCfg.ants) or false) end
+      if Atlas.ConnectionManager.blooms then Atlas.ConnectionManager.blooms((enabled and aqCfg.nearblooms) or false) end
     end
     if Atlas.State.Timers then
       if Atlas.State.Timers.puffshrooms then Atlas.State.Timers.puffshrooms() end
@@ -1511,9 +1778,37 @@ function M.registerQuestFarming(Atlas)
     return nil
   end
 
+  local function restorePrevQuestTool(ctx)
+    local prevTool = Atlas.State and Atlas.State.Quests and Atlas.State.Quests.PrevCollector
+    if type(prevTool) ~= "string" or prevTool == "" then
+      return false
+    end
+    if (toolEquipBackoff["__restore__"] or 0) > os.clock() then
+      return false
+    end
+    local okS, stats = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get)
+    if not (okS and type(stats) == "table") then
+      return false
+    end
+    if stats.EquippedCollector == prevTool then
+      Atlas.State.Quests.PrevCollector = nil
+      return false
+    end
+    toolEquipBackoff["__restore__"] = os.clock() + 30
+    if Atlas.Features and type(Atlas.Features.EquipGear) == "function" then
+      Atlas.Features.EquipGear(ctx, prevTool)
+      local okS2, st2 = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get)
+      if okS2 and type(st2) == "table" and st2.EquippedCollector == prevTool then
+        Atlas.State.Quests.PrevCollector = nil
+      end
+      return true
+    end
+    return false
+  end
+
   local function ensureQuestTool(ctx, item, cfg)
     if not (cfg.tools and type(item.Tool) == "string" and item.Tool ~= "") then
-      return false
+      return restorePrevQuestTool(ctx)
     end
     if (toolEquipBackoff[item.Tool] or 0) > os.clock() then
       return false
@@ -1537,6 +1832,9 @@ function M.registerQuestFarming(Atlas)
     if not owned then
       toolEquipBackoff[item.Tool] = os.clock() + 120
       return false
+    end
+    if not Atlas.State.Quests.PrevCollector and type(stats.EquippedCollector) == "string" and stats.EquippedCollector ~= "" then
+      Atlas.State.Quests.PrevCollector = stats.EquippedCollector
     end
     toolEquipBackoff[item.Tool] = os.clock() + 30
     if Atlas.Features and type(Atlas.Features.EquipGear) == "function" then
@@ -1676,6 +1974,9 @@ function M.registerQuestFarming(Atlas)
           end
         end
       end
+    end
+    if restorePrevQuestTool(ctx) then
+      return true
     end
   end
 

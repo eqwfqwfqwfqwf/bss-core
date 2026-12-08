@@ -2589,8 +2589,25 @@ function M.registerProgression(Atlas)
     end
 
     local equippedAcc = stats.EquippedAccessories or {}
+    local aqToolsOn = (Atlas.Config and Atlas.Config.autoquest and Atlas.Config.autoquest.tools == true)
+    local hasActiveQuestTool = false
+    if aqToolsOn and Atlas.State and Atlas.State.Quests then
+      if type(Atlas.State.Quests.PrevCollector) == "string" and Atlas.State.Quests.PrevCollector ~= "" then
+        hasActiveQuestTool = true
+      elseif type(Atlas.State.Quests.list) == "table" then
+        for _, qe in ipairs(Atlas.State.Quests.list) do
+          if type(qe) == "table" and type(qe.Tool) == "string" and qe.Tool ~= "" then
+            hasActiveQuestTool = true
+            break
+          end
+        end
+      end
+    end
+    local honeyMaskActive = (Atlas.Config and Atlas.Config.convert and Atlas.Config.convert.honeymask == true and equippedAcc.Hat == "Honey Mask")
     for category, bestIdx in pairs(bestOwned) do
-      if bestIdx and bestIdx > 0 and category ~= "planters" then
+      if bestIdx and bestIdx > 0 and category ~= "planters"
+        and not (category == "tools" and hasActiveQuestTool)
+        and not (category == "Hat" and honeyMaskActive) then
         local bestName = Atlas.Data.ShopItems.items[category] and Atlas.Data.ShopItems.items[category][bestIdx]
         if bestName then
           local alreadyEquipped = false
@@ -2662,9 +2679,39 @@ function M.registerProgression(Atlas)
       return
     end
 
+    if type(fireclickdetector) ~= "function" then
+      if not Atlas.State._noFireClickNotified then
+        Atlas.State._noFireClickNotified = true
+        if Atlas.UI and type(Atlas.UI.Notify) == "function" then
+          pcall(Atlas.UI.Notify, "Hidden Stickers", "Auto Hidden Stickers requires fireclickdetector (unavailable on this executor)")
+        end
+      end
+      Atlas.TaskManager.tasks.hiddenstickers = nil
+      return
+    end
+
     local hiddenList = Atlas.Modules and Atlas.Modules.HiddenStickers
     if type(hiddenList) ~= "table" then
-      return
+      hiddenList = {}
+    end
+    if #hiddenList == 0 then
+      local wsStickers = workspace and workspace:FindFirstChild("HiddenStickers")
+      if wsStickers then
+        local okCh, ch = pcall(wsStickers.GetChildren, wsStickers)
+        if okCh and type(ch) == "table" then
+          local fallbackList = {}
+          for _, obj in ipairs(ch) do
+            if obj and obj.Parent then
+              local cd = obj:FindFirstChild("ClickDetector") or obj:FindFirstChildOfClass("ClickDetector")
+              local posOk = pcall(function() return obj.Position ~= nil end)
+              if cd and posOk then
+                table.insert(fallbackList, { Part = obj, Type = obj.Name })
+              end
+            end
+          end
+          hiddenList = fallbackList
+        end
+      end
     end
 
     local hrp = Atlas.Player and Atlas.Player.HRP

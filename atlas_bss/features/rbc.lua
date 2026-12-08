@@ -26,6 +26,31 @@ function M.initCore(Atlas)
   local minigameLayer = _R[18]
   local dialogGui = _R[19]
 
+  local function resolveRoboBearPrompt()
+    if rbpGui and rbpGui.Parent and rbpBox and rbpBox.Parent then
+      return rbpGui
+    end
+    local lp = Atlas.Player and Atlas.Player.LocalPlayer
+    local pg = lp and lp:FindFirstChild("PlayerGui")
+    local sg = pg and pg:FindFirstChild("ScreenGui")
+    local found = sg and sg:FindFirstChild("RoboBearPrompt")
+    if found then
+      rbpGui = found
+      local mf = found:FindFirstChild("MainFrame")
+      rbpBox = mf and mf:FindFirstChild("Box") or nil
+      if rbpBox then
+        startRoundBtn = rbpBox:FindFirstChild("StartRoundButton")
+        questScreen = rbpBox:FindFirstChild("QuestSelectScreen")
+        beeScreen = rbpBox:FindFirstChild("BeeSelectScreen")
+        upgradeScreen = rbpBox:FindFirstChild("UpgradeSelectScreen")
+        endScreen = rbpBox:FindFirstChild("EndScreen")
+      end
+      _R[11], _R[12], _R[13], _R[14], _R[15], _R[16], _R[17] =
+        rbpGui, rbpBox, startRoundBtn, questScreen, beeScreen, upgradeScreen, endScreen
+    end
+    return rbpGui
+  end
+
   local function resolveDialogGui()
     if dialogGui and dialogGui.Parent then
       return dialogGui
@@ -534,6 +559,7 @@ function M.initCore(Atlas)
       return true
     end
 
+    resolveRoboBearPrompt()
     if rbpGui and rbpGui.Visible then
       if Atlas.Config.rbc and Atlas.Config.rbc.enabled then
         Atlas.UI.Console.status(true)
@@ -1376,7 +1402,9 @@ function M.registerStart(Atlas)
         end
         Atlas.UI.Console.status(nil, "Buying", bestChoice.drive, "Drive")
         if not Atlas.Movement.WalkTo(ctx, shopPos, "Digital Bee Shop") then
-          return true
+          if ctx and ctx.cancelled then return true end
+          Atlas.State.RBCNextCheck = os.clock() + 30
+          return
         end
         task.wait(0.25)
         Atlas.UI.Console.status(true)
@@ -1412,7 +1440,9 @@ function M.registerStart(Atlas)
       Atlas.UI.Console.status(nil, "Starting Robo Bear Challenge")
     end
     if not Atlas.Movement.WalkTo(ctx, roboPlat.Position, "Robo Bear") then
-      return true
+      if ctx and ctx.cancelled then return true end
+      Atlas.State.RBCNextCheck = os.clock() + 30
+      return
     end
     safeStatCall(Atlas, Atlas.Modules.NPCsButton, Atlas.Player.LocalPlayer, roboModel)
     local dlg = resolveDialogGui()

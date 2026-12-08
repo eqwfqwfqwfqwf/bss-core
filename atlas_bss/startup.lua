@@ -680,8 +680,8 @@ return function(Atlas)
         local whCfg = Atlas.Config.webhook
         Atlas.State.Gates.inventory = Atlas.Webhooks.getinventory()
         Atlas.State.Gates.dashboard = nil
-        Controls.ToggleSwitch(ui.enabled, whCfg.enabled)
         Controls.SetSlider(ui.interval, whCfg.interval)
+        Controls.ToggleSwitch(ui.enabled, whCfg.enabled)
         Controls.SetTextBox(ui.url, whCfg.url)
         Controls.ToggleSwitch(ui.balloon, whCfg.balloon)
         Controls.ToggleSwitch(ui.nectars, whCfg.nectars)

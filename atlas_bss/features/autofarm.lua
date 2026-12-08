@@ -667,6 +667,7 @@ function M.initBuffs(Atlas)
               end
               Atlas.State.DigPaused = hasHealthyFlame
             elseif faceCfg.fires then
+              Atlas.State.DigPaused = nil
               if not targetPos then
                 local flames = Atlas.State.Trackers.flame
                 local bestFireDist = math.huge
@@ -1599,19 +1600,17 @@ function M.initRunner(Atlas)
         if ok2 and type(old2) == "function" then origEnd = old2 else ok2 = false end
       end
       if ok1 and ok2 then
-        Atlas.State.Session[startFn] = true
-        Atlas.State.Session[endFn] = true
+        Atlas.State.Session[startFn] = origStart
+        Atlas.State.Session[endFn] = origEnd
       else
-        if ok1 then pcall(restorefunction, startFn) end
-        if ok2 then pcall(restorefunction, endFn) end
+        if ok1 then _RT.restoreFunction(Atlas, startFn) end
+        if ok2 then _RT.restoreFunction(Atlas, endFn) end
         attachRbcEvFallback(true)
       end
     elseif not enable then
       if isfunctionhooked(startFn) then
-        pcall(restorefunction, startFn)
-        pcall(restorefunction, endFn)
-        Atlas.State.Session[startFn] = nil
-        Atlas.State.Session[endFn] = nil
+        _RT.restoreFunction(Atlas, startFn)
+        _RT.restoreFunction(Atlas, endFn)
       end
       attachRbcEvFallback(false)
     end
@@ -1747,10 +1746,21 @@ function M.registerSproutsAndPuffs(Atlas)
         Atlas.State.Trackers.sprout[child] = { Rarity = rarity, Field = Atlas.Movement.RawHelper(child.Position) }
         if not sproutLooting and Atlas.TaskManager and Atlas.TaskManager.task1 then
           local t1 = Atlas.TaskManager.task1
-          if (t1.name ~= "sprouts" or not Atlas.State.Trackers.sproutold) and Atlas.TaskManager.priority.sprouts < t1.priority then
-            if Atlas.TaskManager.context then Atlas.TaskManager.context.cancelled = true end
-          elseif t1.name == "sprouts" and Atlas.State.Trackers.sproutold and Atlas.State.Trackers.sproutold[2] and Atlas.State.Trackers.sproutold[2].Rarity < rarity then
-            if Atlas.TaskManager.context then Atlas.TaskManager.context.cancelled = true end
+          local spField = Atlas.State.Trackers.sprout[child] and Atlas.State.Trackers.sprout[child].Field
+          local spCfg = Atlas.Config and Atlas.Config.sprouts
+          local rarName = SPROUT_RARITY_NAMES[rarity]
+          local spEligible = spField ~= nil
+            and (Atlas.State.FieldTokens and Atlas.State.FieldTokens[spField])
+            and not isFieldBlockedByBoss(Atlas, spField)
+            and not (spCfg and spCfg.fieldsbl and spCfg.fieldsbl[spField])
+            and not (spCfg and spCfg.raritybl and rarName and spCfg.raritybl[rarName])
+          if spEligible then
+            if (t1.name ~= "sprouts" or not Atlas.State.Trackers.sproutold) and Atlas.TaskManager.priority.sprouts < t1.priority then
+              if Atlas.TaskManager.context then Atlas.TaskManager.context.cancelled = true end
+            elseif t1.name == "sprouts" and Atlas.State.Trackers.sproutold and Atlas.State.Trackers.sproutold[2] and Atlas.State.Trackers.sproutold[2].Rarity < rarity then
+              Atlas.State.Trackers.sproutold = nil
+              if Atlas.TaskManager.context then Atlas.TaskManager.context.cancelled = true end
+            end
           end
         end
       end))
@@ -2181,12 +2191,20 @@ function M.registerSproutsAndPuffs(Atlas)
           local okT, tText = pcall(function() return timeLabel.Text end)
           local timeSec = okT and parsePuffTimeSec(tText) or 0
           local pCfg = Atlas.Config.puffshrooms
+          local pRarName = PUFF_RARITY_NAMES[rarity]
           if timeSec < pCfg.mintime or level > pCfg.max or level < pCfg.min then
             return
           end
           entry.Field = Atlas.Movement.RawHelper(stem.Position)
           if entry.Field then
-            Atlas.TaskManager.context.cancelled = true
+            local pBlocked = not (Atlas.State.FieldTokens and Atlas.State.FieldTokens[entry.Field])
+              or isFieldBlockedByBoss(Atlas, entry.Field)
+              or (pCfg.fieldsbl and pCfg.fieldsbl[entry.Field])
+              or (pCfg.raritybl and pRarName and pCfg.raritybl[pRarName])
+            if not pBlocked then
+              Atlas.State.Trackers.puffold = nil
+              Atlas.TaskManager.context.cancelled = true
+            end
           else
             Atlas.State.Trackers.puffshroom[child] = nil
           end
@@ -2238,6 +2256,14 @@ function M.registerSproutsAndPuffs(Atlas)
     end
 
     local hive = Atlas.Player and Atlas.Player.Hive
+    if not hive then
+      local lpH = Atlas.Player and Atlas.Player.LocalPlayer
+      local hcObj = lpH and lpH:FindFirstChild("Honeycomb")
+      hive = hcObj and hcObj.Value or nil
+      if hive and Atlas.Player then
+        Atlas.Player.Hive = hive
+      end
+    end
     local convertedOrInField = Atlas.Features.ConvertPollen(ctx, true, hive and hive.Phase and hive.Phase.Value ~= "Idle")
       or (Atlas.Player and Atlas.Player.HRP and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) == target.Field)
     if not convertedOrInField then
@@ -2406,6 +2432,12 @@ end
 function M.registerFieldModes(Atlas)
   -- === Task: combococonutfield ===
   Atlas.TaskManager:Add("combococonutfield", function(ctx)
+    if not (Atlas.Config and Atlas.Config.autofarm and Atlas.Config.autofarm.combococonuts and Atlas.Config.autofarm.combofield) then
+      if Atlas.TaskManager and Atlas.TaskManager.tasks then
+        Atlas.TaskManager.tasks.combococonutfield = nil
+      end
+      return nil
+    end
     local combos = Atlas.State.Trackers.combococonut
     local bestField, bestDistSq = nil, nil
     local found = false

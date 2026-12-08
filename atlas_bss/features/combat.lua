@@ -63,15 +63,18 @@ function M.registerBosses(Atlas)
         return true
       end
       if Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= "Coconut Field" then
+        local arrived = false
         if Atlas.Config.vars.movement == "Tween" then
-          if not Atlas.Movement.TweenTo(ctx, fieldAnchor) then
+          arrived = Atlas.Movement.TweenTo(ctx, fieldAnchor) == true
+        else
+          arrived = Atlas.Movement.FindPath(ctx, fieldAnchor, "Coconut Field") == true
+        end
+        if not arrived or not (Atlas.Player and Atlas.Player.HRP) or Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= "Coconut Field" then
+          if ctx and ctx.cancelled then
             return true
           end
-        elseif not Atlas.Movement.FindPath(ctx, fieldAnchor, "Coconut Field") then
-          return true
-        end
-        if not (Atlas.Player and Atlas.Player.HRP) or Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= "Coconut Field" then
-          return true
+          crabWake = os.clock() + 30
+          return nil
         end
       end
       local crabModel, crabHrp = Atlas.Features.CombatClock(ctx, "cococrab")
@@ -338,7 +341,9 @@ function M.registerBosses(Atlas)
     if resBoss then
       return true
     end
-    crabWake = os.clock() + 300
+    if not crabWake then
+      crabWake = os.clock() + 300
+    end
   end
   Atlas.TaskManager:Add("crab", task_Crab, nil, "crab")
 
@@ -375,7 +380,11 @@ function M.registerBosses(Atlas)
     local baseOrigin = Vector3.new(403, 7, -37)
     if not Atlas.Movement.WalkTo(ctx, baseOrigin, "Tunnel Bear") then
       cleanupTbPart()
-      return true
+      if ctx and ctx.cancelled then
+        return true
+      end
+      tbWake = os.clock() + 30
+      return nil
     end
     local tbModel, tbHrp = Atlas.Features.CombatClock(ctx, "tunnelbear")
     if not tbModel then
@@ -569,7 +578,9 @@ function M.registerBosses(Atlas)
     if resBoss then
       return true
     end
-    tbWake = os.clock() + 300
+    if not tbWake then
+      tbWake = os.clock() + 300
+    end
   end
   Atlas.TaskManager:Add("tunnelbear", task_TunnelBear, nil, "tunnelbear")
 
@@ -578,7 +589,11 @@ function M.registerBosses(Atlas)
     if Atlas.Features.CheckDemonMask(ctx, "King Beetle") then
       return true
     elseif not Atlas.Movement.WalkTo(ctx, Vector3.new(182, 4, 150), "King Beetle") then
-      return true
+      if ctx and ctx.cancelled then
+        return true
+      end
+      kbWake = os.clock() + 30
+      return nil
     end
     local kbModel = Atlas.Features.CombatClock(ctx, "kingbeetle")
     local combatCfg = Atlas.Config.combat
@@ -719,7 +734,9 @@ function M.registerBosses(Atlas)
     if resBoss then
       return true
     end
-    kbWake = os.clock() + 300
+    if not kbWake then
+      kbWake = os.clock() + 300
+    end
   end
   Atlas.TaskManager:Add("kingbeetle", task_KingBeetle, nil, "kingbeetle")
 end
@@ -858,11 +875,11 @@ function M.registerMondoAndVicious(Atlas)
         remSec = single and tonumber(single) or nil
       end
       if not remSec or remSec == 0 then
-        mondoWake = os.clock() + 0.5
+        setMondoWake(os.clock() + 0.5)
         return
       end
       if prepTime < remSec then
-        mondoWake = os.clock() + remSec - prepTime
+        setMondoWake(os.clock() + remSec - prepTime)
         return
       end
       if Atlas.Config.combat.mondoprep then
@@ -880,7 +897,7 @@ function M.registerMondoAndVicious(Atlas)
         end
         mondoModel = Atlas.State.Trackers.mondo
         if not mondoModel then
-          mondoWake = os.clock() + 5
+          setMondoWake(os.clock() + 5)
           return
         end
       end
@@ -1377,15 +1394,25 @@ function M.registerMobs(Atlas)
       elseif not (Atlas.Player and Atlas.Player.HRP) then
         return true
       elseif Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= fieldName then
-        if not pos2 then
-          return true
+        local arrivedMob = false
+        if pos2 then
+          if (Atlas.Config.vars.movement ~= "Tween" or Atlas.Movement.TweenTo(ctx, pos2))
+            and (Atlas.Config.vars.movement == "Tween" or Atlas.Movement.FindPath(ctx, pos2, fieldName)) then
+            arrivedMob = (Atlas.Player and Atlas.Player.HRP ~= nil and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) == fieldName)
+          end
         end
-        if (Atlas.Config.vars.movement ~= "Tween" or Atlas.Movement.TweenTo(ctx, pos2)) and (Atlas.Config.vars.movement == "Tween" or Atlas.Movement.FindPath(ctx, pos2, fieldName)) then
-          if not (Atlas.Player and Atlas.Player.HRP) or Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= fieldName then
+        if not arrivedMob then
+          if ctx and ctx.cancelled then
             return true
           end
-        else
-          return true
+          if type(target) == "table" and Atlas.State and Atlas.State.Trackers then
+            Atlas.State.Trackers.mobNoAggroUntil = Atlas.State.Trackers.mobNoAggroUntil or {}
+            local untilClk = os.clock() + 30
+            for spName in pairs(target) do
+              Atlas.State.Trackers.mobNoAggroUntil[spName] = untilClk
+            end
+          end
+          return nil
         end
       elseif (p4 or not p3) and pos2 and Atlas.Player and Atlas.Player.HRP then
         local approachPos = pos2
@@ -2095,8 +2122,12 @@ function M.registerAntChallenge(Atlas)
         end
         Atlas.ClientStatCache(Atlas.Modules.Toys, Atlas.Player.LocalPlayer, antToy)
         local startWait = os.clock()
-        while os.clock() - startWait < 6 and not busyVal.Value do
+        while not ctx.cancelled and os.clock() - startWait < 6 and not busyVal.Value do
           Atlas.Services.RunService.Heartbeat:Wait()
+        end
+        if not ctx.cancelled and not busyVal.Value then
+          antWake = os.clock() + 30
+          return
         end
         return true
       else
@@ -2120,12 +2151,18 @@ function M.registerAntChallenge(Atlas)
             return true
           end
           local pollStart = os.clock()
+          local gotPass = false
           while not ctx.cancelled and (os.clock() - pollStart < 4) do
             local updated = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, { "Eggs", "AntPass" })
             if updated and updated ~= 0 then
+              gotPass = true
               break
             end
             Atlas.Services.RunService.Heartbeat:Wait()
+          end
+          if not ctx.cancelled and not gotPass then
+            antWake = os.clock() + 30
+            return
           end
           return true
         end
