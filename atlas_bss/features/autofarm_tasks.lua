@@ -100,6 +100,69 @@ return function(Atlas)
     return (type(f) == "string" and f ~= "") and (" (" .. f .. ")") or ""
   end
 
+  local function hasLiveQuestFlowerTarget()
+    local aqOn = (Atlas.Config and Atlas.Config.autoquest and Atlas.Config.autoquest.enabled) == true
+    local qTasks = aqOn and Atlas.State and Atlas.State.Quests and Atlas.State.Quests.tasks or nil
+    local qSparkles = (qTasks and qTasks.sparkles) == true
+    local qLeaves = (qTasks and qTasks.leaves) == true
+    if not (qSparkles or qLeaves) then
+      return false
+    end
+    local leavesTrk = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.leaves
+    local curF = Atlas.State and Atlas.State.CurrentField
+    if type(leavesTrk) ~= "table" or not curF then
+      return false
+    end
+    for lk, lv in pairs(leavesTrk) do
+      if lk and lk.Parent and type(lv) == "table"
+        and (not lv.Particle or (lv.Particle.Parent and lv.Particle.Enabled ~= false))
+        and not Atlas.Movement.IsRecentlyReached(leavesTrk, lk) then
+        local lf = lv.Field or (lk.Position and Atlas.Movement.RawHelper(lk.Position))
+        if lf == curF then
+          if (qSparkles and lv.Kind == "Sparkles") or (qLeaves and lv.Kind == "LeafBurst") or (lv.Kind == nil) then
+            return true
+          end
+        end
+      end
+    end
+    return false
+  end
+
+  local function hasNearbyFieldToken(centerPos, radius)
+    local curF = Atlas.State and Atlas.State.CurrentField
+    local fb = curF and Atlas.State.Trackers and Atlas.State.Trackers.field and Atlas.State.Trackers.field[curF]
+    if not (fb and centerPos) then
+      return false
+    end
+    local rSq = (radius or 14) * (radius or 14)
+    local cx, cz = centerPos.X, centerPos.Z
+    for _, bName in ipairs({ "priotoken", "priotokenloot", "tokenlink", "token", "treattoken" }) do
+      local tbl = fb[bName]
+      if tbl then
+        for _, pos in pairs(tbl) do
+          if pos and pos.X then
+            local dx, dz = pos.X - cx, pos.Z - cz
+            if (dx * dx + dz * dz) <= rSq then
+              return true
+            end
+          end
+        end
+      end
+    end
+    if fb.bufftoken then
+      for _, entry in pairs(fb.bufftoken) do
+        local pos = entry and entry.Position
+        if pos and pos.X then
+          local dx, dz = pos.X - cx, pos.Z - cz
+          if (dx * dx + dz * dz) <= rSq then
+            return true
+          end
+        end
+      end
+    end
+    return false
+  end
+
   local function isTokenHeightReachable(ctx, pos, hrpPos)
     if ctx and ctx.ignoreheight then
       return true
@@ -2746,6 +2809,9 @@ return function(Atlas)
 
   -- === Task: clouds ===
   Atlas.TaskManager:Add("clouds", function(ctx)
+    if hasLiveQuestFlowerTarget() then
+      return
+    end
     local buffTile = Atlas.GameModules and Atlas.GameModules.BuffTile
     if buffTile and buffTile.GetBuffInfo then
       for _, buffName in ipairs({ "Cloud Boost", "Cloud Boost+" }) do
@@ -2852,6 +2918,9 @@ return function(Atlas)
       Atlas.TaskManager.tasks.fuzzbombs = nil
       return
     end
+    if hasLiveQuestFlowerTarget() then
+      return
+    end
     local bombs = Atlas.State.Trackers.fuzzbomb
     local hrp = Atlas.Player and Atlas.Player.HRP
     local anySeen = false
@@ -2896,6 +2965,9 @@ return function(Atlas)
   Atlas.TaskManager:Add("bubbles", function(ctx)
     local afCfg = Atlas.Config.autofarm
     local qBubbles = Atlas.Config.autoquest and Atlas.Config.autoquest.enabled and Atlas.State.Quests and Atlas.State.Quests.tasks and Atlas.State.Quests.tasks.bubbles
+    if not qBubbles and hasLiveQuestFlowerTarget() then
+      return
+    end
     if not afCfg.bubbles and not qBubbles then
       if not (afCfg.pop and (Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Pop Star Aura")
         or Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Tidal Surge"))) then
@@ -2955,6 +3027,9 @@ return function(Atlas)
       scorchStart, scorchScore = Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Scorching Star Aura")
     end
     local qFlames = Atlas.Config.autoquest and Atlas.Config.autoquest.enabled and Atlas.State.Quests and Atlas.State.Quests.tasks and Atlas.State.Quests.tasks.flames
+    if not qFlames and hasLiveQuestFlowerTarget() then
+      return
+    end
     local wantFlameHeat = afCfg.flames and (not flameHeatStart or (os.time() - flameHeatStart) > 4)
     if not wantFlameHeat and not qFlames then
       if not scorchStart then
@@ -3242,30 +3317,13 @@ return function(Atlas)
     local wantQuestHoney = (qTasks and (qTasks.honeytokens or qTasks.sparkles or qTasks.leaves or qTasks.generictokens)) == true
     local useAreaFilter = (not ctx.avoid) and (not ctx.loot) and (afCfg.marks or afCfg.balloons or wantQuestMarks)
       and overlapTracker and type(overlapTracker.check) == "function"
-    local includeTreat = ctx.loot2 or (not afCfg.ignorehoney) or wantQuestHoney
+    local sparkleLootPos = (Atlas.State and Atlas.State._sparkleLootUntil and Atlas.State._sparkleLootUntil >= nowClock) and Atlas.State._sparkleLootPos or nil
+    local includeTreat = ctx.loot2 or (not afCfg.ignorehoney) or wantQuestHoney or (sparkleLootPos ~= nil)
     local rangeSq = (ctx.range and ctx.origin) and (ctx.range * ctx.range) or nil
 
     -- Avoid starving Sparkles/Leaves quests when bees spawn filler tokens across the whole field:
-    -- still grab nearby tokens (<= 22 studs, e.g. tokens popped from a Sparkle!), while yielding faraway filler tokens to task_leaves.
-    local maxDistSqForQuestFlower = nil
-    if (not ctx.loot) and (wantQuestSparkles or wantQuestLeaves) and type(trackers.leaves) == "table" and Atlas.State.CurrentField then
-      local curF = Atlas.State.CurrentField
-      for lk, lv in pairs(trackers.leaves) do
-        if lk and lk.Parent and type(lv) == "table" and (not lv.Particle or lv.Particle.Parent)
-          and not Atlas.Movement.IsRecentlyReached(trackers.leaves, lk) then
-          local lf = lv.Field or (lk.Position and Atlas.Movement.RawHelper(lk.Position))
-          if lf == curF then
-            local kindOk = (wantQuestSparkles and lv.Kind == "Sparkles")
-              or (wantQuestLeaves and lv.Kind == "LeafBurst")
-              or (lv.Kind == nil)
-            if kindOk then
-              maxDistSqForQuestFlower = 484
-              break
-            end
-          end
-        end
-      end
-    end
+    -- still grab nearby tokens (<= 16 studs, e.g. tokens popped from a Sparkle!), while yielding faraway filler tokens to task_leaves.
+    local maxDistSqForQuestFlower = ((not ctx.loot) and hasLiveQuestFlowerTarget()) and 256 or nil
 
     local bestAreaScore, bestAreaPos, bestAreaTbl, bestAreaId, bestAreaBucket
     local bestFallScore, bestFallPos, bestFallTbl, bestFallId, bestFallBucket
@@ -3378,8 +3436,14 @@ return function(Atlas)
         end
       end
       if includeTreat and fieldTbl.treattoken then
+        local onlyNearSparkle = sparkleLootPos ~= nil and (not (ctx.loot2 or (not afCfg.ignorehoney) or wantQuestHoney))
         for id, pos in pairs(fieldTbl.treattoken) do
-          if scoreAndConsider(pos, fieldTbl.treattoken, id, fieldTbl.token, true, "treattoken") then
+          local allowThisTreat = true
+          if onlyNearSparkle and pos then
+            local sdx, sdz = pos.X - sparkleLootPos.X, pos.Z - sparkleLootPos.Z
+            allowThisTreat = (sdx * sdx + sdz * sdz) <= 196
+          end
+          if allowThisTreat and scoreAndConsider(pos, fieldTbl.treattoken, id, fieldTbl.token, true, "treattoken") then
             return true
           end
         end
@@ -3464,7 +3528,7 @@ return function(Atlas)
         return true
       end
       local leafTtl = (type(info) == "table" and info.Kind == "Sparkles") and 60 or 15
-      local deadPart = (type(info) == "table" and info.Particle and not info.Particle.Parent)
+      local deadPart = (type(info) == "table" and info.Particle and (not info.Particle.Parent or info.Particle.Enabled == false))
       if not (key and key.Parent) or type(info) ~= "table" or deadPart or (info.AddedAt and (nowClock - info.AddedAt) > leafTtl) then
         leaves[key] = nil
       elseif not Atlas.Movement.IsRecentlyReached(leaves, key) and hrp and key.Position then
@@ -3476,12 +3540,13 @@ return function(Atlas)
           end
         end
         if info.Field == Atlas.State.CurrentField then
+          local isThisSparkle = (info.Kind == "Sparkles")
           local pri = 1
           if qSparkles then
-            pri = (info.Kind == "Sparkles") and 3 or 1
+            pri = isThisSparkle and 3 or 1
           elseif qLeaves then
             pri = (info.Kind == "LeafBurst") and 3 or 1
-          elseif info.Kind == "Sparkles" then
+          elseif isThisSparkle then
             pri = 2
           end
           local dx = pos.X - hrp.Position.X
@@ -3490,7 +3555,7 @@ return function(Atlas)
           if (not bestPos or pri > bestPri or (pri == bestPri and distSq < bestDistSq))
             and not (ctx.xflame and isOutsideCtxRange(ctx, pos))
             and not isAvoided(ctx, pos)
-            and (not needArea or overlapTracker:check(pos)) then
+            and (not needArea or isThisSparkle or overlapTracker:check(pos)) then
             bestPos = pos
             bestDistSq = distSq
             bestKey = key
@@ -3502,6 +3567,13 @@ return function(Atlas)
     end
 
     if not bestPos then
+      if (qSparkles or qLeaves) and Atlas.Features and type(Atlas.Features.ScanFlowerEffects) == "function" then
+        local lastQScan = Atlas.State and Atlas.State._lastQuestFlowerRescan or 0
+        if (nowClock - lastQScan) >= 6 then
+          if Atlas.State then Atlas.State._lastQuestFlowerRescan = nowClock end
+          pcall(Atlas.Features.ScanFlowerEffects, false)
+        end
+      end
       if not next(leaves) and Atlas.TaskManager and Atlas.TaskManager.tasks then
         Atlas.TaskManager.tasks.leaves = nil
       end
@@ -3509,25 +3581,37 @@ return function(Atlas)
     end
     local isSparkle = (bestInfo and bestInfo.Kind == "Sparkles")
     setLiveAction((isSparkle and "Digging Sparkles" or "Collecting Leaves") .. fieldTag(), isSparkle and "quest" or "farm")
-    if Atlas.Movement.MoveInField(nil, ctx, bestPos, 3.0, leaves, bestKey) then
+    local approachR = isSparkle and 1.6 or 2.5
+    if Atlas.Movement.MoveInField(nil, ctx, bestPos, approachR, leaves, bestKey) then
       Atlas.Movement.MarkRecentlyReached(leaves, bestKey, 4.0)
       return true
     end
     Atlas.Movement.SafeMove(0, 0)
-    local maxHold = isSparkle and 1.6 or 0.45
+    local maxHold = isSparkle and 3.2 or 0.45
     local waitStart = os.clock()
     local lastDigAt = 0
     local popped = false
     while not ctx.cancelled and not ctx.cancelled2
       and (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) do
       local curEntry = leaves[bestKey]
-      if not curEntry or not bestKey.Parent or (curEntry.Particle and not curEntry.Particle.Parent) then
+      local partDead = curEntry and curEntry.Particle and (not curEntry.Particle.Parent or curEntry.Particle.Enabled == false)
+      if not curEntry or not bestKey.Parent or partDead then
         popped = true
         break
       end
       local nowH = os.clock()
       if (nowH - waitStart) > maxHold then
         break
+      end
+      -- Stay dead-center on the sparkling flower tile while digging so short-range/directional collectors hit it
+      if isSparkle and Atlas.Player and Atlas.Player.HRP then
+        local hp = Atlas.Player.HRP.Position
+        local sdx, sdz = bestPos.X - hp.X, bestPos.Z - hp.Z
+        if (sdx * sdx + sdz * sdz) > 4.84 then
+          Atlas.Movement.SafeMove(sdx, sdz)
+        else
+          Atlas.Movement.SafeMove(0, 0)
+        end
       end
       if not Atlas.State.DigPaused and (nowH - lastDigAt) >= 0.15 then
         local collectFn = Atlas.Modules and Atlas.Modules.LocalCollect
@@ -3538,15 +3622,27 @@ return function(Atlas)
       end
       Atlas.Services.RunService.Heartbeat:Wait()
     end
+    Atlas.Movement.SafeMove(0, 0)
     local stillAliveSparkle = isSparkle and (not popped) and bestKey and bestKey.Parent
-      and bestInfo and bestInfo.Particle and bestInfo.Particle.Parent
+      and bestInfo and bestInfo.Particle and bestInfo.Particle.Parent and bestInfo.Particle.Enabled ~= false
     if stillAliveSparkle then
       Atlas.Movement.MarkRecentlyReached(leaves, bestKey, 4.0)
     else
       leaves[bestKey] = nil
       Atlas.Movement.MarkRecentlyReached(leaves, bestKey, 4.0)
       if popped and not ctx.cancelled and not ctx.cancelled2 then
-        task.wait(0.06)
+        if isSparkle and Atlas.State then
+          Atlas.State._sparkleLootPos = bestPos
+          Atlas.State._sparkleLootUntil = os.clock() + 2.5
+        end
+        -- Wait briefly (up to 0.45s) for the server's CollectibleEvent token drop so token/prioritytoken grabs it immediately!
+        local lootWaitStart = os.clock()
+        while not ctx.cancelled and not ctx.cancelled2 and (os.clock() - lootWaitStart) < 0.45 do
+          if hasNearbyFieldToken(bestPos, 14) then
+            break
+          end
+          Atlas.Services.RunService.Heartbeat:Wait()
+        end
       end
     end
     return true

@@ -1175,7 +1175,7 @@ return function(Atlas)
       if trk.leaves then
         for lk, lv in pairs(trk.leaves) do
           local leafTtl = (type(lv) == "table" and lv.Kind == "Sparkles") and 60 or 15
-          local deadPart = (type(lv) == "table" and lv.Particle and not lv.Particle.Parent)
+          local deadPart = (type(lv) == "table" and lv.Particle and (not lv.Particle.Parent or lv.Particle.Enabled == false))
           if not lk or not lk.Parent or deadPart or (type(lv) == "table" and lv.AddedAt and (now - lv.AddedAt) > leafTtl) then
             trk.leaves[lk] = nil
           end
@@ -4506,6 +4506,10 @@ return function(Atlas)
         return false
       end
       if (n == "LeafBurst" or n == "Sparkles") and wantLeavesTracking() then
+        local okEn, isEn = pcall(function() return Q.Enabled end)
+        if okEn and isEn == false then
+          return false
+        end
         local okBp, isBp = pcall(function() return lfPar:IsA("BasePart") or lfPar:IsA("Part") end)
         if not okBp then
           isBp = (lfPar.Position ~= nil)
@@ -4581,7 +4585,16 @@ return function(Atlas)
         local flowers = workspace and workspace:FindFirstChild("Flowers")
         if flowers then
           local onAdd = function(Q)
-            trackFlowerEffect(Q, true)
+            if not trackFlowerEffect(Q, true) and Q and wantLeavesTracking() then
+              local spChild = Q.FindFirstChild and Q:FindFirstChild("Sparkles") or nil
+              if spChild then
+                trackFlowerEffect(spChild, true)
+              end
+              local lfChild = Q.FindFirstChild and Q:FindFirstChild("LeafBurst") or nil
+              if lfChild then
+                trackFlowerEffect(lfChild, true)
+              end
+            end
           end
           Atlas.ConnectionManager:Add("flowers", flowers.DescendantAdded:Connect(onAdd))
           local onRem = function(S)
