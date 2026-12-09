@@ -212,6 +212,9 @@ return function(Atlas)
         Controls.ToggleSwitch(ui.flames, afCfg.flames)
         Controls.ToggleSwitch(ui.fuzzbombs, afCfg.fuzzbombs)
         Controls.ToggleSwitch(ui.leaves, afCfg.leaves)
+        if ui.sparklesany then
+          Controls.ToggleSwitch(ui.sparklesany, afCfg.sparklesany ~= false)
+        end
         Controls.ToggleSwitch(ui.marks, afCfg.marks)
         Controls.ToggleSwitch(ui.precise, afCfg.precise)
         Controls.ToggleSwitch(ui.precisemark, afCfg.precisemark)

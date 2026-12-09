@@ -4531,6 +4531,18 @@ return function(Atlas)
               end
             end
           end
+          local afSp = Atlas.Config and Atlas.Config.autofarm
+          if n == "Sparkles" and afSp and afSp.leaves and afSp.sparklesany ~= false
+            and lfField and lfField ~= "Ant Field"
+            and Atlas.State.FieldTokens and Atlas.State.FieldTokens[lfField]
+            and Atlas.TaskManager then
+            Atlas.TaskManager.tasks.sparkles = true
+            if allowCancel and Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name ~= "sparkles"
+              and Atlas.TaskManager.context and Atlas.TaskManager.priority.sparkles
+              and Atlas.TaskManager.priority.sparkles < Atlas.TaskManager.task1.priority then
+              Atlas.TaskManager.context.cancelled = true
+            end
+          end
           return true
         end
       elseif n == "FireParticles" then
@@ -4639,6 +4651,7 @@ return function(Atlas)
         end
         if Atlas.TaskManager and Atlas.TaskManager.tasks then
           Atlas.TaskManager.tasks.leaves = nil
+          Atlas.TaskManager.tasks.sparkles = nil
         end
       end
       local aqAnts = Atlas.Config and Atlas.Config.autoquest and Atlas.Config.autoquest.enabled and Atlas.Config.autoquest.ants

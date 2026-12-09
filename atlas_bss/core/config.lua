@@ -92,6 +92,7 @@ return function(Atlas)
     flames = false,
     fuzzbombs = false,
     leaves = false,
+    sparklesany = true,
     marks = false,
     precise = true,
     precisemark = true,

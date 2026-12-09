@@ -1437,6 +1437,7 @@ function M.initRunner(Atlas)
         guiding = true,
         gummybeacon = true,
         follow = true,
+        sparkles = true,
         combococonutfield = true,
         interrupt = true,
         graphstatus1 = true,
@@ -2671,6 +2672,127 @@ function M.registerFieldModes(Atlas)
     end
     return nil
   end, nil, "follow")
+
+  -- === Task: sparkles (cross-field Sparkles hunter when Farm Leaves + Sparkles Any Field is enabled) ===
+  Atlas.TaskManager:Add("sparkles", function(ctx)
+    local afCfg = Atlas.Config and Atlas.Config.autofarm
+    if not (afCfg and afCfg.leaves and afCfg.sparklesany ~= false) then
+      if Atlas.TaskManager and Atlas.TaskManager.tasks then
+        Atlas.TaskManager.tasks.sparkles = nil
+      end
+      return nil
+    end
+
+    local leavesTrk = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.leaves
+    local fieldTokens = (Atlas.State and Atlas.State.FieldTokens) or {}
+    local curField = Atlas.State and Atlas.State.CurrentField
+    local hrpPos = Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position
+    local nowClock = os.clock()
+
+    local counts = {}
+    local nearestSq = {}
+    local curCount = 0
+    if type(leavesTrk) == "table" then
+      for lk, info in pairs(leavesTrk) do
+        local deadPart = (type(info) == "table" and info.Particle and (not info.Particle.Parent or info.Particle.Enabled == false))
+        if not (lk and lk.Parent) or type(info) ~= "table" or deadPart then
+          leavesTrk[lk] = nil
+        elseif info.Kind == "Sparkles"
+          and (not info.AddedAt or (nowClock - info.AddedAt) <= 55)
+          and not Atlas.Movement.IsRecentlyReached(leavesTrk, lk) then
+          local pos = lk.Position
+          local fName = info.Field or (pos and Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(pos))
+          if fName and not info.Field then
+            info.Field = fName
+          end
+          if fName and fName ~= "Ant Field" and fieldTokens[fName] and not isFieldBlockedByBoss(Atlas, fName) then
+            counts[fName] = (counts[fName] or 0) + 1
+            if fName == curField then
+              curCount = curCount + 1
+            end
+            if hrpPos and pos then
+              local dx, dz = pos.X - hrpPos.X, pos.Z - hrpPos.Z
+              local dSq = dx * dx + dz * dz
+              if not nearestSq[fName] or dSq < nearestSq[fName] then
+                nearestSq[fName] = dSq
+              end
+            end
+          end
+        end
+      end
+    end
+
+    local chosenField = nil
+    if curField and curCount > 0 then
+      chosenField = curField
+    else
+      local bestCnt, bestDist = 0, math.huge
+      for fName, cnt in pairs(counts) do
+        local d = nearestSq[fName] or math.huge
+        if cnt > bestCnt or (cnt == bestCnt and d < bestDist) or (cnt == bestCnt and d == bestDist and (not chosenField or fName < chosenField)) then
+          chosenField = fName
+          bestCnt = cnt
+          bestDist = d
+        end
+      end
+    end
+
+    if chosenField then
+      if chosenField ~= curField then
+        Atlas.Movement.GetFieldAtPos(chosenField, true)
+      end
+      ctx.ignoresprinklers = true
+      local spLabel = "Farming Sparkles in " .. chosenField
+      Atlas.State._farmGoalByTask = Atlas.State._farmGoalByTask or {}
+      Atlas.State._farmGoalByTask.sparkles = spLabel
+      if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.status then
+        Atlas.UI.Console.status(true, spLabel)
+      end
+      if Atlas.TaskManager and Atlas.TaskManager.tasks then
+        Atlas.TaskManager.tasks.leaves = true
+      end
+      return "farm"
+    end
+
+    -- Stay briefly on the field after popping the last Sparkle so dropped resources get looted before switching back!
+    local lootUntil = Atlas.State and Atlas.State._sparkleLootUntil
+    local lootPos = Atlas.State and Atlas.State._sparkleLootPos
+    local lootField = Atlas.State and Atlas.State._sparkleLootField
+    if lootUntil and nowClock <= lootUntil and lootPos and lootField and lootField == curField
+      and Atlas.State.Trackers and Atlas.State.Trackers.field and Atlas.State.Trackers.field[lootField] then
+      local fb = Atlas.State.Trackers.field[lootField]
+      local hasDrop = false
+      local rSq = 324 -- 18 studs
+      for _, bName in ipairs({ "priotoken", "priotokenloot", "tokenlink", "token", "treattoken" }) do
+        local tbl = fb[bName]
+        if tbl then
+          for tid, tpos in pairs(tbl) do
+            if tpos and tpos.X and not Atlas.Movement.IsRecentlyReached(tbl, tid) then
+              local dx, dz = tpos.X - lootPos.X, tpos.Z - lootPos.Z
+              if (dx * dx + dz * dz) <= rSq then
+                hasDrop = true
+                break
+              end
+            end
+          end
+        end
+        if hasDrop then break end
+      end
+      if hasDrop then
+        ctx.ignoresprinklers = true
+        ctx.ignoreflower = true
+        if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.setLiveAction then
+          pcall(Atlas.UI.Console.setLiveAction, "Looting Sparkle Drops (" .. lootField .. ")", "farm")
+        end
+        return "farm"
+      end
+    end
+
+    if Atlas.TaskManager and Atlas.TaskManager.tasks then
+      Atlas.TaskManager.tasks.sparkles = nil
+    end
+    return nil
+  end, nil, "sparkles")
 
   local function isActiveQuestField(fieldName)
     if not fieldName then return false end

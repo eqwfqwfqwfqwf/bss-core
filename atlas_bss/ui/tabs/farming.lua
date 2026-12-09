@@ -230,7 +230,36 @@ return function(Atlas)
   end, autofarmCfg, "fuzzbombs")
   farmingUI.leaves = Atlas.UI.AddToggle("Farm Leaves", farmSettingsSec, function(enabled)
     callConn("flowers", enabled)
+    if Atlas.TaskManager and Atlas.TaskManager.Cancel then
+      local hasSp = false
+      if enabled and autofarmCfg.sparklesany ~= false and Atlas.State and Atlas.State.Trackers and type(Atlas.State.Trackers.leaves) == "table" then
+        for lk, lv in pairs(Atlas.State.Trackers.leaves) do
+          if lk and lk.Parent and type(lv) == "table" and lv.Kind == "Sparkles" then
+            hasSp = true
+            break
+          end
+        end
+      end
+      Atlas.TaskManager:Cancel("sparkles", hasSp, Atlas.TaskManager.task1, "cancelled", true)
+    end
   end, autofarmCfg, "leaves")
+  farmingUI.sparklesany = Atlas.UI.AddToggle("Sparkles Any Field", farmSettingsSec, function(enabled)
+    if enabled and autofarmCfg.leaves then
+      callConn("flowers", true)
+    end
+    if Atlas.TaskManager and Atlas.TaskManager.Cancel then
+      local hasSp = false
+      if enabled and autofarmCfg.leaves and Atlas.State and Atlas.State.Trackers and type(Atlas.State.Trackers.leaves) == "table" then
+        for lk, lv in pairs(Atlas.State.Trackers.leaves) do
+          if lk and lk.Parent and type(lv) == "table" and lv.Kind == "Sparkles" then
+            hasSp = true
+            break
+          end
+        end
+      end
+      Atlas.TaskManager:Cancel("sparkles", hasSp, Atlas.TaskManager.task1, "cancelled", true)
+    end
+  end, autofarmCfg, "sparklesany", { Icon = "rbxassetid://10709812485" })
 
   farmingUI.marks = Atlas.UI.AddToggle("Farm Marks", farmSettingsSec, function(enabled)
     callOverlapTask(enabled)

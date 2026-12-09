@@ -101,9 +101,10 @@ return function(Atlas)
   end
 
   local function hasLiveQuestFlowerTarget()
+    local isSparkleTask = (Atlas.TaskManager and Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name == "sparkles") == true
     local aqOn = (Atlas.Config and Atlas.Config.autoquest and Atlas.Config.autoquest.enabled) == true
     local qTasks = aqOn and Atlas.State and Atlas.State.Quests and Atlas.State.Quests.tasks or nil
-    local qSparkles = (qTasks and qTasks.sparkles) == true
+    local qSparkles = isSparkleTask or ((qTasks and qTasks.sparkles) == true)
     local qLeaves = (qTasks and qTasks.leaves) == true
     if not (qSparkles or qLeaves) then
       return false
@@ -3633,6 +3634,7 @@ return function(Atlas)
       if popped and not ctx.cancelled and not ctx.cancelled2 then
         if isSparkle and Atlas.State then
           Atlas.State._sparkleLootPos = bestPos
+          Atlas.State._sparkleLootField = Atlas.State.CurrentField
           Atlas.State._sparkleLootUntil = os.clock() + 2.5
         end
         -- Wait briefly (up to 0.45s) for the server's CollectibleEvent token drop so token/prioritytoken grabs it immediately!
