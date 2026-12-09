@@ -2157,8 +2157,10 @@ function M.registerQuestFarming(Atlas)
           if ensureQuestTool(ctx, item, cfg) then
             return true
           end
-          if not isSameQuestItem(Atlas.State.Quests.Current, item) then
-            Atlas.UI.Console.status(true, "Auto Quest: Collecting", labelWhat, "in", target, "(" .. titleStr .. ")")
+          local qLabel = "Auto Quest: Collecting " .. labelWhat .. " in " .. target .. " (" .. titleStr .. ")"
+          Atlas.State.Quests.CurrentLabel = qLabel
+          if not isSameQuestItem(Atlas.State.Quests.Current, item) or Atlas.State.LastStatusText ~= qLabel then
+            Atlas.UI.Console.status(true, qLabel)
             Atlas.State.Quests.Current = item
           end
           if target ~= Atlas.State.CurrentField then
@@ -2228,8 +2230,10 @@ function M.registerQuestFarming(Atlas)
           if restorePrevQuestTool(ctx) then
             return true
           end
-          if not isSameQuestItem(Atlas.State.Quests.Current, item) then
-            Atlas.UI.Console.status(true, "Auto Quest: Collecting duped tokens in " .. item.Field .. " (" .. titleStr .. ")")
+          local qLabel = "Auto Quest: Collecting duped tokens in " .. item.Field .. " (" .. titleStr .. ")"
+          Atlas.State.Quests.CurrentLabel = qLabel
+          if not isSameQuestItem(Atlas.State.Quests.Current, item) or Atlas.State.LastStatusText ~= qLabel then
+            Atlas.UI.Console.status(true, qLabel)
             Atlas.State.Quests.Current = item
           end
           if item.Field ~= Atlas.State.CurrentField then
@@ -2244,8 +2248,10 @@ function M.registerQuestFarming(Atlas)
             if restorePrevQuestTool(ctx) then
               return true
             end
-            if not isSameQuestItem(Atlas.State.Quests.Current, item) then
-              Atlas.UI.Console.status(true, "Auto Quest: Collecting petals in", item.Field, "(" .. titleStr .. ")")
+            local qLabel = "Auto Quest: Collecting petals in " .. item.Field .. " (" .. titleStr .. ")"
+            Atlas.State.Quests.CurrentLabel = qLabel
+            if not isSameQuestItem(Atlas.State.Quests.Current, item) or Atlas.State.LastStatusText ~= qLabel then
+              Atlas.UI.Console.status(true, qLabel)
               Atlas.State.Quests.Current = item
             end
             if item.Field ~= Atlas.State.CurrentField then
@@ -2272,8 +2278,10 @@ function M.registerQuestFarming(Atlas)
               if restorePrevQuestTool(ctx) then
                 return true
               end
-              if not isSameQuestItem(Atlas.State.Quests.Current, item) then
-                Atlas.UI.Console.status(true, "Auto Quest: Collecting", string.lower(tostring(item.Color)) .. " petals in", chosenField, "(" .. titleStr .. ")")
+              local qLabel = "Auto Quest: Collecting " .. string.lower(tostring(item.Color)) .. " petals in " .. chosenField .. " (" .. titleStr .. ")"
+              Atlas.State.Quests.CurrentLabel = qLabel
+              if not isSameQuestItem(Atlas.State.Quests.Current, item) or Atlas.State.LastStatusText ~= qLabel then
+                Atlas.UI.Console.status(true, qLabel)
                 Atlas.State.Quests.Current = item
               end
               if chosenField ~= Atlas.State.CurrentField then

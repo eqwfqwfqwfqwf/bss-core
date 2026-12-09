@@ -2266,14 +2266,22 @@ return function(Atlas)
       end
     end
 
+    local travelAction = nil
+    if type(label) == "string" and label ~= "" and Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.setLiveAction then
+      travelAction = "Traveling to " .. label
+      pcall(Atlas.UI.Console.setLiveAction, travelAction, "move")
+    end
+    local arrivedMove = false
     if moveMode == "Tween" then
-      if not Atlas.Movement.TweenTo(ctx, tweenTarget) then
-        return
-      end
+      arrivedMove = Atlas.Movement.TweenTo(ctx, tweenTarget) and true or false
     else
-      if not Atlas.Movement.FindPath(ctx, targetPos, label, precomputedPath) then
-        return
-      end
+      arrivedMove = Atlas.Movement.FindPath(ctx, targetPos, label, precomputedPath) and true or false
+    end
+    if travelAction and Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.clearLiveAction then
+      pcall(Atlas.UI.Console.clearLiveAction, travelAction)
+    end
+    if not arrivedMove then
+      return
     end
 
     Atlas.Movement.SafeMove(0, 0)

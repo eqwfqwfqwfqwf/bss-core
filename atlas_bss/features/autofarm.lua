@@ -1512,14 +1512,26 @@ function M.initRunner(Atlas)
                   farmTaskItem = taskItem
                 else
                   tm.status = nil
+                  if Atlas.State then
+                    Atlas.State._statusNeedsFarmRefresh = true
+                  end
+                  if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.clearLiveAction then
+                    pcall(Atlas.UI.Console.clearLiveAction)
+                  end
                 end
                 break
               elseif tm.context.cancelled then
                 tm.status = nil
+                if Atlas.State then
+                  Atlas.State._statusNeedsFarmRefresh = true
+                end
                 break
               end
             else
               tm.status = nil
+              if Atlas.State then
+                Atlas.State._statusNeedsFarmRefresh = true
+              end
               if Atlas.UI.Console then
                 Atlas.UI.Console.error("[Task:" .. tostring(taskItem and taskItem.name) .. "]", res)
                 reportTaskError(tostring(taskItem and taskItem.name), res)
@@ -1530,8 +1542,21 @@ function M.initRunner(Atlas)
       end
 
       if farmTaskName and Atlas.State.IsRunning and afCfg.enabled and Atlas.Player.IsAlive and Atlas.Player.IsAlive() then
-        if (not Atlas.State.LastStatusText or Atlas.State.LastStatusText == "") and Atlas.State.CurrentField and Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.status then
-          pcall(Atlas.UI.Console.status, true, "Farming", Atlas.State.CurrentField)
+        local needStatusRefresh = (not Atlas.State.LastStatusText or Atlas.State.LastStatusText == "")
+          or (Atlas.State._statusNeedsFarmRefresh == true)
+        if needStatusRefresh and Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.status then
+          Atlas.State._statusNeedsFarmRefresh = nil
+          local restoredGoal = nil
+          if farmTaskName == "quests" and Atlas.State.Quests and type(Atlas.State.Quests.CurrentLabel) == "string" and Atlas.State.Quests.CurrentLabel ~= "" then
+            restoredGoal = Atlas.State.Quests.CurrentLabel
+          elseif Atlas.State._farmGoalByTask and type(Atlas.State._farmGoalByTask[farmTaskName]) == "string" and Atlas.State._farmGoalByTask[farmTaskName] ~= "" then
+            restoredGoal = Atlas.State._farmGoalByTask[farmTaskName]
+          elseif Atlas.State.CurrentField then
+            restoredGoal = "Farming " .. tostring(Atlas.State.CurrentField)
+          end
+          if restoredGoal then
+            pcall(Atlas.UI.Console.status, true, restoredGoal)
+          end
         end
         if farmTaskName ~= "quests" and Atlas.State and Atlas.State.Quests and type(Atlas.State.Quests.tasks) == "table" then
           local savedPuff = Atlas.State.Quests.tasks.puffshrooms

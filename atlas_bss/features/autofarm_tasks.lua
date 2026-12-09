@@ -83,6 +83,23 @@ return function(Atlas)
     return ctx.avoid ~= nil and Atlas.Movement.MathHelper(pos, ctx.avoid) == true
   end
 
+  local function setLiveAction(actionText, category)
+    if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.setLiveAction then
+      pcall(Atlas.UI.Console.setLiveAction, actionText, category)
+    end
+  end
+
+  local function clearLiveAction(onlyIf)
+    if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.clearLiveAction then
+      pcall(Atlas.UI.Console.clearLiveAction, onlyIf)
+    end
+  end
+
+  local function fieldTag()
+    local f = Atlas.State and Atlas.State.CurrentField
+    return (type(f) == "string" and f ~= "") and (" (" .. f .. ")") or ""
+  end
+
   local function isTokenHeightReachable(ctx, pos, hrpPos)
     if ctx and ctx.ignoreheight then
       return true
@@ -774,6 +791,10 @@ return function(Atlas)
         if Atlas.TaskManager and Atlas.TaskManager.status == "convert" then
           Atlas.TaskManager.status = nil
         end
+        if Atlas.State then
+          Atlas.State._statusNeedsFarmRefresh = true
+        end
+        clearLiveAction()
         return ret
       end
       local function readLiveHiveBalloonPollen()
@@ -804,6 +825,7 @@ return function(Atlas)
         return nil
       end
       Atlas.UI.Console.status(true, "Converting", mode)
+      setLiveAction("Walking to Hive (" .. tostring(math.floor(getPollenPct())) .. "% bag)", "convert")
       local failPresses = 0
       local lastConvPollen = nil
       local lastConvProgressAt = os.clock()
@@ -827,6 +849,12 @@ return function(Atlas)
         end
         if not Atlas.Movement.WalkTo(ctx, hiveSpawn, "Hive", nil, nil, true) then
           return finishConvert(true)
+        end
+        local convPct = math.floor(getPollenPct())
+        if allowBalloonCont and convPct <= 0 then
+          setLiveAction("Converting Hive Balloon", "convert")
+        else
+          setLiveAction("Converting Pollen at Hive (" .. tostring(convPct) .. "%)", "convert")
         end
         if Atlas.Webhooks and Atlas.Webhooks.hourstart and Atlas.Webhooks.laststatus ~= 2
           and Atlas.Webhooks.graph and Atlas.Webhooks.graph.status_changes
@@ -969,9 +997,12 @@ return function(Atlas)
       and (defaultMask ~= "Diamond Mask" or Atlas.Config.vars.movement == "Tween" or hasGlider)
       and not char:FindFirstChild(defaultMask) then
       if Atlas.TaskManager then Atlas.TaskManager.status = nil end
+      setLiveAction("Equipping " .. defaultMask, "prog")
       if Atlas.Features.EquipGear(ctx, defaultMask) then
+        clearLiveAction()
         return true
       end
+      clearLiveAction()
     end
     return nil
   end, true, "mask", { "combofield", "ignoremask" })
@@ -1005,8 +1036,11 @@ return function(Atlas)
     if Atlas.TaskManager then
       Atlas.TaskManager.status = nil
     end
+    local moveFieldAction = "Traveling to " .. tostring(Atlas.State.CurrentField or "Field")
+    setLiveAction(moveFieldAction, "move")
     if (Atlas.Player.HRP.Position - Atlas.Data.Shops.GummyBearShop).Magnitude < 500
       and not Atlas.Movement.TalkToNPC(ctx) then
+      clearLiveAction(moveFieldAction)
       return true
     end
     local fieldPos = Atlas.State.CurrentFieldPos
@@ -1046,6 +1080,7 @@ return function(Atlas)
 
     local arrived = (Atlas.Config.vars.movement == "Tween" and Atlas.Movement.TweenTo(ctx, fieldPos))
       or (Atlas.Config.vars.movement ~= "Tween" and Atlas.Movement.FindPath(ctx, fieldPos, Atlas.State.CurrentField))
+    clearLiveAction(moveFieldAction)
     if not arrived or not (Atlas.Player and Atlas.Player.HRP) then
       return true
     end
@@ -1169,6 +1204,7 @@ return function(Atlas)
       end
       return
     end
+    setLiveAction("Catching Combo Coconut" .. fieldTag(), "farm")
 
     local boostedTask2, prevTask2Prio = nil, nil
     local function restoreTask2Prio()
@@ -1304,6 +1340,7 @@ return function(Atlas)
       return
     end
 
+    setLiveAction("Killing Aggro Mobs" .. fieldTag(), "combat")
     local res = Atlas.Features.KillMob(ctx, mobTargets, true)
     local stillAlive = false
     local curField = Atlas.State and Atlas.State.CurrentField
@@ -1473,6 +1510,7 @@ return function(Atlas)
       if not spots then
         return
       end
+      setLiveAction("Placing " .. tostring(sprinklerType) .. fieldTag(), "farm")
       if placeSprinklersAt(ctx, spots) then
         return true
       end
@@ -1509,6 +1547,7 @@ return function(Atlas)
     end
 
     if spots then
+      setLiveAction("Placing " .. tostring(sprinklerType) .. fieldTag(), "farm")
       if placeSprinklersAt(ctx, spots) then
         return true
       end
@@ -1641,6 +1680,7 @@ return function(Atlas)
       end
     end
     if bestSpot then
+      setLiveAction("Farming X-Flame" .. fieldTag(), "farm")
       return Atlas.Movement.MoveInField(true, ctx, bestSpot, 5)
     end
   end, true, "xflame", { "loot" })
@@ -1686,6 +1726,7 @@ return function(Atlas)
       end
 
       if bestPos then
+        setLiveAction("Lining Up X-Flame" .. fieldTag(), "farm")
         if Atlas.Movement.MoveInField(nil, ctx, bestPos, 6, preciseMap, bestKey, nil, Atlas.State.Trackers.collected) then
           return true
         end
@@ -1883,6 +1924,7 @@ return function(Atlas)
       end
       return
     end
+    setLiveAction("Catching Star Shower" .. fieldTag(), "farm")
 
     local boostedTask2, prevTask2Prio = nil, nil
     local function restoreTask2Prio()
@@ -1986,6 +2028,7 @@ return function(Atlas)
     end
     local standActive = Atlas.Config.convert.precisestand and (getPollenPct() >= Atlas.Config.convert.precisestandat)
     local mode, targetKey, targetPos = pInfo[1], pInfo[2], pInfo[3]
+    setLiveAction("Precise Target (" .. tostring(mode) .. ")" .. fieldTag(), "farm")
     local preciseMap = Atlas.State.Trackers.precise
 
     local function waitForMark(markKey)
@@ -2171,6 +2214,7 @@ return function(Atlas)
     end
 
     if bestInfo then
+      setLiveAction("Charging Duped Smiley" .. fieldTag(), "farm")
       return walkAndChargeDuped(ctx, tracker, bestKey, bestInfo)
     end
     if next(tracker) == nil then
@@ -2225,6 +2269,7 @@ return function(Atlas)
     end
 
     if bestInfo then
+      setLiveAction("Charging Duped Bear" .. fieldTag(), "farm")
       return walkAndChargeDuped(ctx, tracker, bestKey, bestInfo)
     end
     if next(tracker) == nil then
@@ -2271,6 +2316,7 @@ return function(Atlas)
       end
     end
     if bestPos then
+      setLiveAction("Collecting Petal" .. fieldTag(), "farm")
       return Atlas.Movement.MoveInField(true, ctx, bestPos, 3.5, petals, bestPos, "soft")
     end
     local anyGlobalPetal = false
@@ -2329,6 +2375,7 @@ return function(Atlas)
     end
 
     if bestInfo then
+      setLiveAction("Charging Duped Token" .. fieldTag(), "farm")
       return walkAndChargeDuped(ctx, tracker, bestKey, bestInfo)
     end
     if next(tracker) == nil then
@@ -2413,6 +2460,7 @@ return function(Atlas)
       end
       return
     end
+    setLiveAction("Catching Coconut" .. fieldTag(), "farm")
 
     local boostedTask2, prevTask2Prio = nil, nil
     local function restoreTask2Prio()
@@ -2541,6 +2589,7 @@ return function(Atlas)
       end
     end
     if bestPos then
+      setLiveAction("Collecting Token Link" .. fieldTag(), "farm")
       return Atlas.Movement.MoveInField(true, ctx, bestPos, 3.2, tbl, bestKey, "soft")
     end
   end, true, nil, { "ignoreprio" })
@@ -2678,6 +2727,13 @@ return function(Atlas)
     end
 
     if bestPos then
+      if bestBucketName == "bufftoken" then
+        local bEntry = fBucket.bufftoken and fBucket.bufftoken[bestKey]
+        local bName = (type(bEntry) == "table" and bEntry.Buff) or "Buff"
+        setLiveAction("Collecting " .. tostring(bName) .. " Token" .. fieldTag(), "farm")
+      else
+        setLiveAction("Collecting Priority Token" .. fieldTag(), "farm")
+      end
       local moveRes = Atlas.Movement.MoveInField(true, ctx, bestPos, 3.5, fBucket[bestBucketName], bestKey, "soft")
       if bestBucketName == "priotokenloot" and fBucket.priotoken and fBucket.priotoken[bestKey] ~= nil and Atlas.Movement.IsRecentlyReached(fBucket.priotokenloot, bestKey) then
         Atlas.Movement.MarkRecentlyReached(fBucket.priotoken, bestKey, 1.5)
@@ -2731,6 +2787,7 @@ return function(Atlas)
       end
     end
     if bestPlane then
+      setLiveAction("Catching Cloud Boost" .. fieldTag(), "farm")
       return Atlas.Movement.MoveInField(true, ctx, bestPlane, 8, clouds, bestKey, nil, nil, true, true)
     end
     if not anySeen then
@@ -2827,6 +2884,7 @@ return function(Atlas)
       end
     end
     if bestPlane then
+      setLiveAction("Popping Fuzz Bomb" .. fieldTag(), "farm")
       return Atlas.Movement.MoveInField(true, ctx, bestPlane, 2.5, bombs, bestKey, "soft", nil, true)
     end
     if not anySeen then
@@ -2880,6 +2938,7 @@ return function(Atlas)
       end
     end
     if bestPos then
+      setLiveAction("Popping Bubble" .. fieldTag(), "farm")
       return Atlas.Movement.MoveInField(true, ctx, bestPos, 5, bubbles, bestKey, "soft")
     end
     if next(bubbles) == nil and Atlas.TaskManager and Atlas.TaskManager.tasks then
@@ -2978,6 +3037,7 @@ return function(Atlas)
       end
     end
     if bestSpot then
+      setLiveAction("Farming Flames" .. fieldTag(), "farm")
       return Atlas.Movement.MoveInField(true, ctx, bestSpot, 5)
     end
   end, true, "flames", { "loot" })
@@ -3363,6 +3423,7 @@ return function(Atlas)
     local chosenId = bestAreaPos and bestAreaId or bestFallId
     local chosenBucket = bestAreaPos and bestAreaBucket or bestFallBucket
     if chosenPos then
+      setLiveAction("Collecting Tokens" .. fieldTag(), "farm")
       local moveRes = Atlas.Movement.MoveInField(true, ctx, chosenPos, 3.5, chosenTbl, chosenId, "soft")
       if ctx.ignoreprio and (chosenBucket == "priotoken" or chosenBucket == "priotokenloot") and Atlas.State.CurrentField then
         local curB = fieldMap[Atlas.State.CurrentField]
@@ -3446,12 +3507,13 @@ return function(Atlas)
       end
       return
     end
+    local isSparkle = (bestInfo and bestInfo.Kind == "Sparkles")
+    setLiveAction((isSparkle and "Digging Sparkles" or "Collecting Leaves") .. fieldTag(), isSparkle and "quest" or "farm")
     if Atlas.Movement.MoveInField(nil, ctx, bestPos, 3.0, leaves, bestKey) then
       Atlas.Movement.MarkRecentlyReached(leaves, bestKey, 4.0)
       return true
     end
     Atlas.Movement.SafeMove(0, 0)
-    local isSparkle = (bestInfo and bestInfo.Kind == "Sparkles")
     local maxHold = isSparkle and 1.6 or 0.45
     local waitStart = os.clock()
     local lastDigAt = 0
@@ -3781,6 +3843,13 @@ return function(Atlas)
       end
 
       if targetX then
+        if ctx.avoid then
+          setLiveAction("Dodging Hazards" .. fieldTag(), "combat")
+        elseif needOverlap and type(overlapTracker.items) == "table" and #overlapTracker.items > 0 then
+          setLiveAction("Farming Under Balloon/Mark" .. fieldTag(), "farm")
+        else
+          setLiveAction("Farming Flowers" .. fieldTag(), "farm")
+        end
         local moveRes = Atlas.Movement.MoveInField(true, ctx, Vector3.new(targetX, 0, targetZ), 4)
         if Atlas.State and Atlas.State._lastMifAborted then
           flowerPatternStep = ((flowerPatternStep + 1) % #FLOWER_PATTERN) + 1

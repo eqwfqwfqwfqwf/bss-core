@@ -2203,6 +2203,8 @@ return function(Atlas)
   local statusText = ""
   local statusPersist = false
   local statusStopped = false
+  local liveActionText = ""
+  local liveActionCat = nil
   local dashboardBuffer = {}
   local dashboardLastFlush = os.clock()
   local webhookBuffer = {}
@@ -2309,7 +2311,7 @@ return function(Atlas)
     end
   end)
 
-  -- Pinned Live Current-Action Banner (always visible above log scroll, never scrolled off or filtered out)
+  -- Pinned 2-Line Live Current-Action Banner (Row 1: exact current action, Row 2: active goal/context)
   local liveStatusBar = Instance.new("Frame")
   liveStatusBar.Name = "LiveStatusBar"
   liveStatusBar.Active = false
@@ -2317,7 +2319,7 @@ return function(Atlas)
   liveStatusBar.BorderSizePixel = 0
   liveStatusBar.ClipsDescendants = true
   liveStatusBar.Position = UDim2.new(0, 10, 0, 48)
-  liveStatusBar.Size = UDim2.new(1, -20, 0, 26)
+  liveStatusBar.Size = UDim2.new(1, -20, 0, 42)
   liveStatusBar.ZIndex = 42
   T.ApplyCorner(liveStatusBar, 6)
   local liveStatusStroke = T.ApplyStroke(liveStatusBar, T.Border, 1, 0.35)
@@ -2329,7 +2331,7 @@ return function(Atlas)
   liveDot.Name = "LiveDot"
   liveDot.BackgroundColor3 = T.TextMuted
   liveDot.BorderSizePixel = 0
-  liveDot.Position = UDim2.new(0, 9, 0.5, -3)
+  liveDot.Position = UDim2.new(0, 9, 0, 9)
   liveDot.Size = UDim2.fromOffset(6, 6)
   liveDot.ZIndex = 43
   T.ApplyCorner(liveDot, UDim.new(1, 0))
@@ -2349,13 +2351,34 @@ return function(Atlas)
   statusLabel.TextWrapped = false
   statusLabel.TextTruncate = Enum.TextTruncate.AtEnd
   statusLabel.RichText = true
-  statusLabel.Position = UDim2.new(0, 21, 0, 0)
-  statusLabel.Size = UDim2.new(1, -28, 1, 0)
+  statusLabel.Position = UDim2.new(0, 21, 0, 2)
+  statusLabel.Size = UDim2.new(1, -28, 0, 20)
   statusLabel.ZIndex = 43
   statusLabel.Text = '<font color="#8491AB"><b>[IDLE]</b></font> Waiting for task...'
   statusLabel.Parent = liveStatusBar
+
+  local goalLabel = Instance.new("TextLabel")
+  goalLabel.Name = "LiveGoalLabel"
+  goalLabel.Active = false
+  goalLabel.Selectable = false
+  goalLabel.BackgroundTransparency = 1
+  T.ApplyFont(goalLabel, "Body")
+  goalLabel.TextSize = 11
+  goalLabel.TextColor3 = T.TextMuted
+  goalLabel.TextXAlignment = Enum.TextXAlignment.Left
+  goalLabel.TextYAlignment = Enum.TextYAlignment.Center
+  goalLabel.TextWrapped = false
+  goalLabel.TextTruncate = Enum.TextTruncate.AtEnd
+  goalLabel.RichText = false
+  goalLabel.Position = UDim2.new(0, 21, 0, 22)
+  goalLabel.Size = UDim2.new(1, -28, 0, 17)
+  goalLabel.ZIndex = 43
+  goalLabel.Text = "Ready"
+  goalLabel.Parent = liveStatusBar
+
   Atlas.UI.Console.statusBar = liveStatusBar
   Atlas.UI.Console.statusLabel = statusLabel
+  Atlas.UI.Console.goalLabel = goalLabel
 
   -- Console ScrollingFrame (Audit15 C1 invariants preserved 100%)
   local consoleScroll = Instance.new("ScrollingFrame")
@@ -2373,8 +2396,8 @@ return function(Atlas)
   consoleScroll.ScrollBarImageColor3 = T.Border
   consoleScroll.ScrollingDirection = Enum.ScrollingDirection.Y
   consoleScroll.VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar
-  consoleScroll.Position = UDim2.new(0, 10, 0, 78)
-  consoleScroll.Size = UDim2.new(1, -20, 1, -86)
+  consoleScroll.Position = UDim2.new(0, 10, 0, 94)
+  consoleScroll.Size = UDim2.new(1, -20, 1, -102)
   consoleScroll.ZIndex = 41
   consoleScroll.Parent = consoleFrame
   Atlas.UI.Console.scroll = consoleScroll
@@ -2482,6 +2505,15 @@ return function(Atlas)
     return lbl
   end
 
+  local function resolveCategoryColor(cat)
+    if cat == "move" then return T.Cyan or Color3.fromRGB(56, 189, 248) end
+    if cat == "convert" then return T.Success or Color3.fromRGB(52, 211, 153) end
+    if cat == "combat" then return T.Danger or Color3.fromRGB(251, 113, 133) end
+    if cat == "quest" then return T.Warning or Color3.fromRGB(251, 191, 36) end
+    if cat == "prog" then return Color3.fromRGB(167, 139, 250) end
+    return T.Accent or Color3.fromRGB(245, 166, 35)
+  end
+
   local function refreshLiveStatusBanner()
     if not (statusLabel and statusLabel.Parent) then
       return
@@ -2489,20 +2521,68 @@ return function(Atlas)
     statusLabel.Visible = true
     statusLabel.RichText = true
     statusLabel.LayoutOrder = 2147483647
-    if statusText and statusText ~= "" then
-      local ac = T.Accent or Color3.fromRGB(245, 166, 35)
+    local primaryText = (liveActionText and liveActionText ~= "") and liveActionText or statusText
+    if primaryText and primaryText ~= "" then
+      local ac = resolveCategoryColor(liveActionCat)
       local accentHex = string.format("#%02X%02X%02X", math.round(ac.R * 255), math.round(ac.G * 255), math.round(ac.B * 255))
-      statusLabel.Text = '<font color="' .. accentHex .. '"><b>[LIVE]</b></font> ' .. escapeRichText(statusText)
+      statusLabel.Text = '<font color="' .. accentHex .. '"><b>[LIVE]</b></font> ' .. escapeRichText(primaryText)
       liveDot.BackgroundColor3 = ac
+      if goalLabel and goalLabel.Parent then
+        if liveActionText ~= "" and statusText ~= "" and liveActionText ~= statusText then
+          goalLabel.Text = "Goal: " .. statusText
+        elseif Atlas.State and type(Atlas.State.CurrentField) == "string" and Atlas.State.CurrentField ~= ""
+          and not string.find(primaryText, Atlas.State.CurrentField, 1, true) then
+          goalLabel.Text = "Field: " .. Atlas.State.CurrentField
+        else
+          goalLabel.Text = "Active"
+        end
+      end
     elseif statusStopped then
       statusLabel.Text = '<font color="#FB7185"><b>[STOPPED]</b></font> Automation paused'
       liveDot.BackgroundColor3 = T.Danger
+      if goalLabel and goalLabel.Parent then
+        goalLabel.Text = "Paused"
+      end
     else
       statusLabel.Text = '<font color="#8491AB"><b>[IDLE]</b></font> Waiting for task...'
       liveDot.BackgroundColor3 = T.TextMuted
+      if goalLabel and goalLabel.Parent then
+        goalLabel.Text = "Ready"
+      end
     end
   end
   Atlas.UI.Console._refreshStatus = refreshLiveStatusBanner
+
+  Atlas.UI.Console.setLiveAction = function(actionText, category)
+    local clean = (type(actionText) == "string") and (string.match(actionText, "^%s*(.-)%s*$") or "") or ""
+    if Atlas.State then
+      Atlas.State.LiveActionText = clean
+    end
+    if clean == liveActionText and category == liveActionCat then
+      return
+    end
+    liveActionText = clean
+    liveActionCat = category
+    if clean ~= "" then
+      statusStopped = false
+    end
+    refreshLiveStatusBanner()
+  end
+
+  Atlas.UI.Console.clearLiveAction = function(onlyIfMatches)
+    if onlyIfMatches ~= nil and liveActionText ~= onlyIfMatches then
+      return
+    end
+    if liveActionText == "" and liveActionCat == nil then
+      return
+    end
+    liveActionText = ""
+    liveActionCat = nil
+    if Atlas.State then
+      Atlas.State.LiveActionText = ""
+    end
+    refreshLiveStatusBanner()
+  end
 
   pcall(function()
     consoleFrame:GetPropertyChangedSignal("Visible"):Connect(function()
@@ -2551,6 +2631,11 @@ return function(Atlas)
       end
       statusPersist = false
       statusText = ""
+      liveActionText = ""
+      liveActionCat = nil
+      if Atlas.State then
+        Atlas.State.LiveActionText = ""
+      end
       refreshLiveStatusBanner()
       return
     end
@@ -2561,14 +2646,23 @@ return function(Atlas)
       return
     end
 
-    if statusPersist and statusText and statusText ~= "" then
-      Atlas.UI.Console.log(statusText)
-    elseif Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.fileLog then
-      pcall(Atlas.UI.Console.fileLog, "Status", text)
+    -- Log persistent milestone actions IMMEDIATELY when they start (instead of delayed until the next task overwrites them)
+    if not skipPersist then
+      Atlas.UI.Console.log(text)
+      statusPersist = false
+    else
+      if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.fileLog then
+        pcall(Atlas.UI.Console.fileLog, "Status", text)
+      end
+      statusPersist = false
     end
 
-    statusPersist = not skipPersist
     statusText = text
+    liveActionText = ""
+    liveActionCat = nil
+    if Atlas.State then
+      Atlas.State.LiveActionText = ""
+    end
     refreshLiveStatusBanner()
   end
 
@@ -3206,8 +3300,11 @@ return function(Atlas)
       statusStopped = true
       statusPersist = false
       statusText = ""
+      liveActionText = ""
+      liveActionCat = nil
       if Atlas.State then
         Atlas.State.LastStatusText = ""
+        Atlas.State.LiveActionText = ""
       end
       refreshLiveStatusBanner()
     elseif mode == "IDLE" then
