@@ -930,7 +930,10 @@ function M.initCore(Atlas)
       if challenge.Round == 10 or challenge.Round == 20 then
         local redMask = rbcCfg.redmask
         if rbcCfg.mask and (tonumber(challenge.Round) or 0) >= (tonumber(rbcCfg.maskmin) or 5)
-          and redMask and Atlas.Player.Character and not Atlas.Player.Character:FindFirstChild(redMask)
+          and redMask
+          and (not Atlas.Features.OwnsGear or Atlas.Features.OwnsGear(redMask))
+          and not (Atlas.Features.IsGearEquipped and Atlas.Features.IsGearEquipped(redMask))
+          and not (Atlas.Features.IsGearOnBackoff and Atlas.Features.IsGearOnBackoff(redMask))
           and equipGear and equipGear(ctx, redMask) then
           return true
         end
@@ -1392,14 +1395,20 @@ function M.registerStart(Atlas)
 
     if rbcCfg.mask and nextRoundNum >= (tonumber(rbcCfg.maskmin) or 5) then
       local maskName = rbcCfg[presetLower .. "mask"]
-      if maskName and Atlas.Player.Character and not Atlas.Player.Character:FindFirstChild(maskName)
+      if maskName
+        and (not Atlas.Features.OwnsGear or Atlas.Features.OwnsGear(maskName))
+        and not (Atlas.Features.IsGearEquipped and Atlas.Features.IsGearEquipped(maskName))
+        and not (Atlas.Features.IsGearOnBackoff and Atlas.Features.IsGearOnBackoff(maskName))
         and equipGear and equipGear(ctx, maskName) then
         return true
       end
     end
     if rbcCfg.tool and nextRoundNum >= (tonumber(rbcCfg.toolmin) or 4) then
       local toolName = rbcCfg[presetLower .. "tool"]
-      if toolName and Atlas.Player.Character and not Atlas.Player.Character:FindFirstChild(toolName)
+      if toolName
+        and (not Atlas.Features.OwnsGear or Atlas.Features.OwnsGear(toolName))
+        and not (Atlas.Features.IsGearEquipped and Atlas.Features.IsGearEquipped(toolName))
+        and not (Atlas.Features.IsGearOnBackoff and Atlas.Features.IsGearOnBackoff(toolName))
         and equipGear and equipGear(ctx, toolName) then
         return true
       end

@@ -904,8 +904,23 @@ function M.registerClaimQuests(Atlas)
           elseif bearName == "Polar Bear" then
             canReach = (beeCount >= 15)
           elseif bearName == "Honey Bee" then
-            local eqHat = type(stats.EquippedAccessories) == "table" and stats.EquippedAccessories.Hat or nil
-            canReach = (beeCount >= 15) and (eqHat == "Honey Mask")
+            if beeCount >= 15 then
+              local hasHoneyEq = (Atlas.Features and Atlas.Features.IsGearEquipped and Atlas.Features.IsGearEquipped("Honey Mask"))
+                or (type(stats.EquippedAccessories) == "table" and stats.EquippedAccessories.Hat == "Honey Mask")
+              if hasHoneyEq then
+                canReach = true
+              elseif Atlas.Features and Atlas.Features.OwnsGear and Atlas.Features.OwnsGear("Honey Mask")
+                and not (Atlas.Features.IsGearOnBackoff and Atlas.Features.IsGearOnBackoff("Honey Mask"))
+                and type(Atlas.Features.EquipGear) == "function" then
+                local eqFailed = Atlas.Features.EquipGear(ctx, "Honey Mask")
+                if ctx and ctx.cancelled then
+                  return true
+                end
+                if not eqFailed then
+                  canReach = true
+                end
+              end
+            end
           elseif bearName == "Bucko Bee" then
             canReach = (gates.BlueHQ == true)
           elseif bearName == "Riley Bee" then

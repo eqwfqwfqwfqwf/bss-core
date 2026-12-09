@@ -2603,7 +2603,11 @@ function M.registerProgression(Atlas)
         end
       end
     end
+    local reqMaskActive = Atlas.State and type(Atlas.State.RequestedMask) == "string" and Atlas.State.RequestedMask ~= ""
+    local defMaskCfg = Atlas.Config and Atlas.Config.convert and Atlas.Config.convert.defaultmask
     local honeyMaskActive = (Atlas.Config and Atlas.Config.convert and Atlas.Config.convert.honeymask == true and equippedAcc.Hat == "Honey Mask")
+      or reqMaskActive
+      or (type(defMaskCfg) == "string" and defMaskCfg ~= "" and equippedAcc.Hat == defMaskCfg)
     for category, bestIdx in pairs(bestOwned) do
       if bestIdx and bestIdx > 0 and category ~= "planters"
         and not (category == "tools" and hasActiveQuestTool)

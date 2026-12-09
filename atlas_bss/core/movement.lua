@@ -266,6 +266,24 @@ return function(Atlas)
     return Vector3.new(tx, vy, tz)
   end
 
+  -- Pure arrival-braking speed curve for token pickups at high WalkSpeed (>60).
+  -- Keeps full cruise speed across the field and decelerates smoothly in the final approach zone
+  -- so high WalkSpeed (up to 200) does not tunnel past the ~3.5-stud token pickup hitbox on a 20Hz server tick.
+  Atlas.Movement.ComputeTokenApproachSpeed = function(dist, walkSpeed)
+    local ws = tonumber(walkSpeed)
+    local d = tonumber(dist)
+    if not ws or not d or ws ~= ws or d ~= d or ws <= 60 or d < 0 then
+      return nil
+    end
+    local brakeDist = math.clamp(ws * 0.085, 5.5, 14.0)
+    if d >= brakeDist then
+      return nil
+    end
+    return math.clamp(d * 9.5, 28, ws)
+  end
+
+  local _tokenBrakeSpeed = nil
+
   local function stepAntiGlide()
     local varsCfg = Atlas.Config and Atlas.Config.vars
     if not (varsCfg and varsCfg.antiglide) then
@@ -289,12 +307,16 @@ return function(Atlas)
       return
     end
     local ws = tonumber(hum.WalkSpeed) or 16
+    local effWs = ws
+    if type(_tokenBrakeSpeed) == "number" and _tokenBrakeSpeed > 0 and _tokenBrakeSpeed < effWs then
+      effWs = _tokenBrakeSpeed
+    end
     local wallDist = nil
     local mx, mz = moveDir.X, moveDir.Z
     local mMagSq = mx * mx + mz * mz
-    if mMagSq >= 0.0025 and ws > 55 and workspace and type(workspace.Raycast) == "function" then
+    if mMagSq >= 0.0025 and effWs > 55 and workspace and type(workspace.Raycast) == "function" then
       local invM = 1 / math.sqrt(mMagSq)
-      local lookDist = math.clamp(ws * 0.045, 2.5, 7.5)
+      local lookDist = math.clamp(effWs * 0.045, 2.5, 7.5)
       if _antiGlideRayChar ~= char or not _antiGlideRayParams then
         local okRp, rp = pcall(RaycastParams.new)
         if okRp and rp then
@@ -315,7 +337,7 @@ return function(Atlas)
         end
       end
     end
-    local newVel = Atlas.Movement.ComputeAntiGlideVelocity(vel, moveDir, ws, wallDist)
+    local newVel = Atlas.Movement.ComputeAntiGlideVelocity(vel, moveDir, effWs, wallDist)
     if newVel then
       pcall(function()
         hrp.AssemblyLinearVelocity = newVel
@@ -2435,18 +2457,24 @@ return function(Atlas)
     local ws = (Atlas.Player.Humanoid and Atlas.Player.Humanoid.WalkSpeed) or 30
     local antiGlideOn = (Atlas.Config and Atlas.Config.vars and Atlas.Config.vars.antiglide == true)
     local baseR = p4 or 4
-    local effR = baseR
-    if not antiGlideOn and (p5 ~= nil or baseR >= 3) then
-      if p5 ~= nil and baseR < 3 then
-        effR = math.max(baseR, math.min(3.0, ws * 0.045))
-      elseif p5 ~= nil and baseR <= 5 then
-        effR = math.max(baseR, math.min(baseR + 0.5, ws * 0.045))
-      else
-        effR = math.max(baseR, math.min(baseR + 1.5, ws * 0.055))
+    local isSoftToken = (p5 ~= nil and p7 == "soft" and baseR <= 4)
+    local function computeEffR(curSpeed)
+      if not antiGlideOn and (p5 ~= nil or baseR >= 3) then
+        if p5 ~= nil and baseR < 3 then
+          return math.max(baseR, math.min(3.0, curSpeed * 0.045))
+        elseif p5 ~= nil and baseR <= 5 then
+          return math.max(baseR, math.min(baseR + 0.5, curSpeed * 0.045))
+        else
+          return math.max(baseR, math.min(baseR + 1.5, curSpeed * 0.055))
+        end
       end
+      return baseR
     end
+    local effR = computeEffR(ws)
     local stopRSq = effR * effR
     local segNearSq = (effR + 8) * (effR + 8)
+    local closeStopSq = math.min(stopRSq, 4.84)
+    local spawnedInsideR = nil
 
     local lastPos = Atlas.Player.HRP.Position
     local movedFlag = nil
@@ -2462,8 +2490,32 @@ return function(Atlas)
     local lastProgAt = mifStart
     local flipCount = 0
     local flipWindowStart = mifStart
+    local curWs = ws
+
+    local function exitMif(ret)
+      _tokenBrakeSpeed = nil
+      return ret
+    end
 
     local function finishReach()
+      _tokenBrakeSpeed = nil
+      if isSoftToken and curWs > 65 and p5 and p6 ~= nil and p5[p6] then
+        local char = Atlas.Player and Atlas.Player.Character
+        local hrp = Atlas.Player and Atlas.Player.HRP
+        local hum = Atlas.Player and Atlas.Player.Humanoid
+        if isAntiGlideSafeOnGround(char, hrp, hum) then
+          local okV, vel = pcall(function() return hrp.AssemblyLinearVelocity end)
+          if okV and vel then
+            local hSq = vel.X * vel.X + vel.Z * vel.Z
+            if hSq > 900 then
+              local scale = 28 / math.sqrt(hSq)
+              pcall(function()
+                hrp.AssemblyLinearVelocity = Vector3.new(vel.X * scale, vel.Y, vel.Z * scale)
+              end)
+            end
+          end
+        end
+      end
       if p8 and p6 ~= nil then
         p8[p6] = true
         return p1
@@ -2485,7 +2537,15 @@ return function(Atlas)
         if timedOut and p5 and p6 ~= nil then
           Atlas.Movement.MarkRecentlyReached(p5, p6, 5.0)
         end
-        return true
+        return exitMif(true)
+      end
+
+      curWs = (Atlas.Player.Humanoid and Atlas.Player.Humanoid.WalkSpeed) or ws
+      if not antiGlideOn then
+        effR = computeEffR(curWs)
+        stopRSq = effR * effR
+        segNearSq = (effR + 8) * (effR + 8)
+        closeStopSq = math.min(stopRSq, 4.84)
       end
 
       local targetPos
@@ -2495,30 +2555,38 @@ return function(Atlas)
         targetPos = p3
       end
       if not targetPos then
-        return true
+        return exitMif(true)
       end
 
       if ctx then
         if ctx.cancelled or ctx.cancelled2 then
           Atlas.Movement.SafeMove(0, 0)
-          return true
+          return exitMif(true)
         end
         if ctx.avoid and next(ctx.avoid) ~= nil and not ctx._evadingAvoid then
           if Atlas.Movement.MathHelper(targetPos, ctx.avoid) then
-            return true
+            return exitMif(true)
           end
         end
       end
 
       if p5 and (p6 == nil or not p5[p6]) then
-        return true
+        return exitMif(true)
       end
 
       local curPos = Atlas.Player.HRP.Position
       local dx = targetPos.X - curPos.X
       local dz = targetPos.Z - curPos.Z
       local distSq = dx * dx + dz * dz
-      local curStopSq = (movedFlag == true or p5 == nil) and stopRSq or math.min(stopRSq, 6.25)
+      if spawnedInsideR == nil then
+        spawnedInsideR = (isSoftToken and distSq < stopRSq)
+      end
+      local curStopSq
+      if spawnedInsideR then
+        curStopSq = closeStopSq
+      else
+        curStopSq = (movedFlag == true or p5 == nil) and stopRSq or math.min(stopRSq, 6.25)
+      end
       local overshot = false
       if movedFlag == true and prevPosX ~= nil and prevDistSq <= segNearSq and distSq <= segNearSq then
         local vx = curPos.X - prevPosX
@@ -2559,7 +2627,7 @@ return function(Atlas)
                 if distSq < (effR + 6) * (effR + 6) then
                   reached = true
                 else
-                  return true
+                  return exitMif(true)
                 end
               end
             end
@@ -2583,7 +2651,7 @@ return function(Atlas)
               if p5 and p6 ~= nil then
                 Atlas.Movement.MarkRecentlyReached(p5, p6, 5.0)
               end
-              return true
+              return exitMif(true)
             end
           end
           prevDx, prevDz, prevDistSq = dx, dz, distSq
@@ -2630,6 +2698,30 @@ return function(Atlas)
         end
       end
 
+      if isSoftToken and curWs > 60 then
+        local brakeSpd = Atlas.Movement.ComputeTokenApproachSpeed(math.sqrt(distSq), curWs)
+        _tokenBrakeSpeed = brakeSpd
+        if brakeSpd and not antiGlideOn then
+          local char = Atlas.Player and Atlas.Player.Character
+          local hrp = Atlas.Player and Atlas.Player.HRP
+          local hum = Atlas.Player and Atlas.Player.Humanoid
+          if isAntiGlideSafeOnGround(char, hrp, hum) and distSq > 1e-4 then
+            local okV, vel = pcall(function() return hrp.AssemblyLinearVelocity end)
+            if okV and vel then
+              local hSq = vel.X * vel.X + vel.Z * vel.Z
+              if hSq > brakeSpd * brakeSpd then
+                local invD = 1 / math.sqrt(distSq)
+                pcall(function()
+                  hrp.AssemblyLinearVelocity = Vector3.new(dx * invD * brakeSpd, vel.Y, dz * invD * brakeSpd)
+                end)
+              end
+            end
+          end
+        end
+      else
+        _tokenBrakeSpeed = nil
+      end
+
       Atlas.Movement.SafeMove(dx, dz)
       local dt = math.min((waitRenderStep()) or 0.016, 0.1)
       local hrpNow = Atlas.Player.HRP
@@ -2654,7 +2746,7 @@ return function(Atlas)
           local dirVec = targetPos and curP and (targetPos - curP) or nil
           Atlas.Movement.SafeMove(0, 0)
           Atlas.Movement.RecordStuckAbort(ctx, dirVec)
-          return true
+          return exitMif(true)
         end
       else
         lastPos = curP or lastPos

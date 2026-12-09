@@ -416,11 +416,17 @@ return function(Atlas)
   end
   farmingUI.instants = Atlas.UI.AddDropdown("Instant Convert Type", convertSec, instantConvertOptions, nil, nil, convertCfg, "instants", { Multiple = true, Width = 250 })
 
-  farmingUI.honeymask = Atlas.UI.AddToggle("Auto Honey Mask For Balloon", convertSec, function()
+  farmingUI.honeymask = Atlas.UI.AddToggle("Auto Honey Mask For Convert", convertSec, function()
+    if Atlas.Features and Atlas.Features.ClearGearBackoff then
+      Atlas.Features.ClearGearBackoff("Honey Mask")
+    end
     callTimer("mask")
   end, convertCfg, "honeymask")
   if Atlas.State.IsBeesmas then
     farmingUI.honeymaskwreath = Atlas.UI.AddToggle("Auto Honey Mask For Honey Wreath", convertSec, function()
+      if Atlas.Features and Atlas.Features.ClearGearBackoff then
+        Atlas.Features.ClearGearBackoff("Honey Mask")
+      end
       callTimer("mask")
     end, beesmasCfg, "honeymaskwreath")
   end
@@ -431,10 +437,15 @@ return function(Atlas)
     "Gummy Mask",
     "Bubble Mask",
     "Fire Mask",
+    "Honey Mask",
+    "Beekeeper's Mask",
   }, nil, function(maskName)
-    local ch = Atlas.Player and Atlas.Player.Character
-    if type(maskName) == "string" and ch and ch:FindFirstChild(maskName) then
-      return
+    if Atlas.State then
+      Atlas.State.RequestedMask = nil
+      Atlas.State._requestedMaskOneShot = nil
+    end
+    if Atlas.Features and Atlas.Features.ClearGearBackoff then
+      Atlas.Features.ClearGearBackoff(maskName)
     end
     callTimer("mask")
   end, convertCfg, "defaultmask", { Width = 250 })

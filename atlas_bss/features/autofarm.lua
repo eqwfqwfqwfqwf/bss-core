@@ -806,24 +806,173 @@ function M.initRunner(Atlas)
   local newcclosure = _RT.newCClosure
   local function isfunctionhooked(fn) return _RT.isFunctionHooked(Atlas, fn) end
 
+  local _gearEquipBackoff = {}
+
+  local function isHatLikeName(itemName)
+    if type(itemName) ~= "string" or itemName == "" then
+      return false
+    end
+    return string.find(itemName, "Mask", 1, true) ~= nil
+      or string.find(itemName, "Hat", 1, true) ~= nil
+      or string.find(itemName, "Helmet", 1, true) ~= nil
+  end
+
+  local function tableHasString(tbl, target)
+    if type(tbl) ~= "table" then
+      return false
+    end
+    for _, v in ipairs(tbl) do
+      if v == target then
+        return true
+      end
+    end
+    return false
+  end
+
+  local function getStatsSafe()
+    if not (Atlas.ClientStatCache and Atlas.GameModules and Atlas.GameModules.ClientStatCache and Atlas.GameModules.ClientStatCache.Get) then
+      return nil
+    end
+    local ok, stats = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get)
+    if ok and type(stats) == "table" then
+      return stats
+    end
+    return nil
+  end
+
+  Atlas.Features.IsGearOnBackoff = function(itemName)
+    if type(itemName) ~= "string" or itemName == "" then
+      return false
+    end
+    return (_gearEquipBackoff[itemName] or 0) > os.clock()
+  end
+
+  Atlas.Features.ClearGearBackoff = function(itemName)
+    if itemName == nil then
+      table.clear(_gearEquipBackoff)
+    elseif type(itemName) == "string" then
+      _gearEquipBackoff[itemName] = nil
+    end
+  end
+
+  -- Authoritative equipped-gear check that works identically on PC and Mobile
+  -- (does not rely solely on Character child models which can be absent under streaming/antilag).
+  Atlas.Features.IsGearEquipped = function(itemName)
+    if type(itemName) ~= "string" or itemName == "" then
+      return false
+    end
+    local stats = getStatsSafe()
+    if type(stats) == "table" then
+      if stats.EquippedCollector == itemName
+        or stats.EquippedParachute == itemName
+        or stats.EquippedSprinkler == itemName then
+        return true
+      end
+      local eqAcc = stats.EquippedAccessories
+      if type(eqAcc) == "table" then
+        if eqAcc.Hat == itemName then
+          return true
+        end
+        for _, v in pairs(eqAcc) do
+          if v == itemName then
+            return true
+          end
+        end
+        -- When authoritative Hat stat is populated, trust it for Mask/Hat/Helmet checks
+        if isHatLikeName(itemName) and type(eqAcc.Hat) == "string" and eqAcc.Hat ~= "" then
+          return false
+        end
+      end
+      if type(stats.EquippedCollector) == "string" and stats.EquippedCollector ~= ""
+        and tableHasString(stats.Collectors, itemName) then
+        return false
+      end
+    end
+    local char = Atlas.Player and Atlas.Player.Character
+    if char and char:FindFirstChild(itemName) ~= nil then
+      return true
+    end
+    return false
+  end
+
+  Atlas.Features.OwnsGear = function(itemName)
+    if type(itemName) ~= "string" or itemName == "" then
+      return false
+    end
+    local stats = getStatsSafe()
+    if type(stats) == "table" then
+      if tableHasString(stats.Accessories, itemName)
+        or tableHasString(stats.Collectors, itemName)
+        or tableHasString(stats.Parachutes, itemName)
+        or tableHasString(stats.Sprinklers, itemName) then
+        return true
+      end
+    end
+    local okA, acc = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get, nil, "Accessories")
+    if okA and tableHasString(acc, itemName) then
+      return true
+    end
+    local okC, col = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get, nil, "Collectors")
+    if okC and tableHasString(col, itemName) then
+      return true
+    end
+    return false
+  end
+
+  -- On-demand mask switch API (PC & Mobile). Pass maskName to request a switch, or nil/"" to return to Default Mask.
+  Atlas.Features.RequestMask = function(maskName, opts)
+    if not Atlas.State then
+      return false
+    end
+    if maskName == nil or maskName == "" then
+      Atlas.State.RequestedMask = nil
+      Atlas.State._requestedMaskOneShot = nil
+      if Atlas.State.Timers and Atlas.State.Timers.mask then
+        pcall(Atlas.State.Timers.mask)
+      end
+      return true
+    end
+    if type(maskName) ~= "string" then
+      return false
+    end
+    if not (opts and opts.force) and not Atlas.Features.OwnsGear(maskName) then
+      if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.warn then
+        Atlas.UI.Console.warn("[Mask]", "Cannot switch to " .. maskName .. " (not owned)")
+      end
+      return false
+    end
+    Atlas.State.RequestedMask = maskName
+    Atlas.State._requestedMaskOneShot = (opts and opts.oneShot == true) or nil
+    _gearEquipBackoff[maskName] = nil
+    if Atlas.State.Timers and Atlas.State.Timers.mask then
+      pcall(Atlas.State.Timers.mask)
+    end
+    return true
+  end
+
   Atlas.Features.EquipGear = function(ctx, itemName, silent)
     if type(itemName) ~= "string" or itemName == "" then
       return
     end
-    local isMask = string.find(itemName, "Mask") ~= nil
-    local statListKey = isMask and "Accessories" or "Collectors"
-    local category = isMask and "Accessory" or "Collector"
-
-    local ownedGear = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, statListKey)
-    if type(ownedGear) ~= "table" then
+    if Atlas.Features.IsGearEquipped(itemName) then
+      _gearEquipBackoff[itemName] = nil
       return
     end
+
+    local stats = getStatsSafe()
+    local isAccessory = isHatLikeName(itemName)
+    if not isAccessory and type(stats) == "table" and tableHasString(stats.Accessories, itemName) and not tableHasString(stats.Collectors, itemName) then
+      isAccessory = true
+    end
+    local statListKey = isAccessory and "Accessories" or "Collectors"
+    local category = isAccessory and "Accessory" or "Collector"
+
     local owned = false
-    for _, v in ipairs(ownedGear) do
-      if v == itemName then
-        owned = true
-        break
-      end
+    if type(stats) == "table" and tableHasString(stats[statListKey], itemName) then
+      owned = true
+    else
+      local ownedGear = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, statListKey)
+      owned = tableHasString(ownedGear, itemName)
     end
     if not owned then
       return
@@ -833,11 +982,33 @@ function M.initRunner(Atlas)
       Atlas.UI.Console.status(nil, "Equiping", itemName)
     end
 
+    local apCfg = Atlas.Config and Atlas.Config.autoprog
+    local apWalkLock = (apCfg and apCfg.enabled == true and apCfg.movement_mode == "Walk")
+    local char = Atlas.Player and Atlas.Player.Character
+    local hasGlider = Atlas.Features.IsGearEquipped("Glider")
+      or (type(stats) == "table" and stats.EquippedParachute == "Glider")
+      or (char and char:FindFirstChild("Glider") ~= nil)
+    local varsCfg = Atlas.Config and Atlas.Config.vars
+    local prevMove = varsCfg and varsCfg.movement or nil
+    local usedTempTween = false
+    if varsCfg and prevMove ~= "Tween" and not apWalkLock
+      and (itemName == "Demon Mask" or (itemName == "Diamond Mask" and not hasGlider)) then
+      varsCfg.movement = "Tween"
+      usedTempTween = true
+    end
+
+    local function finishEquip(ret)
+      if usedTempTween and varsCfg then
+        varsCfg.movement = prevMove
+      end
+      return ret
+    end
+
     local shops = Atlas.Data.Shops
     local arrived = false
     for attempt = 1, 4 do
       if ctx and ctx.cancelled then
-        return true
+        return finishEquip(true)
       end
       if itemName == "Gummy Mask" or itemName == "Gummyballer" then
         arrived = Atlas.Movement.SpecialActions["Glue Dispenser"](ctx, shops.GummyBearShop) == true
@@ -851,6 +1022,12 @@ function M.initRunner(Atlas)
         arrived = Atlas.Movement.WalkTo(ctx, shops.LavaShop, itemName) == true
       elseif itemName == "Honey Mask" then
         arrived = Atlas.Movement.WalkTo(ctx, shops.MasterRoomShop, itemName) == true
+      elseif itemName == "Beekeeper's Mask" then
+        arrived = Atlas.Movement.WalkTo(ctx, shops.Mountaintop, itemName) == true
+      elseif itemName == "Propeller Hat" then
+        arrived = Atlas.Movement.WalkTo(ctx, shops.ProShop, itemName) == true
+      elseif itemName == "Helmet" then
+        arrived = Atlas.Movement.WalkTo(ctx, shops.BasicShop, itemName) == true
       elseif itemName == "Petal Wand" then
         arrived = Atlas.Movement.WalkTo(ctx, shops["Petal Shop"], itemName) == true
       else
@@ -869,31 +1046,59 @@ function M.initRunner(Atlas)
         break
       end
       if attempt == 4 then
-        return true
+        _gearEquipBackoff[itemName] = os.clock() + 30
+        return finishEquip(true)
       end
     end
 
-    task.wait(0.25)
-    local okEq, eqRes = pcall(function()
-      return Atlas.Events.ItemPackageEvent:InvokeServer("Equip", { Type = itemName, Category = category })
-    end)
-    if okEq and eqRes then
-      task.wait(0.25)
+    local function invokeEquipOnce()
+      local okEq, eqRes = pcall(function()
+        return Atlas.Events.ItemPackageEvent:InvokeServer("Equip", { Type = itemName, Category = category })
+      end)
+      if okEq and eqRes then
+        task.wait(0.25)
+        if Atlas.GameModules and Atlas.GameModules.ClientStatCache and Atlas.GameModules.ClientStatCache.Update then
+          pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
+        end
+        return true
+      end
+      task.wait(0.2)
       if Atlas.GameModules and Atlas.GameModules.ClientStatCache and Atlas.GameModules.ClientStatCache.Update then
         pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
       end
+      if Atlas.Features.IsGearEquipped(itemName) then
+        return true
+      end
+      return false
+    end
+
+    task.wait(0.25)
+    local equippedOk = invokeEquipOnce()
+    if not equippedOk and not (ctx and ctx.cancelled) then
+      task.wait(0.25)
+      equippedOk = invokeEquipOnce()
+    end
+    if equippedOk then
+      _gearEquipBackoff[itemName] = nil
+      return finishEquip(nil)
     else
+      _gearEquipBackoff[itemName] = os.clock() + 30
       Atlas.UI.Console.error("Failed to equip", itemName)
+      return finishEquip(true)
     end
   end
 
   Atlas.Features.CheckDemonMask = function(ctx, mobName)
     local combatCfg = Atlas.Config and Atlas.Config.combat
     local varsCfg = Atlas.Config and Atlas.Config.vars
-    local char = Atlas.Player and Atlas.Player.Character
-    if varsCfg and varsCfg.movement == "Tween"
+    local apCfg = Atlas.Config and Atlas.Config.autoprog
+    local apWalkLock = (apCfg and apCfg.enabled == true and apCfg.movement_mode == "Walk")
+    local canUseDemon = (varsCfg and varsCfg.movement == "Tween") or (not apWalkLock)
+    if canUseDemon
       and combatCfg and combatCfg.demonmask and combatCfg.dmwhitelist and combatCfg.dmwhitelist[mobName]
-      and char and not char:FindFirstChild("Demon Mask")
+      and Atlas.Features.OwnsGear("Demon Mask")
+      and not Atlas.Features.IsGearEquipped("Demon Mask")
+      and not Atlas.Features.IsGearOnBackoff("Demon Mask")
       and Atlas.Features.EquipGear(ctx, "Demon Mask", true) then
       return true
     end

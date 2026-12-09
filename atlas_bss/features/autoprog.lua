@@ -818,7 +818,9 @@ return function(Atlas)
         break
       end
     end
-    local supportedMasks = (color == "Red") and { "Demon Mask", "Fire Mask", "Gummy Mask" } or { "Diamond Mask", "Bubble Mask", "Gummy Mask" }
+    local supportedMasks = (color == "Red")
+      and { "Demon Mask", "Fire Mask", "Gummy Mask", "Honey Mask", "Beekeeper's Mask" }
+      or { "Diamond Mask", "Bubble Mask", "Gummy Mask", "Honey Mask", "Beekeeper's Mask" }
     for _, maskName in ipairs(supportedMasks) do
       if tel.ownedByName[maskName] then
         tel.bestDefaultMask = maskName
@@ -3386,7 +3388,8 @@ return function(Atlas)
       end
     end
     local convCfg = Atlas.Config and Atlas.Config.convert
-    local honeyMaskPreserved = (convCfg and convCfg.honeymask == true and equippedAcc.Hat == "Honey Mask")
+    local reqMaskActive = Atlas.State and type(Atlas.State.RequestedMask) == "string" and Atlas.State.RequestedMask ~= ""
+    local honeyMaskPreserved = (convCfg and convCfg.honeymask == true and equippedAcc.Hat == "Honey Mask") or reqMaskActive
 
     for cat, bestIdx in pairs(tel.bestOwned) do
       if bestIdx and bestIdx > 0 and cat ~= "planters" then
@@ -3399,7 +3402,7 @@ return function(Atlas)
         end
         if cat == "tools" and hasActiveQuestTool then
           bestName = nil
-        elseif cat == "Hat" and honeyMaskPreserved and bestName == (convCfg and convCfg.defaultmask) then
+        elseif cat == "Hat" and (reqMaskActive or (honeyMaskPreserved and bestName == (convCfg and convCfg.defaultmask))) then
           bestName = nil
         end
         if bestName and tel.ownedByName[bestName] and now >= (session.equipCooldowns[bestName] or 0) then

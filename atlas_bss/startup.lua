@@ -240,6 +240,9 @@ return function(Atlas)
         Controls.SetDropdown(ui.instants, convCfg.instants)
         Controls.ToggleSwitch(ui.honeymask, convCfg.honeymask)
         Controls.SetDropdown(ui.defaultmask, convCfg.defaultmask)
+        if Atlas.State and Atlas.State.Timers and Atlas.State.Timers.mask then
+          pcall(Atlas.State.Timers.mask)
+        end
         Controls.ToggleSwitch(ui.festivegift, convCfg.festivegift)
         Controls.ToggleSwitch(ui.convertfield, convCfg.convertfield)
         Controls.ToggleSwitch(ui.balloonbag, convCfg.balloonbag)

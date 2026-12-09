@@ -418,14 +418,34 @@ return function(Atlas)
       return bgBar ~= nil and bgBar.Size.Y.Scale > 0.8
     end
 
+    Atlas.Features.EnsureHoneyMaskForConvert = function(ctx, allowActions)
+      local cCfg = Atlas.Config and Atlas.Config.convert
+      if not (allowActions and cCfg and cCfg.honeymask) then
+        return false
+      end
+      if Atlas.Features.IsGearEquipped and Atlas.Features.IsGearEquipped("Honey Mask") then
+        return false
+      end
+      if Atlas.Features.OwnsGear and not Atlas.Features.OwnsGear("Honey Mask") then
+        return false
+      end
+      if Atlas.Features.IsGearOnBackoff and Atlas.Features.IsGearOnBackoff("Honey Mask") then
+        return false
+      end
+      if Atlas.TaskManager then Atlas.TaskManager.status = nil end
+      setLiveAction("Equipping Honey Mask for Convert", "convert")
+      local failed = Atlas.Features.EquipGear(ctx, "Honey Mask")
+      clearLiveAction("Equipping Honey Mask for Convert")
+      if failed and ctx and (ctx.cancelled or ctx.cancelled2) then
+        return true
+      end
+      return false
+    end
+
     local function prepareBalloonConvert(ctx, activeTimes, allowActions, isConvertingNow)
       local cCfg = Atlas.Config.convert
-      if allowActions and cCfg.honeymask and Atlas.Player and Atlas.Player.Character
-        and not Atlas.Player.Character:FindFirstChild("Honey Mask") then
-        if Atlas.TaskManager then Atlas.TaskManager.status = nil end
-        if Atlas.Features.EquipGear(ctx, "Honey Mask") then
-          return "restart"
-        end
+      if Atlas.Features.EnsureHoneyMaskForConvert(ctx, allowActions) then
+        return "restart"
       end
       if allowActions and cCfg.instant and cCfg.instants and cCfg.instants.Whirligig and not tryWhirligig(ctx, activeTimes) then
         return "restart"
@@ -484,8 +504,9 @@ return function(Atlas)
                 local okBtn, btnText, btnColor = pcall(Atlas.ClientStatCache, Atlas.GameModules.ToyButtonText, Atlas.Player.LocalPlayer, wreathObj)
                 if okBtn and btnText and btnColor ~= "Red" then
                   if Atlas.Config.beesmas and Atlas.Config.beesmas.honeymaskwreath
-                    and Atlas.Player and Atlas.Player.Character
-                    and not Atlas.Player.Character:FindFirstChild("Honey Mask") then
+                    and not (Atlas.Features.IsGearEquipped and Atlas.Features.IsGearEquipped("Honey Mask"))
+                    and (not Atlas.Features.OwnsGear or Atlas.Features.OwnsGear("Honey Mask"))
+                    and not (Atlas.Features.IsGearOnBackoff and Atlas.Features.IsGearOnBackoff("Honey Mask")) then
                     Atlas.Features.EquipGear(ctx, "Honey Mask")
                     if ctx.cancelled then return "restart" end
                   end
@@ -628,6 +649,9 @@ return function(Atlas)
       end
 
       if cCfg.honey and not Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Festive Blessing") then
+        if Atlas.Features.EnsureHoneyMaskForConvert(ctx, allowActions) then
+          return "restart"
+        end
         if allowActions and cCfg.instant and cCfg.instants and cCfg.instants.Whirligig and not tryWhirligig(ctx, activeTimes) then
           return "restart"
         end
@@ -836,6 +860,9 @@ return function(Atlas)
       local mode = Atlas.Features.ConvertPollen(ctx, true, hive.Phase and hive.Phase.Value ~= "Idle", forceConvert, false)
       if not mode then
         if forceConvert then
+          if Atlas.Features.EnsureHoneyMaskForConvert and Atlas.Features.EnsureHoneyMaskForConvert(ctx, true) then
+            return true
+          end
           mode = "honey"
         else
           return
@@ -1042,31 +1069,55 @@ return function(Atlas)
   end
 
   Atlas.State.Timers.mask = function()
-    local needHoney = Atlas.Config.convert.honeymask or Atlas.Config.beesmas.honeymaskwreath
+    local cCfg = Atlas.Config and Atlas.Config.convert or {}
+    local bCfg = Atlas.Config and Atlas.Config.beesmas or {}
+    local needHoney = cCfg.honeymask or bCfg.honeymaskwreath
     Atlas.TaskManager:Cancel("convert", needHoney, Atlas.TaskManager.task2, "cancelled2")
-    local needMask = Atlas.Config.combat.demonmask or needHoney
+    local hasDefaultMask = type(cCfg.defaultmask) == "string" and cCfg.defaultmask ~= ""
+    local hasRequestedMask = Atlas.State and type(Atlas.State.RequestedMask) == "string" and Atlas.State.RequestedMask ~= ""
+    local needMask = (Atlas.Config.combat and Atlas.Config.combat.demonmask) or needHoney or hasDefaultMask or hasRequestedMask
     Atlas.TaskManager:Cancel("mask", needMask, Atlas.TaskManager.task2, "cancelled2", true)
   end
 
   -- === Task: mask ===
   Atlas.TaskManager:Add("mask", function(ctx)
-    local defaultMask = Atlas.Config.convert.defaultmask
-    local char = Atlas.Player and Atlas.Player.Character
-    if type(defaultMask) ~= "string" or defaultMask == "" or not char then
+    local reqMask = Atlas.State and Atlas.State.RequestedMask
+    local targetMask = (type(reqMask) == "string" and reqMask ~= "") and reqMask or (Atlas.Config and Atlas.Config.convert and Atlas.Config.convert.defaultmask)
+    if type(targetMask) ~= "string" or targetMask == "" then
       return
     end
-    local hasGlider = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, "EquippedParachute") == "Glider"
-      or char:FindFirstChild("Glider")
-    if (defaultMask ~= "Demon Mask" or Atlas.Config.vars.movement == "Tween")
-      and (defaultMask ~= "Diamond Mask" or Atlas.Config.vars.movement == "Tween" or hasGlider)
-      and not char:FindFirstChild(defaultMask) then
-      if Atlas.TaskManager then Atlas.TaskManager.status = nil end
-      setLiveAction("Equipping " .. defaultMask, "prog")
-      if Atlas.Features.EquipGear(ctx, defaultMask) then
-        clearLiveAction()
-        return true
+    if Atlas.Features.IsGearEquipped and Atlas.Features.IsGearEquipped(targetMask) then
+      if reqMask and Atlas.State._requestedMaskOneShot then
+        Atlas.State.RequestedMask = nil
+        Atlas.State._requestedMaskOneShot = nil
       end
-      clearLiveAction()
+      return
+    end
+    if Atlas.Features.OwnsGear and not Atlas.Features.OwnsGear(targetMask) then
+      return
+    end
+    if Atlas.Features.IsGearOnBackoff and Atlas.Features.IsGearOnBackoff(targetMask) then
+      return
+    end
+    local apCfg = Atlas.Config and Atlas.Config.autoprog
+    local apWalkLock = (apCfg and apCfg.enabled == true and apCfg.movement_mode == "Walk")
+    local char = Atlas.Player and Atlas.Player.Character
+    local hasGlider = (Atlas.Features.IsGearEquipped and Atlas.Features.IsGearEquipped("Glider"))
+      or Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, "EquippedParachute") == "Glider"
+      or (char and char:FindFirstChild("Glider") ~= nil)
+    if apWalkLock and ((targetMask == "Demon Mask") or (targetMask == "Diamond Mask" and not hasGlider)) then
+      return
+    end
+    if Atlas.TaskManager then Atlas.TaskManager.status = nil end
+    setLiveAction("Equipping " .. targetMask, "prog")
+    local failed = Atlas.Features.EquipGear(ctx, targetMask)
+    clearLiveAction("Equipping " .. targetMask)
+    if not failed and reqMask and Atlas.State._requestedMaskOneShot then
+      Atlas.State.RequestedMask = nil
+      Atlas.State._requestedMaskOneShot = nil
+    end
+    if failed then
+      return true
     end
     return nil
   end, true, "mask", { "combofield", "ignoremask" })
@@ -2787,6 +2838,54 @@ return function(Atlas)
         bestPos = bestBuffPos
         bestBucketName = "bufftoken"
         bestKey = bestBuffKey
+      end
+    end
+
+    if not bestPos and not lootOnly and not hasLiveQuestFlowerTarget() then
+      -- Rescue expiring regular tokens (<= 2.2s remaining) before yielding to clouds/bubbles/flames/blooms
+      local afCfgP = Atlas.Config and Atlas.Config.autofarm
+      local rescueRem, rescueDistSq, rescuePos, rescueTbl, rescueKey = 2.21, math.huge, nil, nil, nil
+      local function scanExpiringBucket(tbl)
+        if type(tbl) ~= "table" then
+          return false
+        end
+        for key, pos in pairs(tbl) do
+          if ctx.cancelled or ctx.cancelled2 then
+            return true
+          end
+          if not pos or pruneIfTokenExpired(tokensMap, tbl, key, nowClock) then
+            if not pos then tbl[key] = nil end
+          elseif not Atlas.Movement.IsRecentlyReached(tbl, key)
+            and isTokenHeightReachable(ctx, pos, hrp.Position) then
+            local tm = tokensMap and tokensMap[key]
+            local rem = (tm and tm[5]) and (tm[5] - nowClock) or nil
+            if rem and rem > 0 and rem <= 2.2
+              and not (ctx.xflame and isOutsideCtxRange(ctx, pos))
+              and not isAvoided(ctx, pos) then
+              local dx = pos.X - hrp.Position.X
+              local dz = pos.Z - hrp.Position.Z
+              local dSq = dx * dx + dz * dz
+              if rem < rescueRem - 0.15 or (math.abs(rem - rescueRem) <= 0.15 and dSq < rescueDistSq) then
+                rescueRem = rem
+                rescueDistSq = dSq
+                rescuePos = pos
+                rescueTbl = tbl
+                rescueKey = key
+              end
+            end
+          end
+        end
+        return false
+      end
+      if scanExpiringBucket(fBucket.token) then
+        return true
+      end
+      if not (afCfgP and afCfgP.ignorehoney) and scanExpiringBucket(fBucket.treattoken) then
+        return true
+      end
+      if rescuePos then
+        setLiveAction("Rescuing Expiring Token" .. fieldTag(), "farm")
+        return Atlas.Movement.MoveInField(true, ctx, rescuePos, 3.5, rescueTbl, rescueKey, "soft")
       end
     end
 

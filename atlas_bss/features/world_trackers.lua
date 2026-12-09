@@ -4418,14 +4418,37 @@ return function(Atlas)
           end
           v6 = p2.Pos
           v7 = Atlas.Movement.RawHelper(v6)
-          if not v7 and Atlas.State.CurrentField and Atlas.State.CurrentFieldPos and Atlas.State.CurrentFieldSize
+          if not v7 and Atlas.State.CurrentField and Atlas.State.CurrentFieldPos
             and Atlas.State.Trackers.field and Atlas.State.Trackers.field[Atlas.State.CurrentField] then
             local cfPos = Atlas.State.CurrentFieldPos
-            local cfSz = Atlas.State.CurrentFieldSize
-            local halfX = cfSz.X * 0.5 + 8
-            local halfZ = cfSz.Z * 0.5 + 8
-            if math.abs(v6.X - cfPos.X) <= halfX and math.abs(v6.Z - cfPos.Z) <= halfZ and math.abs(v6.Y - cfPos.Y) <= 18 then
-              v7 = Atlas.State.CurrentField
+            local cfPart = Atlas.State.CurrentFieldPart
+            local cfSz = (cfPart and cfPart.Size) or Atlas.State.CurrentFieldSize
+            if cfSz then
+              local halfX = cfSz.X * 0.5 + 10
+              local halfZ = cfSz.Z * 0.5 + 10
+              if math.abs(v6.X - cfPos.X) <= halfX and math.abs(v6.Z - cfPos.Z) <= halfZ and math.abs(v6.Y - cfPos.Y) <= 28 then
+                v7 = Atlas.State.CurrentField
+              end
+            end
+          end
+          if not v7 and type(Atlas.Data.FieldBounds) == "table" and Atlas.State.Trackers.field then
+            local bestName, bestDistSq = nil, math.huge
+            for _, b in ipairs(Atlas.Data.FieldBounds) do
+              if b and b.name and Atlas.State.Trackers.field[b.name]
+                and v6.X >= (b.min.X - 6) and v6.X <= (b.max.X + 6)
+                and v6.Z >= (b.min.Z - 6) and v6.Z <= (b.max.Z + 6)
+                and v6.Y >= (b.min.Y - 12) and v6.Y <= (b.max.Y + 28) then
+                local cx = (b.min.X + b.max.X) * 0.5
+                local cz = (b.min.Z + b.max.Z) * 0.5
+                local dSq = (v6.X - cx) * (v6.X - cx) + (v6.Z - cz) * (v6.Z - cz)
+                if dSq < bestDistSq then
+                  bestDistSq = dSq
+                  bestName = b.name
+                end
+              end
+            end
+            if bestName then
+              v7 = bestName
             end
           end
           if not v7 or not (Atlas.State.Trackers.field and Atlas.State.Trackers.field[v7]) then
@@ -4441,7 +4464,8 @@ return function(Atlas)
           local isExplicitPrio = (wo.autofarm and wo.autofarm[v1]) or isFestiveGiftPrio
           local isExplicitSproutPrio = (wo.sprout and wo.sprout[v1])
           if v1 ~= "1629547638" then
-            if (v1 ~= "1472135114" and v1 ~= "2028574353") or isExplicitPrio or isExplicitSproutPrio then
+            -- Only Honey Tokens (1472135114) belong to the ignorehoney-gated bucket; Treat Tokens (2028574353) are regular tokens!
+            if v1 ~= "1472135114" or isExplicitPrio or isExplicitSproutPrio then
               if Atlas.Config and Atlas.Config.detected and Atlas.Config.detected.tprare and ((wo.rares and wo.rares[v1]) or (p2.Rainbow and wo.rares and wo.rares.Sticker)) then
                 Atlas.State.Trackers.rare[p2.ID] = v6
                 if Atlas.TaskManager then
@@ -4500,12 +4524,37 @@ return function(Atlas)
         end
       end
     end)(v11)
+    local _collDedup = {}
+    local _collDedupCount = 0
+    local function handleCollectibleDedup(p1, p2)
+      if type(p2) == "table" and p2.ID ~= nil then
+        local key = tostring(p1) .. ":" .. tostring(p2.ID)
+        local nowC = os.clock()
+        local prevT = _collDedup[key]
+        if prevT and (nowC - prevT) < 0.15 then
+          return
+        end
+        if not prevT then
+          _collDedupCount = _collDedupCount + 1
+          if _collDedupCount > 240 then
+            for dk, dt in pairs(_collDedup) do
+              if (nowC - dt) >= 0.5 then
+                _collDedup[dk] = nil
+                _collDedupCount = _collDedupCount - 1
+              end
+            end
+          end
+        end
+        _collDedup[key] = nowC
+      end
+      handleCollectible(p1, p2)
+    end
     local collHooked = false
     if collectibleTarget and _RT.hasHookFunction() and not isfunctionhooked(collectibleTarget) then
       local origColl = nil
       local wrapColl = function(p1, p2)
         if Atlas.State and Atlas.Config then
-          handleCollectible(p1, p2)
+          handleCollectibleDedup(p1, p2)
         end
         if not origColl then
           return
@@ -4532,8 +4581,8 @@ return function(Atlas)
         collHooked = true
       end
     end
-    if not collHooked and Atlas.Events and Atlas.Events.CollectibleEvent and Atlas.Events.CollectibleEvent.OnClientEvent then
-      Atlas.ConnectionManager:Add("collectible_fb", Atlas.Events.CollectibleEvent.OnClientEvent:Connect(handleCollectible))
+    if Atlas.Events and Atlas.Events.CollectibleEvent and Atlas.Events.CollectibleEvent.OnClientEvent then
+      Atlas.ConnectionManager:Add("collectible_fb", Atlas.Events.CollectibleEvent.OnClientEvent:Connect(handleCollectibleDedup))
     end
   end
   Atlas.ConnectionManager.blooms = function(p1)
