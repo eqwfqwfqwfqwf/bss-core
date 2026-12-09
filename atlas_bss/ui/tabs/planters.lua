@@ -105,32 +105,49 @@ return function(Atlas)
     return nil
   end
 
+  local function collectMyActivePlanters(activeList)
+    local mine = {}
+    if type(activeList) ~= "table" then
+      return mine
+    end
+    for k, entry in pairs(activeList) do
+      if type(entry) == "table" and entry.IsMine and entry.Active ~= false and not entry.Collected then
+        table.insert(mine, {
+          key = tostring(entry.ActorID or entry.Type or k),
+          entry = entry,
+        })
+      end
+    end
+    table.sort(mine, function(a, b)
+      return a.key < b.key
+    end)
+    return mine
+  end
+
   refreshPlanterTimers = function()
     local activeList = fetchActivePlanters()
+    local mine = collectMyActivePlanters(activeList)
     local slot = 1
-    if type(activeList) == "table" then
-      for _, entry in ipairs(activeList) do
-        if slot > 3 then
-          break
-        end
-        if type(entry) == "table" and entry.IsMine then
-          local lbl = plantersUI["planter" .. slot]
-          if lbl then
-            local text = nil
-            if Atlas.State and Atlas.State.PlanterData and Atlas.State.PlanterData.timer then
-              local okT, resT = pcall(Atlas.State.PlanterData.timer, entry, true)
-              if okT and type(resT) == "string" then
-                text = resT
-              end
-            end
-            local nextText = text or ("Planter " .. slot .. ": --")
-            if lbl.Text ~= nextText then
-              lbl.Text = nextText
-            end
+    for _, item in ipairs(mine) do
+      if slot > 3 then
+        break
+      end
+      local entry = item.entry
+      local lbl = plantersUI["planter" .. slot]
+      if lbl then
+        local text = nil
+        if Atlas.State and Atlas.State.PlanterData and Atlas.State.PlanterData.timer then
+          local okT, resT = pcall(Atlas.State.PlanterData.timer, entry, true)
+          if okT and type(resT) == "string" then
+            text = resT
           end
-          slot = slot + 1
+        end
+        local nextText = text or ("Planter " .. slot .. ": --")
+        if lbl.Text ~= nextText then
+          lbl.Text = nextText
         end
       end
+      slot = slot + 1
     end
     for s = slot, 3 do
       local lbl = plantersUI["planter" .. s]
@@ -147,7 +164,7 @@ return function(Atlas)
 
   Atlas.ThreadManager:Add("planters", function()
     while Atlas.State and Atlas.State.SyncCounter ~= nil do
-      refreshPlanterTimers()
+      pcall(refreshPlanterTimers)
       task.wait(1)
     end
   end)
@@ -293,16 +310,15 @@ return function(Atlas)
 
   Atlas.UI.AddButton("Print Timers", rewardsSec, function()
     local activeList = fetchActivePlanters()
+    local mine = collectMyActivePlanters(activeList)
     local printed = 0
-    if type(activeList) == "table" and Atlas.State and Atlas.State.PlanterData and Atlas.State.PlanterData.timer then
-      for _, entry in ipairs(activeList) do
-        if type(entry) == "table" and entry.IsMine then
-          local okT, resT = pcall(Atlas.State.PlanterData.timer, entry, true)
-          if okT and type(resT) == "string" then
-            printed = printed + 1
-            if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.log then
-              Atlas.UI.Console.log("[Planters]", resT)
-            end
+    if Atlas.State and Atlas.State.PlanterData and Atlas.State.PlanterData.timer then
+      for _, item in ipairs(mine) do
+        local okT, resT = pcall(Atlas.State.PlanterData.timer, item.entry, true)
+        if okT and type(resT) == "string" then
+          printed = printed + 1
+          if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.log then
+            Atlas.UI.Console.log("[Planters]", resT)
           end
         end
       end

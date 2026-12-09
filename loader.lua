@@ -2,7 +2,7 @@ local BASE = "https://raw.githubusercontent.com/eqwfqwfqwfqwf/bss-core/main/atla
 if type(loadstring) ~= "function" then
   error("[Atlas] Executor missing loadstring")
 end
-local url = BASE .. "/init.lua"
+local url = BASE .. "/init.lua?v=" .. tostring(os.time())
 local delays = { 0.2, 0.5, 1.0 }
 local chunk, lastErr
 for attempt = 1, 4 do

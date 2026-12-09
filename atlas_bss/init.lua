@@ -97,7 +97,7 @@ local function detectBaseDir()
 end
 
 local DEFAULT_REMOTE_BASE = "https://raw.githubusercontent.com/eqwfqwfqwfqwf/bss-core/main/atlas_bss"
-local BUILD_TAG = "20261209-audit36"
+local BUILD_TAG = "20261209-audit37"
 local prefetchAborted = false
 local BASE_DIR = detectBaseDir()
 local REMOTE_BASE = nil
@@ -350,7 +350,7 @@ local function fetchRemoteChunk(safeRel, maxAttempts)
   end
 
   -- 2. Download from REMOTE_BASE with resilience (network / HTML / truncated Luau)
-  local url = REMOTE_BASE .. "/" .. safeRel
+  local url = REMOTE_BASE .. "/" .. safeRel .. ((REMOTE_BASE == DEFAULT_REMOTE_BASE) and ("?v=" .. BUILD_TAG) or "")
   local totalAttempts = tonumber(maxAttempts) or 4
   local delays = { 0.25, 0.6, 1.2 }
   local chunk, err = nil, nil
