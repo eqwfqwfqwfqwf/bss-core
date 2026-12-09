@@ -73,21 +73,32 @@ return function(Atlas)
   local lblSnail = Atlas.UI.AddLabel("Stump Snail: --", timersSec)
 
   local function formatBossCooldown(spawnerName, nowTs)
-    local gm = Atlas.GameModules
-    if not (gm and gm.ClientMonsterTools and gm.ClientStatCache) then
-      return nil
+    local rem = nil
+    if Atlas.Features and type(Atlas.Features.GetBossCooldownRemaining) == "function" then
+      local okRem, r = pcall(Atlas.Features.GetBossCooldownRemaining, spawnerName)
+      if okRem and type(r) == "number" and r > 0 then
+        rem = r
+      end
     end
-    local ok1, cd = pcall(Atlas.ClientStatCache, gm.ClientMonsterTools.GetSpawnerCooldown, spawnerName)
-    if not ok1 or type(cd) ~= "number" then
-      return nil
+    if not rem then
+      local gm = Atlas.GameModules
+      if not (gm and gm.ClientMonsterTools and gm.ClientStatCache) then
+        return nil
+      end
+      local ok1, cd = pcall(Atlas.ClientStatCache, gm.ClientMonsterTools.GetSpawnerCooldown, spawnerName)
+      if not ok1 or type(cd) ~= "number" then
+        return nil
+      end
+      local ok2, lastTime = pcall(Atlas.ClientStatCache, gm.ClientStatCache.Get, nil, { "MonsterTimes", spawnerName })
+      if not ok2 or type(lastTime) ~= "number" then
+        return nil
+      end
+      local elapsed = nowTs - lastTime
+      if elapsed <= cd then
+        rem = math.max(0, cd - elapsed)
+      end
     end
-    local ok2, lastTime = pcall(Atlas.ClientStatCache, gm.ClientStatCache.Get, nil, { "MonsterTimes", spawnerName })
-    if not ok2 or type(lastTime) ~= "number" then
-      return nil
-    end
-    local elapsed = nowTs - lastTime
-    if elapsed <= cd then
-      local rem = math.max(0, cd - elapsed)
+    if rem and rem > 0 then
       if rem >= 3600 then
         return string.format("%02i:%02i:%02i", math.floor(rem / 3600), math.floor(rem / 60 % 60), math.floor(rem % 60))
       elseif rem > 60 then

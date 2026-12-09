@@ -889,8 +889,145 @@ return function(Atlas)
       Atlas.ThreadManager:Add("discard", p1)
     end
   end
+  local BOSS_BASE_COOLDOWNS = {
+    CoconutCrab = 129600,          -- 36h
+    TunnelBear = 172800,           -- 48h
+    ["King Beetle Cave"] = 86400,  -- 24h
+    StumpSnail = 345600,           -- 96h
+    ["Commando Chick"] = 1800,     -- 30m
+  }
+
+  local function getServerTimeNowSafe()
+    if workspace and type(workspace.GetServerTimeNow) == "function" then
+      local okT, srvT = pcall(workspace.GetServerTimeNow, workspace)
+      if okT and type(srvT) == "number" and srvT == srvT and srvT > 1000000000 then
+        return srvT
+      end
+    end
+    return os.time()
+  end
+
+  local function parseSpawnerTimerLabelSec(spawnerName)
+    local spFolder = workspace and workspace:FindFirstChild("MonsterSpawners")
+    local sp = spFolder and spFolder:FindFirstChild(spawnerName)
+    if not sp then
+      return nil
+    end
+    local att = sp:FindFirstChild("Attachment") or sp:FindFirstChild("TimerAttachment")
+    local gui = (att and att:FindFirstChild("TimerGui")) or sp:FindFirstChild("TimerGui")
+    if not gui then
+      return nil
+    end
+    local okEn, en = pcall(function() return gui.Enabled end)
+    if okEn and en == false then
+      return nil
+    end
+    local lbl = gui:FindFirstChild("TimerLabel")
+    if not lbl then
+      return nil
+    end
+    local okVis, vis = pcall(function() return lbl.Visible end)
+    if okVis and vis == false then
+      return nil
+    end
+    local okTxt, txt = pcall(function() return lbl.Text end)
+    if not (okTxt and type(txt) == "string" and #txt >= 4) then
+      return nil
+    end
+    local d, h, m, s = string.match(txt, "(%d+)%s*d%s*(%d+):(%d+):(%d+)")
+    if d then
+      local rem = (tonumber(d) or 0) * 86400 + (tonumber(h) or 0) * 3600 + (tonumber(m) or 0) * 60 + (tonumber(s) or 0)
+      return rem > 0 and rem or nil
+    end
+    local h3, m3, s3 = string.match(txt, "(%d+):(%d+):(%d+)")
+    if h3 then
+      local rem = (tonumber(h3) or 0) * 3600 + (tonumber(m3) or 0) * 60 + (tonumber(s3) or 0)
+      return rem > 0 and rem or nil
+    end
+    local m2, s2 = string.match(txt, "(%d+):(%d+)")
+    if m2 then
+      local rem = (tonumber(m2) or 0) * 60 + (tonumber(s2) or 0)
+      return rem > 0 and rem or nil
+    end
+    return nil
+  end
+
+  local function resolveSpawnerEffectiveCooldown(spawnerName)
+    local gm = Atlas.GameModules
+    local cmt = gm and gm.ClientMonsterTools
+    if cmt and cmt.GetSpawnerCooldown then
+      local ok1, cd1 = pcall(Atlas.ClientStatCache, cmt.GetSpawnerCooldown, spawnerName)
+      if ok1 and type(cd1) == "number" and cd1 == cd1 and cd1 > 0 then
+        return cd1
+      end
+    end
+    local cdr = 0
+    if cmt and cmt.GetMonsterCooldownReduction then
+      local okCdr, cdrVal = pcall(Atlas.ClientStatCache, cmt.GetMonsterCooldownReduction)
+      if okCdr and type(cdrVal) == "number" and cdrVal == cdrVal and cdrVal >= 0 and cdrVal < 1 then
+        cdr = cdrVal
+      end
+    end
+    if cmt and cmt.GetSpawner and Atlas.Modules and Atlas.Modules.MonsterTypes then
+      local okSp, sp = pcall(Atlas.ClientStatCache, cmt.GetSpawner, spawnerName)
+      local mType = okSp and sp and sp.MonsterType and sp.MonsterType.Value or nil
+      local mInfo = mType and Atlas.Modules.MonsterTypes[mType] or nil
+      local baseCd = mInfo and mInfo.Stats and mInfo.Stats.RespawnCooldown or nil
+      if type(baseCd) == "number" and baseCd == baseCd and baseCd > 0 then
+        return baseCd * (1 - cdr)
+      end
+    end
+    local canon = BOSS_BASE_COOLDOWNS[spawnerName]
+    if type(canon) == "number" then
+      return canon * (1 - cdr)
+    end
+    return nil
+  end
+
+  Atlas.Features.GetBossCooldownRemaining = function(spawnerName, statsOverride)
+    if type(spawnerName) ~= "string" or spawnerName == "" then
+      return nil
+    end
+    local guiRem = parseSpawnerTimerLabelSec(spawnerName)
+    if guiRem and guiRem > 0 then
+      return guiRem
+    end
+    local lastKill = nil
+    if type(statsOverride) == "table" and type(statsOverride.MonsterTimes) == "table" then
+      lastKill = statsOverride.MonsterTimes[spawnerName]
+    end
+    if type(lastKill) ~= "number" and Atlas.GameModules and Atlas.GameModules.ClientStatCache and Atlas.GameModules.ClientStatCache.Get then
+      local okLk, lk = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get, nil, { "MonsterTimes", spawnerName })
+      if okLk and type(lk) == "number" then
+        lastKill = lk
+      end
+    end
+    if type(lastKill) ~= "number" or lastKill ~= lastKill or lastKill <= 0 then
+      return nil
+    end
+    local cd = resolveSpawnerEffectiveCooldown(spawnerName)
+    if type(cd) ~= "number" or cd ~= cd or cd <= 0 then
+      return nil
+    end
+    local elapsed = getServerTimeNowSafe() - lastKill
+    if elapsed < cd then
+      return math.max(1, cd - elapsed)
+    end
+    return nil
+  end
+
   Atlas.Features.IsMonsterReady = function(p1)
     local v2, v20
+    if Atlas.State and Atlas.State.Trackers and type(Atlas.State.Trackers.bossMissingUntil) == "table" then
+      local missUntil = Atlas.State.Trackers.bossMissingUntil[p1]
+      if type(missUntil) == "number" then
+        if os.clock() < missUntil then
+          return
+        else
+          Atlas.State.Trackers.bossMissingUntil[p1] = nil
+        end
+      end
+    end
     if p1 ~= "CoconutCrab" and p1 ~= "StumpSnail" and Atlas.State and Atlas.State.Trackers and type(Atlas.State.Trackers.mobNoAggroUntil) == "table" then
       local untilT = Atlas.State.Trackers.mobNoAggroUntil[p1]
       if type(untilT) == "number" then
@@ -901,11 +1038,15 @@ return function(Atlas)
         end
       end
     end
-    v2 = Atlas.ClientStatCache(Atlas.GameModules.ClientMonsterTools.GetSpawnerCooldown, p1)
+    local bossRem = Atlas.Features.GetBossCooldownRemaining(p1)
+    if bossRem and bossRem > 0 then
+      return
+    end
+    v2 = resolveSpawnerEffectiveCooldown(p1)
     if v2 then
       v20 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, { "MonsterTimes", p1 })
-      if v20 then
-        if v2 < os.time() - v20 then
+      if type(v20) == "number" and v20 > 0 then
+        if v2 < getServerTimeNowSafe() - v20 then
           return true
         else
           return
@@ -1294,6 +1435,7 @@ return function(Atlas)
     kingbeetle = {},
     stumpsnail = {},
     tunnelbear = {},
+    bossMissingUntil = {},
     aphid = {},
     stickbug = {},
     snowbear = {},
@@ -3006,8 +3148,19 @@ return function(Atlas)
       local target, k, v4, v7, name, hrp
       name = p1.Name
       target = _c1_1[name]
+      if not target and type(name) == "string" then
+        if string.find(name, "Coconut Crab", 1, true) then
+          target = Atlas.State.Trackers.cococrab
+        elseif string.find(name, "King Beetle", 1, true) then
+          target = Atlas.State.Trackers.kingbeetle
+        elseif string.find(name, "Stump Snail", 1, true) then
+          target = Atlas.State.Trackers.stumpsnail
+        elseif string.find(name, "Tunnel Bear", 1, true) then
+          target = Atlas.State.Trackers.tunnelbear
+        end
+      end
       if target then
-        if name == "Stump Snail (Lvl 6)" then
+        if name == "Stump Snail (Lvl 6)" or (type(name) == "string" and string.find(name, "Stump Snail", 1, true)) then
           Atlas.TaskManager.tasks.avoidsnail = true
         end
         target[p1] = true
@@ -3119,6 +3272,14 @@ return function(Atlas)
   local _monstersFolder = workspace and workspace:FindFirstChild("Monsters")
   if _monstersFolder then
     Atlas.ConnectionManager:Add("monsters", _monstersFolder.ChildAdded:Connect(v143))
+    local okExM, exMons = pcall(_monstersFolder.GetChildren, _monstersFolder)
+    if okExM and type(exMons) == "table" then
+      for _, mObj in ipairs(exMons) do
+        if mObj and mObj.Parent then
+          task.spawn(v143, mObj)
+        end
+      end
+    end
   end
   v149 = (function(_c1_1, _c1_2)
     return function(p1)
@@ -3131,9 +3292,20 @@ return function(Atlas)
       end
       name = p1.Name
       v4 = _c1_1[name]
+      if not v4 and type(name) == "string" then
+        if string.find(name, "Coconut Crab", 1, true) then
+          v4 = Atlas.State.Trackers.cococrab
+        elseif string.find(name, "King Beetle", 1, true) then
+          v4 = Atlas.State.Trackers.kingbeetle
+        elseif string.find(name, "Stump Snail", 1, true) then
+          v4 = Atlas.State.Trackers.stumpsnail
+        elseif string.find(name, "Tunnel Bear", 1, true) then
+          v4 = Atlas.State.Trackers.tunnelbear
+        end
+      end
       if v4 then
         v4[p1] = nil
-        if name == "Stump Snail (Lvl 6)" and not next(Atlas.State.Trackers.stumpsnail) and Atlas.TaskManager and Atlas.TaskManager.tasks then
+        if (name == "Stump Snail (Lvl 6)" or (type(name) == "string" and string.find(name, "Stump Snail", 1, true))) and not next(Atlas.State.Trackers.stumpsnail) and Atlas.TaskManager and Atlas.TaskManager.tasks then
           Atlas.TaskManager.tasks.avoidsnail = nil
         end
         return
