@@ -3665,6 +3665,19 @@ return function(Atlas)
       end
     end
   end)(v14)
+  local TOKEN_TASK_NAMES = { token = true, prioritytoken = true, tokenlink = true }
+  local function shouldPreemptTask2Routine(prioKey)
+    local tm = Atlas.TaskManager
+    if not (tm and tm.task2 and tm.context and not tm.context.avoid) then
+      return false
+    end
+    if TOKEN_TASK_NAMES[tm.task2.name] then
+      return false
+    end
+    local incPrio = tm.priority and tm.priority[prioKey]
+    return incPrio ~= nil and tm.task2.priority ~= nil and incPrio < tm.task2.priority
+  end
+
   v15.Bubble = (function(_c1_1)
     return function(p1, p2)
       if type(p1) ~= "table" or p1.ID == nil or not (Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.bubble) then
@@ -3687,10 +3700,8 @@ return function(Atlas)
         Atlas.State.Trackers.bubble[p1.ID] = { Position = p1.Pos, Gold = p1.Gold, Field = bField, AddedAt = p2 or os.clock() }
         if wantFarmBub and Atlas.TaskManager then
           Atlas.TaskManager.tasks.bubbles = true
-          if bField == Atlas.State.CurrentField and Atlas.TaskManager.task2 and Atlas.TaskManager.context and not Atlas.TaskManager.context.avoid then
-            if Atlas.TaskManager.priority.bubbles < Atlas.TaskManager.task2.priority then
-              Atlas.TaskManager.context.cancelled2 = true
-            end
+          if bField == Atlas.State.CurrentField and shouldPreemptTask2Routine("bubbles") then
+            Atlas.TaskManager.context.cancelled2 = true
           end
         end
       elseif p1.Action == "Pop" then
@@ -3728,7 +3739,7 @@ return function(Atlas)
         Atlas.State.Trackers.flame[v7] = { Position = v7, End = v1, Dark = p1.D, Active = true, Field = flField }
         if wantFarmFlames and Atlas.TaskManager then
           Atlas.TaskManager.tasks.flames = true
-          if flField == Atlas.State.CurrentField and Atlas.TaskManager.task2 and Atlas.TaskManager.context and not Atlas.TaskManager.context.avoid and Atlas.TaskManager.priority.flames < Atlas.TaskManager.task2.priority then
+          if flField == Atlas.State.CurrentField and shouldPreemptTask2Routine("flames") then
             Atlas.TaskManager.context.cancelled2 = true
           end
         end
@@ -4787,7 +4798,7 @@ return function(Atlas)
             end
             if (afB.blooms or nearOn) and Atlas.TaskManager then
               Atlas.TaskManager.tasks.blooms = true
-              if blField == Atlas.State.CurrentField and Atlas.TaskManager.task2 and Atlas.TaskManager.context and not Atlas.TaskManager.context.avoid and Atlas.TaskManager.priority.blooms < Atlas.TaskManager.task2.priority then
+              if blField == Atlas.State.CurrentField and shouldPreemptTask2Routine("blooms") then
                 Atlas.TaskManager.context.cancelled2 = true
               end
             end
@@ -4837,7 +4848,7 @@ return function(Atlas)
           end
           if (afB.blooms or nearOn) and Atlas.TaskManager then
             Atlas.TaskManager.tasks.blooms = true
-            if blField == Atlas.State.CurrentField and Atlas.TaskManager.task2 and Atlas.TaskManager.context and not Atlas.TaskManager.context.avoid and Atlas.TaskManager.priority.blooms < Atlas.TaskManager.task2.priority then
+            if blField == Atlas.State.CurrentField and shouldPreemptTask2Routine("blooms") then
               Atlas.TaskManager.context.cancelled2 = true
             end
           end

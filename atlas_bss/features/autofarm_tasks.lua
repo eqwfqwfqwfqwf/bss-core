@@ -2842,9 +2842,10 @@ return function(Atlas)
     end
 
     if not bestPos and not lootOnly and not hasLiveQuestFlowerTarget() then
-      -- Rescue expiring regular tokens (<= 2.2s remaining) before yielding to clouds/bubbles/flames/blooms
+      -- Rescue expiring regular tokens (<= 3.0s remaining, reachable by ETA) before yielding to clouds/bubbles/flames/blooms
       local afCfgP = Atlas.Config and Atlas.Config.autofarm
-      local rescueRem, rescueDistSq, rescuePos, rescueTbl, rescueKey = 2.21, math.huge, nil, nil, nil
+      local curWsP = math.max(24, (Atlas.Player and Atlas.Player.Humanoid and tonumber(Atlas.Player.Humanoid.WalkSpeed)) or 30)
+      local rescueRem, rescueDistSq, rescuePos, rescueTbl, rescueKey = 3.01, math.huge, nil, nil, nil
       local function scanExpiringBucket(tbl)
         if type(tbl) ~= "table" then
           return false
@@ -2859,13 +2860,14 @@ return function(Atlas)
             and isTokenHeightReachable(ctx, pos, hrp.Position) then
             local tm = tokensMap and tokensMap[key]
             local rem = (tm and tm[5]) and (tm[5] - nowClock) or nil
-            if rem and rem > 0 and rem <= 2.2
+            if rem and rem > 0 and rem <= 3.0
               and not (ctx.xflame and isOutsideCtxRange(ctx, pos))
               and not isAvoided(ctx, pos) then
               local dx = pos.X - hrp.Position.X
               local dz = pos.Z - hrp.Position.Z
               local dSq = dx * dx + dz * dz
-              if rem < rescueRem - 0.15 or (math.abs(rem - rescueRem) <= 0.15 and dSq < rescueDistSq) then
+              local eta = math.sqrt(dSq) / curWsP
+              if eta <= rem - 0.1 and (rem < rescueRem - 0.15 or (math.abs(rem - rescueRem) <= 0.15 and dSq < rescueDistSq)) then
                 rescueRem = rem
                 rescueDistSq = dSq
                 rescuePos = pos
@@ -3005,8 +3007,8 @@ return function(Atlas)
       end
     end
     if bestPos then
-      ctx.origin = bestPos
-      ctx.range = 25
+      ctx.bloomOrigin = bestPos
+      ctx.bloomRange = 25
     elseif next(blooms) == nil and Atlas.TaskManager and Atlas.TaskManager.tasks then
       Atlas.TaskManager.tasks.blooms = nil
     end
@@ -3420,6 +3422,9 @@ return function(Atlas)
     local sparkleLootPos = (Atlas.State and Atlas.State._sparkleLootUntil and Atlas.State._sparkleLootUntil >= nowClock) and Atlas.State._sparkleLootPos or nil
     local includeTreat = ctx.loot2 or (not afCfg.ignorehoney) or wantQuestHoney or (sparkleLootPos ~= nil)
     local rangeSq = (ctx.range and ctx.origin) and (ctx.range * ctx.range) or nil
+    local bloomOrigin = ctx.bloomOrigin
+    local bloomRangeSq = (bloomOrigin and ctx.bloomRange) and (ctx.bloomRange * ctx.bloomRange) or nil
+    local curWsT = math.max(24, (Atlas.Player and Atlas.Player.Humanoid and tonumber(Atlas.Player.Humanoid.WalkSpeed)) or 30)
 
     -- Avoid starving Sparkles/Leaves quests when bees spawn filler tokens across the whole field:
     -- still grab nearby tokens (<= 16 studs, e.g. tokens popped from a Sparkle!), while yielding faraway filler tokens to task_leaves.
@@ -3469,23 +3474,28 @@ return function(Atlas)
       if maxDistSqForQuestFlower and distSq > maxDistSqForQuestFlower then
         return false
       end
-      local score = distSq
+      local dist = math.sqrt(distSq)
+      local score = dist
 
       local tm = tokensMap and tokensMap[id]
-      if tm and tm[5] then
-        local rem = tm[5] - nowClock
-        if rem > 0 then
+      local rem = (tm and tm[5]) and (tm[5] - nowClock) or nil
+      local eta = dist / curWsT
+      local reachable = (rem == nil) or (eta <= rem + 0.15)
+      if rem and rem > 0 then
+        if not reachable then
+          score = score + 250
+        else
           local isHighVal = (tm[2] == "tokenlink" or tm[2] == "priotoken" or tm[2] == "priotokenloot" or tm[4] == "rare")
-          if isHighVal and rem < 3.0 then
-            score = score - (3.0 - rem) * 220
-          elseif rem < 2.5 then
-            score = score - (2.5 - rem) * 90
+          if isHighVal and rem < 4.5 then
+            score = score - (4.5 - rem) * 20
+          elseif rem < 4.0 then
+            score = score - (4.0 - rem) * 14
           end
         end
       end
 
+      local nearCount = 0
       if tokenBucket then
-        local nearCount = 0
         for oid, opos in pairs(tokenBucket) do
           if oid ~= id and opos then
             local ox = opos.X - pos.X
@@ -3498,7 +3508,15 @@ return function(Atlas)
             end
           end
         end
-        score = score - nearCount * 35
+        score = score - nearCount * 5
+      end
+
+      if bloomRangeSq then
+        local bx = pos.X - bloomOrigin.X
+        local bz = pos.Z - bloomOrigin.Z
+        if (bx * bx + bz * bz) <= bloomRangeSq then
+          score = score - 10
+        end
       end
 
       if applyAreaFilter and useAreaFilter then
@@ -3507,7 +3525,16 @@ return function(Atlas)
             bestAreaScore, bestAreaPos, bestAreaTbl, bestAreaId, bestAreaBucket = score, pos, tbl, id, bucketName
           end
         else
-          if not bestFallPos or score < bestFallScore then
+          local urgentBypass = reachable and (
+            (rem ~= nil and rem > 0 and rem <= 3.5)
+            or (nearCount >= 2 and (rem == nil or rem <= 6.0))
+          )
+          if urgentBypass then
+            local bypassScore = score + 8
+            if not bestAreaPos or bypassScore < bestAreaScore then
+              bestAreaScore, bestAreaPos, bestAreaTbl, bestAreaId, bestAreaBucket = bypassScore, pos, tbl, id, bucketName
+            end
+          elseif not bestFallPos or score < bestFallScore then
             bestFallScore, bestFallPos, bestFallTbl, bestFallId, bestFallBucket = score, pos, tbl, id, bucketName
           end
         end
@@ -3884,16 +3911,18 @@ return function(Atlas)
         and Atlas.State and Atlas.State.Quests and Atlas.State.Quests.tasks and Atlas.State.Quests.tasks.marks) == true
       local needOverlap = (not ctx.loot) and (Atlas.Config.autofarm.balloons or Atlas.Config.autofarm.marks or wantQuestMarks)
 
-      if ctx.range and ctx.origin then
-        local rangeSq = ctx.range * ctx.range
+      local effOrigin = ctx.origin or ctx.bloomOrigin
+      local effRange = ctx.range or ctx.bloomRange
+      if effRange and effOrigin then
+        local rangeSq = effRange * effRange
         for attempt = 1, 100 do
           if ctx.cancelled or ctx.cancelled2 then
             return true
           end
           local tx = fieldPos.X + math.random(-sizeX / 2, sizeX / 2)
           local tz = fieldPos.Z + math.random(-sizeZ / 2, sizeZ / 2)
-          local ox = tx - ctx.origin.X
-          local oz = tz - ctx.origin.Z
+          local ox = tx - effOrigin.X
+          local oz = tz - effOrigin.Z
           local hrp = Atlas.Player and Atlas.Player.HRP
           if not hrp then
             return true

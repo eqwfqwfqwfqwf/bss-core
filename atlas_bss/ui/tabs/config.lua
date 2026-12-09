@@ -293,6 +293,10 @@ return function(Atlas)
               if varsCfg.smartws and varsCfg.outsidefield and Atlas.TaskManager and Atlas.TaskManager.status ~= "farm" then
                 targetWs = tonumber(varsCfg.walkspeed2) or baseWs
               end
+              local brakeCap = Atlas.State and Atlas.State._tokenBrakeSpeed
+              if type(brakeCap) == "number" and brakeCap > 0 and brakeCap < targetWs then
+                targetWs = brakeCap
+              end
               local curWs = hum.WalkSpeed
               if curWs < targetWs or (lastAppliedWs and math.abs(curWs - lastAppliedWs) < 0.05 and targetWs < lastAppliedWs) then
                 hum.WalkSpeed = targetWs

@@ -308,8 +308,9 @@ return function(Atlas)
     end
     local ws = tonumber(hum.WalkSpeed) or 16
     local effWs = ws
-    if type(_tokenBrakeSpeed) == "number" and _tokenBrakeSpeed > 0 and _tokenBrakeSpeed < effWs then
-      effWs = _tokenBrakeSpeed
+    local brakeCap = (Atlas.State and Atlas.State._tokenBrakeSpeed) or _tokenBrakeSpeed
+    if type(brakeCap) == "number" and brakeCap > 0 and brakeCap < effWs then
+      effWs = brakeCap
     end
     local wallDist = nil
     local mx, mz = moveDir.X, moveDir.Z
@@ -2490,16 +2491,37 @@ return function(Atlas)
     local lastProgAt = mifStart
     local flipCount = 0
     local flipWindowStart = mifStart
+    local baseWalkSpeed = ws
+    local appliedBrakeWs = nil
     local curWs = ws
 
-    local function exitMif(ret)
+    local function restoreBrakedWalkSpeed()
       _tokenBrakeSpeed = nil
+      if Atlas.State then
+        Atlas.State._tokenBrakeSpeed = nil
+      end
+      if appliedBrakeWs ~= nil then
+        local hum = Atlas.Player and Atlas.Player.Humanoid
+        if hum and hum.Parent and baseWalkSpeed then
+          local liveWs = tonumber(hum.WalkSpeed)
+          if liveWs and (math.abs(liveWs - appliedBrakeWs) < 0.25 or liveWs < baseWalkSpeed) then
+            pcall(function()
+              hum.WalkSpeed = baseWalkSpeed
+            end)
+          end
+        end
+        appliedBrakeWs = nil
+      end
+    end
+
+    local function exitMif(ret)
+      restoreBrakedWalkSpeed()
       return ret
     end
 
-    local function finishReach()
-      _tokenBrakeSpeed = nil
-      if isSoftToken and curWs > 65 and p5 and p6 ~= nil and p5[p6] then
+    local function finishReach(wasOvershot)
+      restoreBrakedWalkSpeed()
+      if isSoftToken and baseWalkSpeed > 65 and p5 and p6 ~= nil and p5[p6] then
         local char = Atlas.Player and Atlas.Player.Character
         local hrp = Atlas.Player and Atlas.Player.HRP
         local hum = Atlas.Player and Atlas.Player.Humanoid
@@ -2522,7 +2544,7 @@ return function(Atlas)
       end
       if p7 and p5 and p6 ~= nil then
         if p7 == "soft" then
-          Atlas.Movement.MarkRecentlyReached(p5, p6, 0.6, true)
+          Atlas.Movement.MarkRecentlyReached(p5, p6, wasOvershot and 0.35 or 0.6, true)
         else
           p5[p6] = nil
         end
@@ -2540,7 +2562,13 @@ return function(Atlas)
         return exitMif(true)
       end
 
-      curWs = (Atlas.Player.Humanoid and Atlas.Player.Humanoid.WalkSpeed) or ws
+      local liveHumWs = (Atlas.Player.Humanoid and tonumber(Atlas.Player.Humanoid.WalkSpeed)) or baseWalkSpeed
+      if appliedBrakeWs == nil then
+        baseWalkSpeed = liveHumWs
+      elseif liveHumWs > appliedBrakeWs + 1.0 then
+        baseWalkSpeed = liveHumWs
+      end
+      curWs = baseWalkSpeed
       if not antiGlideOn then
         effR = computeEffR(curWs)
         stopRSq = effR * effR
@@ -2634,8 +2662,12 @@ return function(Atlas)
           end
         end
         if not reached then
+          local isTurningBackClose = (isSoftToken and baseWalkSpeed > 65 and distSq < 144 and prevDistSq < math.huge and (prevDistSq - distSq) > 0.25)
           if bestDistSq == math.huge or (distSq < bestDistSq and (math.sqrt(bestDistSq) - math.sqrt(distSq)) >= 0.75) then
             bestDistSq = distSq
+            lastProgAt = now
+            progJumped = false
+          elseif isTurningBackClose then
             lastProgAt = now
             progJumped = false
           elseif not p10 and movedFlag == true then
@@ -2694,17 +2726,34 @@ return function(Atlas)
             continue
           end
         else
-          return finishReach()
+          return finishReach(overshot and distSq >= curStopSq)
         end
       end
 
-      if isSoftToken and curWs > 60 then
-        local brakeSpd = Atlas.Movement.ComputeTokenApproachSpeed(math.sqrt(distSq), curWs)
+      if isSoftToken and baseWalkSpeed > 60 then
+        local brakeSpd = Atlas.Movement.ComputeTokenApproachSpeed(math.sqrt(distSq), baseWalkSpeed)
         _tokenBrakeSpeed = brakeSpd
-        if brakeSpd and not antiGlideOn then
+        if Atlas.State then
+          Atlas.State._tokenBrakeSpeed = brakeSpd
+        end
+        if brakeSpd then
           local char = Atlas.Player and Atlas.Player.Character
           local hrp = Atlas.Player and Atlas.Player.HRP
           local hum = Atlas.Player and Atlas.Player.Humanoid
+          if hum and hum.Parent then
+            local curHumWs = tonumber(hum.WalkSpeed)
+            if curHumWs and curHumWs > brakeSpd then
+              pcall(function()
+                hum.WalkSpeed = brakeSpd
+              end)
+              appliedBrakeWs = brakeSpd
+            elseif appliedBrakeWs ~= nil then
+              pcall(function()
+                hum.WalkSpeed = brakeSpd
+              end)
+              appliedBrakeWs = brakeSpd
+            end
+          end
           if isAntiGlideSafeOnGround(char, hrp, hum) and distSq > 1e-4 then
             local okV, vel = pcall(function() return hrp.AssemblyLinearVelocity end)
             if okV and vel then
@@ -2717,9 +2766,13 @@ return function(Atlas)
               end
             end
           end
+        elseif appliedBrakeWs ~= nil then
+          restoreBrakedWalkSpeed()
         end
       else
-        _tokenBrakeSpeed = nil
+        if appliedBrakeWs ~= nil or _tokenBrakeSpeed ~= nil then
+          restoreBrakedWalkSpeed()
+        end
       end
 
       Atlas.Movement.SafeMove(dx, dz)
