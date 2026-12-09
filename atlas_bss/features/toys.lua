@@ -48,9 +48,15 @@ local TOY_BEE_REQS = {
   ["Beesmas Feast"] = 15,
   ["Strawberry Dispenser"] = 15,
   ["Honeyday Candles"] = 15,
+  ["Red Field Booster"] = 15,
+  ["Free Royal Jelly Dispenser"] = 15,
   ["Glue Dispenser"] = 20,
   ["Free Ant Pass Dispenser"] = 20,
+  ["Ant Pass Dispenser"] = 20,
+  ["Gummy Beacon"] = 20,
   ["Sticker Printer"] = 25,
+  ["Field Booster"] = 25,
+  ["Robo Pass Dispenser"] = 25,
   ["Onett's Lid Art"] = 30,
   ["Night Memory Match"] = 30,
   ["Free Robo Pass Dispenser"] = 30,
@@ -97,6 +103,12 @@ end
 function M.registerRare(Atlas)
   -- === Task: rare ===
   local task_Rare = function(ctx)
+    if not (Atlas.Config and Atlas.Config.detected and Atlas.Config.detected.tprare) then
+      if Atlas.TaskManager and Atlas.TaskManager.tasks then
+        Atlas.TaskManager.tasks.rare = nil
+      end
+      return
+    end
     local hrp = Atlas.Player and Atlas.Player.HRP
     if not hrp or isInGummyLair(Atlas) then
       return
@@ -201,7 +213,7 @@ function M.registerBoosters(Atlas)
     return 0
   end
 
-  local function runBoosters(ctx, checkOnly, fromRbc)
+  local function runBoosters(ctx, checkOnly, fromRbc, targetFieldOverride)
     local rbcCfg = Atlas.Config and Atlas.Config.rbc
     if not fromRbc then
       if rbcCfg and rbcCfg.enabled and Atlas.Features.CheckRBCStart and Atlas.Features.CheckRBCStart() then
@@ -215,7 +227,7 @@ function M.registerBoosters(Atlas)
     end
 
     local bCfg = Atlas.Config.boosters
-    if type(bCfg) ~= "table" or type(bCfg.allowed) ~= "table" then
+    if type(bCfg) ~= "table" or type(bCfg.allowed) ~= "table" or (not fromRbc and not bCfg.enabled) then
       _nextBoostCheck = os.clock() + 1
       return
     end
@@ -241,7 +253,12 @@ function M.registerBoosters(Atlas)
     if #activeCandidates > 1 and type(Atlas.Features.PickBestField) == "function" then
       table.sort(activeCandidates, Atlas.Features.PickBestField)
     end
+    local overrideField = (type(targetFieldOverride) == "string" and targetFieldOverride ~= "") and targetFieldOverride or nil
     local best = activeCandidates[1]
+    if overrideField then
+      local ovBoost = allBoosts[overrideField]
+      best = ovBoost and { field = overrideField, combo = ovBoost.combo, start = ovBoost.start } or nil
+    end
     local wanted = tonumber(bCfg.wanted) or 1
     local needed = best and (wanted - (tonumber(best.combo) or 0)) or wanted
 
@@ -265,15 +282,15 @@ function M.registerBoosters(Atlas)
           end
           if meetsBees then
             local canUseField = false
-            for fName in pairs(BOOSTER_FIELDS[bName]) do
-              if best then
-                if best.field == fName then
+            local matchField = overrideField or (best and best.field)
+            if matchField then
+              canUseField = (BOOSTER_FIELDS[bName][matchField] == true)
+            else
+              for fName in pairs(BOOSTER_FIELDS[bName]) do
+                if not (fieldsBl and fieldsBl[fName]) then
                   canUseField = true
                   break
                 end
-              elseif not (fieldsBl and fieldsBl[fName]) then
-                canUseField = true
-                break
               end
             end
             if canUseField then
@@ -325,8 +342,12 @@ function M.registerBoosters(Atlas)
         if closestName then
           local _, platPos = getToyPlatformPos(closestName)
           if platPos then
-            if Atlas.Features.DoToy(ctx, { Name = closestName, Position = platPos }) then
+            local doRes = Atlas.Features.DoToy(ctx, { Name = closestName, Position = platPos })
+            if doRes == true then
               return true
+            elseif doRes == "failed" or doRes == "skip" then
+              _nextBoostCheck = os.clock() + 30
+              return
             end
             waitBoostChange(ctx, allBoosts)
             return true
@@ -344,7 +365,7 @@ function M.registerBoosters(Atlas)
     end
     local activeTimes = type(stats.PlayerActiveTimes) == "table" and stats.PlayerActiveTimes or {}
     local toyTimes = type(stats.ToyTimes) == "table" and stats.ToyTimes or {}
-    local targetField = (best and best.field) or (Atlas.Config.autofarm and Atlas.Config.autofarm.field1)
+    local targetField = overrideField or (best and best.field) or (Atlas.Config.autofarm and Atlas.Config.autofarm.field1)
 
     local lastSource = nil
     if best then
@@ -375,7 +396,7 @@ function M.registerBoosters(Atlas)
     local isLastDice = (lastSource == "Field Dice" or lastSource == "Smooth Dice" or lastSource == "Loaded Dice")
     local chosenItem = nil
 
-    if needed == 0 and best and (allowField or allowGlitter) then
+    if needed <= 0 and best and (allowField or allowGlitter) then
       local scale = getBoostBarScale(best.field)
       local minsLeft = scale * 15
       local secsLeft = minsLeft * 60
@@ -538,10 +559,11 @@ function M.registerBoosters(Atlas)
   end
 
   -- === Task: boostersmaintain ===
-  local task_BoostersMaintain = function(ctx, fromRbc)
+  local task_BoostersMaintain = function(ctx, fromRbc, targetFieldOverride)
     local allowRbc = (fromRbc == true and Atlas.Config.rbc and Atlas.Config.rbc.boosters == true)
-    if (Atlas.Config.toys.enabled or allowRbc) and Atlas.Config.boosters and Atlas.Config.boosters.allowed then
-      if runBoosters(ctx, false, fromRbc == true) then
+    local allowNormal = (Atlas.Config.toys.enabled and Atlas.Config.boosters and Atlas.Config.boosters.enabled)
+    if (allowNormal or allowRbc) and Atlas.Config.boosters and Atlas.Config.boosters.allowed then
+      if runBoosters(ctx, false, fromRbc == true, targetFieldOverride) then
         return true
       end
       Atlas.TaskManager.tasks.boostersmaintain = nil
@@ -586,13 +608,18 @@ function M.registerToysAndShrine(Atlas)
       end
     end
     local gates = Atlas.State and Atlas.State.Gates and Atlas.State.Gates.gates
-    if toyName == "Strawberry Dispenser" or toyName == "Honeyday Candles" then
+    if toyName == "Strawberry Dispenser" or toyName == "Honeyday Candles" or toyName == "Red Field Booster" then
       if not (gates and gates.RedHQ) then
         return false
       end
     end
-    if toyName == "Blueberry Dispenser" then
+    if toyName == "Blueberry Dispenser" or toyName == "Blue Field Booster" then
       if not (gates and gates.BlueHQ) then
+        return false
+      end
+    end
+    if toyName == "Mega Memory Match" then
+      if not (gates and gates.BadgeGuild) then
         return false
       end
     end
@@ -802,7 +829,10 @@ function M.registerToysAndShrine(Atlas)
     end
     local name = toySpec.Name
     if name ~= "Glue Dispenser" and isInGummyLair(Atlas) and not Atlas.Movement.TalkToNPC(ctx) then
-      return true
+      if ctx and ctx.cancelled then
+        return true
+      end
+      return "failed"
     end
 
     local selectedEgg = nil
@@ -818,14 +848,20 @@ function M.registerToysAndShrine(Atlas)
       if name == "Glue Dispenser" then
         local glueAction = Atlas.Movement.SpecialActions and Atlas.Movement.SpecialActions["Glue Dispenser"]
         if type(glueAction) ~= "function" or not glueAction(ctx, toySpec.Position) then
-          return true
+          if ctx and ctx.cancelled then
+            return true
+          end
+          return "failed"
         end
       end
     end
 
     if name ~= "Glue Dispenser" then
       if not Atlas.Movement.WalkTo(ctx, toySpec.Position, name, toySpec.Waypoints, true) then
-        return true
+        if ctx and ctx.cancelled then
+          return true
+        end
+        return "failed"
       end
       if name == "Sticker Printer" then
         Atlas.Events.StickerPrinterActivate:FireServer(selectedEgg)
@@ -1165,8 +1201,13 @@ function M.registerToysAndShrine(Atlas)
     if wcObj and wcPos then
       local okBtn, text, color = safeStatCall(Atlas, Atlas.GameModules.ToyButtonText, Atlas.Player.LocalPlayer, wcObj)
       if okBtn and text and color ~= "Red" then
-        if Atlas.Features.DoToy(ctx, { Name = "Wealth Clock", Position = wcPos }) then
+        local wcRes = Atlas.Features.DoToy(ctx, { Name = "Wealth Clock", Position = wcPos })
+        if wcRes == true then
           return true
+        elseif wcRes == "failed" or wcRes == "skip" then
+          local wakeAt = os.clock() + 45
+          _nextWealthClockCheck = _nextWealthClockCheck and math.min(_nextWealthClockCheck, wakeAt) or wakeAt
+          return
         end
         return
       end
@@ -1203,16 +1244,19 @@ function M.registerToysAndShrine(Atlas)
     if hasReady then
       local route = buildToyRoute(ctx, readyMap)
       if route then
+        local hadFailure = false
         for _, stop in ipairs(route) do
           if ctx.cancelled then
             return true
           end
           local res = Atlas.Features.DoToy(ctx, stop)
-          if res and res ~= "skip" then
+          if res == true then
             return true
+          elseif res == "failed" then
+            hadFailure = true
           end
         end
-        _nextToysCheck = os.clock() + (minWait or 300)
+        _nextToysCheck = os.clock() + (hadFailure and 45 or 10)
         return true
       end
       return
@@ -1282,6 +1326,7 @@ function M.registerToysAndShrine(Atlas)
     local buyMap = type(Atlas.Config.misc.bqbuy2) == "table" and Atlas.Config.misc.bqbuy2 or {}
     local maxSlot = tonumber(Atlas.Config.misc.dapperslots) or 5
     local nextResetAt = nil
+    local hasPendingDesired = false
     for slotKey, offer in pairs(shopCache) do
       if type(offer) == "table" then
         local slotNum = tonumber(string.match(tostring(slotKey), "%d+"))
@@ -1293,7 +1338,7 @@ function M.registerToysAndShrine(Atlas)
         local quality = type(pack1) == "table" and tonumber(pack1.Quality) or nil
         if type(rule) == "table" and rule[1]
           and type(offer.CycleCount) == "number" and type(offer.CycleLimit) == "number" and offer.CycleCount < offer.CycleLimit
-          and quality and (tonumber(rule[2]) or 0) < quality * 5
+          and quality and (tonumber(rule[2]) or 0) <= quality * 5 + 1e-6
           and slotNum and slotNum <= maxSlot then
           local canAfford = true
           if type(offer.Cost) == "table" then
@@ -1342,16 +1387,26 @@ function M.registerToysAndShrine(Atlas)
                 end
                 local freshHoney = lp and lp:FindFirstChild("CoreStats") and lp.CoreStats:FindFirstChild("Honey") and lp.CoreStats.Honey.Value or 0
                 availHoney = math.max(0, freshHoney - apReserved)
+                if (offer.CycleCount + 1) < offer.CycleLimit then
+                  hasPendingDesired = true
+                end
               else
+                hasPendingDesired = true
                 Atlas.UI.Console.error("Failed to buy", offer.DisplayName)
               end
             end
+          else
+            hasPendingDesired = true
           end
         end
       end
     end
 
-    _nextDapperCheck = nextResetAt or (os.clock() + 300)
+    if hasPendingDesired then
+      _nextDapperCheck = math.min(nextResetAt or math.huge, os.clock() + 300)
+    else
+      _nextDapperCheck = nextResetAt or (os.clock() + 300)
+    end
     return
   end
   Atlas.TaskManager:Add("dappershop", task_DapperShop, nil, "dappershop", { "passive" })
@@ -1371,6 +1426,12 @@ function M.registerToysAndShrine(Atlas)
   local task_NectarCondenser = function(ctx)
     if not (Atlas.Config.toys.enabled and Atlas.Config.toys.condenser) then
       return
+    end
+    if ctx.nointerrupt then
+      local wl = Atlas.Config.toys and Atlas.Config.toys.intwhitelist
+      if not (type(wl) == "table" and wl.Toys) then
+        return
+      end
     end
     if _nextCondenserCheck and os.clock() < _nextCondenserCheck then
       return
@@ -1441,6 +1502,10 @@ function M.registerToysAndShrine(Atlas)
         end
       end
     end
+    if Atlas.GameModules and Atlas.GameModules.ClientStatCache and type(Atlas.GameModules.ClientStatCache.Update) == "function" then
+      safeStatCall(Atlas, Atlas.GameModules.ClientStatCache.Update)
+    end
+    _nextCondenserCheck = os.clock() + 30
     return
   end
   Atlas.TaskManager:Add("nectarcondenser", task_NectarCondenser, nil, "nectarcondenser", { "passive" })
@@ -1473,8 +1538,15 @@ function M.registerToysAndShrine(Atlas)
   -- === Task: stacker ===
   local task_Stacker = function(ctx, fromRbc)
     local allowRbc = (fromRbc == true and Atlas.Config.rbc and Atlas.Config.rbc.stacker == true)
-    if not (Atlas.Config.toys.enabled or allowRbc) then
+    local allowNormal = (Atlas.Config.toys.enabled and Atlas.Config.toys.stacker == true)
+    if not (allowNormal or allowRbc) then
       return
+    end
+    if not fromRbc and ctx.nointerrupt then
+      local wl = Atlas.Config.toys and Atlas.Config.toys.intwhitelist
+      if not (type(wl) == "table" and wl.Toys) then
+        return
+      end
     end
     if _nextStackerCheck and os.clock() < _nextStackerCheck then
       return
@@ -1709,6 +1781,12 @@ function M.registerToysAndShrine(Atlas)
   -- === Task: windshrine ===
   local task_WindShrine = function(ctx)
     if Atlas.Config.toys.enabled then
+      if ctx.nointerrupt then
+        local wl = Atlas.Config.toys and Atlas.Config.toys.intwhitelist
+        if not (type(wl) == "table" and wl.Toys) then
+          return
+        end
+      end
       if _nextShrineCheck and os.clock() < _nextShrineCheck then
         return
       end

@@ -834,14 +834,14 @@ return function(Atlas)
     local function taskScore(t)
       local s = resolveBearWeight(weights, t.NPC) * 10
       local tCol = normalizeColor(t.Color)
-      if t.Type == "Duped" then s = s + 25 end
+      if t.Type == "Duped" then s = s + 320 end
       if t.Type == "Goo" then s = s + 6 end
       if stickField and stickMeta then
         if t.Field == stickField then
           s = s + 150
         elseif not t.Field and tCol and (stickMeta.colors[tCol] or 0) >= 0.45 then
           s = s + 110
-        elseif not t.Field and not tCol and (t.Type == "Farm" or t.Type == "Goo") then
+        elseif not t.Field and not tCol and (t.Type == "Farm" or t.Type == "Goo" or t.Type == "Tokens" or t.Type == "Bubbles" or t.Type == "Flames") then
           s = s + 90
         end
       end
@@ -850,11 +850,11 @@ return function(Atlas)
           s = s + 100
         elseif not t.Field and tCol and (bestMeta.colors[tCol] or 0) >= 0.45 then
           s = s + 80
-        elseif not t.Field and not tCol and (t.Type == "Farm" or t.Type == "Goo") then
+        elseif not t.Field and not tCol and (t.Type == "Farm" or t.Type == "Goo" or t.Type == "Tokens" or t.Type == "Bubbles" or t.Type == "Flames") then
           s = s + 60
         end
       end
-      if t.Type2 == "Field" then s = s + 2 elseif t.Type2 == "Color" then s = s + 1 end
+      if t.Type2 == "Field" then s = s + 2 elseif t.Type2 == "Color" then s = s + 1 elseif t.Type == "Tokens" then s = s - 2 end
       return s
     end
 

@@ -54,12 +54,12 @@ return function(Atlas)
       Atlas.UI.Controls.ToggleSwitch(progUI.enabled, ap.enabled == true, true)
     end
     if progUI.hive_color then Atlas.UI.Controls.SetDropdown(progUI.hive_color, ap.hive_color) end
-    if progUI.target_bees then Atlas.UI.Controls.SetSlider(progUI.target_bees, ap.target_bees) end
-    if progUI.target_level then Atlas.UI.Controls.SetSlider(progUI.target_level, ap.target_level) end
+    if progUI.target_bees then Atlas.UI.Controls.SetSlider(progUI.target_bees, ap.target_bees, nil, true) end
+    if progUI.target_level then Atlas.UI.Controls.SetSlider(progUI.target_level, ap.target_level, nil, true) end
     if progUI.first_petal then Atlas.UI.Controls.SetDropdown(progUI.first_petal, ap.first_petal) end
     if progUI.after_goal then Atlas.UI.Controls.SetDropdown(progUI.after_goal, ap.after_goal) end
     if progUI.movement_mode then Atlas.UI.Controls.SetDropdown(progUI.movement_mode, ap.movement_mode) end
-    if progUI.walkspeed then Atlas.UI.Controls.SetSlider(progUI.walkspeed, ap.walkspeed) end
+    if progUI.walkspeed then Atlas.UI.Controls.SetSlider(progUI.walkspeed, ap.walkspeed, nil, true) end
     if progUI.autorejoin then Atlas.UI.Controls.ToggleSwitch(progUI.autorejoin, ap.autorejoin, true) end
     if progUI.antilag then Atlas.UI.Controls.ToggleSwitch(progUI.antilag, ap.antilag, true) end
     if progUI.buy_ticket_shop_items then Atlas.UI.Controls.ToggleSwitch(progUI.buy_ticket_shop_items, ap.buy_ticket_shop_items, true) end

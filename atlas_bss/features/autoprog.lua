@@ -231,7 +231,7 @@ return function(Atlas)
     end
     local backup = {}
     for k, v in pairs(Atlas.Config) do
-      if k ~= "autoprog" then
+      if k ~= "autoprog" and k ~= "webhook" then
         if type(v) == "table" and Atlas.Utils and Atlas.Utils.DeepCopy then
           backup[k] = Atlas.Utils.DeepCopy(v)
         else
@@ -277,7 +277,7 @@ return function(Atlas)
     end
     if type(backup) == "table" then
       for k, v in pairs(backup) do
-        if k ~= "autoprog" and Atlas.Config[k] ~= nil then
+        if k ~= "autoprog" and k ~= "webhook" and Atlas.Config[k] ~= nil then
           if type(v) == "table" and type(Atlas.Config[k]) == "table" then
             restoreTableInPlace(Atlas.Config[k], v)
           else
@@ -539,14 +539,18 @@ return function(Atlas)
       + (tel.hiveCounts.Spicy or 0) + (tel.hiveCounts.Vector or 0) + (tel.hiveCounts.Fuzzy or 0)
     tel.discoveredMythicCount = (tel.hasBuoyant and 1 or 0) + (tel.hasTadpole and 1 or 0) + (tel.hasPrecise and 1 or 0)
       + (tel.hasSpicy and 1 or 0) + (tel.hasVector and 1 or 0) + (((tel.hiveCounts.Fuzzy or 0) > 0) and 1 or 0)
-    -- Protected extra Event bees that are NOT in color core and NOT replaceable in Stage 7 (prevents C2 deadlock)
+    -- Protected extra Event bees not included in the base target hive for cfg.target_bees and not replaceable in Stage 7 (prevents C2/D-02 deadlock)
     do
-      local coreEv = (color == "Red")
-        and { Tabby = true, Crimson = true, Festive = true, Vicious = true, Gummy = true, Photon = true }
-        or { Tabby = true, Cobalt = true, Festive = true, Vicious = true, Gummy = true, Photon = true }
+      local baseTargetCounts = {}
+      if prof and type(prof.BuildTargetHiveCounts) == "function" then
+        local _, baseCounts = prof.BuildTargetHiveCounts(color, cfg.target_bees, {})
+        if type(baseCounts) == "table" then
+          baseTargetCounts = baseCounts
+        end
+      end
       local repEv = (prof and prof.GetStage7ReplaceableEvents) and prof.GetStage7ReplaceableEvents(color, cfg.target_level) or {}
       for evName in pairs(tel.ownedEventBees) do
-        if not coreEv[evName] and not repEv[evName] then
+        if (baseTargetCounts[evName] or 0) <= 0 and not repEv[evName] then
           tel.protectedExtraEvents[evName] = true
         end
       end
@@ -1720,12 +1724,26 @@ return function(Atlas)
       local scan = QD.Scan(stats, scanOpts)
       local snailAlive = (Atlas.Features and Atlas.Features.IsMonsterReady and Atlas.Features.IsMonsterReady("StumpSnail")) == true
       local crabAlive = (Atlas.Features and Atlas.Features.IsMonsterReady and Atlas.Features.IsMonsterReady("CoconutCrab")) == true
+      local translatorsOwned = 0
+      if type(stats) == "table" then
+        if type(stats.Eggs) == "table" and tonumber(stats.Eggs.Translator) then
+          translatorsOwned = tonumber(stats.Eggs.Translator) or 0
+        end
+        if type(stats.NPCs) == "table" then
+          for _, nKey in ipairs({ "Bucko Bee", "Riley Bee", "Stick Bug" }) do
+            if stats.NPCs[nKey] then
+              translatorsOwned = translatorsOwned + 1
+            end
+          end
+        end
+      end
       qdSnap = QD.ScoreFields(scan, {
         beeCount = tel.beeCount,
         color = tel.color,
         stage = st.stage,
         mode = mode,
         wantedFruits = wantedFruits,
+        translators = translatorsOwned,
         snailAlive = snailAlive,
         crabAlive = crabAlive,
         farmSnail = cfg.farm_snail == true,
@@ -1924,7 +1942,7 @@ return function(Atlas)
     -- Red Cannon requires 25 DISCOVERED Bee Types (NOT 25 hive bees!) — verify live req / DiscoveredBees!
     local canRedCannon = false
     if Atlas.Movement and type(Atlas.Movement.CanUseCannon) == "function" then
-      canRedCannon = (Atlas.Movement.CanUseCannon("Red Cannon", stats) == true)
+      canRedCannon = (Atlas.Movement.CanUseCannon("Red Cannon", stats, true) == true)
     else
       canRedCannon = (((tel.hasDiscoveredBeesData and tel.discoveredBeeCount) or tel.beeCount or 0) >= 25)
     end
@@ -2484,6 +2502,20 @@ return function(Atlas)
     return true
   end
 
+  local function deepTableEqual(a, b, depth)
+    if a == b then return true end
+    if type(a) ~= "table" or type(b) ~= "table" then return false end
+    local d = (depth or 0) + 1
+    if d > 8 then return false end
+    for k, v in pairs(a) do
+      if not deepTableEqual(v, b[k], d) then return false end
+    end
+    for k in pairs(b) do
+      if a[k] == nil then return false end
+    end
+    return true
+  end
+
   local function mergeDesiredIntoConfig(desired)
     for secName, secTbl in pairs(desired) do
       if type(secTbl) == "table" then
@@ -2700,6 +2732,19 @@ return function(Atlas)
         or (Atlas.Config.planters.nectar.harvestaftertime ~= desired.planters.nectar.harvestaftertime)
         or (Atlas.Config.planters.nectar.timetoharvest ~= desired.planters.nectar.timetoharvest)
         or (Atlas.Config.planters.nectar.farmfield ~= desired.planters.nectar.farmfield)
+        or (desired.planters.rewards and type(Atlas.Config.planters.rewards) == "table" and Atlas.Config.planters.rewards.enabled ~= desired.planters.rewards.enabled)
+      local NECTAR_SYNC_NAMES = { "Comforting", "Motivating", "Satisfying", "Refreshing", "Invigorating" }
+      if not changedPlanters then
+        for _, nName in ipairs(NECTAR_SYNC_NAMES) do
+          local lk = string.lower(nName)
+          if Atlas.Config.planters.nectar[lk] ~= desired.planters.nectar[lk]
+            or Atlas.Config.planters.nectar[lk .. "p"] ~= desired.planters.nectar[lk .. "p"]
+            or Atlas.Config.planters.nectar[lk .. "min"] ~= desired.planters.nectar[lk .. "min"] then
+            changedPlanters = true
+            break
+          end
+        end
+      end
       Atlas.Config.planters.enabled = desired.planters.enabled
       Atlas.Config.planters.method = desired.planters.method
       for nk, nv in pairs(desired.planters.nectar) do
@@ -2715,6 +2760,9 @@ return function(Atlas)
           pcall(Atlas.UI.Controls.SetDropdown, els.planters.method, desired.planters.method)
         end
         if els and els.planters and els.planters.nectar then
+          if els.planters.nectar.farmfield and desired.planters.nectar.farmfield ~= nil then
+            pcall(Atlas.UI.Controls.ToggleSwitch, els.planters.nectar.farmfield, desired.planters.nectar.farmfield, true)
+          end
           if els.planters.nectar.preset then
             pcall(Atlas.UI.Controls.SetDropdown, els.planters.nectar.preset, desired.planters.nectar.preset, true)
           end
@@ -2742,10 +2790,25 @@ return function(Atlas)
           if els.planters.nectar.timetoharvest then
             pcall(Atlas.UI.Controls.SetSlider, els.planters.nectar.timetoharvest, desired.planters.nectar.timetoharvest, true)
           end
+          for _, nName in ipairs(NECTAR_SYNC_NAMES) do
+            local lk = string.lower(nName)
+            if els.planters.nectar["farm" .. nName] and desired.planters.nectar[lk] ~= nil then
+              pcall(Atlas.UI.Controls.ToggleSwitch, els.planters.nectar["farm" .. nName], desired.planters.nectar[lk], true)
+            end
+            if els.planters.nectar[nName .. "p"] and desired.planters.nectar[lk .. "p"] ~= nil then
+              pcall(Atlas.UI.Controls.SetSlider, els.planters.nectar[nName .. "p"], desired.planters.nectar[lk .. "p"], true)
+            end
+            if els.planters.nectar[nName .. "min"] and desired.planters.nectar[lk .. "min"] ~= nil then
+              pcall(Atlas.UI.Controls.SetSlider, els.planters.nectar[nName .. "min"], desired.planters.nectar[lk .. "min"], true)
+            end
+          end
           -- Re-apply desired nectar fields in case a UI mock ignores skipCallback
           for nk, nv in pairs(desired.planters.nectar) do
             Atlas.Config.planters.nectar[nk] = (type(nv) == "table" and Atlas.Utils and Atlas.Utils.DeepCopy) and Atlas.Utils.DeepCopy(nv) or nv
           end
+        end
+        if desired.planters.rewards and els and els.planters and els.planters.rewards and els.planters.rewards.enabled then
+          pcall(Atlas.UI.Controls.ToggleSwitch, els.planters.rewards.enabled, desired.planters.rewards.enabled, true)
         end
         if els and els.planters and els.planters.enabled then
           pcall(Atlas.UI.Controls.ToggleSwitch, els.planters.enabled, desired.planters.enabled)
@@ -2762,9 +2825,14 @@ return function(Atlas)
     syncCtrl("toys", "honeystorm", "toys", "honeystorm", "toggle")
     syncCtrl("toys", "sproutsummoner", "toys", "sproutsummoner", "toggle")
     syncCtrl("toys", "meteor", "toys", "meteor", "toggle")
-    Atlas.Config.toys.stickers1 = (type(desired.toys.stickers1) == "table" and Atlas.Utils and Atlas.Utils.DeepCopy)
+    local newStickers1 = (type(desired.toys.stickers1) == "table" and Atlas.Utils and Atlas.Utils.DeepCopy)
       and Atlas.Utils.DeepCopy(desired.toys.stickers1)
       or (desired.toys.stickers1 or false)
+    local stickers1Changed = not shallowTableEqual(Atlas.Config.toys.stickers1, newStickers1)
+    Atlas.Config.toys.stickers1 = newStickers1
+    if stickers1Changed and Atlas.State.Timers and Atlas.State.Timers.stacker then
+      pcall(Atlas.State.Timers.stacker)
+    end
     syncCtrl("toys", "tickets", "toys", "tickets", "toggle")
     syncCtrl("toys", "stacker", "toys", "stacker", "toggle")
     syncCtrl("toys", "nectars", "toys", "nectars", "dropdown")
@@ -2795,18 +2863,21 @@ return function(Atlas)
     end
     for mk in pairs(desired.memorymatch or {}) do
       if mk == "blacklist" then
-        Atlas.Config.memorymatch.blacklist = (type(desired.memorymatch.blacklist) == "table" and Atlas.Utils and Atlas.Utils.DeepCopy)
-          and Atlas.Utils.DeepCopy(desired.memorymatch.blacklist)
-          or (desired.memorymatch.blacklist or false)
+        syncCtrl("toys", "blacklist", "memorymatch", "blacklist", "dropdown")
       else
         syncCtrl("toys", mk, "memorymatch", mk, "toggle")
       end
     end
 
     -- Debug / Misc / Antilag
-    Atlas.Config.misc.bqbuy2 = (type(desired.misc.bqbuy2) == "table" and Atlas.Utils and Atlas.Utils.DeepCopy)
+    local newBqBuy2 = (type(desired.misc.bqbuy2) == "table" and Atlas.Utils and Atlas.Utils.DeepCopy)
       and Atlas.Utils.DeepCopy(desired.misc.bqbuy2)
       or (desired.misc.bqbuy2 or false)
+    local bqBuy2Changed = not deepTableEqual(Atlas.Config.misc.bqbuy2, newBqBuy2)
+    Atlas.Config.misc.bqbuy2 = newBqBuy2
+    if bqBuy2Changed and Atlas.State.Timers and Atlas.State.Timers.dappershop then
+      pcall(Atlas.State.Timers.dappershop)
+    end
     syncCtrl("toys", "bqbuy", "misc", "bqbuy", "toggle")
     syncCtrl("debug", "autorejoin", "misc", "autorejoin", "toggle", true)
     syncCtrl("debug", "main", "antilag", "main", "toggle")
@@ -2998,6 +3069,11 @@ return function(Atlas)
         Atlas.State.AutoProgReservedHoney = 0
         Atlas.State.ProgDirector = nil
       end
+      if Atlas.Features and Atlas.Features.QuestDirector and type(Atlas.Features.QuestDirector.Reset) == "function" then
+        pcall(Atlas.Features.QuestDirector.Reset)
+      elseif Atlas.State then
+        Atlas.State.QuestDirector = nil
+      end
       if Atlas.ThreadManager and Atlas.ThreadManager.Cancel then
         Atlas.ThreadManager:Cancel("autoprog_ui")
       end
@@ -3127,11 +3203,12 @@ return function(Atlas)
     return emptyX, emptyY
   end
 
-  local function pickSafeEggToHatch(tel, stats, cfg)
+  local function pickSafeEggToHatch(tel, stats, cfg, st)
     local prof = P()
     local eggs = type(stats.Eggs) == "table" and stats.Eggs or {}
     local allowStar = (cfg.auto_star_egg == true) and tel.allNonMythicGiftedInHive
     local reserves = prof.GetEggReserves(tel.color, tel.hasEndgameMask, allowStar, tel.hasHoneyMask)
+    local isStage7 = (type(st) == "table" and (tonumber(st.stage) or 0) >= 7)
 
     -- 1. Free Event bee eggs or required Event Bee Jellies in inventory
     local _, targetHiveCounts = prof.BuildTargetHiveCounts(tel.color, cfg.target_bees, tel.protectedExtraEvents)
@@ -3142,7 +3219,7 @@ return function(Atlas)
       end
       local kJelly = evName .. "BeeJelly"
       if (tonumber(eggs[kJelly]) or 0) > 0 and (tel.hiveCounts[evName] or 0) == 0
-        and ((targetHiveCounts and (targetHiveCounts[evName] or 0) > 0) or (tel.beeCount < 40)) then
+        and ((targetHiveCounts and (targetHiveCounts[evName] or 0) > 0) or (not isStage7 and tel.beeCount < 40)) then
         return kJelly, evName
       end
     end
@@ -3289,7 +3366,7 @@ return function(Atlas)
       session.equipFailBeeCount = tel.beeCount
     end
 
-    local aqToolsOn = (Atlas.Config and Atlas.Config.autoquest and Atlas.Config.autoquest.tools == true)
+    local aqToolsOn = (Atlas.Config and Atlas.Config.autoquest and Atlas.Config.autoquest.enabled == true and Atlas.Config.autoquest.tools == true)
     local hasActiveQuestTool = false
     if aqToolsOn and Atlas.State and Atlas.State.Quests then
       if type(Atlas.State.Quests.PrevCollector) == "string" and Atlas.State.Quests.PrevCollector ~= "" then
@@ -3451,9 +3528,13 @@ return function(Atlas)
       end
     end
 
-    -- Ticket Tent Event Bees (Stages 1-5: own-color core; Stage 6: also off-color + Puppy for fast 40 Gifted SSA)
+    -- Ticket Tent Event Bees (Stages 1-5: own-color core; Stage 6 SSA hunt: also off-color + Puppy for fast 40 Gifted SSA; Stage 7+: don't waste tickets on replaceable bees)
     local stageNum = (type(st) == "table" and st.stage) or 1
-    local tOrder = (prof.GetTicketEventOrder and prof.GetTicketEventOrder(tel.color, stageNum))
+    local wantSsaTicketBees = (stageNum == 6)
+      and ((tonumber(cfg.target_bees) or 50) >= 40)
+      and (cfg.auto_amulets ~= false)
+      and not tel.hasTargetSsaPassive
+    local tOrder = (prof.GetTicketEventOrder and prof.GetTicketEventOrder(tel.color, wantSsaTicketBees and 6 or 1))
       or ((tel.color == "Red") and prof.EventBees.RedTicket or prof.EventBees.BlueTicket)
     for _, evName in ipairs(tOrder) do
       if not hasEvent(evName) then
@@ -3562,6 +3643,7 @@ return function(Atlas)
 
     -- Even when hive is full / at cap, hatch unplaced Event Bee eggs or required Event Bee Jellies onto an empty or surplus non-Event slot
     if type(stats.Eggs) == "table" and os.clock() >= (session.slotNextWake or 0) then
+      local isStage7 = (type(st) == "table" and (tonumber(st.stage) or 0) >= 7)
       local _, reqEventTargets = prof.BuildTargetHiveCounts(tel.color, cfg.target_bees, tel.protectedExtraEvents)
       for evName in pairs((Atlas.Data.ShopItems and Atlas.Data.ShopItems.event) or {}) do
         local evEggKey = evName .. "Bee"
@@ -3569,7 +3651,7 @@ return function(Atlas)
         local evKey = nil
         if (tonumber(stats.Eggs[evEggKey]) or 0) > 0 then
           evKey = evEggKey
-        elseif (tonumber(stats.Eggs[evJellyKey]) or 0) > 0 and ((reqEventTargets and (reqEventTargets[evName] or 0) > 0) or tel.beeCount < 40) then
+        elseif (tonumber(stats.Eggs[evJellyKey]) or 0) > 0 and ((reqEventTargets and (reqEventTargets[evName] or 0) > 0) or (not isStage7 and tel.beeCount < 40)) then
           evKey = evJellyKey
         end
         if evKey and (tel.hiveCounts[evName] or 0) == 0 then
@@ -3708,7 +3790,7 @@ return function(Atlas)
     if tel.beeCount < tel.unlockedSlots then
       local emptyX, emptyY = h.findEmptyHiveCell(stats.Honeycomb, tel.unlockedSlots)
       if emptyX and emptyY then
-        local chosenKey, label = pickSafeEggToHatch(tel, stats, cfg)
+        local chosenKey, label = pickSafeEggToHatch(tel, stats, cfg, st)
         if chosenKey and os.clock() >= (session.slotNextWake or 0) then
           local tx, ty = pickBestEmptyCellForBee(label, emptyX, emptyY, stats, tel.unlockedSlots)
           slotInfo.text = "Next hive slot: Hatching " .. label
@@ -4610,7 +4692,7 @@ return function(Atlas)
               local isStrictTierUpgrade = (tel.currentStarAmuletTier == nil)
                 or ((targetTier.tier ~= "Supreme") and ((tierRank[targetTier.tier] or 0) > (tierRank[tel.currentStarAmuletTier] or 0)))
               local fallbackPassive = (targetTier.tier == "Supreme") and ((tel.color == "Red") and "Scorching Star" or "Pop Star") or nil
-              local _canRedCannon = Atlas.Config.vars.cannon and (not Atlas.Movement or not Atlas.Movement.CanUseCannon or Atlas.Movement.CanUseCannon("Red Cannon", stats))
+              local _canRedCannon = Atlas.Config.vars.cannon and (not Atlas.Movement or not Atlas.Movement.CanUseCannon or Atlas.Movement.CanUseCannon("Red Cannon", stats, true))
               local needTween = (Atlas.Config.vars.movement ~= "Tween" and not _canRedCannon)
               if needTween and cfg.movement_mode == "Walk" then
                 session.starNextWake = os.clock() + 120
@@ -5327,12 +5409,20 @@ return function(Atlas)
         rsn = (not allNormalGiftedDone) and ("Gifted Discovery (" .. tostring(rollableGifted) .. "/" .. tostring(rollableTotal) .. ")")
           or (stage6NeedMythics and ("SSA Mythic Roll (" .. tostring(tel.discoveredGiftedCount or 0) .. "/40)") or "Quest RJ")
       elseif st.stage == 7 then
-        local allowEventReplace = (tel.hasTargetSsaPassive == true) or (cfg.auto_amulets == false)
+        local allowEventReplace = (tel.hasTargetSsaPassive == true) or (cfg.auto_amulets == false) or ((tonumber(cfg.target_bees) or 50) < 40)
         local replaceableEvents = (allowEventReplace and prof.GetStage7ReplaceableEvents)
           and prof.GetStage7ReplaceableEvents(tel.color, cfg.target_level) or {}
-        -- Dynamic budget vs mythic phase: transition once surplus supports real RollToMythic sessions (>= 1B) or >= 6 Mythics
-        -- NEVER overwrite freshly rolled Mythics when falling back to budget phase!
-        local useBudgetPhase = (availT3 < 1000000000) and ((tel.mythicCount or 0) < 6)
+        -- Dynamic budget vs mythic phase: only use budget phase when target hive actually requires Mythics
+        -- and surplus < 1B / mythicCount < 6. NEVER overwrite freshly rolled Mythics when falling back to budget phase!
+        local _, targetCounts = prof.BuildTargetHiveCounts(tel.color, cfg.target_bees, tel.protectedExtraEvents)
+        local targetNeedsMythics = false
+        for beeName, req in pairs(targetCounts) do
+          if req > 0 and h.getBeeRarity(beeName) == "Mythic" then
+            targetNeedsMythics = true
+            break
+          end
+        end
+        local useBudgetPhase = targetNeedsMythics and (availT3 < 1000000000) and ((tel.mythicCount or 0) < 6)
         local neededCounts
         if useBudgetPhase and prof.BuildBudgetHiveCounts then
           neededCounts = prof.BuildBudgetHiveCounts(tel.color, cfg.target_bees, tel.protectedExtraEvents)
@@ -5356,8 +5446,7 @@ return function(Atlas)
             end
           end
         else
-          local _
-          _, neededCounts = prof.BuildTargetHiveCounts(tel.color, cfg.target_bees, tel.protectedExtraEvents)
+          neededCounts = targetCounts
         end
         local hasRollableNeed = false
         local allNeedMythic = true
@@ -6778,7 +6867,7 @@ return function(Atlas)
         return p
       end
 
-      -- P0: claim Inbox items into Storage before they expire (H7: discard clearly weaker non-Permanent Storage item if full!)
+      -- P0: compute best Inbox candidate (defer taking the very last free Storage slot until Case Store checks run, preventing Inbox shredding!)
       local worstNonPermStorage = nil
       if not storageHasSpace then
         for _, f in ipairs(storage) do
@@ -6790,26 +6879,30 @@ return function(Atlas)
           end
         end
       end
+      local bestInbox = nil
       if #inbox > 0 then
-        local best = nil
         for _, f in ipairs(inbox) do
           local i = info(f, "Inbox")
-          if i and i.score >= 0 and not cooled(i) and (not best or i.score > best.score) then
-            best = i
-          end
-        end
-        if best then
-          if storageHasSpace then
-            return plan("Keep", best)
-          elseif worstNonPermStorage and best.score >= worstNonPermStorage.score + 15 then
-            return plan("Discard", worstNonPermStorage)
+          if i and i.score >= 0 and not cooled(i) and (not bestInbox or i.score > bestInbox.score) then
+            bestInbox = i
           end
         end
       end
 
       local caseSize = tonumber(bq.CaseSize) or 0
       if caseSize <= 0 then
+        if bestInbox then
+          if storageHasSpace then
+            return plan("Keep", bestInbox)
+          elseif worstNonPermStorage and bestInbox.score >= worstNonPermStorage.score + 15 then
+            return plan("Discard", worstNonPermStorage)
+          end
+        end
         return nil
+      end
+
+      if bestInbox and storageHasSpace and (#storage < storageSize - 1) then
+        return plan("Keep", bestInbox)
       end
 
       local caseInfos, occupied = {}, 0
@@ -6862,23 +6955,75 @@ return function(Atlas)
         end
         return findBestBee(stats, c.T, c.def, c.file, allowKey) ~= nil
       end
+      -- check whether another already-unequipped Case entry can equip right now with score > c.score - 15 (avoid discarding Storage for nothing)
+      local function hasStrongerUnequippedInCase(excludeKey, candScore)
+        for _, u in ipairs(caseInfos) do
+          if not u.equipped and not cooled(u) and u.key ~= excludeKey and u.score >= 0
+            and u.score > candScore - 15
+            and (equippedByType[u.T] or 0) < limitOf(u)
+            and findBestBee(stats, u.T, u.def, u.file, nil) ~= nil then
+            return true
+          end
+        end
+        return false
+      end
 
-      if occupied >= caseSize then
-        -- Full Case: store dead unequipped entries, then swap clearly weaker entries for better ones
-        local canStore = storageHasSpace
-        for _, i in ipairs(caseInfos) do
-          if not i.equipped and not cooled(i) and (canStore or i.def.Permanent == true) then
-            local dead = (equippedByType[i.T] or 0) >= limitOf(i)
-              or findBestBee(stats, i.T, i.def, i.file, nil) == nil
-            if dead then
-              for _, c in ipairs(candidates) do
-                if feasible(c, i, nil) then
-                  return plan("Store", i)
-                end
+      -- Dead-Store: store dead unequipped entries (when Case is full OR that type is at EquipLimit) to immediately open a slot
+      for _, i in ipairs(caseInfos) do
+        if not i.equipped and not cooled(i)
+          and (occupied >= caseSize or (inCaseByType[i.T] or 0) >= limitOf(i))
+          and (storageHasSpace or i.def.Permanent == true) then
+          local dead = (equippedByType[i.T] or 0) >= limitOf(i)
+            or findBestBee(stats, i.T, i.def, i.file, nil) == nil
+          if dead then
+            for _, c in ipairs(candidates) do
+              if feasible(c, i, nil) then
+                return plan("Store", i)
               end
             end
           end
         end
+      end
+
+      -- P2b: same-type upgrade swap (both full & partial Case, BEFORE global worst swap and P1)
+      -- Only triggers when candidate c is actually blocked (full Case, EquipLimit reached, or no free eligible bee)
+      -- Never discards Storage before Unequip, and never discards when Store is unnecessary (partial Case + under EquipLimit)
+      for _, c in ipairs(candidates) do
+        local canDirectMove = (occupied < caseSize) and feasible(c, nil, nil)
+        if not canDirectMove then
+          local weakestSame = nil
+          for _, ex in ipairs(caseInfos) do
+            if ex.T == c.T and not cooled(ex) and ex.score >= 0
+              and c.score >= ex.score + 15
+              and feasible(c, ex, ex.cellKey) then
+              if not weakestSame or ex.score < weakestSame.score or (ex.score == weakestSame.score and not ex.equipped and weakestSame.equipped) then
+                weakestSame = ex
+              end
+            end
+          end
+          if weakestSame then
+            local needStore = (occupied >= caseSize) or ((inCaseByType[c.T] or 0) >= limitOf(c))
+            local canStoreNow = storageHasSpace or weakestSame.def.Permanent == true
+            local canFreeForStore = (not canStoreNow) and (worstNonPermStorage ~= nil)
+              and (worstNonPermStorage.key ~= c.key)
+              and (c.score >= worstNonPermStorage.score + 15)
+            if weakestSame.equipped then
+              if (not needStore) or canStoreNow or canFreeForStore then
+                return plan("Unequip", weakestSame)
+              end
+            elseif needStore then
+              if canStoreNow then
+                return plan("Store", weakestSame)
+              elseif canFreeForStore and not hasStrongerUnequippedInCase(weakestSame.key, c.score) then
+                return plan("Discard", worstNonPermStorage)
+              end
+            end
+          end
+        end
+      end
+
+      if occupied >= caseSize then
+        -- Full Case: swap globally weakest entry for a clearly stronger cross-type candidate (Unequip before Discard)
         local worst = nil
         for _, i in ipairs(caseInfos) do
           if not cooled(i) and i.score >= 0 then
@@ -6891,14 +7036,21 @@ return function(Atlas)
           for _, c in ipairs(candidates) do
             if c.score >= worst.score + 15 then
               if feasible(c, worst, worst.cellKey) then
-                if canStore or worst.def.Permanent == true then
-                  if worst.equipped then
+                local canStoreNow = storageHasSpace or worst.def.Permanent == true
+                local canFreeForStore = (not canStoreNow) and (worstNonPermStorage ~= nil)
+                  and (worstNonPermStorage.key ~= c.key)
+                  and (c.score >= worstNonPermStorage.score + 15)
+                if worst.equipped then
+                  if canStoreNow or canFreeForStore then
                     return plan("Unequip", worst)
                   end
-                  return plan("Store", worst)
-                elseif worstNonPermStorage and worstNonPermStorage.key ~= c.key and c.score >= worstNonPermStorage.score + 15 then
-                  -- H7 fix: free 1 Storage slot so the stronger upgrade can be swapped into Case!
-                  return plan("Discard", worstNonPermStorage)
+                else
+                  if canStoreNow then
+                    return plan("Store", worst)
+                  elseif canFreeForStore and not hasStrongerUnequippedInCase(worst.key, c.score) then
+                    -- H7 fix: free 1 Storage slot right before Store so the stronger upgrade can move into Case
+                    return plan("Discard", worstNonPermStorage)
+                  end
                 end
               end
             else
@@ -6908,7 +7060,16 @@ return function(Atlas)
         end
       end
 
-      -- P1: equip unequipped Case entries
+      -- Deferred P0: no pending Case Store needed the last Storage slot -> claim Inbox item now
+      if bestInbox then
+        if storageHasSpace then
+          return plan("Keep", bestInbox)
+        elseif worstNonPermStorage and bestInbox.score >= worstNonPermStorage.score + 15 then
+          return plan("Discard", worstNonPermStorage)
+        end
+      end
+
+      -- P1: equip unequipped Case entries (if Case has open slots and a strictly stronger candidate can move in directly, move it first to prevent Unequip<->Equip livelock)
       local unequipped = {}
       for _, i in ipairs(caseInfos) do
         if not i.equipped and i.score >= 0 and not cooled(i) then
@@ -6925,6 +7086,17 @@ return function(Atlas)
         if (equippedByType[i.T] or 0) < limitOf(i) then
           local bx, by, beeType = findBestBee(stats, i.T, i.def, i.file, nil)
           if bx then
+            if occupied < caseSize then
+              for _, c in ipairs(candidates) do
+                if c.score >= i.score + 15 then
+                  if feasible(c, nil, nil) then
+                    return plan("MoveToCase", c)
+                  end
+                else
+                  break
+                end
+              end
+            end
             return plan("Equip", i, { x = bx, y = by, beeType = beeType })
           end
         end
@@ -6935,27 +7107,6 @@ return function(Atlas)
         for _, c in ipairs(candidates) do
           if feasible(c, nil, nil) then
             return plan("MoveToCase", c)
-          end
-        end
-        -- P2b: same-type upgrade swap even while Case has open slots (e.g. 5-pot Pinecone replacing 1-pot Pinecone at EquipLimit=1)
-        for _, c in ipairs(candidates) do
-          local weakestSame = nil
-          for _, ex in ipairs(caseInfos) do
-            if ex.T == c.T and not cooled(ex) and ex.score >= 0 then
-              if not weakestSame or ex.score < weakestSame.score then
-                weakestSame = ex
-              end
-            end
-          end
-          if weakestSame and c.score >= weakestSame.score + 15 and feasible(c, weakestSame, weakestSame.cellKey) then
-            if storageHasSpace or weakestSame.def.Permanent == true then
-              if weakestSame.equipped then
-                return plan("Unequip", weakestSame)
-              end
-              return plan("Store", weakestSame)
-            elseif worstNonPermStorage and worstNonPermStorage.key ~= c.key and c.score >= worstNonPermStorage.score + 15 then
-              return plan("Discard", worstNonPermStorage)
-            end
           end
         end
       end

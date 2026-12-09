@@ -745,7 +745,7 @@ return function(Atlas)
         end)
 
         Atlas.UI.Controls.SetDropdown(waxDd, "Soft")
-        Atlas.UI.Controls.SetSlider(varSlider, 1)
+        Atlas.UI.Controls.SetSlider(varSlider, 1, true)
       end)
     end
   end

@@ -12,21 +12,32 @@ return function(Atlas)
   }
 
   local function isValidDiscordWebhook(url)
-    if type(url) ~= "string" or url == "" or #url > 512 then
+    if Atlas.Webhooks and type(Atlas.Webhooks.ValidateWebhookUrl) == "function" then
+      local ok = Atlas.Webhooks.ValidateWebhookUrl(url)
+      return ok == true
+    end
+    if type(url) ~= "string" or url == "" or #url > 2048 then
       return false
     end
     if string.find(url, "[%s%z\1-\31\127]") then
       return false
     end
-    local host, id, token, query = string.match(url, "^https://([%w%.%-]+)/api/webhooks/(%d+)/([%w_%-]+)(.*)$")
-    if not host or not id or not token then
+    local host, rest = string.match(url, "^https://([%w%.%-]+)(/.*)$")
+    if not host or not rest or host == "" then
       return false
     end
-    if not ALLOWED_WEBHOOK_HOSTS[string.lower(host)] then
+    local lowerHost = string.lower(host)
+    if lowerHost == "localhost" or string.match(lowerHost, "^127%.") or string.match(lowerHost, "^10%.") or string.match(lowerHost, "^192%.168%.") then
       return false
     end
-    if query ~= "" and not string.match(query, "^%?thread_id=%d+$") then
+    if string.find(rest, "://", 1, true) then
       return false
+    end
+    if ALLOWED_WEBHOOK_HOSTS[lowerHost] then
+      local id, token = string.match(rest, "^/api/webhooks/(%d+)/([%w_%-]+)")
+      if not id or not token then
+        return false
+      end
     end
     return true
   end

@@ -56,15 +56,20 @@ return function(Atlas)
   -- --------------------------------------------------------------------------
   -- 1. Modal Resource Pruner (Atlas.UI._pruneModalResources)
   -- --------------------------------------------------------------------------
+  Atlas.UI._modalMeta = Atlas.UI._modalMeta or setmetatable({}, { __mode = "k" })
+  local modalMeta = Atlas.UI._modalMeta
+
   local function pruneModalResources(modal)
     if not modal then
       return
     end
-    if modal._backdrop then
-      local scrim = modal._backdrop
-      modal._backdrop = nil
+    local meta = modalMeta[modal]
+    if meta and meta.backdrop then
+      local scrim = meta.backdrop
+      meta.backdrop = nil
       pcall(function() scrim:Destroy() end)
     end
+    modalMeta[modal] = nil
     if type(Atlas.UI.Sections) == "table" then
       for i = #Atlas.UI.Sections, 1, -1 do
         local sec = Atlas.UI.Sections[i]
@@ -1582,6 +1587,7 @@ return function(Atlas)
     end)
 
     dd.Options = opts
+    dd.Section = section
     dd.Callback = cb
     dd.Value1 = tbl
     dd.Value2 = key
@@ -1644,7 +1650,7 @@ return function(Atlas)
     return dd
   end
 
-  Atlas.UI.Controls.ToggleDropdown = function(dd, section, open)
+  Atlas.UI.Controls.ToggleDropdown = function(dd, section, open, skipCallback)
     if not (dd and dd.Instance) then
       return
     end
@@ -1713,7 +1719,7 @@ return function(Atlas)
       end
     end
     updateMultiBadge(dd)
-    if type(dd.Callback) == "function" then
+    if not skipCallback and type(dd.Callback) == "function" then
       dd.Callback(selected)
     end
   end
@@ -2039,7 +2045,15 @@ return function(Atlas)
       trackStartX = track.AbsolutePosition.X
       trackWidth = track.AbsoluteSize.X
       if type(x) == "number" and trackWidth > 0 then
-        applyDragX(x)
+        local insX = 0
+        pcall(function()
+          local gs = Atlas.Services and Atlas.Services.GetService and Atlas.Services.GetService("GuiService")
+          if gs and type(gs.GetGuiInset) == "function" then
+            local okI, topL = pcall(gs.GetGuiInset, gs)
+            if okI and topL and type(topL.X) == "number" then insX = topL.X end
+          end
+        end)
+        applyDragX(x - insX)
         Atlas.Utils.SaveConfig()
       end
     end)
@@ -2109,7 +2123,7 @@ return function(Atlas)
       Atlas.Utils.SaveConfig()
     end
     obj._lastVal = rounded
-    if type(obj.Callback) == "function" and not skipCallback and prev ~= rounded then
+    if type(obj.Callback) == "function" and not skipCallback then
       obj.Callback(rounded)
     end
   end
@@ -2193,15 +2207,6 @@ return function(Atlas)
 
     button.MouseButton1Click:Connect(function()
       closeActiveModal()
-      local inset = Vector2.new(0, 0)
-      pcall(function()
-        local sg = Atlas.UI and Atlas.UI.ScreenGui
-        local ignoreIns = sg and (sg.IgnoreGuiInset == true or (Enum and Enum.ScreenInsets and sg.ScreenInsets == Enum.ScreenInsets.None))
-        if not ignoreIns then
-          local gs = Atlas.Services.GetService("GuiService")
-          if gs then inset = gs:GetGuiInset() end
-        end
-      end)
       local vp = getViewportSize()
       local modalW, modalH = 316, 478
       modalH = math.min(modalH, math.max(340, math.floor(vp.Y - 36)))
@@ -2223,13 +2228,19 @@ return function(Atlas)
         end
       end
 
-      modal._backdrop = createModalBackdrop(dismissPicker)
-      modal._closeBtn = closeBtn
+      modalMeta[modal] = {
+        backdrop = createModalBackdrop(dismissPicker),
+        closeBtn = closeBtn,
+      }
       modal.AncestryChanged:Connect(function(_, par)
-        if par == nil and modal._backdrop then
-          local sc = modal._backdrop
-          modal._backdrop = nil
-          pcall(function() sc:Destroy() end)
+        if par == nil then
+          local m = modalMeta[modal]
+          if m and m.backdrop then
+            local sc = m.backdrop
+            m.backdrop = nil
+            pcall(function() sc:Destroy() end)
+          end
+          modalMeta[modal] = nil
         end
       end)
 
@@ -2399,7 +2410,7 @@ return function(Atlas)
       local function updateWheelFromPos(pos)
         local sz = wheel.AbsoluteSize
         if not pos or not sz or sz.X <= 0 or sz.Y <= 0 then return end
-        local rel = ((pos - inset - wheel.AbsolutePosition) / sz - Vector2.new(0.5, 0.5)) * Vector2.new(1, -1)
+        local rel = ((pos - wheel.AbsolutePosition) / sz - Vector2.new(0.5, 0.5)) * Vector2.new(1, -1)
         local mag = math.min(rel.Magnitude, 0.5)
         local unit = (rel.Magnitude > 0) and rel.Unit or Vector2.new(0, 0)
         local clamped = unit * mag
@@ -2416,7 +2427,7 @@ return function(Atlas)
       local function updateValFromPos(pos)
         local sw = valSlider.AbsoluteSize.X
         if not pos or not sw or sw <= 0 then return end
-        local ratio = math.clamp((pos.X - inset.X - valSlider.AbsolutePosition.X) / sw, 0, 1)
+        local ratio = math.clamp((pos.X - valSlider.AbsolutePosition.X) / sw, 0, 1)
         valKnob.Position = UDim2.new(ratio, 0, 0.5, 0)
         applyColor(curH, curS, ratio, true)
       end
@@ -2597,15 +2608,21 @@ return function(Atlas)
       end
     end
 
-    modal._backdrop = createModalBackdrop(dismissModal)
-    modal._body = body
-    modal._scroll = scroll
-    modal._closeBtn = closeBtn
+    modalMeta[modal] = {
+      backdrop = createModalBackdrop(dismissModal),
+      body = body,
+      scroll = scroll,
+      closeBtn = closeBtn,
+    }
     modal.AncestryChanged:Connect(function(_, par)
-      if par == nil and modal._backdrop then
-        local sc = modal._backdrop
-        modal._backdrop = nil
-        pcall(function() sc:Destroy() end)
+      if par == nil then
+        local m = modalMeta[modal]
+        if m and m.backdrop then
+          local sc = m.backdrop
+          m.backdrop = nil
+          pcall(function() sc:Destroy() end)
+        end
+        modalMeta[modal] = nil
       end
     end)
 

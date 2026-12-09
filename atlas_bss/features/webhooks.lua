@@ -236,6 +236,9 @@ return function(Atlas)
     if isBlockedHost(host) then
       return false, "Webhook URL host is blocked or not a public domain"
     end
+    if string.find(pathAndQuery or "", "://", 1, true) then
+      return false, "Webhook URL path must not contain nested URL scheme"
+    end
     if DISCORD_HOSTS[host] then
       if portStr and portStr ~= "443" then
         return false, "Discord webhook URL must use standard HTTPS port"
@@ -246,6 +249,9 @@ return function(Atlas)
     end
     return true, normalized
   end
+
+  Atlas.Webhooks = Atlas.Webhooks or {}
+  Atlas.Webhooks.ValidateWebhookUrl = validateWebhookUrl
 
   local function validateApiKey(key)
     if type(key) ~= "string" then
@@ -1959,8 +1965,9 @@ return function(Atlas)
       -- Next ticket price
       if Atlas.Modules and Atlas.Modules.ItemPackages and type(Atlas.Modules.ItemPackages.GetCost) == "function" then
         local okCost, costObj = safeCallStat(Atlas.Modules.ItemPackages.GetCost, { Category = "Eggs", Type = "Ticket", Amount = 1 }, statsCache)
-        if okCost and type(costObj) == "table" and costObj.Amount ~= nil then
-          macroPayload.next_ticket_price = costObj.Amount
+        local cEntry = (okCost and type(costObj) == "table") and (costObj[1] or costObj) or nil
+        if type(cEntry) == "table" and cEntry.Amount ~= nil then
+          macroPayload.next_ticket_price = cEntry.Amount
         end
       end
 

@@ -278,6 +278,15 @@ return function(Atlas)
         pcall(task.cancel, co)
       end
     end,
+    Clear = function(p1)
+      local keys = {}
+      for k in pairs(p1.list) do
+        table.insert(keys, k)
+      end
+      for _, k in ipairs(keys) do
+        p1:Cancel(k)
+      end
+    end,
   }
   Atlas.ConnectionManager = {
     list = {},
@@ -307,6 +316,15 @@ return function(Atlas)
     if conn then
       p1.list[p2] = nil
       pcall(conn.Disconnect, conn)
+    end
+  end
+  Atlas.ConnectionManager.Clear = function(p1)
+    local keys = {}
+    for k in pairs(p1.list) do
+      table.insert(keys, k)
+    end
+    for _, k in ipairs(keys) do
+      p1:Cancel(k)
     end
   end
   if Atlas.State and Atlas.State._pendingGuiRefsConn then

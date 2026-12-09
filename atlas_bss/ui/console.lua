@@ -322,25 +322,7 @@ return function(Atlas)
 
   T.BindDrag = function(handle, drag, cbs)
     if not handle or type(cbs) ~= "table" then return end
-    if drag then
-      if type(cbs.onStart) == "function" then
-        pcall(function() drag.DragStart:Connect(cbs.onStart) end)
-      end
-      if type(cbs.onMove) == "function" then
-        pcall(function() drag.DragContinue:Connect(cbs.onMove) end)
-      end
-      if type(cbs.onEnd) == "function" then
-        pcall(function() drag.DragEnd:Connect(cbs.onEnd) end)
-      end
-      return
-    end
-    local uis = Atlas.Services and Atlas.Services.UserInputService
-    if not uis then return end
-    local dragging = false
-    local activeInput = nil
-    local moveConn = nil
-    local endConn = nil
-    local function getGuiInsetVec()
+    local function readRawGuiInset()
       local inset = Vector2.new(0, 0)
       pcall(function()
         local gs = Atlas.Services and Atlas.Services.GetService and Atlas.Services.GetService("GuiService")
@@ -351,6 +333,31 @@ return function(Atlas)
       end)
       return inset
     end
+    -- Normalize BOTH UIDragDetector and UIS fallback into GuiBase2d.AbsolutePosition (CoreUISafeInsets) space:
+    -- UIDragDetector delivers viewport-space coords (AbsolutePosition + GuiInset); UIS InputObject.Position is already in AbsolutePosition space.
+    if drag then
+      local function toAbsSpace(pos)
+        if not pos then return pos end
+        local ins = readRawGuiInset()
+        return Vector2.new(pos.X - ins.X, pos.Y - ins.Y)
+      end
+      if type(cbs.onStart) == "function" then
+        pcall(function() drag.DragStart:Connect(function(pos) cbs.onStart(toAbsSpace(pos)) end) end)
+      end
+      if type(cbs.onMove) == "function" then
+        pcall(function() drag.DragContinue:Connect(function(pos) cbs.onMove(toAbsSpace(pos)) end) end)
+      end
+      if type(cbs.onEnd) == "function" then
+        pcall(function() drag.DragEnd:Connect(function(pos) cbs.onEnd(toAbsSpace(pos)) end) end)
+      end
+      return
+    end
+    local uis = Atlas.Services and Atlas.Services.UserInputService
+    if not uis then return end
+    local dragging = false
+    local activeInput = nil
+    local moveConn = nil
+    local endConn = nil
     local function detachDragConns(fireEnd, endPos)
       dragging = false
       activeInput = nil
@@ -368,8 +375,7 @@ return function(Atlas)
           detachDragConns(false)
           dragging = true
           activeInput = inp
-          local inset = getGuiInsetVec()
-          local p = Vector2.new(inp.Position.X + inset.X, inp.Position.Y + inset.Y)
+          local p = Vector2.new(inp.Position.X, inp.Position.Y)
           moveConn = uis.InputChanged:Connect(function(mInp)
             if not dragging or not mInp then return end
             if not handle.Parent then
@@ -378,8 +384,7 @@ return function(Atlas)
             end
             local mut = mInp.UserInputType
             if mut == Enum.UserInputType.MouseMovement or (mut == Enum.UserInputType.Touch and mInp == activeInput) then
-              local ins = getGuiInsetVec()
-              local mp = Vector2.new(mInp.Position.X + ins.X, mInp.Position.Y + ins.Y)
+              local mp = Vector2.new(mInp.Position.X, mInp.Position.Y)
               if type(cbs.onMove) == "function" then cbs.onMove(mp) end
             end
           end)
@@ -387,8 +392,7 @@ return function(Atlas)
             if not dragging or not eInp then return end
             local eut = eInp.UserInputType
             if eInp == activeInput or (activeInput and activeInput.UserInputType == Enum.UserInputType.MouseButton1 and eut == Enum.UserInputType.MouseButton1) then
-              local ins = getGuiInsetVec()
-              local ep = Vector2.new(eInp.Position.X + ins.X, eInp.Position.Y + ins.Y)
+              local ep = Vector2.new(eInp.Position.X, eInp.Position.Y)
               detachDragConns(true, ep)
             end
           end)
@@ -2084,11 +2088,11 @@ return function(Atlas)
   local isDesktop = (_R[82] == true)
   local vp = getViewportSize()
 
-  local consoleMinSz = Vector2.new(isDesktop and 400 or 334, isDesktop and 220 or 170)
   local consoleW = isDesktop and 500 or math.min(460, math.max(334, math.floor(vp.X * 0.86)))
   local consoleH = isDesktop and 320 or math.min(250, math.max(170, math.floor(vp.Y * 0.56)))
   consoleW = math.min(consoleW, math.max(270, math.floor(vp.X - 24)))
   consoleH = math.min(consoleH, math.max(170, math.floor(vp.Y - 48)))
+  local consoleMinSz = Vector2.new(math.min(isDesktop and 400 or 334, consoleW), math.min(isDesktop and 220 or 170, consoleH))
   local consoleCurSz = Vector2.new(consoleW, consoleH)
   _R[75] = consoleMinSz
   _R[76] = consoleCurSz
@@ -2174,12 +2178,21 @@ return function(Atlas)
   local activeFilter = "ALL"
   local filterButtons = {}
   local filterStrokes = {}
-  local filterSpecs = {
+  local compactConsole = (consoleW < 330)
+  local filterSpecs = compactConsole and {
+    { key = "ALL",   label = "ALL",  w = 30, xOff = -232, isAccent = true },
+    { key = "Info",  label = "INF",  w = 32, xOff = -198, bg = T.InfoSoft,    fg = T.Cyan },
+    { key = "Warn",  label = "WRN",  w = 34, xOff = -162, bg = T.WarningSoft, fg = T.Warning },
+    { key = "Error", label = "ERR",  w = 30, xOff = -124, bg = T.DangerSoft,  fg = T.Danger },
+  } or {
     { key = "ALL",   label = "ALL",  w = 38, xOff = -286, isAccent = true },
     { key = "Info",  label = "INFO", w = 42, xOff = -244, bg = T.InfoSoft,    fg = T.Cyan },
     { key = "Warn",  label = "WARN", w = 48, xOff = -198, bg = T.WarningSoft, fg = T.Warning },
     { key = "Error", label = "ERR",  w = 38, xOff = -146, bg = T.DangerSoft,  fg = T.Danger },
   }
+  if consoleW < 292 then
+    consoleBadge.Visible = false
+  end
 
   local activeEntries = {}
   local labelPool = {}
@@ -2253,8 +2266,8 @@ return function(Atlas)
   clearBtn.Text = "Clear"
   clearBtn.TextColor3 = T.TextSecondary
   clearBtn.TextSize = 11
-  clearBtn.Position = UDim2.new(1, -98, 0, 10)
-  clearBtn.Size = UDim2.fromOffset(52, 24)
+  clearBtn.Position = UDim2.new(1, compactConsole and -90 or -98, 0, 10)
+  clearBtn.Size = UDim2.fromOffset(compactConsole and 46 or 52, 24)
   clearBtn.ZIndex = 43
   T.ApplyCorner(clearBtn, 6)
   T.ApplyStroke(clearBtn, T.Border, 1, 0.3)
@@ -2347,10 +2360,12 @@ return function(Atlas)
       local uis = consoleFrame:FindFirstChild("UIScale")
       local sc = (uis and type(uis.Scale) == "number" and uis.Scale > 0) and uis.Scale or 1
       local curVp = getViewportSize()
-      local maxW = math.max(consoleMinSz.X, math.floor((curVp.X - 16) / sc))
-      local maxH = math.max(consoleMinSz.Y, math.floor((curVp.Y - 24) / sc))
-      local w = math.clamp(math.floor(cResizeSizeStart.X + (pos.X - cResizeMouseStart.X) / sc), consoleMinSz.X, maxW)
-      local h = math.clamp(math.floor(cResizeSizeStart.Y + (pos.Y - cResizeMouseStart.Y) / sc), consoleMinSz.Y, maxH)
+      local maxW = math.max(220, math.floor((curVp.X - 16) / sc))
+      local maxH = math.max(150, math.floor((curVp.Y - 24) / sc))
+      local minW = math.min(consoleMinSz.X, maxW)
+      local minH = math.min(consoleMinSz.Y, maxH)
+      local w = math.clamp(math.floor(cResizeSizeStart.X + (pos.X - cResizeMouseStart.X) / sc), minW, maxW)
+      local h = math.clamp(math.floor(cResizeSizeStart.Y + (pos.Y - cResizeMouseStart.Y) / sc), minH, maxH)
       consoleFrame.Size = UDim2.fromOffset(w, h)
       consoleTitle.Visible = (w >= 395)
       consoleCurSz = Vector2.new(w, h)
@@ -2744,9 +2759,11 @@ return function(Atlas)
     end
     if Atlas.UI.ActiveBeeSelect and Atlas.UI.ActiveBeeSelect[1] then
       pcall(function()
-        Atlas.UI.ActiveBeeSelect[1].Visible = Atlas.UI.MainFrame.Visible
-        if Atlas.UI.ActiveBeeSelect[1]._backdrop then
-          Atlas.UI.ActiveBeeSelect[1]._backdrop.Visible = Atlas.UI.MainFrame.Visible
+        local actModal = Atlas.UI.ActiveBeeSelect[1]
+        actModal.Visible = Atlas.UI.MainFrame.Visible
+        local mMeta = Atlas.UI._modalMeta and Atlas.UI._modalMeta[actModal]
+        if mMeta and mMeta.backdrop then
+          mMeta.backdrop.Visible = Atlas.UI.MainFrame.Visible
         end
       end)
     end
@@ -2761,7 +2778,7 @@ return function(Atlas)
     mobileBtn.BackgroundTransparency = 0.04
     mobileBtn.BorderSizePixel = 0
     mobileBtn.Image = ""
-    mobileBtn.Position = UDim2.new(0, 12, 1, -62)
+    mobileBtn.Position = UDim2.new(1, -62, 0.5, -25)
     mobileBtn.Size = UDim2.fromOffset(50, 50)
     mobileBtn.ZIndex = 120
     mobileBtn.Visible = (Atlas.Config and Atlas.Config.misc and Atlas.Config.misc.mobiletoggle == true) or false
@@ -2797,6 +2814,11 @@ return function(Atlas)
 
     local mDrag = T.CreateDragDetector(mobileBtn, false, true)
     if mDrag then
+      pcall(function()
+        if Atlas.UI and Atlas.UI.ScreenGui then
+          mDrag.BoundingUI = Atlas.UI.ScreenGui
+        end
+      end)
       local mStartPos = nil
       mDrag.DragStart:Connect(function(pos)
         mStartPos = pos
@@ -2812,14 +2834,30 @@ return function(Atlas)
       T.BindDrag(mobileBtn, nil, {
         onStart = function(pos)
           mStartMouse = pos
-          mStartBtnPos = mobileBtn.Position
+          local ap = mobileBtn.AbsolutePosition
+          local ins = Vector2.new(0, 0)
+          pcall(function()
+            local sg = Atlas.UI and Atlas.UI.ScreenGui
+            local ignoreIns = sg and (sg.IgnoreGuiInset == true or (Enum and Enum.ScreenInsets and sg.ScreenInsets == Enum.ScreenInsets.None))
+            if ignoreIns then
+              local gs = Atlas.Services and Atlas.Services.GetService and Atlas.Services.GetService("GuiService")
+              if gs and type(gs.GetGuiInset) == "function" then
+                local okI, topL = pcall(gs.GetGuiInset, gs)
+                if okI and topL then ins = topL end
+              end
+            end
+          end)
+          mStartBtnPos = Vector2.new((ap and ap.X or 12) + ins.X, (ap and ap.Y or 120) + ins.Y)
           mMoved = false
         end,
         onMove = function(pos)
           if not mStartMouse or not mStartBtnPos or not pos then return end
           local delta = pos - mStartMouse
           if delta.Magnitude >= 6 then mMoved = true end
-          mobileBtn.Position = UDim2.new(mStartBtnPos.X.Scale, mStartBtnPos.X.Offset + delta.X, mStartBtnPos.Y.Scale, mStartBtnPos.Y.Offset + delta.Y)
+          local vpNow = (Atlas.UI.ScreenGui and Atlas.UI.ScreenGui.AbsoluteSize) or Vector2.new(800, 480)
+          local nx = math.clamp(math.floor(mStartBtnPos.X + delta.X), 4, math.max(4, math.floor(vpNow.X) - 54))
+          local ny = math.clamp(math.floor(mStartBtnPos.Y + delta.Y), 36, math.max(36, math.floor(vpNow.Y) - 54))
+          mobileBtn.Position = UDim2.fromOffset(nx, ny)
         end,
         onEnd = function()
           if not mMoved then
@@ -3046,7 +3084,7 @@ return function(Atlas)
   winTitle.TextXAlignment = Enum.TextXAlignment.Left
   winTitle.TextTruncate = Enum.TextTruncate.AtEnd
   winTitle.Position = UDim2.fromOffset(54, 8)
-  winTitle.Size = isDesktop and UDim2.fromOffset(132, 20) or UDim2.new(1, -224, 0, 20)
+  winTitle.Size = (isDesktop or mainW >= 460) and UDim2.fromOffset(132, 20) or UDim2.new(1, -224, 0, 20)
   winTitle.ZIndex = 5
   winTitle.Parent = topBar
 
@@ -3060,7 +3098,7 @@ return function(Atlas)
   winSub.TextXAlignment = Enum.TextXAlignment.Left
   winSub.TextTruncate = Enum.TextTruncate.AtEnd
   winSub.Position = UDim2.fromOffset(54, 29)
-  winSub.Size = isDesktop and UDim2.fromOffset(132, 14) or UDim2.new(1, -224, 0, 14)
+  winSub.Size = (isDesktop or mainW >= 460) and UDim2.fromOffset(132, 14) or UDim2.new(1, -224, 0, 14)
   winSub.ZIndex = 5
   winSub.Parent = topBar
 

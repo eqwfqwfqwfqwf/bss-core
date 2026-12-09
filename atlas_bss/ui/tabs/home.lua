@@ -227,6 +227,10 @@ return function(Atlas)
     Atlas.State.IsRunning = (not stopped) and true or nil
     if stopped and Atlas.TaskManager and Atlas.TaskManager.context then
       Atlas.TaskManager.context.cancelled = true
+      Atlas.TaskManager.context.cancelled2 = true
+    end
+    if stopped and Atlas.Movement and Atlas.Movement.SafeMove then
+      pcall(Atlas.Movement.SafeMove, 0, 0)
     end
     updateMasterStatus(stopped == true)
   end

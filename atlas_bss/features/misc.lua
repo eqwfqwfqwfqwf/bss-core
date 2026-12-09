@@ -681,7 +681,7 @@ function M.registerProgression(Atlas)
       end
       return beeCount >= 20 and gooBadge >= 2
     elseif shopName == "LavaShop" then
-      return Atlas.Config and Atlas.Config.vars and Atlas.Config.vars.movement == "Tween"
+      return beeCount >= 15 and gates.RedHQ == true and Atlas.Config and Atlas.Config.vars and Atlas.Config.vars.movement == "Tween"
     elseif shopName == "CoconutShop" then
       local crabReady = Atlas.Features
         and type(Atlas.Features.IsMonsterReady) == "function"
@@ -2589,7 +2589,7 @@ function M.registerProgression(Atlas)
     end
 
     local equippedAcc = stats.EquippedAccessories or {}
-    local aqToolsOn = (Atlas.Config and Atlas.Config.autoquest and Atlas.Config.autoquest.tools == true)
+    local aqToolsOn = (Atlas.Config and Atlas.Config.autoquest and Atlas.Config.autoquest.enabled == true and Atlas.Config.autoquest.tools == true)
     local hasActiveQuestTool = false
     if aqToolsOn and Atlas.State and Atlas.State.Quests then
       if type(Atlas.State.Quests.PrevCollector) == "string" and Atlas.State.Quests.PrevCollector ~= "" then
@@ -2690,6 +2690,10 @@ function M.registerProgression(Atlas)
       return
     end
 
+    if Atlas.State and Atlas.State._nextHiddenStickerScan and os.clock() < Atlas.State._nextHiddenStickerScan then
+      return
+    end
+
     local hiddenList = Atlas.Modules and Atlas.Modules.HiddenStickers
     if type(hiddenList) ~= "table" then
       hiddenList = {}
@@ -2737,7 +2741,8 @@ function M.registerProgression(Atlas)
         return true
       end
       if type(sticker) == "table" then
-        if stickerCooldown[sticker] and nowSticker < stickerCooldown[sticker] then
+        local cdKey = sticker.Part or sticker
+        if stickerCooldown[cdKey] and nowSticker < stickerCooldown[cdKey] then
           skippedAny = true
         elseif sticker.Type == "Seeker" and not hasSeeker then
           skippedAny = true
@@ -2782,20 +2787,26 @@ function M.registerProgression(Atlas)
           Atlas.Services.RunService.Heartbeat:Wait()
         end
         if not (ctx and ctx.cancelled) and part and part.Parent then
-          stickerCooldown[bestSticker] = os.clock() + 300
+          stickerCooldown[part or bestSticker] = os.clock() + 300
           return
         end
         return true
       else
         if not (ctx and ctx.cancelled) then
-          stickerCooldown[bestSticker] = os.clock() + 300
+          stickerCooldown[part or bestSticker] = os.clock() + 300
           return
         end
         return true
       end
     elseif skippedAny then
+      if Atlas.State then
+        Atlas.State._nextHiddenStickerScan = os.clock() + 3
+      end
       return
     else
+      if Atlas.State then
+        Atlas.State._nextHiddenStickerScan = nil
+      end
       Atlas.TaskManager.tasks.hiddenstickers = nil
       return
     end

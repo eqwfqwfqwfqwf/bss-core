@@ -171,7 +171,7 @@ return function(Atlas)
               end
               return
             end
-            if p4.name == p2 and (reqPrio == nil or curPrio == nil or reqPrio == curPrio) then
+            if p4.name == p2 then
               p1.context[p5] = true
             end
           end
@@ -284,6 +284,47 @@ return function(Atlas)
         end
       end
       _G.atlas = Atlas.UI.ScreenGui
+      do
+        local earlyGui = Atlas.UI.ScreenGui
+        local okEarly, earlyConn = pcall(function()
+          return earlyGui.Destroying:Connect(function()
+            if Atlas.State and Atlas.State._fullUnloadRan then
+              return
+            end
+            if Atlas.State then
+              Atlas.State.IsRunning = nil
+              Atlas.State.SyncCounter = nil
+            end
+            if Atlas.TaskManager and Atlas.TaskManager.context then
+              Atlas.TaskManager.context.cancelled = true
+              Atlas.TaskManager.context.cancelled2 = true
+            end
+            if Atlas.ConnectionManager and Atlas.ConnectionManager.Clear then
+              pcall(Atlas.ConnectionManager.Clear, Atlas.ConnectionManager)
+            end
+            if Atlas.ThreadManager and Atlas.ThreadManager.Clear then
+              pcall(Atlas.ThreadManager.Clear, Atlas.ThreadManager)
+            end
+            if Atlas.State and type(Atlas.State.Session) == "table" and Atlas.Runtime and Atlas.Runtime.restoreFunction then
+              local toRestore = {}
+              for fn in pairs(Atlas.State.Session) do
+                if type(fn) == "function" then
+                  table.insert(toRestore, fn)
+                end
+              end
+              for _, fn in ipairs(toRestore) do
+                pcall(Atlas.Runtime.restoreFunction, Atlas, fn)
+              end
+            end
+            if _G.atlas == earlyGui then
+              _G.atlas = nil
+            end
+          end)
+        end)
+        if okEarly and earlyConn and Atlas.State then
+          Atlas.State._earlyUnloadConn = earlyConn
+        end
+      end
       Atlas.UI.Controls = {}
       Atlas.UI.Console = {}
       Atlas.UI.Templates = {}

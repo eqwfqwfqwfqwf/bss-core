@@ -43,6 +43,7 @@ return function(Atlas)
 
   local STARSAW_WHITELIST = {
     "Ant Challenge",
+    "Coconut Crab",
     "Commando Chick",
     "Mondo Chick",
     "Robo Party",

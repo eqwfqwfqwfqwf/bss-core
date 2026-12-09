@@ -15,6 +15,9 @@ return function(Atlas)
     if type(modItem.Desc) == "string" and #modItem.Desc > 0 then
       return modItem.Desc
     end
+    if modItem.RandomizedParams and type(modItem.Params) == "table" and modItem.Params.Color and modItem.Type == "BeeAttack" and modItem.Op == "Add" then
+      return "+1 Bee Attack"
+    end
     local statMods = Atlas.Modules and Atlas.Modules.StatModifiers
     if type(statMods) == "table" and type(statMods.Description) == "function" then
       local clone = {}
@@ -427,15 +430,19 @@ return function(Atlas)
         end
       end
       local core = isRed and {
-        "Tabby", "Crimson", "Festive", "Vicious", "Gummy", "Photon",
+        "Tabby", "Crimson", "Festive", "Photon", "Vicious", "Gummy",
         "Basic", "Brave", "Rad", "Rascal", "Stubborn", "Looker",
         "Commander", "Fire", "Rage", "Riley", "Baby", "Demon",
       } or {
-        "Tabby", "Cobalt", "Festive", "Vicious", "Gummy", "Photon",
+        "Tabby", "Cobalt", "Festive", "Photon", "Vicious", "Gummy",
         "Basic", "Bumble", "Cool", "Stubborn", "Looker",
         "Bucko", "Commander", "Shocked", "Baby", "Diamond", "Ninja",
       }
       for _, b in ipairs(core) do
+        if total >= nBees then break end
+        if (b == "Vicious" and nBees < 15) or (b == "Gummy" and nBees < 20) then
+          continue
+        end
         if not counts[b] then
           add(b, 1)
         end
@@ -495,15 +502,15 @@ return function(Atlas)
 
       -- 2. Core gifted support + own-color event bees (gate Vicious >= 15 and Gummy >= 20 to avoid low-target deadlock)
       local core = isRed and {
-        "Tabby", "Crimson", "Festive", "Vicious", "Gummy",
+        "Tabby", "Crimson", "Festive", "Photon", "Vicious", "Gummy",
         "Basic", "Brave", "Rad", "Rascal", "Stubborn", "Looker",
         "Commander", "Fire", "Rage", "Riley", "Baby", "Carpenter",
-        "Demon", "Music", "Shy", "Fuzzy", "Photon",
+        "Demon", "Music", "Shy", "Fuzzy",
       } or {
-        "Tabby", "Cobalt", "Festive", "Vicious", "Gummy",
+        "Tabby", "Cobalt", "Festive", "Photon", "Vicious", "Gummy",
         "Basic", "Bumble", "Cool", "Stubborn", "Looker",
         "Bubble", "Bucko", "Commander", "Frosty", "Shocked",
-        "Baby", "Diamond", "Music", "Ninja", "Fuzzy", "Photon",
+        "Baby", "Diamond", "Music", "Ninja", "Fuzzy",
       }
       for _, b in ipairs(core) do
         if #list >= nBees then break end
@@ -609,8 +616,10 @@ return function(Atlas)
             cfg.P6["+Passive: " .. targetPassive] = { true, false, 0 }
           end
         else
-          -- Lower Star Amulet tier upgrade: allow Pool 1 (single mod or pool) so tier upgrade always matches
-          local pool1 = type(def) == "table" and type(def.Mods) == "table" and def.Mods[1]
+          -- Lower Star Amulet tier upgrade: allow Pool 1 AND the first guaranteed non-passive Pool (P2+)
+          -- because ShouldReplace skips P1 for Star Amulets (requires >=1 enabled mod in P2+).
+          local modsTbl = type(def) == "table" and type(def.Mods) == "table" and def.Mods or nil
+          local pool1 = modsTbl and modsTbl[1]
           local list1 = (type(pool1) == "table" and type(pool1.Pool) == "table") and pool1.Pool or ((type(pool1) == "table" and pool1.Type) and { pool1 } or nil)
           if list1 then
             for _, modItem in ipairs(list1) do
@@ -622,6 +631,37 @@ return function(Atlas)
           end
           if next(cfg.P1) == nil then
             cfg.P1["x Capacity"] = { true, false, 0 }
+          end
+          local addedGuaranteedPool = false
+          if modsTbl then
+            for idx = 2, #modsTbl do
+              local pool = modsTbl[idx]
+              if type(pool) == "table" and type(pool.Select) ~= "function" then
+                local plist = (type(pool.Pool) == "table") and pool.Pool or (pool.Type and { pool } or nil)
+                if plist then
+                  local pKey = "P" .. tostring(idx)
+                  local pMap = {}
+                  for _, modItem in ipairs(plist) do
+                    local key = makeKey(modItem)
+                    if key then
+                      pMap[key] = { true, false, 0 }
+                    end
+                  end
+                  if next(pMap) ~= nil then
+                    cfg[pKey] = pMap
+                    addedGuaranteedPool = true
+                    break
+                  end
+                end
+              end
+            end
+          end
+          if not addedGuaranteedPool then
+            cfg.P2 = {
+              ["x Convert Rate"] = { true, false, 0 },
+              ["+% Pollen"] = { true, false, 0 },
+              ["+% Bee Gather Pollen"] = { true, false, 0 },
+            }
           end
         end
         return cfg

@@ -12,19 +12,43 @@ local function safeStatCall(Atlas, fn, ...)
   return pcall(Atlas.ClientStatCache, fn, ...)
 end
 
+local function resolveDialogGui(Atlas)
+  local ref = Atlas.State and Atlas.State.GuiRefs and Atlas.State.GuiRefs.Dialog
+  if ref and ref.Parent then
+    return ref
+  end
+  local r19 = Atlas._R and Atlas._R[19]
+  if r19 and r19.Parent then
+    if Atlas.State then
+      Atlas.State.GuiRefs = Atlas.State.GuiRefs or {}
+      Atlas.State.GuiRefs.Dialog = r19
+    end
+    return r19
+  end
+  local lp = Atlas.Player and Atlas.Player.LocalPlayer
+  local pg = lp and lp:FindFirstChild("PlayerGui")
+  local sg = pg and pg:FindFirstChild("ScreenGui")
+  local found = sg and sg:FindFirstChild("NPC")
+  if found and Atlas.State then
+    Atlas.State.GuiRefs = Atlas.State.GuiRefs or {}
+    Atlas.State.GuiRefs.Dialog = found
+  end
+  return found
+end
+
 function M.initCore(Atlas)
   local _R = Atlas._R
-  local antFieldMin = _R[6]
-  local antFieldMax = _R[7]
-  local rbpGui = _R[11]
-  local rbpBox = _R[12]
-  local startRoundBtn = _R[13]
-  local questScreen = _R[14]
-  local beeScreen = _R[15]
-  local upgradeScreen = _R[16]
-  local endScreen = _R[17]
+  local rbcRefs = Atlas.State and Atlas.State.GuiRefs and Atlas.State.GuiRefs.RBC or {}
+  local antFieldMin = Atlas.State and Atlas.State.AntFieldMin
+  local antFieldMax = Atlas.State and Atlas.State.AntFieldMax
+  local rbpGui = rbcRefs.gui
+  local rbpBox = rbcRefs.box
+  local startRoundBtn = rbcRefs.startRoundBtn
+  local questScreen = rbcRefs.questScreen
+  local beeScreen = rbcRefs.beeScreen
+  local upgradeScreen = rbcRefs.upgradeScreen
+  local endScreen = rbcRefs.endScreen
   local minigameLayer = _R[18]
-  local dialogGui = _R[19]
 
   local function resolveRoboBearPrompt()
     if rbpGui and rbpGui.Parent and rbpBox and rbpBox.Parent then
@@ -45,32 +69,18 @@ function M.initCore(Atlas)
         upgradeScreen = rbpBox:FindFirstChild("UpgradeSelectScreen")
         endScreen = rbpBox:FindFirstChild("EndScreen")
       end
-      _R[11], _R[12], _R[13], _R[14], _R[15], _R[16], _R[17] =
-        rbpGui, rbpBox, startRoundBtn, questScreen, beeScreen, upgradeScreen, endScreen
+      Atlas.State.GuiRefs = Atlas.State.GuiRefs or {}
+      Atlas.State.GuiRefs.RBC = {
+        gui = rbpGui,
+        box = rbpBox,
+        startRoundBtn = startRoundBtn,
+        questScreen = questScreen,
+        beeScreen = beeScreen,
+        upgradeScreen = upgradeScreen,
+        endScreen = endScreen,
+      }
     end
     return rbpGui
-  end
-
-  local function resolveDialogGui()
-    if dialogGui and dialogGui.Parent then
-      return dialogGui
-    end
-    local ref = Atlas.State and Atlas.State.GuiRefs and Atlas.State.GuiRefs.Dialog
-    if ref and ref.Parent then
-      dialogGui = ref
-      return dialogGui
-    end
-    local lp = Atlas.Player and Atlas.Player.LocalPlayer
-    local pg = lp and lp:FindFirstChild("PlayerGui")
-    local sg = pg and pg:FindFirstChild("ScreenGui")
-    local found = sg and sg:FindFirstChild("NPC")
-    if found then
-      dialogGui = found
-      if Atlas.State and Atlas.State.GuiRefs then
-        Atlas.State.GuiRefs.Dialog = found
-      end
-    end
-    return dialogGui
   end
 
   local function resolveMinigameLayer()
@@ -291,7 +301,7 @@ function M.initCore(Atlas)
     while not ctx.cancelled and questScreen and questScreen.Visible and os.clock() - startClock < 2 do
       Atlas.Services.RunService.Heartbeat:Wait()
     end
-    return
+    return true
   end
 
   local function handleBeeSelect(ctx, stats, challenge)
@@ -441,7 +451,7 @@ function M.initCore(Atlas)
       end
       Atlas.Services.RunService.Heartbeat:Wait()
     end
-    return
+    return true
   end
 
   local function handleUpgradeSelect(ctx, stats, challenge)
@@ -549,6 +559,24 @@ function M.initCore(Atlas)
     if not hrp then
       return
     end
+    if not (antFieldMin and antFieldMax) then
+      antFieldMin = Atlas.State and Atlas.State.AntFieldMin
+      antFieldMax = Atlas.State and Atlas.State.AntFieldMax
+      if not (antFieldMin and antFieldMax) then
+        local fz = workspace and workspace:FindFirstChild("FlowerZones")
+        local af = fz and fz:FindFirstChild("Ant Field")
+        if af and af.Position and af.Size and af.Position.Magnitude > 5 then
+          local half = (af.Size + Vector3.new(3, 30, 9)) * 0.5
+          local center = af.Position + Vector3.new(-2, 0, 0)
+          antFieldMin = center - half
+          antFieldMax = center + half
+          if Atlas.State then
+            Atlas.State.AntFieldMin = antFieldMin
+            Atlas.State.AntFieldMax = antFieldMax
+          end
+        end
+      end
+    end
     local pos = hrp.Position
     if antFieldMin and antFieldMax
       and pos.X >= antFieldMin.X and pos.X <= antFieldMax.X
@@ -591,9 +619,15 @@ function M.initCore(Atlas)
           local challenge = okS and type(stats) == "table" and type(stats.RoboChallenges) == "table" and stats.RoboChallenges.ActiveChallenge or nil
           if challenge then
             if qVis then
-              handleQuestSelect(ctx, stats, challenge)
+              if handleQuestSelect(ctx, stats, challenge) then
+                lastProgressClock = os.clock()
+                continue
+              end
             elseif bVis then
-              handleBeeSelect(ctx, stats, challenge)
+              if handleBeeSelect(ctx, stats, challenge) then
+                lastProgressClock = os.clock()
+                continue
+              end
             elseif uVis then
               if (Atlas.Config.rbc.cogupgrades or Atlas.Config.rbc.upgrades or Atlas.Config.rbc.rerollupgrades) and handleUpgradeSelect(ctx, stats, challenge) then
                 lastProgressClock = os.clock()
@@ -603,6 +637,22 @@ function M.initCore(Atlas)
           end
 
           if sVis then
+            local rbcCfg = Atlas.Config.rbc
+            if not isEndScreen and rbcCfg and rbcCfg.disableround and type(challenge) == "table" then
+              local finished = tonumber(challenge.FinishedRound) or 0
+              if finished + 1 >= (tonumber(rbcCfg.minround) or 15) then
+                Atlas.UI.Console.log("RBC: Reached disable round limit; closing prompt and disabling Auto RBC")
+                safeStatCall(Atlas, Atlas.Modules.RoboBearGuiClose)
+                pcall(function() rbpGui.Visible = false end)
+                local rbcEl = Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.rbc and Atlas.UI.Elements.rbc.enabled
+                if rbcEl and Atlas.UI.Controls and Atlas.UI.Controls.ToggleSwitch then
+                  pcall(Atlas.UI.Controls.ToggleSwitch, rbcEl, false)
+                else
+                  rbcCfg.enabled = false
+                end
+                break
+              end
+            end
             local rbcData = Atlas.Data.RBCData
             if type(rbcData.starttime) == "number" then
               local dt = os.clock() - rbcData.starttime
@@ -637,7 +687,7 @@ function M.initCore(Atlas)
       end
     end
 
-    local curDialogGui = resolveDialogGui()
+    local curDialogGui = resolveDialogGui(Atlas)
     if curDialogGui and curDialogGui.Visible then
       Atlas.State.Quests.Current = nil
       Atlas.State.Quests.lastcheck = 0
@@ -797,9 +847,8 @@ function M.initCore(Atlas)
       while not ctx.cancelled and os.clock() - quitStart < 4 do
         Atlas.Services.RunService.Heartbeat:Wait()
       end
-      if ctx.cancelled then
-        return true
-      end
+      Atlas.TaskManager.tasks.rbc = nil
+      return true
     end
 
     local toysTask, stackerTask, boostersTask, convertTask = nil, nil, nil, nil
@@ -852,7 +901,7 @@ function M.initCore(Atlas)
     local equipGear = Atlas.Features.EquipGear
 
     local lastStatPollAt = 0
-    local cachedStats = stats
+    local cachedStats = initStats
     local cachedChal = challenge
     local cachedProgress = nil
     local lastBuffUseAt = 0
@@ -871,13 +920,6 @@ function M.initCore(Atlas)
           if stackerTask.fn(Atlas.TaskManager.context, true) then
             return true
           end
-        end
-      end
-      if rbcCfg.boosters and roundNumNow >= (tonumber(rbcCfg.boostersround) or 1)
-        and boostersTask and boostersTask.fn and (nowLoop - lastRbcBoostAt) >= 5 then
-        lastRbcBoostAt = nowLoop
-        if boostersTask.fn(Atlas.TaskManager.context, true) then
-          return true
         end
       end
       if Atlas.Config.toys and Atlas.Config.toys.enabled and Atlas.Config.toys.wealthclock
@@ -958,7 +1000,7 @@ function M.initCore(Atlas)
             local ratio = cap > 0 and (pol / cap) or 0
             local convThresh = (rbcCfg.preset == "Blue") and 0.5 or 0.25
             if (pol > (tonumber(t.Amount) or 0) or ratio > convThresh) and convertTask and convertTask.fn then
-              if convertTask.fn(ctx) then
+              if convertTask.fn(ctx, true) then
                 return true
               end
             end
@@ -999,7 +1041,7 @@ function M.initCore(Atlas)
 
       -- Target gold cogmower or regular cogmower
       if not targetMob then
-        if rbcCfg.goldcog and (tonumber(liveChal.Round) or 0) < (tonumber(rbcCfg.goldcogmax) or 6) then
+        if rbcCfg.goldcog and (tonumber(liveChal.Round) or 0) <= (tonumber(rbcCfg.goldcogmax) or 6) then
           for _, gc in pairs(trackers.goldcog or {}) do
             local gcField = gc.Pos and Atlas.Movement.RawHelper(gc.Pos)
             if gcField and Atlas.State.FieldTokens and Atlas.State.FieldTokens[gcField] then
@@ -1076,6 +1118,15 @@ function M.initCore(Atlas)
           bestF = (type(fList) == "table" and fList[1]) or "Rose Field"
         end
         desiredField = { bestF, 4 }
+      end
+
+      local liveRoundForBoost = tonumber(liveChal.Round) or roundNumNow
+      if rbcCfg.boosters and liveRoundForBoost >= (tonumber(rbcCfg.boostersround) or 1)
+        and boostersTask and boostersTask.fn and (nowLoop - lastRbcBoostAt) >= 5 then
+        lastRbcBoostAt = nowLoop
+        if boostersTask.fn(Atlas.TaskManager.context, true, desiredField[1]) then
+          return true
+        end
       end
 
       if matContext then
@@ -1170,8 +1221,9 @@ function M.initCore(Atlas)
             end
             for ent in pairs(entitySet) do
               if type(ent) == "table" and ent.Alive and ent.Pos and Atlas.Movement.RawHelper(ent.Pos) == desiredField[1] then
-                if ent.Part then
-                  avoidMap[ent.Part] = 15
+                local avoidKey = ent.Part or ent.Pos
+                if avoidKey then
+                  avoidMap[avoidKey] = 15
                 end
                 if ent.Moving and ent.PosNext then
                   addLineAvoid(avoidMap, ent.Pos, ent.PosNext, 10)
@@ -1253,6 +1305,12 @@ function M.registerStart(Atlas)
       if rbcCfg.disableround then
         local finished = tonumber(chal.FinishedRound) or 0
         if finished + 1 >= (tonumber(rbcCfg.minround) or 15) then
+          local rbcEl = Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.rbc and Atlas.UI.Elements.rbc.enabled
+          if rbcEl and Atlas.UI.Controls and Atlas.UI.Controls.ToggleSwitch then
+            pcall(Atlas.UI.Controls.ToggleSwitch, rbcEl, false)
+          else
+            rbcCfg.enabled = false
+          end
           return false
         end
       end
@@ -1303,20 +1361,26 @@ function M.registerStart(Atlas)
         return
       end
       local toyRes = Atlas.Features.DoToy(ctx, { Name = "Robo Pass Dispenser", Position = dispPlat.Position })
-      if toyRes == "skip" then
-        Atlas.State.RBCNextCheck = os.clock() + 60
+      if toyRes == "skip" or toyRes == "failed" then
+        Atlas.State.RBCNextCheck = os.clock() + 45
         return
       elseif toyRes then
         return true
       end
+      local gotPass = false
       local waitStart = os.clock()
       while not ctx.cancelled and os.clock() - waitStart < 4 do
         local okP, passes = safeStatCall(Atlas, Atlas.GameModules.ClientStatCache.Get, nil, { "Eggs", "RoboPass" })
         if okP and (tonumber(passes) or 0) > 0 then
           Atlas.Data.RBCData.pass = os.clock()
+          gotPass = true
           break
         end
         Atlas.Services.RunService.Heartbeat:Wait()
+      end
+      if not gotPass and not ctx.cancelled then
+        Atlas.State.RBCNextCheck = os.clock() + 45
+        return
       end
       return true
     end
@@ -1378,12 +1442,15 @@ function M.registerStart(Atlas)
           if enabled then
             local amt = type(stats.Eggs) == "table" and tonumber(stats.Eggs[tostring(dName) .. "Drive"]) or 0
             if amt < 5 then
-              local eligible = (dName ~= "Glitched") or (curCogs > 100 and highestRound > 14)
+              local eligible = (dName ~= "Glitched") or (curCogs >= 100 and highestRound > 14)
               if eligible then
-                if not bestChoice then
-                  bestChoice = { drive = dName, amount = amt }
-                elseif dName ~= "Glitched" and (bestChoice.drive == "Glitched" or amt < bestChoice.amount) then
-                  bestChoice = { drive = dName, amount = amt }
+                local candPkg = { Category = "Bundle", Type = "Robo Bear " .. tostring(dName) .. " Drive", Amount = 1 }
+                if Atlas.Modules:CanPurchase(candPkg, stats) then
+                  if not bestChoice then
+                    bestChoice = { drive = dName, amount = amt, pkg = candPkg }
+                  elseif dName ~= "Glitched" and (bestChoice.drive == "Glitched" or amt < bestChoice.amount) then
+                    bestChoice = { drive = dName, amount = amt, pkg = candPkg }
+                  end
                 end
               end
             end
@@ -1392,10 +1459,7 @@ function M.registerStart(Atlas)
         if not bestChoice then
           break
         end
-        local pkg = { Category = "Bundle", Type = "Robo Bear " .. bestChoice.drive .. " Drive", Amount = 1 }
-        if not Atlas.Modules:CanPurchase(pkg, stats) then
-          break
-        end
+        local pkg = bestChoice.pkg
         local shopPos = Atlas.Data and Atlas.Data.Shops and Atlas.Data.Shops.DigitalBeeShop
         if not shopPos then
           break
@@ -1444,20 +1508,31 @@ function M.registerStart(Atlas)
       Atlas.State.RBCNextCheck = os.clock() + 30
       return
     end
+    if Atlas.State and Atlas.State.Quests then
+      Atlas.State.Quests.rbc = os.clock()
+    end
     safeStatCall(Atlas, Atlas.Modules.NPCsButton, Atlas.Player.LocalPlayer, roboModel)
-    local dlg = resolveDialogGui()
+    local dlg = resolveDialogGui(Atlas)
     local openStart = os.clock()
     while not ctx.cancelled and (not dlg or not dlg.Visible) and os.clock() - openStart < 2 do
       Atlas.Services.RunService.Heartbeat:Wait()
-      dlg = resolveDialogGui()
+      dlg = resolveDialogGui(Atlas)
     end
     if ctx.cancelled then
+      if (not Atlas.State or not Atlas.State.IsRunning) and Atlas.State and Atlas.State.Quests then
+        Atlas.State.Quests.rbc = nil
+      end
       return true
     end
     if dlg and dlg.Visible then
-      Atlas.State.Quests.rbc = os.clock()
+      if Atlas.State and Atlas.State.Quests then
+        Atlas.State.Quests.rbc = os.clock()
+      end
       task.wait(0.2)
       return true
+    end
+    if Atlas.State and Atlas.State.Quests then
+      Atlas.State.Quests.rbc = nil
     end
     Atlas.UI.Console.error("Failed to open Robo Bear dialog")
     Atlas.State.RBCNextCheck = os.clock() + 30

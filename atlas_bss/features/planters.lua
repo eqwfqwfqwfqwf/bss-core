@@ -44,8 +44,11 @@ local function normalizePlanterKey(name)
   if type(name) ~= "string" then
     return ""
   end
+  if name == "The Planter Of Plenty" or name == "Plenty" or name == "Plenty Planter" then
+    return "PlentyPlanter"
+  end
   if string.find(name, "Planter", 1, true) then
-    return name
+    return (string.gsub(name, "%s+Planter$", "Planter"))
   end
   return name .. "Planter"
 end
@@ -445,14 +448,94 @@ function M.registerTasks(Atlas)
   local _noUpvalNotified = false
 
   Atlas.Features.GetActivePlanters = function()
-    if Atlas.Runtime and Atlas.Runtime.hasGetUpvalue and not Atlas.Runtime.hasGetUpvalue() then
+    if not (Atlas.Runtime and Atlas.Runtime.hasGetUpvalue) or Atlas.Runtime.hasGetUpvalue() then
+      local list = Atlas.Runtime and Atlas.Runtime.getUpvalue and Atlas.Runtime.getUpvalue(Atlas.GameModules and Atlas.GameModules.CheckNearbyPlanters, 1)
+      if type(list) == "table" then
+        return list
+      end
+    end
+    -- Fallback for mobile/executors without debug.getupvalue: reconstruct from ClientStatCache.Planters + workspace.Planters
+    local okS, stats = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get)
+    if not (okS and type(stats) == "table") then
       return nil
     end
-    local list = Atlas.Runtime and Atlas.Runtime.getUpvalue and Atlas.Runtime.getUpvalue(Atlas.GameModules and Atlas.GameModules.CheckNearbyPlanters, 1)
-    if type(list) == "table" then
-      return list
+    local rawPlanters = stats.Planters or stats.ActivePlanters
+    if type(rawPlanters) ~= "table" then
+      return nil
     end
-    return nil
+    local wsPlanters = workspace and workspace:FindFirstChild("Planters")
+    local wsModels = {}
+    if wsPlanters then
+      local okCh, ch = pcall(wsPlanters.GetChildren, wsPlanters)
+      if okCh and type(ch) == "table" then
+        for _, m in ipairs(ch) do
+          table.insert(wsModels, m)
+        end
+      end
+    end
+    local out = {}
+    local nowEpoch = os.time()
+    for k, entry in pairs(rawPlanters) do
+      if type(entry) == "table" then
+        local pType = entry.Type or entry.PlanterType or entry.Name
+        local actorId = entry.ActorID or entry.Id or entry.ID or k
+        local pos = entry.Pos or entry.Position
+        if type(pos) == "table" then
+          local px = tonumber(pos.X or pos.x or pos[1])
+          local py = tonumber(pos.Y or pos.y or pos[2])
+          local pz = tonumber(pos.Z or pos.z or pos[3])
+          if px and py and pz then
+            pos = Vector3.new(px, py, pz)
+          else
+            pos = nil
+          end
+        elseif not (typeof and typeof(pos) == "Vector3") then
+          pos = nil
+        end
+        local growth = tonumber(entry.GrowthPercent or entry.Growth)
+        if not growth then
+          local st = tonumber(entry.StartTime or entry.PlantedTime)
+          local maxG = getPlanterMaxGrowth(Atlas, pType)
+          if st and st > 1000000000 and maxG > 0 then
+            growth = math.clamp((nowEpoch - st) / maxG, 0, 1)
+          else
+            growth = 0
+          end
+        end
+        local potModel = nil
+        if pos then
+          for _, m in ipairs(wsModels) do
+            local okPos, mPos = pcall(function()
+              local pp = m.PrimaryPart or m:FindFirstChild("PlanterBulb") or m:FindFirstChildWhichIsA("BasePart")
+              return pp and pp.Position or m:GetPivot().Position
+            end)
+            if okPos and mPos then
+              local okD, dMag = pcall(function() return (mPos - pos).Magnitude end)
+              if okD and type(dMag) == "number" and dMag < 12 then
+                potModel = m
+                break
+              end
+            end
+          end
+        end
+        if pType and pos then
+          table.insert(out, {
+            ActorID = actorId,
+            Type = pType,
+            Pos = pos,
+            GrowthPercent = growth,
+            IsMine = true,
+            Active = true,
+            PotModel = potModel,
+            _fallback = true,
+          })
+        end
+      end
+    end
+    if #out == 0 then
+      return nil
+    end
+    return out
   end
 
   local function getPlanterNectarHours(pType, nectarTitle)
@@ -595,7 +678,7 @@ function M.registerTasks(Atlas)
     if type(pl) ~= "table" or pl.Collected or not pl.Active then
       return true
     end
-    if fieldName == "Coconut Field" and Atlas.Features and Atlas.Features.IsMonsterReady and Atlas.Features.IsMonsterReady("CoconutCrab") then
+    if isFieldBlockedByBoss(fieldName) then
       return false
     end
     local hKey = tostring(pl.ActorID or displayName or "")
@@ -626,6 +709,7 @@ function M.registerTasks(Atlas)
 
     local okHarvest = pcall(function()
       local startWait = os.clock()
+      local lastPollAt = startWait
       pl.Collected = true
       Atlas.Events.PlanterModelCollect:FireServer(pl.ActorID)
       while pl.Active and os.clock() - startWait < 10 do
@@ -638,6 +722,29 @@ function M.registerTasks(Atlas)
             pl.Collected = nil
           end
           return
+        elseif pl._fallback then
+          if pl.PotModel and not pl.PotModel.Parent then
+            pl.Active = false
+            break
+          end
+          if (os.clock() - lastPollAt) >= 0.5 then
+            lastPollAt = os.clock()
+            local okU, fresh = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
+            local rawP = okU and type(fresh) == "table" and (fresh.Planters or fresh.ActivePlanters) or nil
+            if type(rawP) == "table" then
+              local stillThere = false
+              for k, e in pairs(rawP) do
+                if type(e) == "table" and (e.ActorID == pl.ActorID or e.Id == pl.ActorID or e.ID == pl.ActorID or k == pl.ActorID) then
+                  stillThere = true
+                  break
+                end
+              end
+              if not stillThere then
+                pl.Active = false
+                break
+              end
+            end
+          end
         end
       end
 
@@ -663,6 +770,9 @@ function M.registerTasks(Atlas)
         loot2 = true,
         ignoreflower = true,
         ignoremats = true,
+        ignoremask = true,
+        ignoresprinklers = true,
+        ignoreavoidmobs = true,
         ignoreconvert = true,
         ignorestatus = true,
       }
@@ -679,7 +789,7 @@ function M.registerTasks(Atlas)
           if setTaskCtx and setTaskCtx("planters", lootOpts) then
             lastTokenClock = os.clock()
           end
-          if lastTokenClock and (os.clock() - lastTokenClock > 0.25) then
+          if (os.clock() - lootStart) >= 1.8 and lastTokenClock and (os.clock() - lastTokenClock > 1.2) then
             break
           end
         end
@@ -730,6 +840,8 @@ function M.registerTasks(Atlas)
     end
     Atlas.Events.PlayerActivesCommand:FireServer({ Name = displayName })
     local waitStart = os.clock()
+    local lastPlantPoll = waitStart
+    local noUpv = (Atlas.Runtime and Atlas.Runtime.hasGetUpvalue and not Atlas.Runtime.hasGetUpvalue()) == true
     while true do
       if ctx.cancelled then
         return nil
@@ -738,8 +850,17 @@ function M.registerTasks(Atlas)
         _plantFailCooldown[failKey] = os.clock() + 120
         return nil
       end
+      if noUpv and (os.clock() - lastPlantPoll) >= 0.5 then
+        lastPlantPoll = os.clock()
+        if Atlas.GameModules and Atlas.GameModules.ClientStatCache and type(Atlas.GameModules.ClientStatCache.Update) == "function" then
+          pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
+        end
+      end
       local activeList = Atlas.Features.GetActivePlanters()
       if type(activeList) ~= "table" then
+        if noUpv then
+          continue
+        end
         return nil
       end
       for _, pl in ipairs(activeList) do
@@ -855,9 +976,8 @@ function M.registerTasks(Atlas)
           and Atlas.UI.Elements.planters.rewards and Atlas.UI.Elements.planters.rewards.enabled
         if rewardsToggle then
           safeToggle(rewardsToggle, false)
-        else
-          rewardsCfg.enabled = false
         end
+        rewardsCfg.enabled = false
         safeNotify("Auto Monthly Rewards", "You must select at least one reward or planter")
       end
     end
@@ -946,17 +1066,25 @@ function M.registerTasks(Atlas)
               wantAdvance = true
             elseif curCycleObj.harvestatpercentage then
               local anyBelow = false
+              local checkedAny = false
+              local hasAnyMine = false
               local thresh = tonumber(curCycleObj.harvestat) or 100
               for _, pl in ipairs(activeList) do
-                local potName = type(pl) == "table" and getPlanterPotName(pl) or nil
-                if type(pl) == "table" and pl.IsMine and not (potName and questProtected[potName])
-                  and not (curCycleObj.ignoresmoking and pl.Puffshroom)
-                  and (tonumber(pl.GrowthPercent) or 0) * 100 < thresh then
-                  anyBelow = true
-                  break
+                if type(pl) == "table" and pl.IsMine then
+                  hasAnyMine = true
+                  local potName = getPlanterPotName(pl)
+                  if not (potName and questProtected[potName]) and not (curCycleObj.ignoresmoking and pl.Puffshroom) then
+                    checkedAny = true
+                    local growthPct = tonumber(pl.GrowthPercent) or 0
+                    local effThresh = (potName and CONSUMABLE_DISPLAY[potName]) and 100 or thresh
+                    if growthPct * 100 < effThresh then
+                      anyBelow = true
+                      break
+                    end
+                  end
                 end
               end
-              if not anyBelow then
+              if not anyBelow and (checkedAny or not hasAnyMine) then
                 wantAdvance = true
               end
             end
@@ -1438,34 +1566,50 @@ function M.registerTasks(Atlas)
           if (nextCycle and not hasPendingCycleHarvest) or (not nextCycle and myNowCount < 3) then
             local targetIdx = (nextCycle and not hasPendingCycleHarvest) and nextCycle or cCfg.lastcycle or 1
             local cycObj = cCfg["cycle" .. tostring(targetIdx)]
+            local desiredCycleSlots = 0
+            local placedCycleSlots = 0
+            local cycleStampReset = false
             if type(cycObj) == "table" then
               for slotIdx = 1, 3 do
                 local slot = cycObj["planter" .. slotIdx]
                 if type(slot) == "table" and slot.planter ~= "None" then
-                  local eggKey = displayNameToEggKey(slot.planter)
-                  if eggKey and ownedPlanters[eggKey] and not findActivePlanter(activeList, slot.planter)
-                    and type(slot.field) == "string" and Atlas.State.FieldTokens and Atlas.State.FieldTokens[slot.field]
-                    and not NON_PLANTABLE_FIELDS[slot.field]
-                    and not isFieldBlockedByBoss(slot.field)
-                    and not isFieldOccupied(activeList, slot.field) then
-                    local planted = plantPlanter(ctx, slot.planter, slot.field)
-                    if ctx.cancelled then
-                      return true
-                    end
-                    if planted then
-                      if nextCycle then
-                        cCfg.lastcycle = nextCycle
+                  desiredCycleSlots = desiredCycleSlots + 1
+                  if findActivePlanter(activeList, slot.planter) then
+                    placedCycleSlots = placedCycleSlots + 1
+                  else
+                    local eggKey = displayNameToEggKey(slot.planter)
+                    if eggKey and ownedPlanters[eggKey]
+                      and type(slot.field) == "string" and Atlas.State.FieldTokens and Atlas.State.FieldTokens[slot.field]
+                      and not NON_PLANTABLE_FIELDS[slot.field]
+                      and not isFieldBlockedByBoss(slot.field)
+                      and not isFieldOccupied(activeList, slot.field) then
+                      local planted = plantPlanter(ctx, slot.planter, slot.field)
+                      if ctx.cancelled then
+                        return true
                       end
-                      cCfg.started = os.time()
-                      Atlas.Utils.SaveConfig()
-                      activeList = getActiveIfUnder3()
-                      if not activeList then
-                        _nextCheckTime = os.clock() + 5
-                        return
+                      if planted then
+                        placedCycleSlots = placedCycleSlots + 1
+                        if nextCycle and not cycleStampReset then
+                          cycleStampReset = true
+                          cCfg.lastcycle = nextCycle
+                          cCfg.started = os.time()
+                        elseif not cCfg.started or cCfg.started == 0 then
+                          cCfg.started = os.time()
+                        end
+                        Atlas.Utils.SaveConfig()
+                        activeList = getActiveIfUnder3()
+                        if not activeList then
+                          _nextCheckTime = os.clock() + 5
+                          return
+                        end
                       end
                     end
                   end
                 end
+              end
+              if desiredCycleSlots > placedCycleSlots then
+                _nextCheckTime = os.clock() + 25
+                return
               end
             end
           end
@@ -1475,19 +1619,32 @@ function M.registerTasks(Atlas)
             if type(slot) == "table" and slot.plant then
               local eggKey = displayNameToEggKey(slot.planter)
               if eggKey and ownedPlanters[eggKey] and not findActivePlanter(activeList, slot.planter) then
-                local targetField = slot.field1
-                if slot.lastfield == slot.field1 and slot.field2 ~= "None" then
-                  targetField = slot.field2
-                elseif slot.lastfield == slot.field2 and slot.field3 ~= "None" then
-                  targetField = slot.field3
-                elseif slot.lastfield == slot.field3 and slot.field4 ~= "None" then
-                  targetField = slot.field4
+                local fieldsRot = {}
+                for _, fk in ipairs({ "field1", "field2", "field3", "field4" }) do
+                  local fv = slot[fk]
+                  if type(fv) == "string" and fv ~= "" and fv ~= "None" then
+                    table.insert(fieldsRot, fv)
+                  end
                 end
-                if type(targetField) == "string" and targetField ~= "" and targetField ~= "None"
-                  and not NON_PLANTABLE_FIELDS[targetField]
-                  and not isFieldBlockedByBoss(targetField)
-                  and Atlas.State.FieldTokens and Atlas.State.FieldTokens[targetField]
-                  and not isFieldOccupied(activeList, targetField) then
+                local startRotIdx = 1
+                for i, fv in ipairs(fieldsRot) do
+                  if fv == slot.lastfield then
+                    startRotIdx = (i % #fieldsRot) + 1
+                    break
+                  end
+                end
+                local targetField = nil
+                for offset = 0, #fieldsRot - 1 do
+                  local cand = fieldsRot[((startRotIdx - 1 + offset) % #fieldsRot) + 1]
+                  if not NON_PLANTABLE_FIELDS[cand]
+                    and not isFieldBlockedByBoss(cand)
+                    and Atlas.State.FieldTokens and Atlas.State.FieldTokens[cand]
+                    and not isFieldOccupied(activeList, cand) then
+                    targetField = cand
+                    break
+                  end
+                end
+                if targetField then
                   plantPlanter(ctx, slot.planter, targetField)
                   if ctx.cancelled then
                     return true
@@ -1534,7 +1691,8 @@ function M.registerTasks(Atlas)
   local task_Planters = function(p1)
     local curPos = Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position
     local curF = curPos and Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(curPos)
-    if NON_PLANTABLE_FIELDS[curF] or (Atlas.TaskManager and Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name == "antchallenge") then
+    local inAntNow = curPos and Atlas.Movement and Atlas.Movement.IsInAntField and Atlas.Movement.IsInAntField(curPos)
+    if inAntNow or NON_PLANTABLE_FIELDS[curF] or (Atlas.TaskManager and Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name == "antchallenge") then
       return
     end
     if p1.nointerrupt then

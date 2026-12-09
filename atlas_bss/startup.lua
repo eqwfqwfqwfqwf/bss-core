@@ -840,6 +840,9 @@ return function(Atlas)
         Controls.ToggleSwitch(ui.fastcoconut, detCfg.fastcoconut, true)
         Controls.ToggleSwitch(ui.fastcombococonut, detCfg.fastcombococonut, true)
         Controls.ToggleSwitch(ui.tprare, detCfg.tprare, true)
+        if not detCfg.tprare and Atlas.TaskManager and Atlas.TaskManager.tasks then
+          Atlas.TaskManager.tasks.rare = nil
+        end
         Controls.SetDropdown(ui.rares, detCfg.rares)
         Controls.ToggleSwitch(ui.enabled, assistCfg.enabled)
         Controls.ToggleSwitch(ui.combococonuts, assistCfg.combococonuts)

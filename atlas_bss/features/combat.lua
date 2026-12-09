@@ -5,6 +5,24 @@
 
 local M = {}
 
+local bossFailStreak = {}
+
+local function isPlayerDead(Atlas)
+  return not (Atlas.Player and Atlas.Player.IsAlive and Atlas.Player.IsAlive())
+end
+
+local function bumpBossBackoff(bossKey)
+  local n = (bossFailStreak[bossKey] or 0) + 1
+  bossFailStreak[bossKey] = n
+  if n == 1 then return 60 end
+  if n == 2 then return 180 end
+  return 600
+end
+
+local function resetBossBackoff(bossKey)
+  bossFailStreak[bossKey] = 0
+end
+
 function M.registerBosses(Atlas)
   local crabWake = nil
   local tbWake = nil
@@ -104,6 +122,9 @@ function M.registerBosses(Atlas)
       }
       while crabModel.Parent and Atlas.Services.RunService.Heartbeat:Wait() do
         if ctx.cancelled then
+          if isPlayerDead(Atlas) then
+            crabWake = os.clock() + bumpBossBackoff("crab")
+          end
           if Atlas.ConnectionManager then Atlas.ConnectionManager:Cancel("crab") end
           return true
         end
@@ -160,6 +181,9 @@ function M.registerBosses(Atlas)
             Atlas.Services.RunService.Heartbeat:Wait()
           end
           if not (Atlas.Player and Atlas.Player.HRP) or ((Atlas.Player.HRP.Position - Vector3.new(-450, 123, 483))).magnitude > 9 then
+            if not ctx.cancelled or isPlayerDead(Atlas) then
+              crabWake = os.clock() + bumpBossBackoff("crab")
+            end
             cleanupCrabPart()
             return true
           end
@@ -167,15 +191,22 @@ function M.registerBosses(Atlas)
             Atlas.Services.RunService.Heartbeat:Wait()
           end
           if ctx.cancelled then
+            if isPlayerDead(Atlas) then
+              crabWake = os.clock() + bumpBossBackoff("crab")
+            end
             cleanupCrabPart()
             return true
           end
         else
+          if not ctx.cancelled or isPlayerDead(Atlas) then
+            crabWake = os.clock() + bumpBossBackoff("crab")
+          end
           cleanupCrabPart()
           return true
         end
       end
       if not (Atlas.Player and Atlas.Player.HRP) then
+        crabWake = os.clock() + bumpBossBackoff("crab")
         cleanupCrabPart()
         return true
       end
@@ -186,10 +217,16 @@ function M.registerBosses(Atlas)
             Atlas.Services.RunService.Heartbeat:Wait()
           end
           if not (Atlas.Player and Atlas.Player.HRP) or 9 < ((Atlas.Player.HRP.Position - hoverPos)).magnitude then
+            if not ctx.cancelled or isPlayerDead(Atlas) then
+              crabWake = os.clock() + bumpBossBackoff("crab")
+            end
             cleanupCrabPart()
             return true
           end
         else
+          if not ctx.cancelled or isPlayerDead(Atlas) then
+            crabWake = os.clock() + bumpBossBackoff("crab")
+          end
           cleanupCrabPart()
           return true
         end
@@ -216,16 +253,23 @@ function M.registerBosses(Atlas)
       }
       while crabModel.Parent and Atlas.Services.RunService.Heartbeat:Wait() do
         if ctx.cancelled then
+          if isPlayerDead(Atlas) then
+            crabWake = os.clock() + bumpBossBackoff("crab")
+          end
           cleanupCrabPart()
           return true
         end
         if not (Atlas.Player and Atlas.Player.HRP) or (10 < math.abs(Atlas.Player.HRP.Position.Y - hoverPos.Y) and not Atlas.Movement.TweenTo(ctx, hoverPos)) then
+          if not ctx.cancelled or isPlayerDead(Atlas) then
+            crabWake = os.clock() + bumpBossBackoff("crab")
+          end
           cleanupCrabPart()
           return true
         end
         local useStinger = combatCfg.stingers and combatCfg.stingers2 and combatCfg.stingers2["Coconut Crab"]
-        if useStinger or combatCfg.craboil then
-          Atlas.Features.UseBuffs({ Skip = true, Stingers = useStinger, Oil = combatCfg.craboil })
+        local useStarSaw = combatCfg.starsaw and combatCfg.starsaw2 and combatCfg.starsaw2["Coconut Crab"]
+        if useStinger or useStarSaw or combatCfg.craboil then
+          Atlas.Features.UseBuffs({ Skip = true, Stingers = useStinger, StarSaw = useStarSaw, Oil = combatCfg.craboil })
         end
         Atlas.Features.SetTaskContext("crab", fightOpts)
       end
@@ -233,11 +277,20 @@ function M.registerBosses(Atlas)
       local fieldLandPos = (Atlas.State.CurrentFieldPos and (Atlas.State.CurrentFieldPos + Vector3.new(0, 3, 0))) or hoverPos
       local backInField = false
       for _ = 1, 5 do
+        if ctx.cancelled or isPlayerDead(Atlas) then
+          if isPlayerDead(Atlas) then
+            crabWake = os.clock() + bumpBossBackoff("crab")
+          end
+          return true
+        end
         if Atlas.Player and Atlas.Player.HRP and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) == "Coconut Field" then
           backInField = true
           break
         end
         if not Atlas.Movement.TweenTo(ctx, fieldLandPos) then
+          if isPlayerDead(Atlas) then
+            crabWake = os.clock() + bumpBossBackoff("crab")
+          end
           return true
         end
         if Atlas.Player and Atlas.Player.HRP and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) == "Coconut Field" then
@@ -250,9 +303,13 @@ function M.registerBosses(Atlas)
       end
     end
     if ctx.cancelled then
+      if isPlayerDead(Atlas) then
+        crabWake = os.clock() + bumpBossBackoff("crab")
+      end
       cleanupCrabPart()
       return true
     end
+    resetBossBackoff("crab")
     cleanupCrabPart()
     table.clear(ctx)
     local lootStart = os.clock()
@@ -338,6 +395,9 @@ function M.registerBosses(Atlas)
     if not okBoss then
       error(resBoss)
     end
+    if not crabWake and isPlayerDead(Atlas) then
+      crabWake = os.clock() + bumpBossBackoff("crab")
+    end
     if resBoss then
       return true
     end
@@ -396,6 +456,7 @@ function M.registerBosses(Atlas)
     end
     local combatCfg = Atlas.Config.combat
     local stepIdx = nil
+    local lastTbPos = nil
     while tbModel.Parent and Atlas.Services.RunService.Heartbeat:Wait() do
       if ctx.cancelled then
         cleanupTbPart()
@@ -458,12 +519,16 @@ function M.registerBosses(Atlas)
       end
       while tbModel.Parent and Atlas.Services.RunService.Heartbeat:Wait() do
         if ctx.cancelled then
+          if isPlayerDead(Atlas) then
+            tbWake = os.clock() + bumpBossBackoff("tb")
+          end
           cleanupTbPart()
           return true
         end
         if not (tbHrp and tbHrp.Parent and Atlas.Player and Atlas.Player.HRP) then
           break
         end
+        lastTbPos = tbHrp.Position
         local dx = tbHrp.Position.X - Atlas.Player.HRP.Position.X
         local dz = tbHrp.Position.Z - Atlas.Player.HRP.Position.Z
         if dx * dx + dz * dz < 625 then
@@ -474,15 +539,21 @@ function M.registerBosses(Atlas)
     end
     cleanupTbPart()
     if ctx.cancelled then
+      if isPlayerDead(Atlas) then
+        tbWake = os.clock() + bumpBossBackoff("tb")
+      end
       return true
     end
+    resetBossBackoff("tb")
     table.clear(ctx)
     local lootStart = os.clock()
     if Atlas.TaskManager and Atlas.TaskManager.task1 then
       Atlas.TaskManager.task1.priority = 0
     end
+    local tbOrigin = lastTbPos or (Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position) or Vector3.new(478, 6, -42)
     local lootOpts = {
-      origin = Vector3.new(709, 6, -42),
+      origin = tbOrigin,
+      range = 60,
       loot = true,
       loot2 = true,
       ignoreprio = true,
@@ -494,16 +565,13 @@ function M.registerBosses(Atlas)
       ignorestatus = true,
     }
     while os.clock() - lootStart < 10 and Atlas.Services.RunService.Heartbeat:Wait() do
-      if Atlas.Player and Atlas.Player.Humanoid and Atlas.Player.Humanoid.Health ~= 0 then
+      if Atlas.Player and Atlas.Player.Humanoid and Atlas.Player.Humanoid.Health > 0 then
         if ctx.cancelled then
           break
         end
         Atlas.Features.SetTaskContext("tunnelbear", lootOpts)
       else
-        if not (Atlas.State and Atlas.State.IsRunning) or not (Atlas.TaskManager and Atlas.TaskManager.tasks and Atlas.TaskManager.tasks.tunnelbear) then
-          break
-        end
-        ctx.cancelled = nil
+        break
       end
     end
     if Atlas.TaskManager and Atlas.TaskManager.task1 then
@@ -575,6 +643,9 @@ function M.registerBosses(Atlas)
     if not okBoss then
       error(resBoss)
     end
+    if not tbWake and isPlayerDead(Atlas) then
+      tbWake = os.clock() + bumpBossBackoff("tb")
+    end
     if resBoss then
       return true
     end
@@ -632,8 +703,12 @@ function M.registerBosses(Atlas)
       task.wait(1)
     end
     if ctx.cancelled then
+      if isPlayerDead(Atlas) then
+        kbWake = os.clock() + bumpBossBackoff("kb")
+      end
       return true
     end
+    resetBossBackoff("kb")
     table.clear(ctx)
     local lootStart = os.clock()
     if Atlas.TaskManager and Atlas.TaskManager.task1 then
@@ -653,16 +728,13 @@ function M.registerBosses(Atlas)
       ignorestatus = true,
     }
     while os.clock() - lootStart < 5 and Atlas.Services.RunService.Heartbeat:Wait() do
-      if Atlas.Player and Atlas.Player.Humanoid and Atlas.Player.Humanoid.Health ~= 0 then
+      if Atlas.Player and Atlas.Player.Humanoid and Atlas.Player.Humanoid.Health > 0 then
         if ctx.cancelled then
           break
         end
         Atlas.Features.SetTaskContext("kingbeetle", lootOpts)
       else
-        if not (Atlas.State and Atlas.State.IsRunning) or not (Atlas.TaskManager and Atlas.TaskManager.tasks and Atlas.TaskManager.tasks.kingbeetle) then
-          break
-        end
-        ctx.cancelled = nil
+        break
       end
     end
     if Atlas.TaskManager and Atlas.TaskManager.task1 then
@@ -730,6 +802,9 @@ function M.registerBosses(Atlas)
     end
     if not okBoss then
       error(resBoss)
+    end
+    if not kbWake and isPlayerDead(Atlas) then
+      kbWake = os.clock() + bumpBossBackoff("kb")
     end
     if resBoss then
       return true
@@ -806,14 +881,21 @@ function M.registerMondoAndVicious(Atlas)
     }
     while mondoModel.Parent and Atlas.Services.RunService.Heartbeat:Wait() do
       if ctx.cancelled then
+        if isPlayerDead(Atlas) then
+          setMondoWake(os.clock() + bumpBossBackoff("mondo"))
+        end
         return true
       end
       fightOpts.nowait = (emote.Value == "Hide")
       Atlas.Features.SetTaskContext("mondo", fightOpts)
     end
     if ctx.cancelled then
+      if isPlayerDead(Atlas) then
+        setMondoWake(os.clock() + bumpBossBackoff("mondo"))
+      end
       return true
     end
+    resetBossBackoff("mondo")
     if combatCfg.lootmondo then
       local lootStart = os.clock()
       local lootOpts = {
@@ -847,7 +929,8 @@ function M.registerMondoAndVicious(Atlas)
       return
     end
     setMondoWake(nil)
-    if Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Mondo Chick Blessing") then
+    local mondoBlessStart = Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Mondo Chick Blessing")
+    if type(mondoBlessStart) == "number" and (os.time() - mondoBlessStart) < 900 then
       setMondoWake(os.clock() + 300)
       return
     end
@@ -1492,6 +1575,7 @@ function M.registerMobs(Atlas)
     end
     local confirmedKill = false
     local aggroSeen = nil
+    local fightStartEpoch = os.time()
     local lastStatsCheckAt = 0
     local cachedMonsterTimes = nil
     local function isKillComplete()
@@ -1513,7 +1597,7 @@ function M.registerMobs(Atlas)
         local seenMob = seenSpawners[spName]
         local mobStillAlive = seenMob and isMobAliveTargetingMe(seenMob)
         local kt = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.killtimes and Atlas.State.Trackers.killtimes[spName]
-        local killedByEvent = type(kt) == "number" and (os.time() - kt < 60) and not mobStillAlive
+        local killedByEvent = type(kt) == "number" and kt >= (fightStartEpoch - 1) and not mobStillAlive
         local curMt = curMonsterTimes and curMonsterTimes[spName]
         local initMt = initialMonsterTimes[spName]
         local killedByCache = type(curMt) == "number" and (initMt == nil or curMt > initMt) and not mobStillAlive
@@ -1627,7 +1711,10 @@ function M.registerMobs(Atlas)
         local basePos = pos2 or Atlas.Player.HRP.Position
         local kiteZ = 15
         if fieldName ~= "Pine Tree Forest" then
-          local halfZ = (Atlas.State.CurrentFieldSize and Atlas.State.CurrentFieldSize.Z or 40) * 0.35
+          local fz = workspace and workspace:FindFirstChild("FlowerZones")
+          local fZone = fz and fieldName and fz:FindFirstChild(fieldName)
+          local fSizeZ = (fZone and fZone.Size and fZone.Size.Z) or (Atlas.State.CurrentFieldSize and Atlas.State.CurrentFieldSize.Z) or 40
+          local halfZ = fSizeZ * 0.35
           kiteZ = math.clamp(10, 6, math.max(6, halfZ))
         end
         local kitePos
@@ -1705,6 +1792,13 @@ function M.registerMobs(Atlas)
       error(fightAborted)
     end
     if fightAborted then
+      if not ctx.cancelled and not (p3 and ctx.cancelled2) and Atlas.State and Atlas.State.Trackers and type(target) == "table" then
+        Atlas.State.Trackers.mobNoAggroUntil = Atlas.State.Trackers.mobNoAggroUntil or {}
+        local untilT = os.clock() + 30
+        for spName in pairs(target) do
+          Atlas.State.Trackers.mobNoAggroUntil[spName] = untilT
+        end
+      end
       return true
     end
     if p3 and not confirmedKill then
@@ -1783,6 +1877,7 @@ function M.registerMobs(Atlas)
     if cancelledDuringLoot then
       return true
     end
+    return "killed"
   end
 
   Atlas.State.Timers.mobs = function(p1, p2)
@@ -1906,11 +2001,13 @@ function M.registerMobs(Atlas)
         for _, item in ipairs(route) do
           if ctx.cancelled then
             return true
-          elseif Atlas.Features.KillMob(ctx, item) then
+          end
+          local kr = Atlas.Features.KillMob(ctx, item)
+          if kr == true or kr == "cancelled" then
             return true
           end
         end
-        mobWake = os.clock() + (nextCd or 300)
+        mobWake = os.clock() + 5
         return true
       end
       return
@@ -1964,10 +2061,15 @@ function M.registerAntChallenge(Atlas)
     if not antToy then
       return true
     end
+    local activeLanes = {}
     local obsFolder = antToy:FindFirstChild("Obstacles")
     if obsFolder then
       Atlas.ConnectionManager:Add("antchallenge", obsFolder.ChildRemoved:Connect(function()
-        lawnmowerLane = nil
+        local okCh, ch = pcall(obsFolder.GetChildren, obsFolder)
+        if not okCh or type(ch) ~= "table" or #ch == 0 then
+          table.clear(activeLanes)
+          lawnmowerLane = nil
+        end
       end))
     end
     local wallsFolder = antToy:FindFirstChild("Walls")
@@ -1979,6 +2081,7 @@ function M.registerAntChallenge(Atlas)
       if leftDoor then
         Atlas.ConnectionManager:Add("left" .. doorIdx, leftDoor:GetPropertyChangedSignal("BrickColor"):Connect(function()
           if leftDoor.BrickColor == redBrick then
+            activeLanes[laneName] = os.clock() + 6
             lawnmowerLane = laneName
           end
         end))
@@ -1987,6 +2090,7 @@ function M.registerAntChallenge(Atlas)
       if rightDoor then
         Atlas.ConnectionManager:Add("right" .. doorIdx, rightDoor:GetPropertyChangedSignal("BrickColor"):Connect(function()
           if rightDoor.BrickColor == redBrick then
+            activeLanes[laneName] = os.clock() + 6
             lawnmowerLane = laneName
           end
         end))
@@ -2056,10 +2160,15 @@ function M.registerAntChallenge(Atlas)
         for _, pt in ipairs(ANT_BACK_WALL_POINTS) do
           avoidMap[pt] = 15
         end
-        if lawnmowerLane then
-          local lanePts = ANT_LANE_POINTS[lawnmowerLane] or ANT_LANE_POINTS.back
-          for _, pt in ipairs(lanePts) do
-            avoidMap[pt] = 20
+        local nowLane = os.clock()
+        for lName, expAt in pairs(activeLanes) do
+          if expAt <= nowLane then
+            activeLanes[lName] = nil
+          else
+            local lanePts = ANT_LANE_POINTS[lName] or ANT_LANE_POINTS.back
+            for _, pt in ipairs(lanePts) do
+              avoidMap[pt] = 20
+            end
           end
         end
         fightOpts.avoid = avoidMap
@@ -2147,6 +2256,9 @@ function M.registerAntChallenge(Atlas)
           if toyRes == "skip" then
             antWake = os.clock() + 300
             return
+          elseif toyRes == "failed" then
+            antWake = os.clock() + 45
+            return
           elseif toyRes then
             return true
           end
@@ -2219,6 +2331,47 @@ function M.registerStumpSnail(Atlas)
       while not (ctx.cancelled or not (snailModel.Parent and Atlas.Services.RunService.Heartbeat:Wait())) do
         Atlas.Features.SetTaskContext("stumpsnail", fightOpts)
       end
+      if ctx.cancelled then
+        if isPlayerDead(Atlas) then
+          snailWake = os.clock() + bumpBossBackoff("snail")
+        end
+        return true
+      end
+      resetBossBackoff("snail")
+      if not snailModel.Parent then
+        table.clear(ctx)
+        local lootStart = os.clock()
+        local lastTokAt = nil
+        local prevTask1 = Atlas.TaskManager and Atlas.TaskManager.task1
+        local prevPrio = prevTask1 and prevTask1.priority
+        if prevTask1 then
+          prevTask1.priority = 0
+        end
+        local lootOpts = {
+          loot = true,
+          loot2 = true,
+          ignoreflower = true,
+          ignoreconvert = true,
+          ignoremask = true,
+          ignoremats = true,
+          ignoreavoidmobs = true,
+          ignorestatus = true,
+        }
+        while not ctx.cancelled and (os.clock() - lootStart) < 18 and Atlas.Services.RunService.Heartbeat:Wait() do
+          if isPlayerDead(Atlas) then
+            break
+          end
+          if Atlas.Features.SetTaskContext("stumpsnail", lootOpts) then
+            lastTokAt = os.clock()
+          end
+          if (os.clock() - lootStart) >= 2.0 and lastTokAt and (os.clock() - lastTokAt) > 2.0 then
+            break
+          end
+        end
+        if prevTask1 and prevPrio ~= nil then
+          prevTask1.priority = prevPrio
+        end
+      end
       return true
     elseif ctx.cancelled then
       return true
@@ -2272,10 +2425,15 @@ function M.registerStumpSnail(Atlas)
     if not okBoss then
       error(resBoss)
     end
+    if not snailWake and isPlayerDead(Atlas) then
+      snailWake = os.clock() + bumpBossBackoff("snail")
+    end
     if resBoss then
       return true
     end
-    snailWake = os.clock() + 300
+    if not snailWake then
+      snailWake = os.clock() + 300
+    end
   end
   Atlas.TaskManager:Add("stumpsnail", task_Stumpsnail, nil, "stumpsnail")
 end

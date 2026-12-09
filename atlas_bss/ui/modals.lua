@@ -113,7 +113,7 @@ return function(Atlas)
       table.insert(row, tgl.Instance)
 
       local sld = Atlas.UI.AddSlider("Priority", host, Atlas.State.Timers.quests, 1, #bearList, entry, 2, { Left = true })
-      Atlas.UI.Controls.SetSlider(sld, entry[2], nil, true)
+      Atlas.UI.Controls.SetSlider(sld, entry[2], true, true)
       table.insert(row, sld.Instance)
     end
   end
@@ -336,11 +336,11 @@ return function(Atlas)
         Icon = getBeequipIcon(bqName),
         IconColor = Color3.new(1, 1, 1),
       }, true)
-      Atlas.UI.Controls.ToggleSwitch(tgl, cfgRow[1])
+      Atlas.UI.Controls.ToggleSwitch(tgl, cfgRow[1], true)
       table.insert(row, tgl.Instance)
 
       local sld = Atlas.UI.AddSlider("Minimum Potential To Buy", host, Atlas.State.Timers.dappershop, 0, 5, cfgRow, 2, { Left = true })
-      Atlas.UI.Controls.SetSlider(sld, cfgRow[2], nil, true)
+      Atlas.UI.Controls.SetSlider(sld, cfgRow[2], true, true)
       table.insert(row, sld.Instance)
     end
   end
@@ -997,7 +997,7 @@ return function(Atlas)
         target.Instance:Destroy()
       end
       if groupDd then
-        Atlas.UI.Controls.ToggleDropdown(groupDd, {}, false)
+        Atlas.UI.Controls.ToggleDropdown(groupDd, {}, false, true)
         for _, rNum in ipairs(roundNums) do
           availRounds[rNum] = true
           Atlas.UI.Controls.AddDropdownItem(groupDd, {}, "Round " .. rNum)
@@ -1520,8 +1520,12 @@ return function(Atlas)
           tl.Size = UDim2.fromOffset(cachedW, 0)
           local inset = Vector2.new(0, 0)
           pcall(function()
-            local gs = Atlas.Services.GetService("GuiService")
-            if gs then inset = gs:GetGuiInset() end
+            local sg = Atlas.UI and Atlas.UI.ScreenGui
+            local ignoreIns = sg and (sg.IgnoreGuiInset == true or (Enum and Enum.ScreenInsets and sg.ScreenInsets == Enum.ScreenInsets.None))
+            if ignoreIns then
+              local gs = Atlas.Services.GetService("GuiService")
+              if gs then inset = gs:GetGuiInset() end
+            end
           end)
           pcall(function()
             icon:TweenSize(UDim2.new(0.95, 0, 0.95, 0), Enum.EasingDirection.Out, Enum.EasingStyle.Quad, 0.14, true)

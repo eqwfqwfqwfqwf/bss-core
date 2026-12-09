@@ -418,8 +418,9 @@ return function(Atlas)
           wsChild:Destroy()
         end
       end
-      if type(removelinks) == "table" and Atlas.Data and Atlas.Data.NavPositions and Atlas.Data.NavNodes then
-        for _, nodeName in ipairs(removelinks) do
+      local rmLinks = (Atlas.Data and Atlas.Data.RemoveLinks) or removelinks
+      if type(rmLinks) == "table" and Atlas.Data and Atlas.Data.NavPositions and Atlas.Data.NavNodes then
+        for _, nodeName in ipairs(rmLinks) do
           if Atlas.Data.NavPositions[nodeName] then
             Atlas.Data.NavPositions[nodeName] = nil
             for k, v in pairs(Atlas.Data.NavNodes) do

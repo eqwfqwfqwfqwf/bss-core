@@ -454,6 +454,9 @@ return function(Atlas)
       Atlas.Movement.SafeMove(dx, dz)
       waitRenderStep()
     end
+    if ctx and ctx.cancelled then
+      Atlas.Movement.SafeMove(0, 0)
+    end
     if ctx then ctx._evadingAvoid = prevEv end
     return true
   end
@@ -842,7 +845,7 @@ return function(Atlas)
     _lockedCannons = {}
     _unlockedCannons = {}
   end
-  Atlas.Movement.CanUseCannon = function(toyName, statsOpt)
+  Atlas.Movement.CanUseCannon = function(toyName, statsOpt, bypassCache)
     if type(toyName) ~= "string" then
       return true
     end
@@ -852,13 +855,16 @@ return function(Atlas)
       return true
     end
     local nowT = os.clock()
-    local lockUntil = _lockedCannons[toyName]
-    if lockUntil and nowT < lockUntil then
-      return false
-    end
-    local unlockUntil = _unlockedCannons[toyName]
-    if unlockUntil and nowT < unlockUntil then
-      return true
+    local skipCache = (bypassCache == true)
+    if not skipCache then
+      local lockUntil = _lockedCannons[toyName]
+      if lockUntil and nowT < lockUntil then
+        return false
+      end
+      local unlockUntil = _unlockedCannons[toyName]
+      if unlockUntil and nowT < unlockUntil then
+        return true
+      end
     end
     local stats = statsOpt
     if type(stats) ~= "table" and Atlas.GameModules and Atlas.GameModules.ClientStatCache and type(Atlas.GameModules.ClientStatCache.Get) == "function" then
@@ -876,10 +882,12 @@ return function(Atlas)
         if okReq and type(reqTbl) == "table" and type(reqTbl[1]) == "table" and type(reqTbl[1].Type) == "string" then
           local okChk, met = pcall(Atlas.ClientStatCache, Atlas.Modules.StatReqs, stats, reqTbl)
           if okChk and type(met) == "boolean" then
-            if met then
-              _unlockedCannons[toyName] = os.clock() + 30
-            else
-              _lockedCannons[toyName] = os.clock() + 10
+            if not skipCache then
+              if met then
+                _unlockedCannons[toyName] = os.clock() + 30
+              else
+                _lockedCannons[toyName] = os.clock() + 10
+              end
             end
             return met
           end
@@ -890,8 +898,10 @@ return function(Atlas)
         if okT and bCol == "Red" and type(bTxt) == "string" then
           local low = string.lower(bTxt)
           if string.find(low, "discover", 1, true) or string.find(low, "require", 1, true) or string.find(low, "unlock", 1, true) then
-            _lockedCannons[toyName] = os.clock() + 30
-            _unlockedCannons[toyName] = nil
+            if not skipCache then
+              _lockedCannons[toyName] = os.clock() + 30
+              _unlockedCannons[toyName] = nil
+            end
             return false
           end
         end
@@ -921,18 +931,20 @@ return function(Atlas)
         local cnt = 0
         for _ in pairs(discSet) do cnt = cnt + 1 end
         local allowed = cnt >= reqAmt
-        if allowed then
+        if allowed and not skipCache then
           _unlockedCannons[toyName] = os.clock() + 30
         end
         return allowed
       end
       local allowed = ((Atlas.Player and Atlas.Player.BeeCount) or 0) >= reqAmt
-      if allowed then
+      if allowed and not skipCache then
         _unlockedCannons[toyName] = os.clock() + 30
       end
       return allowed
     end
-    _unlockedCannons[toyName] = os.clock() + 30
+    if not skipCache then
+      _unlockedCannons[toyName] = os.clock() + 30
+    end
     return true
   end
 
@@ -941,7 +953,7 @@ return function(Atlas)
     local isLockedText = (string.find(low, "discover", 1, true) ~= nil)
       or (string.find(low, "require", 1, true) ~= nil)
       or (string.find(low, "unlock", 1, true) ~= nil)
-    local isLocked = isLockedText or (not Atlas.Movement.CanUseCannon(toyName))
+    local isLocked = isLockedText or (not Atlas.Movement.CanUseCannon(toyName, nil, true))
     if isLocked then
       _lockedCannons[toyName] = os.clock() + 30
       _unlockedCannons[toyName] = nil
@@ -1006,6 +1018,7 @@ return function(Atlas)
           return
         end
         if (Atlas.Player.HRP.Position - pos).Magnitude < 8 then
+          Atlas.Movement.SafeMove(0, 0)
           return activateToy()
         end
         local curPos = Atlas.Player.HRP.Position
@@ -1464,7 +1477,8 @@ return function(Atlas)
     end
 
     -- Locate closest reachable startNode and closest goalNode (scalar squared distances -> 0 Vector3 allocs)
-    local startNode, bestStartSq = nil, math.huge
+    local nearNode, bestNearSq = nil, math.huge
+    local rayNode, bestRaySq = nil, math.huge
     local goalNode, bestGoalSq = nil, math.huge
     local fbNode, fbSq = nil, math.huge
     local deadFbNode, deadFbSq = nil, math.huge
@@ -1481,27 +1495,38 @@ return function(Atlas)
       local nx, ny, nz = nPos.X, nPos.Y, nPos.Z
       local dsx, dsy, dsz = sx - nx, sy - ny, sz - nz
       local dStartSq = dsx * dsx + dsy * dsy + dsz * dsz
-      if dStartSq < bestStartSq then
-        local isDeadEnd = isNavGraph and (type(nodes[nodeId]) ~= "table" or next(nodes[nodeId]) == nil)
-        if isDeadEnd then
-          if dStartSq < 10000 and math.abs(ny - sy) <= 25 and dStartSq < deadFbSq then
-            deadFbSq = dStartSq
-            deadFbNode = nodeId
-          end
-        elseif skipRaycast then
-          bestStartSq = dStartSq
-          startNode = nodeId
-        else
-          if dStartSq < 10000 and math.abs(ny - sy) <= 25 and dStartSq < fbSq then
-            fbSq = dStartSq
-            fbNode = nodeId
-          end
-          if dStartSq < 10000 then
+      local isDeadEnd = isNavGraph and (type(nodes[nodeId]) ~= "table" or next(nodes[nodeId]) == nil)
+      if isDeadEnd then
+        if dStartSq < 10000 and math.abs(ny - sy) <= 25 and dStartSq < deadFbSq then
+          deadFbSq = dStartSq
+          deadFbNode = nodeId
+        end
+      elseif skipRaycast then
+        if dStartSq < bestRaySq then
+          bestRaySq = dStartSq
+          rayNode = nodeId
+        end
+      else
+        if dStartSq < 10000 and math.abs(ny - sy) <= 25 and dStartSq < fbSq then
+          fbSq = dStartSq
+          fbNode = nodeId
+        end
+        if dStartSq < 10000 then
+          local dyAbs = math.abs(ny - sy)
+          local wantNear = (dyAbs <= 12 and dStartSq < bestNearSq)
+          local wantRay = (dStartSq < bestRaySq)
+          if wantNear or wantRay then
             local delta = nPos - startPos
             if not workspace:Raycast(startPos, delta, _navRayParams)
               or not workspace:Raycast(startPos + rayOff, delta, _navRayParams) then
-              bestStartSq = dStartSq
-              startNode = nodeId
+              if wantNear then
+                bestNearSq = dStartSq
+                nearNode = nodeId
+              end
+              if wantRay then
+                bestRaySq = dStartSq
+                rayNode = nodeId
+              end
             end
           end
         end
@@ -1514,9 +1539,7 @@ return function(Atlas)
       end
     end
 
-    if not startNode then
-      startNode = fbNode or deadFbNode
-    end
+    local startNode = nearNode or rayNode or fbNode or deadFbNode
     if not startNode or not goalNode then
       return nil
     end
@@ -1769,6 +1792,12 @@ return function(Atlas)
       if alignOrient then
         pcall(function() alignOrient:Destroy() end)
         alignOrient = nil
+      end
+      if hrp and hrp.Parent then
+        pcall(function()
+          hrp.AssemblyLinearVelocity = Vector3.zero
+          hrp.AssemblyAngularVelocity = Vector3.zero
+        end)
       end
       for part, origCol in pairs(savedCollide) do
         if part and part.Parent then
@@ -2106,63 +2135,108 @@ return function(Atlas)
       local npcsFolder = workspace and workspace:FindFirstChild("NPCs")
       local gummyNpc = npcsFolder and npcsFolder:FindFirstChild("Gummy Bear")
       local plat = gummyNpc and gummyNpc:FindFirstChild("Platform")
+      local gummyShopPos = Atlas.Data and Atlas.Data.Shops and Atlas.Data.Shops.GummyBearShop
+      local function resetOutOfGummyLair()
+        if ctx and ctx.cancelled then
+          return false
+        end
+        local refPos = gummyShopPos or (plat and plat.Position)
+        if refPos and Atlas.Player and Atlas.Player.HRP and (Atlas.Player.HRP.Position - refPos).Magnitude < 500 then
+          Atlas.Player.ResetCharacter(15)
+          return not (ctx and ctx.cancelled) and Atlas.Player.HRP ~= nil and (Atlas.Player.HRP.Position - refPos).Magnitude >= 500
+        end
+        return false
+      end
       if not plat then
-        return
+        return resetOutOfGummyLair()
       end
       if Atlas.Movement.WalkTo(ctx, plat.Position, "Gummy Bear", nil, true) then
-        pcall(Atlas.ClientStatCache, Atlas.Modules.NPCsButton, Atlas.Player.LocalPlayer, gummyNpc)
-        local dlg = Atlas.State and Atlas.State.GuiRefs and Atlas.State.GuiRefs.Dialog
-        local optFrame = dlg and dlg:FindFirstChild("OptionFrame")
-        if not (dlg and optFrame) then
-          return
+        local prevSuppress = Atlas.State and Atlas.State._suppressDialogCancel
+        if Atlas.State then
+          Atlas.State._suppressDialogCancel = true
         end
-        local waitStart = os.clock()
-        while not dlg.Visible and (os.clock() - waitStart) < 2 do
-          waitHeartbeat()
-        end
-        if dlg.Visible then
-          local dlgStart = os.clock()
-          while dlg.Visible and not (ctx and ctx.cancelled) and (os.clock() - dlgStart) < 20 do
-            if optFrame.Visible then
-              local opt3 = optFrame:FindFirstChild("Option3")
-              local opt2 = optFrame:FindFirstChild("Option2")
-              local opt1 = optFrame:FindFirstChild("Option1")
-              local pick = (opt3 and opt3.Visible and opt3)
-                or (opt2 and opt2.Visible and opt2)
-                or opt1
-              if pick then
-                if Atlas.Runtime.clickButton then
-                  Atlas.Runtime.clickButton(pick, optFrame, 0.15)
-                else
-                  local okSig, sig = pcall(function() return pick.MouseButton1Click end)
-                  if okSig and sig then
-                    pcall(Atlas.ClientStatCache, Atlas.Runtime.fireSignal, sig)
-                  end
-                end
-              end
-              waitHeartbeat()
-            else
-              local pg = Atlas.Player.LocalPlayer:FindFirstChild("PlayerGui")
-              local cam = pg and pg:FindFirstChild("Camera")
-              local ctrls = cam and cam:FindFirstChild("Controllers")
-              local npcCtrl = ctrls and ctrls:FindFirstChild("NPC")
-              local incDlg = npcCtrl and npcCtrl:FindFirstChild("IncrementDialogue")
-              if incDlg then
-                pcall(Atlas.ClientStatCache, incDlg.Invoke, incDlg)
-              else
-                break
-              end
-              waitHeartbeat()
-            end
+        local okTalk, talkRes = pcall(function()
+          pcall(Atlas.ClientStatCache, Atlas.Modules.NPCsButton, Atlas.Player.LocalPlayer, gummyNpc)
+          local dlg = Atlas.State and Atlas.State.GuiRefs and Atlas.State.GuiRefs.Dialog
+          local optFrame = dlg and dlg:FindFirstChild("OptionFrame")
+          if not (dlg and optFrame) then
+            return nil
           end
-          local exitStart = os.clock()
-          while Atlas.Player.HRP and (Atlas.Player.HRP.Position - plat.Position).Magnitude < 500 and (os.clock() - exitStart) < 2 do
+          local waitStart = os.clock()
+          while not dlg.Visible and not (ctx and ctx.cancelled) and (os.clock() - waitStart) < 2 do
             waitHeartbeat()
           end
-          return not (ctx and ctx.cancelled)
+          if dlg.Visible then
+            local dlgStart = os.clock()
+            while dlg.Visible and not (ctx and ctx.cancelled) and (os.clock() - dlgStart) < 20 do
+              if optFrame.Visible then
+                local pick = nil
+                for _, optName in ipairs({ "Option1", "Option2", "Option3", "Option4" }) do
+                  local optBtn = optFrame:FindFirstChild(optName)
+                  if optBtn and optBtn.Visible then
+                    local lbl = optBtn:FindFirstChild("TextLabel") or optBtn
+                    local okT, txt = pcall(function() return lbl.Text end)
+                    local low = (okT and type(txt) == "string") and string.lower(txt) or ""
+                    if string.find(low, "leave", 1, true) or string.find(low, "exit", 1, true) or string.find(low, "back", 1, true) or string.find(low, "return", 1, true) then
+                      pick = optBtn
+                      break
+                    end
+                  end
+                end
+                if not pick then
+                  local opt3 = optFrame:FindFirstChild("Option3")
+                  local opt2 = optFrame:FindFirstChild("Option2")
+                  local opt1 = optFrame:FindFirstChild("Option1")
+                  pick = (opt3 and opt3.Visible and opt3)
+                    or (opt2 and opt2.Visible and opt2)
+                    or opt1
+                end
+                if pick then
+                  if Atlas.Runtime.clickButton then
+                    Atlas.Runtime.clickButton(pick, optFrame, 0.15)
+                  else
+                    local okSig, sig = pcall(function() return pick.MouseButton1Click end)
+                    if okSig and sig then
+                      pcall(Atlas.ClientStatCache, Atlas.Runtime.fireSignal, sig)
+                    end
+                  end
+                end
+                waitHeartbeat()
+              else
+                local pg = Atlas.Player.LocalPlayer:FindFirstChild("PlayerGui")
+                local cam = pg and pg:FindFirstChild("Camera")
+                local ctrls = cam and cam:FindFirstChild("Controllers")
+                local npcCtrl = ctrls and ctrls:FindFirstChild("NPC")
+                local incDlg = npcCtrl and npcCtrl:FindFirstChild("IncrementDialogue")
+                if incDlg then
+                  pcall(Atlas.ClientStatCache, incDlg.Invoke, incDlg)
+                else
+                  break
+                end
+                waitHeartbeat()
+              end
+            end
+            local exitStart = os.clock()
+            while Atlas.Player.HRP and (Atlas.Player.HRP.Position - plat.Position).Magnitude < 500 and (os.clock() - exitStart) < 2 do
+              waitHeartbeat()
+            end
+            if ctx and ctx.cancelled then
+              return false
+            end
+            if Atlas.Player.HRP and (Atlas.Player.HRP.Position - plat.Position).Magnitude >= 500 then
+              return true
+            end
+          end
+          return nil
+        end)
+        if Atlas.State then
+          Atlas.State._suppressDialogCancel = prevSuppress
+        end
+        if okTalk and talkRes ~= nil then
+          return talkRes
         end
       end
-      return
+      return resetOutOfGummyLair()
     else
       Atlas.Player.ResetCharacter(15)
       return not (ctx and ctx.cancelled)
@@ -2353,6 +2427,7 @@ return function(Atlas)
             p10 = nil
             return finishReach()
           elseif distSq <= 9 then
+            Atlas.Movement.SafeMove(0, 0)
             waitHeartbeat()
             movedFlag = nil
             continue
@@ -2442,6 +2517,7 @@ return function(Atlas)
     local startT = os.clock()
     while os.clock() - startT < 1 do
       if not Atlas.Player.IsAlive() or (ctx and ctx.cancelled) then
+        Atlas.Movement.SafeMove(0, 0)
         return
       end
       local dx = p2.X - Atlas.Player.HRP.Position.X
@@ -2452,6 +2528,7 @@ return function(Atlas)
       Atlas.Movement.SafeMove(dx, dz)
       waitRenderStep()
     end
+    Atlas.Movement.SafeMove(0, 0)
     Atlas.Movement.DeployGlider(ctx)
     return true
   end
@@ -2463,13 +2540,25 @@ return function(Atlas)
     return Atlas.Movement.MoveStep(p1, "Red Portal")
   end
   Atlas.Movement.SpecialActions.BlueCannon = function(p1)
-    return Atlas.Movement.MoveStep(p1, "Blue Cannon")
+    if not Atlas.Movement.MoveStep(p1, "Blue Cannon") then
+      return
+    end
+    Atlas.Movement.DeployGlider(p1)
+    return true
   end
   Atlas.Movement.SpecialActions.YellowCannon = function(p1)
-    return Atlas.Movement.MoveStep(p1, "Yellow Cannon")
+    if not Atlas.Movement.MoveStep(p1, "Yellow Cannon") then
+      return
+    end
+    Atlas.Movement.DeployGlider(p1)
+    return true
   end
   Atlas.Movement.SpecialActions.Slingshot = function(p1)
-    return Atlas.Movement.MoveStep(p1, "Slingshot")
+    if not Atlas.Movement.MoveStep(p1, "Slingshot") then
+      return
+    end
+    Atlas.Movement.DeployGlider(p1)
+    return true
   end
 
   Atlas.Movement.SpecialActions.KingBeetle = function(ctx)
@@ -2527,6 +2616,7 @@ return function(Atlas)
     local startT = os.clock()
     while os.clock() - startT < 0.2 do
       if not Atlas.Player.IsAlive() or (ctx and ctx.cancelled) then
+        Atlas.Movement.SafeMove(0, 0)
         return
       end
       local dx = p2.X - Atlas.Player.HRP.Position.X
@@ -2541,16 +2631,19 @@ return function(Atlas)
     local target2 = p2 + Vector3.new(0, 0, 2)
     while os.clock() - startT2 < 0.2 do
       if not Atlas.Player.IsAlive() or (ctx and ctx.cancelled) then
+        Atlas.Movement.SafeMove(0, 0)
         return
       end
       local dx = target2.X - Atlas.Player.HRP.Position.X
       local dz = target2.Z - Atlas.Player.HRP.Position.Z
       if dx * dx + dz * dz < 16 then
+        Atlas.Movement.SafeMove(0, 0)
         return true
       end
       Atlas.Movement.SafeMove(dx, dz)
       waitRenderStep()
     end
+    Atlas.Movement.SafeMove(0, 0)
     return true
   end
 
@@ -2569,6 +2662,7 @@ return function(Atlas)
     local maxGlide = p3[2] or 4
     while os.clock() - startT < maxGlide do
       if not Atlas.Player.IsAlive() or (ctx and ctx.cancelled) then
+        Atlas.Movement.SafeMove(0, 0)
         return
       end
       local dx = p2.X - Atlas.Player.HRP.Position.X
@@ -2579,6 +2673,7 @@ return function(Atlas)
       Atlas.Movement.SafeMove(dx, dz)
       waitRenderStep()
     end
+    Atlas.Movement.SafeMove(0, 0)
     pulseJump()
     Atlas.Movement.DeployGlider(ctx)
     return true
@@ -2613,6 +2708,7 @@ return function(Atlas)
     local startT = os.clock()
     while os.clock() - startT < maxDur do
       if not Atlas.Player.IsAlive() or (ctx and ctx.cancelled) then
+        Atlas.Movement.SafeMove(0, 0)
         return
       end
       local dx = p2.X - Atlas.Player.HRP.Position.X
@@ -2623,6 +2719,7 @@ return function(Atlas)
       Atlas.Movement.SafeMove(dx, dz)
       waitRenderStep()
     end
+    Atlas.Movement.SafeMove(0, 0)
     pulseJump()
     Atlas.Movement.DeployGlider(ctx)
     return true
@@ -2686,6 +2783,22 @@ return function(Atlas)
     return runDiamondCamGlide(ctx, p2, -1)
   end
 
+  local function jumpIfGrounded()
+    local hum = Atlas.Player and Atlas.Player.Humanoid
+    if not hum or not hum.Parent or hum.Health <= 0 then
+      return
+    end
+    local st = getHumanoidStateSafe(hum)
+    if st == Enum.HumanoidStateType.Freefall or st == Enum.HumanoidStateType.Jumping then
+      return
+    end
+    local okJ, isJ = pcall(function() return hum.Jump end)
+    if okJ and isJ then
+      return
+    end
+    Atlas.Movement.JumpHelper()
+  end
+
   Atlas.Movement.SpecialActions.MultiJump = function(ctx, p2)
     if not p2 then
       return
@@ -2693,20 +2806,23 @@ return function(Atlas)
     local startT = os.clock()
     while os.clock() - startT <= 2 do
       if not Atlas.Player.IsAlive() or (ctx and ctx.cancelled) then
+        Atlas.Movement.SafeMove(0, 0)
         return
       end
       local curPos = Atlas.Player.HRP.Position
       local dx = p2.X - curPos.X
       local dz = p2.Z - curPos.Z
       if dx * dx + dz * dz < 16 then
+        Atlas.Movement.SafeMove(0, 0)
         return true
       end
       if math.abs(curPos.Y - p2.Y) > 2 then
-        Atlas.Movement.JumpHelper()
+        jumpIfGrounded()
       end
       Atlas.Movement.SafeMove(dx, dz)
       waitRenderStep()
     end
+    Atlas.Movement.SafeMove(0, 0)
     return nil
   end
 
@@ -2718,16 +2834,19 @@ return function(Atlas)
     local target = p2 + Vector3.new(0, 0, 10)
     while os.clock() - startT <= 2 do
       if not Atlas.Player.IsAlive() or (ctx and ctx.cancelled) then
+        Atlas.Movement.SafeMove(0, 0)
         return
       end
       local curPos = Atlas.Player.HRP.Position
       if getHumanoidStateSafe(Atlas.Player.Humanoid) == Enum.HumanoidStateType.Landed and math.abs(curPos.Y - target.Y) < 2 then
+        Atlas.Movement.SafeMove(0, 0)
         return true
       end
-      Atlas.Movement.JumpHelper()
+      jumpIfGrounded()
       Atlas.Movement.SafeMove(target.X - curPos.X, target.Z - curPos.Z)
       waitRenderStep()
     end
+    Atlas.Movement.SafeMove(0, 0)
     return nil
   end
 

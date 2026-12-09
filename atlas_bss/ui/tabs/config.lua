@@ -20,6 +20,13 @@ return function(Atlas)
   }
 
   local function sanitizeConfigName(raw, allowReserved)
+    if Atlas.Utils and type(Atlas.Utils.SanitizeConfigName) == "function" then
+      local name, err = Atlas.Utils.SanitizeConfigName(raw, allowReserved)
+      if not name then
+        return nil, err or "Invalid config name"
+      end
+      return name, nil
+    end
     if type(raw) ~= "string" then
       return nil, "Invalid config name"
     end
@@ -27,14 +34,13 @@ return function(Atlas)
     if not name or name == "" then
       return nil, "Invalid config name"
     end
-    if #name > 50 then
+    if #name > 80 then
       return nil, "Config name too long"
     end
     if string.find(name, "..", 1, true)
       or string.find(name, "[/\\:%*%?\"<>|%z\1-\31\127]")
       or string.sub(name, 1, 1) == "."
       or string.sub(name, -1) == "."
-      or not string.match(name, "^[A-Za-z0-9 _%-()%.]+$")
     then
       return nil, "Invalid config name"
     end

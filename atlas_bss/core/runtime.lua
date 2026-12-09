@@ -233,17 +233,25 @@ function Runtime.fireSignal(sig, ...)
   return fired
 end
 
-function Runtime.clickButton(btn, containerToClose, waitSec)
+function Runtime.clickButton(btn, containerToClose, waitSec, alsoDoneFn)
   if btn == nil then
     return false
   end
 
-  local function isClosed()
+  local hadParent = false
+  if containerToClose ~= nil then
+    local okP, pVal = pcall(function()
+      return containerToClose.Parent
+    end)
+    hadParent = (okP and pVal ~= nil)
+  end
+
+  local function isContainerClosed()
     if containerToClose == nil then
       return false
     end
     local ok, closed = pcall(function()
-      if containerToClose.Parent == nil then
+      if hadParent and containerToClose.Parent == nil then
         return true
       end
       if type(containerToClose.IsA) == "function" and containerToClose:IsA("LayerCollector") then
@@ -254,8 +262,22 @@ function Runtime.clickButton(btn, containerToClose, waitSec)
     return ok and closed == true
   end
 
+  local function isClosed()
+    if type(alsoDoneFn) == "function" then
+      local okDone, resDone = pcall(alsoDoneFn)
+      if okDone and resDone == true then
+        return true
+      end
+    end
+    return isContainerClosed()
+  end
+
+  if isContainerClosed() then
+    return true
+  end
+
   local function waitClosed(maxWait)
-    if containerToClose == nil then
+    if containerToClose == nil and type(alsoDoneFn) ~= "function" then
       return false
     end
     if isClosed() then
@@ -314,6 +336,8 @@ function Runtime.clickButton(btn, containerToClose, waitSec)
     return active
   end
 
+  local isBlindClick = (containerToClose == nil and type(alsoDoneFn) ~= "function")
+
   local function fireOneSignal(sig, requireActiveConns)
     if sig == nil then
       return false
@@ -323,14 +347,14 @@ function Runtime.clickButton(btn, containerToClose, waitSec)
       return false
     end
     local fired = false
-    if type(firesignal) == "function" and (containerToClose ~= nil or not (activeConns and #activeConns > 0)) then
+    if type(firesignal) == "function" and (not isBlindClick or not (activeConns and #activeConns > 0)) then
       local okF = pcall(firesignal, sig)
       if okF then
         fired = true
         if isClosed() then
           return true
         end
-        if containerToClose == nil then
+        if isBlindClick then
           return true
         end
         if waitClosed(math.min(tonumber(waitSec) or 0.25, 0.15)) then
@@ -352,7 +376,7 @@ function Runtime.clickButton(btn, containerToClose, waitSec)
             return true
           end
         end
-        if not okFire or (containerToClose ~= nil and not isClosed()) then
+        if not okFire or (not isBlindClick and not isClosed()) then
           local fnProp = safeReadProp(c, "Function")
           if type(fnProp) == "function" then
             local okFn = pcall(fnProp)
@@ -366,7 +390,7 @@ function Runtime.clickButton(btn, containerToClose, waitSec)
         end
       end
     end
-    if fired and containerToClose ~= nil then
+    if fired and not isBlindClick then
       waitClosed(math.min(tonumber(waitSec) or 0.25, 0.15))
     end
     return fired
@@ -380,50 +404,61 @@ function Runtime.clickButton(btn, containerToClose, waitSec)
   local upSig = getSignal("MouseButton1Up")
 
   local function runSignalPass(requireActive)
+    local anyFired = false
     if clickSig then
       local f = fireOneSignal(clickSig, requireActive)
-      if isClosed() or (containerToClose == nil and f) then
+      if f then anyFired = true end
+      if isClosed() or (isBlindClick and f) then
         return true
       end
     end
     if actSig then
       local f = fireOneSignal(actSig, requireActive)
-      if isClosed() or (containerToClose == nil and f) then
+      if f then anyFired = true end
+      if isClosed() or (isBlindClick and f) then
         return true
       end
     end
     if tapSig then
       local f = fireOneSignal(tapSig, requireActive)
-      if isClosed() or (containerToClose == nil and f) then
+      if f then anyFired = true end
+      if isClosed() or (isBlindClick and f) then
         return true
       end
     end
     if downSig or upSig then
       local f1 = downSig and fireOneSignal(downSig, requireActive) or false
       local f2 = upSig and fireOneSignal(upSig, requireActive) or false
-      if isClosed() or (containerToClose == nil and (f1 or f2)) then
+      if f1 or f2 then anyFired = true end
+      if isClosed() or (isBlindClick and (f1 or f2)) then
         return true
       end
     end
-    return false
+    return anyFired
   end
 
   if hasConnIntrospect then
     if runSignalPass(true) then
-      return true
+      if isClosed() or isBlindClick then
+        return true
+      end
     end
     if not sawAnyActiveConn and type(firesignal) == "function" then
       if runSignalPass(false) then
-        return true
+        if isClosed() or isBlindClick then
+          return true
+        end
       end
     end
   else
     if runSignalPass(false) then
-      return true
+      if isClosed() or isBlindClick then
+        return true
+      end
     end
   end
 
-  if containerToClose ~= nil and waitClosed(math.min(tonumber(waitSec) or 0.25, 0.15)) then
+  if not isBlindClick and waitClosed(math.min(tonumber(waitSec) or 0.25, 0.15)) then
     return true
   end
 
@@ -464,7 +499,7 @@ function Runtime.clickButton(btn, containerToClose, waitSec)
       pcall(sendMouseBtn, vim, cx, cy, 0, true, game, 1)
       task.wait(0.05)
       pcall(sendMouseBtn, vim, cx, cy, 0, false, game, 1)
-      if containerToClose == nil then
+      if isBlindClick then
         return true
       end
       if waitClosed(0.15) then
@@ -488,7 +523,7 @@ function Runtime.clickButton(btn, containerToClose, waitSec)
     pcall(function()
       guiSvc.SelectedObject = okPrev and prevSel or nil
     end)
-    if containerToClose == nil then
+    if isBlindClick then
       return true
     end
     if waitClosed(tonumber(waitSec) or 0.2) then

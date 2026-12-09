@@ -211,8 +211,11 @@ return function(Atlas)
                   Atlas.State.Trackers.giftedbasicnextwake = os.clock() + 300
                   return
                 end
-              else
+              elseif ctx and ctx.cancelled then
                 return true
+              else
+                Atlas.State.Trackers.giftedbasicnextwake = os.clock() + 30
+                return
               end
             else
               if hiveCfg.buyeggs then
@@ -221,7 +224,8 @@ return function(Atlas)
                   local batchAmt = (hiveCfg.buyall and targetAmt) or 1
                   local pkg = { Category = "Eggs", Type = "Basic", Amount = batchAmt }
                   local okC, costTbl = pcall(Atlas.ClientStatCache, Atlas.Modules.ItemPackages.GetCost, pkg, stats)
-                  local unitCost = (okC and type(costTbl) == "table") and tonumber(costTbl.Amount) or nil
+                  local cEntry = (okC and type(costTbl) == "table") and (costTbl[1] or costTbl) or nil
+                  local unitCost = (type(cEntry) == "table") and tonumber(cEntry.Amount) or nil
                   if unitCost and unitCost <= getHoneyValue() then
                     Atlas.UI.Console.status(nil, "Purchasing", targetAmt .. "x basic eggs")
                     local bought = 0
@@ -231,7 +235,8 @@ return function(Atlas)
                       end
                       if Atlas.Movement.WalkTo(ctx, Atlas.Data.Shops.BasicEggShop, "Basic Egg Shop") then
                         local okC2, curCostTbl = pcall(Atlas.ClientStatCache, Atlas.Modules.ItemPackages.GetCost, pkg, stats)
-                        local curCost = (okC2 and type(curCostTbl) == "table") and tonumber(curCostTbl.Amount) or nil
+                        local cEntry2 = (okC2 and type(curCostTbl) == "table") and (curCostTbl[1] or curCostTbl) or nil
+                        local curCost = (type(cEntry2) == "table") and tonumber(cEntry2.Amount) or nil
                         if not curCost or getHoneyValue() < curCost then
                           if bought > 0 then
                             return true
@@ -255,8 +260,11 @@ return function(Atlas)
                           Atlas.State.Trackers.giftedbasicnextwake = os.clock() + 300
                           return
                         end
-                      else
+                      elseif ctx and ctx.cancelled then
                         return true
+                      else
+                        Atlas.State.Trackers.giftedbasicnextwake = os.clock() + 30
+                        return
                       end
                     end
                     if bought >= targetAmt then
@@ -308,8 +316,11 @@ return function(Atlas)
                     Atlas.State.Trackers.giftedbasicnextwake = os.clock() + 300
                     return
                   end
-                else
+                elseif ctx and ctx.cancelled then
                   return true
+                else
+                  Atlas.State.Trackers.giftedbasicnextwake = os.clock() + 30
+                  return
                 end
               end
               if bought >= targetAmt then
@@ -398,11 +409,15 @@ return function(Atlas)
           if Atlas.Movement.WalkTo(ctx, hivePos, "Hive") then
             local okCall, remCount, okUse, newHc, newDisc, newUses =
               pcall(Atlas.Events.ConstructHiveCellFromEgg.InvokeServer, Atlas.Events.ConstructHiveCellFromEgg, x, y, "RoyalJelly", 1, false)
-            if okCall and okUse then
-              if type(stats.Eggs) == "table" and remCount ~= nil then
+            if okCall and (okUse == true or (okUse == nil and type(remCount) == "number")) then
+              if type(stats.Eggs) == "table" and type(remCount) == "number" then
                 stats.Eggs.RoyalJelly = remCount
               end
-              if type(newHc) == "table" then stats.Honeycomb = newHc end
+              if type(newHc) == "table" then
+                stats.Honeycomb = newHc
+              else
+                pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
+              end
               if newDisc then stats.DiscoveredBees = newDisc end
               if type(stats.Totals) == "table" and newUses ~= nil then stats.Totals.EggUses = newUses end
               pcall(Atlas.ClientStatCache, Atlas.Modules.GateManager)
@@ -416,8 +431,11 @@ return function(Atlas)
               Atlas.State.Trackers.rjnextwake = os.clock() + 300
               return
             end
-          else
+          elseif ctx and ctx.cancelled then
             return true
+          else
+            Atlas.State.Trackers.rjnextwake = os.clock() + 30
+            return
           end
         end
       end
@@ -486,6 +504,7 @@ return function(Atlas)
         continue
       end
       if ctx and ctx.cancelled then
+        clearRollToMutation(stats)
         return true
       end
       local xs, ys = string.match(tostring(k), "(%d+),(%d+)")
@@ -520,11 +539,13 @@ return function(Atlas)
 
           if feedType == "Bitterberry" then
             if (tonumber(eggs.Bitterberry) or 0) < feedAmt then
+              clearRollToMutation(stats)
               Atlas.State.Trackers.mutationsnextwake = os.clock() + 300
               return
             end
           elseif feedType == "Royal Jelly" then
             if (tonumber(eggs.RoyalJelly) or 0) < 1000 then
+              clearRollToMutation(stats)
               Atlas.State.Trackers.mutationsnextwake = os.clock() + 300
               return
             end
@@ -532,12 +553,14 @@ return function(Atlas)
 
           local hivePos = getHivePos()
           if not hivePos then
+            clearRollToMutation(stats)
             Atlas.State.Trackers.mutationsnextwake = os.clock() + 60
             return
           end
 
           if not cell.Radiation and hiveCfg.neonberry then
             if (tonumber(eggs.Neonberry) or 0) <= 0 then
+              clearRollToMutation(stats)
               Atlas.State.Trackers.mutationsnextwake = os.clock() + 300
               return
             end
@@ -545,21 +568,32 @@ return function(Atlas)
             if Atlas.Movement.WalkTo(ctx, hivePos, "Hive") then
               local okCall, remCount, okUse, newHc, newDisc, newUses =
                 pcall(Atlas.Events.ConstructHiveCellFromEgg.InvokeServer, Atlas.Events.ConstructHiveCellFromEgg, x, y, "Neonberry", 1, false)
-              if okCall and okUse then
-                if type(stats.Eggs) == "table" and remCount ~= nil then stats.Eggs.Neonberry = remCount end
-                if type(newHc) == "table" then stats.Honeycomb = newHc end
+              if okCall and (okUse == true or (okUse == nil and type(remCount) == "number")) then
+                if type(stats.Eggs) == "table" and type(remCount) == "number" then stats.Eggs.Neonberry = remCount end
+                if type(newHc) == "table" then
+                  stats.Honeycomb = newHc
+                else
+                  pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
+                end
                 if newDisc then stats.DiscoveredBees = newDisc end
                 if type(stats.Totals) == "table" and newUses ~= nil then stats.Totals.EggUses = newUses end
                 pcall(Atlas.ClientStatCache, Atlas.Modules.GateManager)
                 task.wait(0.3)
+                clearRollToMutation(stats)
                 return true
               else
                 Atlas.UI.Console.error("Failed to use neonberry on cell x" .. xs .. " y" .. ys)
+                clearRollToMutation(stats)
                 Atlas.State.Trackers.mutationsnextwake = os.clock() + 300
                 return
               end
-            else
+            elseif ctx and ctx.cancelled then
+              clearRollToMutation(stats)
               return true
+            else
+              clearRollToMutation(stats)
+              Atlas.State.Trackers.mutationsnextwake = os.clock() + 30
+              return
             end
           end
 
@@ -570,9 +604,13 @@ return function(Atlas)
             local amt = (feedType == "Bitterberry") and feedAmt or 1
             local okCall, remCount, okUse, newHc, newDisc, newUses =
               pcall(Atlas.Events.ConstructHiveCellFromEgg.InvokeServer, Atlas.Events.ConstructHiveCellFromEgg, x, y, eggKey, amt, false)
-            if okCall and okUse then
-              if type(stats.Eggs) == "table" and remCount ~= nil then stats.Eggs[eggKey] = remCount end
-              if type(newHc) == "table" then stats.Honeycomb = newHc end
+            if okCall and (okUse == true or (okUse == nil and type(remCount) == "number")) then
+              if type(stats.Eggs) == "table" and type(remCount) == "number" then stats.Eggs[eggKey] = remCount end
+              if type(newHc) == "table" then
+                stats.Honeycomb = newHc
+              else
+                pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
+              end
               if newDisc then stats.DiscoveredBees = newDisc end
               if type(stats.Totals) == "table" and newUses ~= nil then stats.Totals.EggUses = newUses end
               pcall(Atlas.ClientStatCache, Atlas.Modules.GateManager)
@@ -580,14 +618,21 @@ return function(Atlas)
               if eggKey == "RoyalJelly" and Atlas.Features and type(Atlas.Features.DismissBeePopUp) == "function" then
                 pcall(Atlas.Features.DismissBeePopUp, 0.25)
               end
+              clearRollToMutation(stats)
               return true
             else
               Atlas.UI.Console.error("Failed to use", itemLabel, "on cell x" .. xs .. " y" .. ys)
+              clearRollToMutation(stats)
               Atlas.State.Trackers.mutationsnextwake = os.clock() + 300
               return
             end
-          else
+          elseif ctx and ctx.cancelled then
+            clearRollToMutation(stats)
             return true
+          else
+            clearRollToMutation(stats)
+            Atlas.State.Trackers.mutationsnextwake = os.clock() + 30
+            return
           end
         end
       end
@@ -623,13 +668,20 @@ return function(Atlas)
       return 0, "invalid"
     end
 
+    local normFilter = (type(filterBeeType) == "string" and filterBeeType ~= "")
+      and string.gsub(string.gsub(filterBeeType, " Bee$", ""), "Bee$", "")
+      or nil
     local cells = {}
     for xKey, col in pairs(stats.Honeycomb) do
       if type(col) == "table" then
         local x = tonumber(string.sub(tostring(xKey), 2))
         for yKey, cell in pairs(col) do
           if type(cell) == "table" and type(cell.Type) == "string" then
-            local beeMatches = (type(filterBeeType) ~= "string" or filterBeeType == "" or cell.Type == filterBeeType or (cell.Type .. "Bee") == filterBeeType)
+            local beeMatches = (not normFilter)
+              or (cell.Type == filterBeeType)
+              or (cell.Type == normFilter)
+              or ((cell.Type .. "Bee") == filterBeeType)
+              or ((cell.Type .. " Bee") == filterBeeType)
             local y = tonumber(string.sub(tostring(yKey), 2))
             if x and y and beeMatches then
               local rarity = getBeeRarity(cell.Type) or "Common"
@@ -717,7 +769,12 @@ return function(Atlas)
       return 0
     end
 
-    local allowBuyTreats = (overrideBuyTreats ~= nil) and (overrideBuyTreats == true) or (Atlas.Config.hive and Atlas.Config.hive.buytreats == true)
+    local allowBuyTreats
+    if overrideBuyTreats ~= nil then
+      allowBuyTreats = (overrideBuyTreats == true)
+    else
+      allowBuyTreats = (Atlas.Config.hive and Atlas.Config.hive.buytreats == true)
+    end
     if missingTreats > 0 then
       local curHoney = getHoneyValue()
       local canBuyCount = allowBuyTreats and math.min(missingTreats, math.floor(curHoney / 10000)) or 0
@@ -872,13 +929,31 @@ return function(Atlas)
     if not (qb and qb.Visible) then
       return false
     end
-    local lbl = qb:FindFirstChild("TextLabel", true) or qb:FindFirstChild("QuestionLabel", true) or qb:FindFirstChild("Prompt", true)
-    local txt = (lbl and type(lbl.Text) == "string") and lbl.Text or ""
     local wantYes = nil
-    if string.find(txt, "500 billion", 1, true) or string.find(txt, "2 passive", 1, true) then
-      wantYes = (wantDoublePassive == true)
-    elseif string.find(txt, "Equip the new amulet", 1, true) then
-      wantYes = true
+    local okDesc, descs = pcall(qb.GetDescendants, qb)
+    if okDesc and type(descs) == "table" then
+      for _, desc in ipairs(descs) do
+        local isTextObj = desc and ((type(desc.IsA) == "function" and (desc:IsA("TextLabel") or desc:IsA("TextButton"))) or desc.ClassName == "TextLabel" or desc.ClassName == "TextButton")
+        if isTextObj and type(desc.Text) == "string" then
+          local txt = desc.Text
+          if string.find(txt, "500 billion", 1, true) or string.find(txt, "2 passive", 1, true) then
+            wantYes = (wantDoublePassive == true)
+            break
+          elseif string.find(txt, "Equip the new amulet", 1, true) then
+            wantYes = true
+            break
+          end
+        end
+      end
+    end
+    if wantYes == nil then
+      local lbl = qb:FindFirstChild("TextLabel", true) or qb:FindFirstChild("QuestionLabel", true) or qb:FindFirstChild("Prompt", true)
+      local txt = (lbl and type(lbl.Text) == "string") and lbl.Text or ""
+      if string.find(txt, "500 billion", 1, true) or string.find(txt, "2 passive", 1, true) then
+        wantYes = (wantDoublePassive == true)
+      elseif string.find(txt, "Equip the new amulet", 1, true) then
+        wantYes = true
+      end
     end
     if wantYes == nil then
       return false
@@ -998,8 +1073,11 @@ return function(Atlas)
             return
           end
         end
-      else
+      elseif ctx and ctx.cancelled then
         return true
+      else
+        Atlas.State.Trackers.moonamuletnextwake = os.clock() + 30
+        return
       end
     end
   end
@@ -1080,8 +1158,11 @@ return function(Atlas)
               return
             end
           end
-        else
+        elseif ctx and ctx.cancelled then
           return true
+        else
+          Atlas.State.Trackers.staramuletnextwake = os.clock() + 30
+          return
         end
       else
         Atlas.State.Trackers.staramuletnextwake = os.clock() + 300

@@ -384,6 +384,7 @@ return function(Atlas)
                 [2725] = { [382] = "BluePortal" },
               }
               removelinks = { 3263, 3264, 3265 }
+              Atlas.Data.RemoveLinks = removelinks
               Atlas.Data.NavNodes = {}
               _R[117] = {}
               Atlas.Player.Hive = ""

@@ -97,7 +97,7 @@ local function detectBaseDir()
 end
 
 local DEFAULT_REMOTE_BASE = "https://raw.githubusercontent.com/eqwfqwfqwfqwf/bss-core/main/atlas_bss"
-local BUILD_TAG = "20261208-audit24"
+local BUILD_TAG = "20261209-audit25"
 local prefetchAborted = false
 local BASE_DIR = detectBaseDir()
 local REMOTE_BASE = nil
@@ -405,19 +405,25 @@ local function startParallelPrefetch()
   if not (REMOTE_BASE and type(__ATLAS_LOADFILE) ~= "function" and type(loadstring) == "function") then
     return
   end
-  -- If all modules are already cached on disk, skip thread-pool overhead entirely
-  if CAN_DISK_CACHE and CACHE_ROOT and safeIsFile(CACHE_ROOT .. "/startup.lua") and safeIsFile(CACHE_ROOT .. "/data/nav_graph.lua") then
+  -- Queue only modules that are not yet cached on disk
+  local missingList = {}
+  for _, rel in ipairs(PREFETCH_MODULES) do
+    if not (CAN_DISK_CACHE and CACHE_ROOT and safeIsFile(CACHE_ROOT .. "/" .. rel)) then
+      table.insert(missingList, rel)
+    end
+  end
+  if #missingList == 0 then
     return
   end
   if not (type(task) == "table" and type(task.spawn) == "function") then
     return
   end
   local queueIdx = 0
-  local workerCount = 10
+  local workerCount = math.min(10, #missingList)
   local function worker()
     while not prefetchAborted do
       queueIdx = queueIdx + 1
-      local rel = PREFETCH_MODULES[queueIdx]
+      local rel = missingList[queueIdx]
       if not rel then
         return
       end
@@ -431,7 +437,7 @@ local function startParallelPrefetch()
     end
   end
   for _ = 1, workerCount do
-    if queueIdx >= #PREFETCH_MODULES then
+    if queueIdx >= #missingList then
       break
     end
     task.spawn(worker)

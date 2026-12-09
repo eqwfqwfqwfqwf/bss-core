@@ -311,9 +311,11 @@ return function(Atlas)
     local function prepareBalloonConvert(ctx, activeTimes, allowActions, isConvertingNow)
       local cCfg = Atlas.Config.convert
       if allowActions and cCfg.honeymask and Atlas.Player and Atlas.Player.Character
-        and not Atlas.Player.Character:FindFirstChild("Honey Mask")
-        and Atlas.Features.EquipGear(ctx, "Honey Mask") then
-        return "restart"
+        and not Atlas.Player.Character:FindFirstChild("Honey Mask") then
+        if Atlas.TaskManager then Atlas.TaskManager.status = nil end
+        if Atlas.Features.EquipGear(ctx, "Honey Mask") then
+          return "restart"
+        end
       end
       if allowActions and cCfg.instant and cCfg.instants and cCfg.instants.Whirligig and not tryWhirligig(ctx, activeTimes) then
         return "restart"
@@ -324,7 +326,7 @@ return function(Atlas)
       return "balloon"
     end
 
-    Atlas.Features.ConvertPollen = function(ctx, allowActions, isConvertingNow)
+    Atlas.Features.ConvertPollen = function(ctx, allowActions, isConvertingNow, forceConvert, allowBalloonContinue)
       if ctx.cancelled or ctx.cancelled2 then
         return
       end
@@ -378,8 +380,9 @@ return function(Atlas)
                     if ctx.cancelled then return "restart" end
                   end
                   Atlas.State.Trackers._honeyWreathBackoff = os.clock() + 15
+                  if Atlas.TaskManager then Atlas.TaskManager.status = nil end
                   local res = Atlas.Features.DoToy(ctx, { Name = "Honey Wreath", Position = wreathPlat.Position })
-                  if res ~= "skip" then
+                  if res ~= "skip" and res ~= "failed" then
                     return "restart"
                   end
                 end
@@ -417,8 +420,9 @@ return function(Atlas)
                 end
                 if bestName and bestPos then
                   Atlas.State.Trackers._ticketConvBackoff = os.clock() + 15
+                  if Atlas.TaskManager then Atlas.TaskManager.status = nil end
                   local res = Atlas.Features.DoToy(ctx, { Name = bestName, Position = bestPos })
-                  if res ~= "skip" then
+                  if res ~= "skip" and res ~= "failed" then
                     return "restart"
                   end
                 end
@@ -456,18 +460,19 @@ return function(Atlas)
         end
       end
 
-      if isConvertingNow and (cCfg.honey or cCfg.balloon) and pct > 0 then
-        return "honey"
+      local hiveBalloon = cCfg.balloon and Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, "HiveBalloon") or nil
+      if isConvertingNow and hiveBalloon and not forceConvert then
+        local blessingStart = Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Balloon Blessing")
+        local needBalloonForBlessing = (not blessingStart) or ((3600 - (os.time() - blessingStart)) <= cCfg.balloonat * 60)
+        if allowBalloonContinue or needBalloonForBlessing
+          or (cCfg.balloonbag and (not cCfg.balloonbloat or isBubbleBloatFull()))
+          or (not cCfg.balloonbag and cCfg.balloonbloat and isBubbleBloatFull()) then
+          return "balloon"
+        end
       end
 
-      local hiveBalloon = cCfg.balloon and Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, "HiveBalloon") or nil
-      if isConvertingNow and hiveBalloon then
-        if cCfg.balloonbag then
-          return "balloon"
-        end
-        if cCfg.balloonbloat and isBubbleBloatFull() then
-          return "balloon"
-        end
+      if isConvertingNow and (forceConvert or cCfg.honey or cCfg.balloon) and pct > 0 then
+        return "honey"
       end
 
       if hiveBalloon then
@@ -504,10 +509,10 @@ return function(Atlas)
       end
 
       if hiveBalloon then
-        if cCfg.balloonbag then
+        if cCfg.balloonbag and (not cCfg.balloonbloat or isBubbleBloatFull()) then
           return prepareBalloonConvert(ctx, activeTimes, allowActions, isConvertingNow)
         end
-        if cCfg.balloonbloat and isBubbleBloatFull() then
+        if not cCfg.balloonbag and cCfg.balloonbloat and isBubbleBloatFull() then
           return prepareBalloonConvert(ctx, activeTimes, allowActions, isConvertingNow)
         end
       end
@@ -538,7 +543,10 @@ return function(Atlas)
         local cCfg = Atlas.Config.combat
         local useStingers = cCfg.stingers and cCfg.stingers2 and cCfg.stingers2["Mondo Chick"]
         local useStarSaw = cCfg.starsaw and cCfg.starsaw2 and cCfg.starsaw2["Mondo Chick"]
-        if useStingers or useStarSaw then
+        local pHrp = Atlas.Player and Atlas.Player.HRP
+        local inMondoField = pHrp and Atlas.Movement and Atlas.Movement.RawHelper
+          and Atlas.Movement.RawHelper(pHrp.Position) == "Mountain Top Field"
+        if inMondoField and (useStingers or useStarSaw) then
           Atlas.Features.UseBuffs({ Skip = true, Stingers = useStingers, StarSaw = useStarSaw })
         end
         ctx.avoid = ctx.avoid or {}
@@ -565,7 +573,10 @@ return function(Atlas)
         local cCfg = Atlas.Config.combat
         local useStingers = cCfg.stingers and cCfg.stingers2 and cCfg.stingers2["Stump Snail"]
         local useStarSaw = cCfg.starsaw and cCfg.starsaw2 and cCfg.starsaw2["Stump Snail"]
-        if useStingers or useStarSaw then
+        local pHrp = Atlas.Player and Atlas.Player.HRP
+        local inStumpField = pHrp and Atlas.Movement and Atlas.Movement.RawHelper
+          and Atlas.Movement.RawHelper(pHrp.Position) == "Stump Field"
+        if inStumpField and (useStingers or useStarSaw) then
           Atlas.Features.UseBuffs({ Skip = true, Stingers = useStingers, StarSaw = useStarSaw })
         end
         ctx.avoid = ctx.avoid or {}
@@ -712,7 +723,7 @@ return function(Atlas)
       if not (forceConvert or Atlas.Config.convert.honey or Atlas.Config.convert.balloon) then
         return
       end
-      local mode = Atlas.Features.ConvertPollen(ctx, true, hive.Phase and hive.Phase.Value ~= "Idle")
+      local mode = Atlas.Features.ConvertPollen(ctx, true, hive.Phase and hive.Phase.Value ~= "Idle", forceConvert, false)
       if not mode then
         if forceConvert then
           mode = "honey"
@@ -727,19 +738,59 @@ return function(Atlas)
       if Atlas.Features and Atlas.Features.RecordFieldExit then
         pcall(Atlas.Features.RecordFieldExit, "convert")
       end
-      local prevStatus = Atlas.TaskManager and Atlas.TaskManager.status
       if Atlas.TaskManager then
         Atlas.TaskManager.status = "convert"
       end
       local function finishConvert(ret)
         if Atlas.TaskManager and Atlas.TaskManager.status == "convert" then
-          Atlas.TaskManager.status = prevStatus
+          Atlas.TaskManager.status = nil
         end
         return ret
       end
+      local function readLiveHiveBalloonPollen()
+        local lp = Atlas.Player and Atlas.Player.LocalPlayer
+        local sp = lp and lp:FindFirstChild("SpawnPos")
+        local spVal = sp and sp.Value
+        local balloons = workspace and workspace:FindFirstChild("Balloons")
+        local hiveBalloons = balloons and balloons:FindFirstChild("HiveBalloons")
+        if spVal and hiveBalloons then
+          local spawnX = spVal.Position.X
+          for _, b in ipairs(hiveBalloons:GetChildren()) do
+            local root = b:FindFirstChild("BalloonRoot")
+            if root and root.Position and math.abs(root.Position.X - spawnX) < 0.5 then
+              local body = b:FindFirstChild("BalloonBody")
+              local attach = body and body:FindFirstChild("GuiAttach")
+              local gui = attach and attach:FindFirstChild("Gui")
+              local bar = gui and gui:FindFirstChild("Bar")
+              local lbl = bar and bar:FindFirstChild("TextLabel")
+              if lbl and type(lbl.Text) == "string" then
+                local num = tonumber((string.gsub(lbl.Text, ",", "")))
+                if num then
+                  return num
+                end
+              end
+            end
+          end
+        end
+        return nil
+      end
       Atlas.UI.Console.status(true, "Converting", mode)
       local failPresses = 0
-      while not (ctx.cancelled or ctx.cancelled2) and Atlas.Features.ConvertPollen(ctx, nil, true) and Atlas.Services.RunService.Heartbeat:Wait() do
+      local lastConvPollen = nil
+      local lastConvProgressAt = os.clock()
+      local retriedNudge = false
+      local allowBalloonCont = (mode == "balloon")
+      while not (ctx.cancelled or ctx.cancelled2) do
+        local contMode = Atlas.Features.ConvertPollen(ctx, nil, true, forceConvert, allowBalloonCont)
+        if not contMode then
+          break
+        end
+        if contMode == "balloon" then
+          allowBalloonCont = true
+        end
+        if not Atlas.Services.RunService.Heartbeat:Wait() then
+          break
+        end
         hive = (Atlas.Player and Atlas.Player.Hive) or hive
         local hiveSpawn = getSpawnPos()
         if not hive or not hiveSpawn or not (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
@@ -769,6 +820,8 @@ return function(Atlas)
         end
 
         if hive.Phase and hive.Phase.Value == "Idle" then
+          lastConvProgressAt = os.clock()
+          retriedNudge = false
           if hive.Platform and hive.Platform.Value then
             Atlas.ClientStatCache(Atlas.Modules.Hives, Atlas.Player.LocalPlayer, hive.Platform.Value)
           end
@@ -796,6 +849,43 @@ return function(Atlas)
           end
         else
           failPresses = 0
+          local csNow = Atlas.Player and Atlas.Player.LocalPlayer and Atlas.Player.LocalPlayer:FindFirstChild("CoreStats")
+          local polNowObj = csNow and csNow:FindFirstChild("Pollen")
+          local polNow = polNowObj and tonumber(polNowObj.Value) or 0
+          local hbNow = allowBalloonCont and Atlas.Config.convert.balloon and Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, "HiveBalloon") or nil
+          local liveHbPol = hbNow and readLiveHiveBalloonPollen() or nil
+          local hbPol = liveHbPol or (type(hbNow) == "table" and tonumber(hbNow.Pollen)) or nil
+          if polNow <= 0 and hbNow and hbPol == nil then
+            -- Active Hive Balloon has no numeric pollen reading: keep converting without false 38s abort
+            lastConvProgressAt = os.clock()
+          else
+            local totalConvVal = polNow + (hbPol or 0)
+            if lastConvPollen == nil or totalConvVal < lastConvPollen - 1e-3 then
+              lastConvPollen = totalConvVal
+              lastConvProgressAt = os.clock()
+              retriedNudge = false
+            else
+              local stallSec = os.clock() - lastConvProgressAt
+              if stallSec >= 25 and not retriedNudge then
+                retriedNudge = true
+                if Atlas.GameModules and Atlas.GameModules.ClientStatCache and Atlas.GameModules.ClientStatCache.Update then
+                  pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
+                end
+                if hive.Platform and hive.Platform.Value and Atlas.Player.HRP then
+                  local pPos = hive.Platform.Value.Position
+                  Atlas.Movement.SafeMove(pPos.X - Atlas.Player.HRP.Position.X, pPos.Z - Atlas.Player.HRP.Position.Z)
+                  task.wait(0.3)
+                  Atlas.Movement.SafeMove(0, 0)
+                end
+              elseif stallSec >= 38 then
+                if Atlas.State and Atlas.State.Trackers then
+                  Atlas.State.Trackers.convertBackoffUntil = os.clock() + 15
+                end
+                Atlas.UI.Console.warn("[Convert]", "Hive conversion stalled >38s with zero progress; backing off 15s")
+                return finishConvert(true)
+              end
+            end
+          end
         end
 
         local tickWait = os.clock()
@@ -848,9 +938,11 @@ return function(Atlas)
       or char:FindFirstChild("Glider")
     if (defaultMask ~= "Demon Mask" or Atlas.Config.vars.movement == "Tween")
       and (defaultMask ~= "Diamond Mask" or Atlas.Config.vars.movement == "Tween" or hasGlider)
-      and not char:FindFirstChild(defaultMask)
-      and Atlas.Features.EquipGear(ctx, defaultMask) then
-      return true
+      and not char:FindFirstChild(defaultMask) then
+      if Atlas.TaskManager then Atlas.TaskManager.status = nil end
+      if Atlas.Features.EquipGear(ctx, defaultMask) then
+        return true
+      end
     end
     return nil
   end, true, "mask", { "combofield", "ignoremask" })
@@ -881,6 +973,9 @@ return function(Atlas)
       end
     end
 
+    if Atlas.TaskManager then
+      Atlas.TaskManager.status = nil
+    end
     if (Atlas.Player.HRP.Position - Atlas.Data.Shops.GummyBearShop).Magnitude < 500
       and not Atlas.Movement.TalkToNPC(ctx) then
       return true
@@ -1060,10 +1155,11 @@ return function(Atlas)
       local dz = chosenPos.Z - Atlas.Player.HRP.Position.Z
       local distSq = dx * dx + dz * dz
       if distSq > 64 then
+        local safeY = math.max(chosenPos.Y + 3, Atlas.Player.HRP.Position.Y)
         local tw = Atlas.Services.TweenService:Create(
           Atlas.Player.HRP,
           TweenInfo.new(math.sqrt(distSq) / 800, Enum.EasingStyle.Linear, Enum.EasingDirection.Out),
-          { CFrame = CFrame.new(chosenPos) }
+          { CFrame = CFrame.new(chosenPos.X, safeY, chosenPos.Z) * Atlas.Player.HRP.CFrame.Rotation }
         )
         tw:Play()
         tw.Completed:Wait()
@@ -1251,7 +1347,9 @@ return function(Atlas)
       local hrpPos = Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position
       local alreadyNear = hrpPos and spot and (((hrpPos.X - spot.X) ^ 2 + (hrpPos.Z - spot.Z) ^ 2) <= 20.25)
       if not alreadyNear and Atlas.Movement.MoveInField(nil, ctx, spot, 4) then
-        if not (isAntFast and hrpPos and Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(hrpPos) == "Ant Field") then
+        local nowPos = Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position
+        local inAnt = nowPos and ((Atlas.Movement.IsInAntField and Atlas.Movement.IsInAntField(nowPos)) or (Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(nowPos) == "Ant Field"))
+        if not (isAntFast and inAnt) then
           return true
         end
       end
@@ -1281,8 +1379,16 @@ return function(Atlas)
       if ctx.cancelled or (not isAntFast and ctx.cancelled2) then
         return true
       end
-      if not (Atlas.Player and Atlas.Player.HRP)
-        or (Atlas.State.CurrentField and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= Atlas.State.CurrentField) then
+      if not (Atlas.Player and Atlas.Player.HRP) then
+        return true
+      end
+      if Atlas.State.CurrentField == "Ant Field" then
+        local inAntNow = (Atlas.Movement.IsInAntField and Atlas.Movement.IsInAntField(Atlas.Player.HRP.Position))
+          or (Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) == "Ant Field")
+        if not inAntNow then
+          return true
+        end
+      elseif Atlas.State.CurrentField and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= Atlas.State.CurrentField then
         return true
       end
       Atlas.Events.PlayerActivesCommand:FireServer({ Name = "Sprinkler Builder" })
@@ -1301,8 +1407,7 @@ return function(Atlas)
     if not sprinklerType or sprinklerType == "" then
       return
     end
-    local expectedSprKey = (ctx.onesprinkler and Atlas.State.CurrentField ~= "Ant Field"
-      and sprinklerType ~= "Basic Sprinkler" and sprinklerType ~= "The Supreme Saturator")
+    local expectedSprKey = (ctx.onesprinkler and Atlas.State.CurrentField ~= "Ant Field")
       and (sprinklerType .. ":one") or sprinklerType
     if Atlas.State.Trackers.sprinklers == Atlas.State.CurrentField
       and (Atlas.State.Trackers.sprinklerType == expectedSprKey
@@ -1320,7 +1425,8 @@ return function(Atlas)
       local placePos = ctx.origin
       if Atlas.State.CurrentField == "Ant Field" then
         local hrpPos = Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position
-        if hrpPos and Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(hrpPos) == "Ant Field" then
+        local inAntNow = hrpPos and ((Atlas.Movement.IsInAntField and Atlas.Movement.IsInAntField(hrpPos)) or (Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(hrpPos) == "Ant Field"))
+        if inAntNow then
           placePos = hrpPos
         elseif Atlas.State.CurrentFieldPos then
           placePos = Atlas.State.CurrentFieldPos + Vector3.new(0, 0, -9)
@@ -1720,6 +1826,9 @@ return function(Atlas)
     end
 
     if not chosenPos then
+      if next(showers) == nil and Atlas.TaskManager and Atlas.TaskManager.tasks then
+        Atlas.TaskManager.tasks.showers = nil
+      end
       return
     end
 
@@ -1745,10 +1854,11 @@ return function(Atlas)
       local dz = chosenPos.Z - Atlas.Player.HRP.Position.Z
       local distSq = dx * dx + dz * dz
       if distSq > 25 then
+        local safeY = math.max(chosenPos.Y + 3, Atlas.Player.HRP.Position.Y)
         local tw = Atlas.Services.TweenService:Create(
           Atlas.Player.HRP,
           TweenInfo.new(math.sqrt(distSq) / 800, Enum.EasingStyle.Linear, Enum.EasingDirection.Out),
-          { CFrame = CFrame.new(chosenPos) }
+          { CFrame = CFrame.new(chosenPos.X, safeY, chosenPos.Z) * Atlas.Player.HRP.CFrame.Rotation }
         )
         tw:Play()
         tw.Completed:Wait()
@@ -1934,10 +2044,11 @@ return function(Atlas)
 
   -- === Task: dupedsmiley ===
   Atlas.TaskManager:Add("dupedsmiley", function(ctx)
-    if not (Atlas.Config.autofarm.dupedtokens or (Atlas.Config.autoquest.enabled and Atlas.State.Quests.tasks.dupedtokens)) then
+    local isQuestDuped = (Atlas.Config.autoquest and Atlas.Config.autoquest.enabled and Atlas.State.Quests and Atlas.State.Quests.tasks and Atlas.State.Quests.tasks.dupedtokens) == true
+    if not (Atlas.Config.autofarm.dupedtokens or isQuestDuped) then
       return
     end
-    if Atlas.Config.autofarm.smileyboosts and Atlas.Config.autofarm.smileyboosts2 then
+    if not isQuestDuped and Atlas.Config.autofarm.smileyboosts and Atlas.Config.autofarm.smileyboosts2 then
       for key, rule in pairs(Atlas.Config.autofarm.smileyboosts2) do
         if rule[1] then
           if key == "morph" then
@@ -2020,14 +2131,17 @@ return function(Atlas)
 
   -- === Task: dupedbear ===
   Atlas.TaskManager:Add("dupedbear", function(ctx)
-    if not (Atlas.Config.autofarm.dupedtokens or (Atlas.Config.autoquest.enabled and Atlas.State.Quests.tasks.dupedtokens)) then
+    local isQuestDuped = (Atlas.Config.autoquest and Atlas.Config.autoquest.enabled and Atlas.State.Quests and Atlas.State.Quests.tasks and Atlas.State.Quests.tasks.dupedtokens) == true
+    if not (Atlas.Config.autofarm.dupedtokens or isQuestDuped) then
       return
     end
     local activeMorphIcon = nil
-    for _, morphName in ipairs(Atlas.State.WorldObjects.morphs) do
-      if Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, morphName) then
-        activeMorphIcon = BEAR_MORPH_ICONS[morphName]
-        break
+    if not isQuestDuped then
+      for _, morphName in ipairs(Atlas.State.WorldObjects.morphs) do
+        if Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, morphName) then
+          activeMorphIcon = BEAR_MORPH_ICONS[morphName]
+          break
+        end
       end
     end
 
@@ -2118,7 +2232,8 @@ return function(Atlas)
 
   -- === Task: dupedtokens ===
   Atlas.TaskManager:Add("dupedtokens", function(ctx)
-    if not (Atlas.Config.autofarm.dupedtokens or (Atlas.Config.autoquest.enabled and Atlas.State.Quests.tasks.dupedtokens)) then
+    local isQuestDuped = (Atlas.Config.autoquest and Atlas.Config.autoquest.enabled and Atlas.State.Quests and Atlas.State.Quests.tasks and Atlas.State.Quests.tasks.dupedtokens) == true
+    if not (Atlas.Config.autofarm.dupedtokens or isQuestDuped) then
       return
     end
     local tracker = Atlas.State.Trackers.dupedtokens
@@ -2132,7 +2247,7 @@ return function(Atlas)
       anySeen = true
       if (os.clock() - info.Start) >= 2 then
         local iconId = info.Icon and string.match(info.Icon, "%d+")
-        if not (iconId and Atlas.State.WorldObjects.duped[iconId]) then
+        if not isQuestDuped and not (iconId and Atlas.State.WorldObjects.duped[iconId]) then
           tracker[key] = nil
         else
           local pos = info.Position
@@ -2229,6 +2344,9 @@ return function(Atlas)
     end
 
     if not chosenPos then
+      if next(coconuts) == nil and Atlas.TaskManager and Atlas.TaskManager.tasks then
+        Atlas.TaskManager.tasks.coconuts = nil
+      end
       return
     end
 
@@ -2254,10 +2372,11 @@ return function(Atlas)
       local dz = chosenPos.Z - Atlas.Player.HRP.Position.Z
       local distSq = dx * dx + dz * dz
       if distSq > 64 then
+        local safeY = math.max(chosenPos.Y + 3, Atlas.Player.HRP.Position.Y)
         local tw = Atlas.Services.TweenService:Create(
           Atlas.Player.HRP,
           TweenInfo.new(math.sqrt(distSq) / 800, Enum.EasingStyle.Linear, Enum.EasingDirection.Out),
-          { CFrame = CFrame.new(chosenPos) }
+          { CFrame = CFrame.new(chosenPos.X, safeY, chosenPos.Z) * Atlas.Player.HRP.CFrame.Rotation }
         )
         tw:Play()
         tw.Completed:Wait()
@@ -2420,6 +2539,8 @@ return function(Atlas)
           return true
         end
         if not Atlas.Movement.IsRecentlyReached(tbl, key)
+          and not (bucketName == "priotoken" and fBucket.priotokenloot and Atlas.Movement.IsRecentlyReached(fBucket.priotokenloot, key))
+          and not (bucketName == "priotokenloot" and fBucket.priotoken and Atlas.Movement.IsRecentlyReached(fBucket.priotoken, key))
           and (ctx.ignoreheight or math.abs(pos.Y - hrp.Position.Y) < 6) then
           local dx = pos.X - hrp.Position.X
           local dz = pos.Z - hrp.Position.Z
@@ -2444,7 +2565,13 @@ return function(Atlas)
       return true
     end
     if bestPos then
-      return Atlas.Movement.MoveInField(true, ctx, bestPos, 3.5, fBucket[bestBucketName], bestKey, "soft")
+      local moveRes = Atlas.Movement.MoveInField(true, ctx, bestPos, 3.5, fBucket[bestBucketName], bestKey, "soft")
+      if bestBucketName == "priotokenloot" and fBucket.priotoken and fBucket.priotoken[bestKey] ~= nil and Atlas.Movement.IsRecentlyReached(fBucket.priotokenloot, bestKey) then
+        Atlas.Movement.MarkRecentlyReached(fBucket.priotoken, bestKey, 1.5)
+      elseif bestBucketName == "priotoken" and fBucket.priotokenloot and fBucket.priotokenloot[bestKey] ~= nil and Atlas.Movement.IsRecentlyReached(fBucket.priotoken, bestKey) then
+        Atlas.Movement.MarkRecentlyReached(fBucket.priotokenloot, bestKey, 1.5)
+      end
+      return moveRes
     end
   end, true, nil, { "ignoreprio" })
 
@@ -2621,6 +2748,9 @@ return function(Atlas)
     if bestPos then
       return Atlas.Movement.MoveInField(true, ctx, bestPos, 5, bubbles, bestKey, "soft")
     end
+    if next(bubbles) == nil and Atlas.TaskManager and Atlas.TaskManager.tasks then
+      Atlas.TaskManager.tasks.bubbles = nil
+    end
   end, true, "bubbles", { "loot" })
 
   -- === Task: flames ===
@@ -2632,7 +2762,8 @@ return function(Atlas)
       scorchStart, scorchScore = Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Scorching Star Aura")
     end
     local qFlames = Atlas.Config.autoquest and Atlas.Config.autoquest.enabled and Atlas.State.Quests and Atlas.State.Quests.tasks and Atlas.State.Quests.tasks.flames
-    if not ((afCfg.flames or qFlames) and flameHeatStart and (os.time() - flameHeatStart) > 4) and not qFlames then
+    local wantFlameHeat = afCfg.flames and (not flameHeatStart or (os.time() - flameHeatStart) > 4)
+    if not wantFlameHeat and not qFlames then
       if not scorchStart then
         return
       end
@@ -2670,6 +2801,9 @@ return function(Atlas)
     end
     local nFlames = #activeFlames
     if nFlames == 0 then
+      if next(flames) == nil and Atlas.TaskManager and Atlas.TaskManager.tasks then
+        Atlas.TaskManager.tasks.flames = nil
+      end
       return
     end
 
@@ -2800,7 +2934,9 @@ return function(Atlas)
                 table.insert(allEntries, { "balloon", k, v })
               end
             end
-            if Atlas.Config.autofarm.marks then
+            local aqMarksActive = (Atlas.Config and Atlas.Config.autoquest and Atlas.Config.autoquest.enabled
+              and Atlas.State and Atlas.State.Quests and Atlas.State.Quests.tasks and Atlas.State.Quests.tasks.marks) == true
+            if Atlas.Config.autofarm.marks or aqMarksActive then
               for k, v in pairs(Atlas.State.Trackers.mark) do
                 table.insert(allEntries, { "mark", k, v })
               end
@@ -2849,7 +2985,8 @@ return function(Atlas)
         return
       end
 
-      if not (Atlas.Config.autofarm.balloons or Atlas.Config.autofarm.marks) then
+      local aqMarksOn = (Atlas.Config and Atlas.Config.autoquest and Atlas.Config.autoquest.enabled and Atlas.Config.autoquest.pollen) == true
+      if not (Atlas.Config.autofarm.balloons or Atlas.Config.autofarm.marks or aqMarksOn) then
         self.items = nil
         Atlas.ThreadManager:Cancel("overlap")
       end
@@ -2871,7 +3008,9 @@ return function(Atlas)
     end
     local tokensMap = trackers.tokensmap
     local afCfg = Atlas.Config.autofarm
-    local useAreaFilter = (not ctx.avoid) and (not ctx.loot) and (afCfg.marks or afCfg.balloons)
+    local wantQuestMarks = (Atlas.Config and Atlas.Config.autoquest and Atlas.Config.autoquest.enabled
+      and Atlas.State and Atlas.State.Quests and Atlas.State.Quests.tasks and Atlas.State.Quests.tasks.marks) == true
+    local useAreaFilter = (not ctx.avoid) and (not ctx.loot) and (afCfg.marks or afCfg.balloons or wantQuestMarks)
       and overlapTracker and type(overlapTracker.check) == "function"
     local wantQuestHoney = Atlas.Config and Atlas.Config.autoquest and Atlas.Config.autoquest.enabled
       and Atlas.State and Atlas.State.Quests and Atlas.State.Quests.tasks and Atlas.State.Quests.tasks.honeytokens
@@ -3208,7 +3347,9 @@ return function(Atlas)
       end
 
       local targetX, targetZ = nil, nil
-      local needOverlap = (not ctx.loot) and (Atlas.Config.autofarm.balloons or Atlas.Config.autofarm.marks)
+      local wantQuestMarks = (Atlas.Config and Atlas.Config.autoquest and Atlas.Config.autoquest.enabled
+        and Atlas.State and Atlas.State.Quests and Atlas.State.Quests.tasks and Atlas.State.Quests.tasks.marks) == true
+      local needOverlap = (not ctx.loot) and (Atlas.Config.autofarm.balloons or Atlas.Config.autofarm.marks or wantQuestMarks)
 
       if ctx.range and ctx.origin then
         local rangeSq = ctx.range * ctx.range
@@ -3277,14 +3418,22 @@ return function(Atlas)
                 end
               end
             end
-            if not pickedX and Atlas.Config.autofarm.marks and tr and type(tr.mark) == "table" then
+            local wantMarks = Atlas.Config.autofarm.marks
+              or (Atlas.Config.autoquest and Atlas.Config.autoquest.enabled and Atlas.State.Quests and Atlas.State.Quests.tasks and Atlas.State.Quests.tasks.marks)
+            if not pickedX and wantMarks and tr and type(tr.mark) == "table" then
               for _, m in pairs(tr.mark) do
                 local mp = (type(m) == "table" and (m.Position or (m.Part and m.Part.Position) or (m.X and m))) or (m and m.X and m)
-                if mp and (type(m) ~= "table" or m.Field == nil or m.Field == curFld) then
-                  local dx, dz = mp.X - hrpP.X, mp.Z - hrpP.Z
-                  if (dx * dx + dz * dz) > 36 then
-                    pickedX, pickedZ = mp.X, mp.Z
-                    break
+                if mp then
+                  local mField = (type(m) == "table" and m.Field) or (Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(mp))
+                  if type(m) == "table" and m.Field == nil then
+                    m.Field = mField
+                  end
+                  if mField == curFld then
+                    local dx, dz = mp.X - hrpP.X, mp.Z - hrpP.Z
+                    if (dx * dx + dz * dz) > 36 then
+                      pickedX, pickedZ = mp.X, mp.Z
+                      break
+                    end
                   end
                 end
               end
@@ -3336,11 +3485,33 @@ return function(Atlas)
   end
 
   -- === Full Unload Cleanup on ScreenGui.Destroying ===
+  if Atlas.State and Atlas.State._earlyUnloadConn then
+    pcall(function() Atlas.State._earlyUnloadConn:Disconnect() end)
+    Atlas.State._earlyUnloadConn = nil
+  end
   local myGui = Atlas.UI.ScreenGui
   local myAtlas = Atlas
   myGui.Destroying:Connect(function()
     if Atlas.State then
+      Atlas.State._fullUnloadRan = true
       Atlas.State.IsRunning = nil
+    end
+    if Atlas.TaskManager and Atlas.TaskManager.context then
+      Atlas.TaskManager.context.cancelled = true
+      Atlas.TaskManager.context.cancelled2 = true
+    end
+    if Atlas.Movement then
+      if Atlas.Movement.ShiftLockHelper then pcall(Atlas.Movement.ShiftLockHelper, false) end
+      if Atlas.Movement.SafeMove then pcall(Atlas.Movement.SafeMove, 0, 0) end
+    end
+    local camToolsUnload = Atlas.Modules and Atlas.Modules.CameraTools
+    if camToolsUnload then
+      if type(camToolsUnload.EnablePlayerMovement) == "function" then
+        pcall(Atlas.ClientStatCache, camToolsUnload.EnablePlayerMovement)
+      end
+      pcall(function() camToolsUnload.PlayerFrozen = false end)
+    end
+    if Atlas.State then
       Atlas.State.SyncCounter = nil
       if Atlas.State._crabPart then
         pcall(function() Atlas.State._crabPart:Destroy() end)
@@ -3354,19 +3525,12 @@ return function(Atlas)
     if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.flushFileLog then
       pcall(Atlas.UI.Console.flushFileLog)
     end
-    if Atlas.TaskManager and Atlas.TaskManager.context then
-      Atlas.TaskManager.context.cancelled = true
-    end
     if Atlas.Net then
       pcall(Atlas.Net.ToggleDashboard, false)
       pcall(Atlas.Net.ToggleMain, false)
     end
     if Atlas.Player and Atlas.Player.Humanoid then
       pcall(function() Atlas.Player.Humanoid.AutoRotate = true end)
-    end
-    if Atlas.Movement then
-      if Atlas.Movement.ShiftLockHelper then pcall(Atlas.Movement.ShiftLockHelper, false) end
-      if Atlas.Movement.SafeMove then pcall(Atlas.Movement.SafeMove, 0, 0) end
     end
     if Atlas.ConnectionManager and Atlas.ConnectionManager.list then
       for _, conn in pairs(Atlas.ConnectionManager.list) do
