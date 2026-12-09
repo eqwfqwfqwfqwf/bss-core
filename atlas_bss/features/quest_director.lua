@@ -183,6 +183,8 @@ return function(Atlas)
       needBubbles = false,
       needFlames = false,
       needMarks = false,
+      needSparkles = false,
+      needLeaves = false,
       needMobs = {},
       needMotherLevel = nil,
       motherLevelReqs = {},
@@ -322,12 +324,17 @@ return function(Atlas)
                     end
                   end
                 end
-                local tagStr = type(tDef.Tag) == "string" and tDef.Tag or nil
+                local tagStr = type(tDef.Tag) == "string" and tDef.Tag
+                  or (type(tDef.Source) == "string" and tDef.Source or nil)
                 local tokenType = type(tDef.TokenType) == "string" and tDef.TokenType
                   or (type(tDef.AbilityType) == "string" and tDef.AbilityType or tagStr)
+                local tagLow = string.lower(tostring(tagStr or tokenType or ""))
+                local descLow = string.lower(tostring(desc or ""))
                 local isGoo = (tType == "Collect Goo")
                 local isPollen = (tType == "Collect Pollen")
-                local isHoneyTok = (tType == "Collect Tokens" and (tokenType == "Honey" or string.find(desc, "Honey Token", 1, true) ~= nil))
+                local isHoneyTok = (tType == "Collect Tokens" and (tokenType == "Honey" or string.find(descLow, "honey token", 1, true) ~= nil))
+                local isSparkle = (tType == "Collect Tokens" and (tagLow == "sparkles" or tagLow == "sparkle" or string.find(descLow, "sparkle", 1, true) ~= nil))
+                local isLeaf = (tType == "Collect Tokens" and not isSparkle and (tagLow == "leaves" or tagLow == "leaf" or string.find(descLow, "from leaves", 1, true) ~= nil or string.find(descLow, "leaf", 1, true) ~= nil))
                 local isMob = (tType == "Defeat Monsters")
                 local isBubble = (tType == "Pop Bubbles" or string.find(desc, "Bubble", 1, true) ~= nil)
                 local isFlame = (tType == "Spawn Flames" or tType == "Collect Flames" or string.find(desc, "Flame", 1, true) ~= nil)
@@ -336,6 +343,8 @@ return function(Atlas)
 
                 if isGoo then needs.needGoo = true end
                 if isHoneyTok then needs.needHoneyTokens = true end
+                if isSparkle then needs.needSparkles = true end
+                if isLeaf then needs.needLeaves = true end
                 if isBubble then needs.needBubbles = true end
                 if isFlame then needs.needFlames = true end
                 if isMark then needs.needMarks = true end
@@ -388,6 +397,8 @@ return function(Atlas)
                   isPollen = isPollen,
                   isMob = isMob,
                   isHoneyToken = isHoneyTok,
+                  isSparkle = isSparkle,
+                  isLeaf = isLeaf,
                   isBubble = isBubble,
                   isFlame = isFlame,
                   isMark = isMark,
@@ -485,6 +496,22 @@ return function(Atlas)
     end
     if task.isPollen or task.isGoo then
       return 0.60 * math.clamp((meta.baseYield or 1.0) / 2.2, 0.45, 1.35), false
+    end
+    if task.isSparkle or task.isLeaf then
+      local leavesTrk = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.leaves
+      if type(leavesTrk) == "table" then
+        local wantKind = task.isSparkle and "Sparkles" or "LeafBurst"
+        for lk, lv in pairs(leavesTrk) do
+          if lk and lk.Parent and type(lv) == "table" and (not lv.Particle or lv.Particle.Parent)
+            and (lv.Kind == wantKind or lv.Kind == nil) then
+            local lf = lv.Field or (lk.Position and Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(lk.Position))
+            if lf == fieldName then
+              return 0.95, true
+            end
+          end
+        end
+      end
+      return 0.35, false
     end
     if task.isHoneyToken or task.isBubble or task.isFlame or task.isMark then
       return 0.35, false
@@ -681,7 +708,9 @@ return function(Atlas)
 
     if bestField and fsOnField and fsField and fsField ~= bestField and fsDwell < fsMinDwell then
       local curInfo = scores[fsField]
-      if curInfo and curInfo.bearCount > 0 then
+      local curHasSpec = curInfo and (curInfo.specificBearCount or 0) > 0
+      local bestHasSpec = bestInfo and (bestInfo.specificBearCount or 0) > 0
+      if curInfo and curInfo.bearCount > 0 and (curHasSpec or not bestHasSpec) then
         bestField = fsField
         bestScore = curInfo.score
         bestInfo = curInfo
@@ -691,11 +720,13 @@ return function(Atlas)
     -- Hysteresis (1.18x / 120s anchored to actual field entry) to prevent field thrashing
     if bestField and state.lastField and state.lastField ~= bestField then
       local prevInfo = scores[state.lastField]
+      local prevHasSpec = prevInfo and (prevInfo.specificBearCount or 0) > 0
+      local bestHasSpec = bestInfo and (bestInfo.specificBearCount or 0) > 0
       local anchorAt = state.lastSwitchAt or 0
       if fsOnField and fsField == state.lastField and fs and (fs.enteredAt or 0) > anchorAt then
         anchorAt = fs.enteredAt
       end
-      if prevInfo and prevInfo.bearCount > 0 and (now - anchorAt) < 120 then
+      if prevInfo and prevInfo.bearCount > 0 and (prevHasSpec or not bestHasSpec) and (now - anchorAt) < 120 then
         if bestScore < prevInfo.score * 1.18 then
           bestField = state.lastField
           bestScore = prevInfo.score

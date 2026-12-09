@@ -1174,7 +1174,9 @@ return function(Atlas)
       end
       if trk.leaves then
         for lk, lv in pairs(trk.leaves) do
-          if not lk or not lk.Parent or (type(lv) == "table" and lv.AddedAt and (now - lv.AddedAt) > 12) then
+          local leafTtl = (type(lv) == "table" and lv.Kind == "Sparkles") and 60 or 15
+          local deadPart = (type(lv) == "table" and lv.Particle and not lv.Particle.Parent)
+          if not lk or not lk.Parent or deadPart or (type(lv) == "table" and lv.AddedAt and (now - lv.AddedAt) > leafTtl) then
             trk.leaves[lk] = nil
           end
         end
@@ -1205,7 +1207,7 @@ return function(Atlas)
       end
       if trk.bubble then
         for bk, bv in pairs(trk.bubble) do
-          if type(bv) ~= "table" or (bv.AddedAt and (now - bv.AddedAt) > 30) then
+          if type(bv) ~= "table" or (bv.AddedAt and (now - bv.AddedAt) > 10) then
             trk.bubble[bk] = nil
           end
         end
@@ -1969,8 +1971,12 @@ return function(Atlas)
       else
         D = B:WaitForChild("BalloonBody", 2)
         if D and B.Parent and D.Parent and Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.balloon then
+          local rootPart = B:FindFirstChild("BalloonRoot")
           local bField = (D.Position and Atlas.Movement and Atlas.Movement.RawHelper) and Atlas.Movement.RawHelper(D.Position) or nil
-          Atlas.State.Trackers.balloon[B] = { Body = D, Field = bField }
+          if not bField and rootPart and rootPart.Position and Atlas.Movement and Atlas.Movement.RawHelper then
+            bField = Atlas.Movement.RawHelper(rootPart.Position)
+          end
+          Atlas.State.Trackers.balloon[B] = { Body = D, Root = rootPart, Field = bField, AddedAt = os.clock() }
         end
       end
     end
@@ -1996,7 +2002,7 @@ return function(Atlas)
             Atlas.ConnectionManager:Add("balloons2", fieldBalloons.ChildRemoved:Connect(v25))
             v25 = function()
               for _, b in ipairs(fieldBalloons:GetChildren()) do
-                _c1_1(b)
+                task.spawn(_c1_1, b)
               end
             end
             Atlas.ThreadManager:Add("balloons", v25)
@@ -2189,16 +2195,13 @@ return function(Atlas)
     if D and Q.Parent and D.Parent then
       E = D
       if Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.cloud and Atlas.TaskManager then
-        D = Atlas.Movement.RawHelper(E.Position)
-        if D then
-          U = D
-          Atlas.TaskManager.tasks.clouds = true
-          if Atlas.TaskManager.task2 and not Atlas.TaskManager.context.avoid then
-            if U == Atlas.State.CurrentField and Atlas.TaskManager.priority.clouds < Atlas.TaskManager.task2.priority then
-              Atlas.TaskManager.context.cancelled2 = true
-            end
+        U = (E.Position and Atlas.Movement and Atlas.Movement.RawHelper) and Atlas.Movement.RawHelper(E.Position) or nil
+        Atlas.State.Trackers.cloud[Q] = { Plane = E, Field = U, AddedAt = os.clock() }
+        Atlas.TaskManager.tasks.clouds = true
+        if U and Atlas.TaskManager.task2 and Atlas.TaskManager.context and not Atlas.TaskManager.context.avoid then
+          if U == Atlas.State.CurrentField and Atlas.TaskManager.priority.clouds < Atlas.TaskManager.task2.priority then
+            Atlas.TaskManager.context.cancelled2 = true
           end
-          Atlas.State.Trackers.cloud[Q] = { Plane = E, Field = U }
         end
       end
     end
@@ -2223,7 +2226,7 @@ return function(Atlas)
             Atlas.ConnectionManager:Add("clouds2", clouds.ChildRemoved:Connect(v25))
             v25 = function()
               for _, b in ipairs(clouds:GetChildren()) do
-                _c1_1(b)
+                task.spawn(_c1_1, b)
               end
             end
             Atlas.ThreadManager:Add("clouds", v25)
@@ -3082,10 +3085,13 @@ return function(Atlas)
         return
       end
       if p1.Action == "Spawn" then
+        local afLive = (Atlas.Config and Atlas.Config.autofarm) or _c1_1
         local faceCfg = Atlas.Config and Atlas.Config.face
         local aqBub = Atlas.Config and Atlas.Config.autoquest and Atlas.Config.autoquest.enabled
           and Atlas.State and Atlas.State.Quests and Atlas.State.Quests.tasks and Atlas.State.Quests.tasks.bubbles
-        if not ((_c1_1 and (_c1_1.bubbles or _c1_1.pop)) or (faceCfg and (faceCfg.bubbles or faceCfg.gbubbles)) or aqBub) then
+        local wantFarmBub = (afLive and (afLive.bubbles or afLive.pop)) or aqBub
+        local wantFaceBub = faceCfg and (faceCfg.bubbles or faceCfg.gbubbles)
+        if not (wantFarmBub or wantFaceBub) then
           return
         end
         if p1.Pos == nil then
@@ -3093,7 +3099,7 @@ return function(Atlas)
         end
         local bField = Atlas.Movement.RawHelper(p1.Pos)
         Atlas.State.Trackers.bubble[p1.ID] = { Position = p1.Pos, Gold = p1.Gold, Field = bField, AddedAt = p2 or os.clock() }
-        if Atlas.TaskManager then
+        if wantFarmBub and Atlas.TaskManager then
           Atlas.TaskManager.tasks.bubbles = true
           if bField == Atlas.State.CurrentField and Atlas.TaskManager.task2 and Atlas.TaskManager.context and not Atlas.TaskManager.context.avoid then
             if Atlas.TaskManager.priority.bubbles < Atlas.TaskManager.task2.priority then
@@ -3112,10 +3118,13 @@ return function(Atlas)
         return
       end
       local lp = Atlas.Player and Atlas.Player.LocalPlayer
+      local afLive = (Atlas.Config and Atlas.Config.autofarm) or _c1_1
       local faceCfg = Atlas.Config and Atlas.Config.face
       local aqFlame = Atlas.Config and Atlas.Config.autoquest and Atlas.Config.autoquest.enabled
         and Atlas.State and Atlas.State.Quests and Atlas.State.Quests.tasks and Atlas.State.Quests.tasks.flames
-      if not lp or p1.PID ~= lp.UserId or not ((_c1_1 and (_c1_1.flames or _c1_1.scorching)) or (faceCfg and faceCfg.fires) or aqFlame) then
+      local wantFarmFlames = (afLive and (afLive.flames or afLive.scorching)) or aqFlame
+      local wantFaceFlames = faceCfg and faceCfg.fires
+      if not lp or p1.PID ~= lp.UserId or not (wantFarmFlames or wantFaceFlames) then
         return
       end
       if not (Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.flame) then
@@ -3131,7 +3140,7 @@ return function(Atlas)
       else
         local flField = Atlas.Movement.RawHelper(v7)
         Atlas.State.Trackers.flame[v7] = { Position = v7, End = v1, Dark = p1.D, Active = true, Field = flField }
-        if Atlas.TaskManager then
+        if wantFarmFlames and Atlas.TaskManager then
           Atlas.TaskManager.tasks.flames = true
           if flField == Atlas.State.CurrentField and Atlas.TaskManager.task2 and Atlas.TaskManager.context and not Atlas.TaskManager.context.avoid and Atlas.TaskManager.priority.flames < Atlas.TaskManager.task2.priority then
             Atlas.TaskManager.context.cancelled2 = true
@@ -3300,15 +3309,13 @@ return function(Atlas)
       elseif name == "DustBunnyInstance" and Atlas.Config and Atlas.Config.autofarm and Atlas.Config.autofarm.fuzzbombs then
         local plane = part:WaitForChild("Plane", 2)
         if plane and plane.Parent and part.Parent and Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.fuzzbomb then
-          local fName = Atlas.Movement.RawHelper(plane.Position)
-          if fName then
-            if Atlas.TaskManager then
-              Atlas.TaskManager.tasks.fuzzbombs = true
-              if fName == Atlas.State.CurrentField and Atlas.TaskManager.task2 and Atlas.TaskManager.context and not Atlas.TaskManager.context.avoid and Atlas.TaskManager.priority.fuzzbombs < Atlas.TaskManager.task2.priority then
-                Atlas.TaskManager.context.cancelled2 = true
-              end
+          local fName = (plane.Position and Atlas.Movement and Atlas.Movement.RawHelper) and Atlas.Movement.RawHelper(plane.Position) or nil
+          Atlas.State.Trackers.fuzzbomb[part] = { Plane = plane, Field = fName, AddedAt = os.clock() }
+          if Atlas.TaskManager then
+            Atlas.TaskManager.tasks.fuzzbombs = true
+            if fName and fName == Atlas.State.CurrentField and Atlas.TaskManager.task2 and Atlas.TaskManager.context and not Atlas.TaskManager.context.avoid and Atlas.TaskManager.priority.fuzzbombs < Atlas.TaskManager.task2.priority then
+              Atlas.TaskManager.context.cancelled2 = true
             end
-            Atlas.State.Trackers.fuzzbomb[part] = { Plane = plane, Field = fName }
           end
         end
       end
@@ -3395,6 +3402,31 @@ return function(Atlas)
   end
   if particlesFolder then
     Atlas.ConnectionManager:Add("particles2", particlesFolder.ChildRemoved:Connect(v149))
+  end
+  Atlas.Features.ScanFuzzBombs = function()
+    if not (Atlas.Config and Atlas.Config.autofarm and Atlas.Config.autofarm.fuzzbombs) then
+      return 0
+    end
+    local pf = workspace and workspace:FindFirstChild("Particles")
+    local fb = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.fuzzbomb
+    if not (pf and fb) then
+      return 0
+    end
+    local found = 0
+    for _, child in ipairs(pf:GetChildren()) do
+      if child and child.Parent and child.Name == "DustBunnyInstance" then
+        local plane = child:FindFirstChild("Plane")
+        if plane and plane.Parent then
+          local fName = (plane.Position and Atlas.Movement and Atlas.Movement.RawHelper) and Atlas.Movement.RawHelper(plane.Position) or nil
+          fb[child] = { Plane = plane, Field = fName, AddedAt = os.clock() }
+          found = found + 1
+        end
+      end
+    end
+    if found > 0 and Atlas.TaskManager and Atlas.TaskManager.tasks then
+      Atlas.TaskManager.tasks.fuzzbombs = true
+    end
+    return found
   end
   do
     local wtConns = {}
@@ -3958,8 +3990,30 @@ return function(Atlas)
             end
           end
         elseif p1 == "Spawn" and p2.Pos ~= nil and type(p2.Dur) == "number" then
+          local prevEntry = Atlas.State.Trackers.tokensmap and Atlas.State.Trackers.tokensmap[p2.ID]
+          if prevEntry then
+            local pField = Atlas.State.Trackers.field and Atlas.State.Trackers.field[prevEntry[1]]
+            Atlas.State.Trackers.tokensmap[p2.ID] = nil
+            if pField then
+              if prevEntry[2] and pField[prevEntry[2]] then pField[prevEntry[2]][p2.ID] = nil end
+              if prevEntry[3] and pField[prevEntry[3]] then pField[prevEntry[3]][p2.ID] = nil end
+            end
+            if prevEntry[4] and Atlas.State.Trackers[prevEntry[4]] then
+              Atlas.State.Trackers[prevEntry[4]][p2.ID] = nil
+            end
+          end
           v6 = p2.Pos
           v7 = Atlas.Movement.RawHelper(v6)
+          if not v7 and Atlas.State.CurrentField and Atlas.State.CurrentFieldPos and Atlas.State.CurrentFieldSize
+            and Atlas.State.Trackers.field and Atlas.State.Trackers.field[Atlas.State.CurrentField] then
+            local cfPos = Atlas.State.CurrentFieldPos
+            local cfSz = Atlas.State.CurrentFieldSize
+            local halfX = cfSz.X * 0.5 + 8
+            local halfZ = cfSz.Z * 0.5 + 8
+            if math.abs(v6.X - cfPos.X) <= halfX and math.abs(v6.Z - cfPos.Z) <= halfZ and math.abs(v6.Y - cfPos.Y) <= 18 then
+              v7 = Atlas.State.CurrentField
+            end
+          end
           if not v7 or not (Atlas.State.Trackers.field and Atlas.State.Trackers.field[v7]) then
             v7 = "none"
           end
@@ -4407,81 +4461,187 @@ return function(Atlas)
     end
     attachDupedFallback(false)
   end
-  Atlas.ConnectionManager.flowers = function(p1)
-    local v17 = Atlas.Config and Atlas.Config.autofarm or {}
-    if p1 then
-      if Atlas.ConnectionManager:Get("flowers") then
-        return
+  do
+    local lastFlowersScanAt = 0
+    local function wantLeavesTracking()
+      local af = Atlas.Config and Atlas.Config.autofarm
+      if af and af.leaves then
+        return true
       end
-      local flowers = workspace:FindFirstChild("Flowers")
-      if flowers then
-        local onAdd = function(Q)
-          if not Q or not (Atlas.State and Atlas.State.Trackers) then
-            return
+      local aq = Atlas.Config and Atlas.Config.autoquest
+      if aq and aq.enabled then
+        if aq.pollen then
+          return true
+        end
+        local qt = Atlas.State and Atlas.State.Quests and Atlas.State.Quests.tasks
+        if qt and (qt.sparkles or qt.leaves) then
+          return true
+        end
+      end
+      return false
+    end
+
+    local function wantLeavesActiveTask()
+      local af = Atlas.Config and Atlas.Config.autofarm
+      if af and af.leaves then
+        return true
+      end
+      local aq = Atlas.Config and Atlas.Config.autoquest
+      if aq and aq.enabled then
+        local qt = Atlas.State and Atlas.State.Quests and Atlas.State.Quests.tasks
+        if qt and (qt.sparkles or qt.leaves) then
+          return true
+        end
+      end
+      return false
+    end
+
+    local function trackFlowerEffect(Q, allowCancel)
+      if not Q or not (Atlas.State and Atlas.State.Trackers) then
+        return false
+      end
+      local n = Q.Name
+      local lfPar = Q.Parent
+      if not lfPar then
+        return false
+      end
+      if (n == "LeafBurst" or n == "Sparkles") and wantLeavesTracking() then
+        local okBp, isBp = pcall(function() return lfPar:IsA("BasePart") or lfPar:IsA("Part") end)
+        if not okBp then
+          isBp = (lfPar.Position ~= nil)
+        end
+        if isBp and lfPar.Position then
+          local lfField = Atlas.Movement.RawHelper(lfPar.Position)
+          local cur = Atlas.State.Trackers.leaves[lfPar]
+          if cur and cur.Kind == "Sparkles" and n == "LeafBurst" and cur.Particle and cur.Particle.Parent then
+            cur.AddedAt = os.clock()
+            if not cur.Field then cur.Field = lfField end
+          else
+            Atlas.State.Trackers.leaves[lfPar] = { AddedAt = os.clock(), Field = lfField, Kind = n, Particle = Q }
           end
-          local n = Q.Name
-          local lfPar = Q.Parent
-          if not lfPar then
-            return
-          end
-          if (n == "LeafBurst" or n == "Sparkles") and v17.leaves then
-            local okBp, isBp = pcall(function() return lfPar:IsA("BasePart") or lfPar:IsA("Part") end)
-            if okBp and isBp and lfPar.Position then
-              local lfField = Atlas.Movement.RawHelper(lfPar.Position)
-              Atlas.State.Trackers.leaves[lfPar] = { AddedAt = os.clock(), Field = lfField }
-              if Atlas.TaskManager then
-                Atlas.TaskManager.tasks.leaves = true
-                if lfField == Atlas.State.CurrentField and Atlas.TaskManager.task2 and Atlas.TaskManager.context and not Atlas.TaskManager.context.avoid then
-                  if Atlas.TaskManager.priority.leaves < Atlas.TaskManager.task2.priority then
-                    Atlas.TaskManager.context.cancelled2 = true
-                  end
-                end
+          if Atlas.TaskManager and wantLeavesActiveTask() then
+            Atlas.TaskManager.tasks.leaves = true
+            if allowCancel and lfField == Atlas.State.CurrentField and Atlas.TaskManager.task2 and Atlas.TaskManager.context and not Atlas.TaskManager.context.avoid then
+              if Atlas.TaskManager.priority.leaves < Atlas.TaskManager.task2.priority then
+                Atlas.TaskManager.context.cancelled2 = true
               end
             end
-          elseif n == "FireParticles" then
-            Atlas.State.Trackers.antfire[lfPar] = os.clock()
           end
+          return true
         end
-        Atlas.ConnectionManager:Add("flowers", flowers.DescendantAdded:Connect(onAdd))
-        local onRem = function(S)
-          if not S or not (Atlas.State and Atlas.State.Trackers) then
-            return
-          end
-          local par = S.Parent
-          if not par then
-            return
-          end
-          local n = S.Name
-          if n == "LeafBurst" or n == "Sparkles" then
-            Atlas.State.Trackers.leaves[par] = nil
-          elseif n == "FireParticles" then
-            Atlas.State.Trackers.antfire[par] = nil
-          end
-        end
-        Atlas.ConnectionManager:Add("flowers2", flowers.DescendantRemoving:Connect(onRem))
+      elseif n == "FireParticles" then
+        Atlas.State.Trackers.antfire[lfPar] = os.clock()
+        return true
       end
-      return
+      return false
     end
-    if not (Atlas.Config and Atlas.Config.autofarm and Atlas.Config.autofarm.leaves) then
-      if Atlas.State and Atlas.State.Trackers and type(Atlas.State.Trackers.leaves) == "table" then
-        table.clear(Atlas.State.Trackers.leaves)
+
+    local function scanExistingFlowers(force)
+      if not wantLeavesTracking() then
+        return
+      end
+      local now = os.clock()
+      if not force and (now - lastFlowersScanAt) < 1.5 then
+        return
+      end
+      lastFlowersScanAt = now
+      local flowers = workspace and workspace:FindFirstChild("Flowers")
+      if not (flowers and flowers.GetDescendants) then
+        return
+      end
+      Atlas.ThreadManager:Add("flowers_scan", function()
+        local okD, descList = pcall(flowers.GetDescendants, flowers)
+        if not (okD and type(descList) == "table") then
+          return
+        end
+        for idx, d in ipairs(descList) do
+          if not (Atlas.State and Atlas.State.Trackers) or not wantLeavesTracking() then
+            return
+          end
+          if d and (d.Name == "Sparkles" or d.Name == "LeafBurst") then
+            trackFlowerEffect(d, false)
+          end
+          if idx % 600 == 0 then
+            task.wait()
+          end
+        end
+      end)
+    end
+
+    Atlas.Features.ScanFlowerEffects = scanExistingFlowers
+
+    Atlas.ConnectionManager.flowers = function(p1)
+      if p1 then
+        if Atlas.ConnectionManager:Get("flowers") then
+          if wantLeavesTracking() then
+            scanExistingFlowers(false)
+          end
+          return
+        end
+        local flowers = workspace and workspace:FindFirstChild("Flowers")
+        if flowers then
+          local onAdd = function(Q)
+            trackFlowerEffect(Q, true)
+          end
+          Atlas.ConnectionManager:Add("flowers", flowers.DescendantAdded:Connect(onAdd))
+          local onRem = function(S)
+            if not S or not (Atlas.State and Atlas.State.Trackers) then
+              return
+            end
+            local par = S.Parent
+            if not par then
+              return
+            end
+            local n = S.Name
+            if n == "LeafBurst" or n == "Sparkles" then
+              local cur = Atlas.State.Trackers.leaves[par]
+              if cur then
+                local remSpark = (n ~= "Sparkles") and par:FindFirstChild("Sparkles") or nil
+                local remLeaf = (n ~= "LeafBurst") and par:FindFirstChild("LeafBurst") or nil
+                if remSpark and remSpark ~= S then
+                  cur.Kind = "Sparkles"
+                  cur.Particle = remSpark
+                elseif remLeaf and remLeaf ~= S then
+                  cur.Kind = "LeafBurst"
+                  cur.Particle = remLeaf
+                elseif not cur.Particle or cur.Particle == S or not cur.Particle.Parent then
+                  Atlas.State.Trackers.leaves[par] = nil
+                end
+              end
+            elseif n == "FireParticles" then
+              Atlas.State.Trackers.antfire[par] = nil
+            end
+          end
+          Atlas.ConnectionManager:Add("flowers2", flowers.DescendantRemoving:Connect(onRem))
+          if wantLeavesTracking() then
+            scanExistingFlowers(true)
+          end
+        end
+        return
+      end
+      local keepLeaves = wantLeavesTracking()
+      if not keepLeaves then
+        if Atlas.State and Atlas.State.Trackers and type(Atlas.State.Trackers.leaves) == "table" then
+          table.clear(Atlas.State.Trackers.leaves)
+        end
+        if Atlas.TaskManager and Atlas.TaskManager.tasks then
+          Atlas.TaskManager.tasks.leaves = nil
+        end
+      end
+      local aqAnts = Atlas.Config and Atlas.Config.autoquest and Atlas.Config.autoquest.enabled and Atlas.Config.autoquest.ants
+      if keepLeaves or aqAnts or (Atlas.Config and Atlas.Config.combat and Atlas.Config.combat.ant) then
+        return
+      end
+      Atlas.ThreadManager:Cancel("flowers_scan")
+      Atlas.ConnectionManager:Cancel("flowers")
+      Atlas.ConnectionManager:Cancel("flowers2")
+      if Atlas.State and Atlas.State.Trackers then
+        Atlas.State.Trackers.leaves = {}
+        Atlas.State.Trackers.antfire = {}
       end
       if Atlas.TaskManager and Atlas.TaskManager.tasks then
         Atlas.TaskManager.tasks.leaves = nil
       end
-    end
-    local aqAnts = Atlas.Config and Atlas.Config.autoquest and Atlas.Config.autoquest.enabled and Atlas.Config.autoquest.ants
-    if (Atlas.Config and Atlas.Config.autofarm and Atlas.Config.autofarm.leaves) or aqAnts or (Atlas.Config and Atlas.Config.combat and Atlas.Config.combat.ant) then
-      return
-    end
-    Atlas.ConnectionManager:Cancel("flowers")
-    Atlas.ConnectionManager:Cancel("flowers2")
-    if Atlas.State and Atlas.State.Trackers then
-      Atlas.State.Trackers.leaves = {}
-      Atlas.State.Trackers.antfire = {}
-    end
-    if Atlas.TaskManager and Atlas.TaskManager.tasks then
-      Atlas.TaskManager.tasks.leaves = nil
     end
   end
   Atlas.ConnectionManager.hiddenstickers = function(p1)
@@ -4587,8 +4747,9 @@ return function(Atlas)
       if enable and anyActive then
         if not Atlas.ConnectionManager:Get("marks_fb") and ev and ev.OnClientEvent then
           Atlas.ConnectionManager:Add("marks_fb", ev.OnClientEvent:Connect(function(payload, act)
+            local afM = Atlas.Config and Atlas.Config.autofarm or {}
             local qMarks = (Atlas.Config and Atlas.Config.autoquest and Atlas.Config.autoquest.enabled and Atlas.State and Atlas.State.Quests and Atlas.State.Quests.tasks and Atlas.State.Quests.tasks.marks) == true
-            if act == "Spawn" and (v11.precisemark or v11.dupedtokens or v11.marks or qMarks) then
+            if act == "Spawn" and (afM.precisemark or afM.dupedtokens or afM.marks or qMarks) then
               onMarkSpawn(payload)
             elseif act == "AnimDestroy" and type(payload) == "table" and payload.Id ~= nil and Atlas.State and Atlas.State.Trackers then
               Atlas.State.Trackers.precisemark[payload.Id] = nil
@@ -4615,8 +4776,9 @@ return function(Atlas)
       end
       local origMarks
       local wrapMarks = function(payload, act)
+        local afM = Atlas.Config and Atlas.Config.autofarm or {}
         local qMarks = (Atlas.Config and Atlas.Config.autoquest and Atlas.Config.autoquest.enabled and Atlas.State and Atlas.State.Quests and Atlas.State.Quests.tasks and Atlas.State.Quests.tasks.marks) == true
-        if act == "Spawn" and (v11.precisemark or v11.dupedtokens or v11.marks or qMarks) then
+        if act == "Spawn" and (afM.precisemark or afM.dupedtokens or afM.marks or qMarks) then
           onMarkSpawn(payload)
           if not (Atlas.Config and Atlas.Config.antilag and Atlas.Config.antilag.marks) and origMarks then
             return origMarks(payload, act)

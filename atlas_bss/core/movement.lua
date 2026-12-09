@@ -2425,17 +2425,20 @@ return function(Atlas)
     local mifStart = os.clock()
     local mifMaxDur = p10 and 15 or 12
     local ws = (Atlas.Player.Humanoid and Atlas.Player.Humanoid.WalkSpeed) or 30
+    local antiGlideOn = (Atlas.Config and Atlas.Config.vars and Atlas.Config.vars.antiglide == true)
     local baseR = p4 or 4
     local effR = baseR
-    if p5 ~= nil or baseR >= 3 then
+    if not antiGlideOn and (p5 ~= nil or baseR >= 3) then
       if p5 ~= nil and baseR < 3 then
-        effR = math.max(3.2, math.min(4.0, ws * 0.06))
+        effR = math.max(baseR, math.min(3.0, ws * 0.045))
+      elseif p5 ~= nil and baseR <= 5 then
+        effR = math.max(baseR, math.min(baseR + 0.5, ws * 0.045))
       else
         effR = math.max(baseR, math.min(baseR + 1.5, ws * 0.055))
       end
     end
     local stopRSq = effR * effR
-    local overshootRadiusSq = (effR + 4.5) * (effR + 4.5)
+    local segNearSq = (effR + 8) * (effR + 8)
 
     local lastPos = Atlas.Player.HRP.Position
     local movedFlag = nil
@@ -2446,6 +2449,7 @@ return function(Atlas)
     local cloudWaitStart = nil
     local lastCloudCheckAt = nil
     local prevDx, prevDz, prevDistSq = nil, nil, math.huge
+    local prevPosX, prevPosZ = nil, nil
     local bestDistSq = math.huge
     local lastProgAt = mifStart
     local flipCount = 0
@@ -2507,11 +2511,22 @@ return function(Atlas)
       local dz = targetPos.Z - curPos.Z
       local distSq = dx * dx + dz * dz
       local curStopSq = (movedFlag == true or p5 == nil) and stopRSq or math.min(stopRSq, 6.25)
-      local overshot = (movedFlag == true
-        and prevDx ~= nil
-        and prevDistSq <= overshootRadiusSq
-        and distSq < overshootRadiusSq
-        and (prevDx * dx + prevDz * dz) < 0)
+      local overshot = false
+      if movedFlag == true and prevPosX ~= nil and prevDistSq <= segNearSq and distSq <= segNearSq then
+        local vx = curPos.X - prevPosX
+        local vz = curPos.Z - prevPosZ
+        local segLenSq = vx * vx + vz * vz
+        if segLenSq > 1e-6 and segLenSq <= 225 then
+          local t = math.clamp(((targetPos.X - prevPosX) * vx + (targetPos.Z - prevPosZ) * vz) / segLenSq, 0, 1)
+          local cx = prevPosX + t * vx
+          local cz = prevPosZ + t * vz
+          local sdx = targetPos.X - cx
+          local sdz = targetPos.Z - cz
+          if (sdx * sdx + sdz * sdz) <= curStopSq then
+            overshot = true
+          end
+        end
+      end
 
       local reached = (distSq < curStopSq or overshot)
       if not reached then
@@ -2564,6 +2579,7 @@ return function(Atlas)
             end
           end
           prevDx, prevDz, prevDistSq = dx, dz, distSq
+          prevPosX, prevPosZ = curPos.X, curPos.Z
         end
       end
 

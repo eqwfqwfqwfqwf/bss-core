@@ -208,16 +208,20 @@ return function(Atlas)
       end
       return
     end
-    local particles = workspace and workspace:FindFirstChild("Particles")
-    if particles and Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.fuzzbomb then
-      for _, child in ipairs(particles:GetChildren()) do
-        if child and child.Name == "DustBunnyInstance" then
-          local plane = child:FindFirstChild("Plane")
-          local fName = plane and Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(plane.Position)
-          if fName then
-            Atlas.State.Trackers.fuzzbomb[child] = { Plane = plane, Field = fName }
-            if Atlas.TaskManager and Atlas.TaskManager.tasks then
-              Atlas.TaskManager.tasks.fuzzbombs = true
+    if Atlas.Features and type(Atlas.Features.ScanFuzzBombs) == "function" then
+      Atlas.Features.ScanFuzzBombs()
+    else
+      local particles = workspace and workspace:FindFirstChild("Particles")
+      if particles and Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.fuzzbomb then
+        for _, child in ipairs(particles:GetChildren()) do
+          if child and child.Name == "DustBunnyInstance" then
+            local plane = child:FindFirstChild("Plane")
+            if plane and plane.Parent then
+              local fName = plane.Position and Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(plane.Position) or nil
+              Atlas.State.Trackers.fuzzbomb[child] = { Plane = plane, Field = fName, AddedAt = os.clock() }
+              if Atlas.TaskManager and Atlas.TaskManager.tasks then
+                Atlas.TaskManager.tasks.fuzzbombs = true
+              end
             end
           end
         end

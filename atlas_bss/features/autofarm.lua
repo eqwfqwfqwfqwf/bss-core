@@ -580,13 +580,18 @@ function M.initBuffs(Atlas)
                   if not bPos then
                     balloons[key] = nil
                   else
-                    if not entry.Field then
-                      entry.Field = Atlas.Movement.RawHelper(bPos)
-                      if not entry.Field then
-                        balloons[key] = nil
-                      end
+                    local bField = entry.Field
+                    local liveBF = Atlas.Movement.RawHelper(bPos)
+                    if not liveBF and entry.Root and entry.Root.Parent and entry.Root.Position then
+                      liveBF = Atlas.Movement.RawHelper(entry.Root.Position)
                     end
-                    if entry.Field == curField then
+                    if liveBF then
+                      entry.Field = liveBF
+                      bField = liveBF
+                    elseif not bField and not (entry.AddedAt and (os.clock() - entry.AddedAt) < 3.0) then
+                      balloons[key] = nil
+                    end
+                    if bField == curField then
                       local isGold = entry.Body.BrickColor and entry.Body.BrickColor.Name == "Gold"
                       local dx = bPos.X - hrpPos.X
                       local dz = bPos.Z - hrpPos.Z

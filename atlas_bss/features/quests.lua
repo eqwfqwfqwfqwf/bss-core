@@ -386,11 +386,25 @@ function M.initCore(Atlas)
                           entry.Tool = tDef.Tag
                         end
                         if taskType == "Tokens" then
-                          entry.TokenTag = type(tDef.Tag) == "string" and tDef.Tag or (type(tDef.TokenType) == "string" and tDef.TokenType or nil)
-                          if entry.TokenTag == "Honey" or string.find(desc, "Honey Token", 1, true) then
+                          entry.TokenTag = type(tDef.Tag) == "string" and tDef.Tag
+                            or (type(tDef.Source) == "string" and tDef.Source)
+                            or (type(tDef.TokenType) == "string" and tDef.TokenType)
+                            or nil
+                          local tagLow = string.lower(tostring(entry.TokenTag or ""))
+                          local descLow = string.lower(tostring(desc or ""))
+                          if entry.TokenTag == "Honey" or string.find(descLow, "honey token", 1, true) then
                             entry.NeedHoneyToken = true
-                          elseif entry.TokenTag == "Mark" or string.find(desc, "Mark", 1, true) then
+                          end
+                          if entry.TokenTag == "Mark" or string.find(descLow, "mark", 1, true) then
                             entry.NeedMarks = true
+                          end
+                          if tagLow == "sparkles" or tagLow == "sparkle" or string.find(descLow, "sparkle", 1, true) then
+                            entry.NeedSparkles = true
+                          elseif tagLow == "leaves" or tagLow == "leaf" or string.find(descLow, "from leaves", 1, true) or string.find(descLow, "leaf", 1, true) then
+                            entry.NeedLeaves = true
+                          end
+                          if not entry.TokenTag and not entry.NeedMarks then
+                            entry.NeedGenericTokens = true
                           end
                         elseif taskType == "Bubbles" then
                           entry.NeedBubbles = true
@@ -1915,7 +1929,7 @@ function M.registerQuestFarming(Atlas)
     if Atlas.ConnectionManager then
       if Atlas.ConnectionManager.duped then Atlas.ConnectionManager.duped((enabled and aqCfg.dupedtokens) or false) end
       if Atlas.ConnectionManager.alerts then Atlas.ConnectionManager.alerts((enabled and aqCfg.dupedtokens) or false) end
-      if Atlas.ConnectionManager.flowers then Atlas.ConnectionManager.flowers((enabled and aqCfg.ants) or false) end
+      if Atlas.ConnectionManager.flowers then Atlas.ConnectionManager.flowers((enabled and (aqCfg.ants or aqCfg.pollen)) or false) end
       if Atlas.ConnectionManager.blooms then Atlas.ConnectionManager.blooms((enabled and aqCfg.nearblooms) or false) end
       if Atlas.ConnectionManager.marks then Atlas.ConnectionManager.marks((enabled and aqCfg.pollen) or false) end
     end
@@ -1955,6 +1969,41 @@ function M.registerQuestFarming(Atlas)
       end
     end
     return nil
+  end
+
+  local function pickLiveFlowerEventField(wantKind, cfg, fieldTokens)
+    local leavesTrk = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.leaves
+    if type(leavesTrk) ~= "table" then
+      return nil
+    end
+    local curField = Atlas.State and Atlas.State.CurrentField
+    local counts = {}
+    local curCount = 0
+    for k, info in pairs(leavesTrk) do
+      if k and k.Parent and type(info) == "table" and (not info.Particle or info.Particle.Parent) then
+        local kindMatch = (not wantKind) or (info.Kind == wantKind) or (info.Kind == nil)
+        if kindMatch then
+          local fName = info.Field or (k.Position and Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(k.Position))
+          if fName and fieldTokens[fName] and not isFieldBlockedByBoss(fName) then
+            counts[fName] = (counts[fName] or 0) + 1
+            if fName == curField then
+              curCount = curCount + 1
+            end
+          end
+        end
+      end
+    end
+    if curField and curCount > 0 then
+      return curField
+    end
+    local bestField, bestCount = nil, 0
+    for fName, cnt in pairs(counts) do
+      if cnt > bestCount or (cnt == bestCount and (not bestField or fName < bestField)) then
+        bestField = fName
+        bestCount = cnt
+      end
+    end
+    return bestField
   end
 
   local function pickAnyQuestField(cfg, fieldTokens)
@@ -2091,7 +2140,15 @@ function M.registerQuestFarming(Atlas)
           target = pickAccessibleColorField(cfg.bestwhitefield, { "Pumpkin Patch", "Pineapple Patch", "Spider Field", "Dandelion Field" }, fieldTokens)
           if tType == "Farm" then labelWhat = "white pollen" end
         elseif item.Type2 == "Any" then
-          target = pickAnyQuestField(cfg, fieldTokens)
+          if item.NeedSparkles then
+            target = pickLiveFlowerEventField("Sparkles", cfg, fieldTokens) or pickAnyQuestField(cfg, fieldTokens)
+            labelWhat = "sparkle tokens"
+          elseif item.NeedLeaves then
+            target = pickLiveFlowerEventField("LeafBurst", cfg, fieldTokens) or pickAnyQuestField(cfg, fieldTokens)
+            labelWhat = "leaf tokens"
+          else
+            target = pickAnyQuestField(cfg, fieldTokens)
+          end
         elseif isGoo and cfg.goomethod == "Gumdrops" then
           ctx.Gumdrops = true
         end
@@ -2122,6 +2179,15 @@ function M.registerQuestFarming(Atlas)
           if item.NeedMarks then
             Atlas.State.Quests.tasks.marks = true
           end
+          if item.NeedSparkles then
+            Atlas.State.Quests.tasks.sparkles = true
+          end
+          if item.NeedLeaves then
+            Atlas.State.Quests.tasks.leaves = true
+          end
+          if item.NeedGenericTokens then
+            Atlas.State.Quests.tasks.generictokens = true
+          end
           -- OR-in co-progressable quest helpers from other active tasks matching the same target field or Any field
           for _, other in ipairs(list) do
             if other ~= item and type(other) == "table" then
@@ -2132,6 +2198,9 @@ function M.registerQuestFarming(Atlas)
                 if other.NeedFlames then Atlas.State.Quests.tasks.flames = true end
                 if other.NeedHoneyToken then Atlas.State.Quests.tasks.honeytokens = true end
                 if other.NeedMarks then Atlas.State.Quests.tasks.marks = true end
+                if other.NeedSparkles then Atlas.State.Quests.tasks.sparkles = true end
+                if other.NeedLeaves then Atlas.State.Quests.tasks.leaves = true end
+                if other.NeedGenericTokens then Atlas.State.Quests.tasks.generictokens = true end
                 if other.Type == "Duped" and other.Field == target then Atlas.State.Quests.tasks.dupedtokens = true end
                 if other.Type == "Blooms" and other.Field == target then
                   if cfg.nearblooms then
@@ -2141,6 +2210,15 @@ function M.registerQuestFarming(Atlas)
                   Atlas.State.Quests.tasks.petals = true
                 end
               end
+            end
+          end
+          if Atlas.State.Quests.tasks.sparkles or Atlas.State.Quests.tasks.leaves then
+            if Atlas.ConnectionManager and Atlas.ConnectionManager.flowers then
+              Atlas.ConnectionManager.flowers(true)
+            end
+            if Atlas.State.Trackers and type(Atlas.State.Trackers.leaves) == "table" and next(Atlas.State.Trackers.leaves) ~= nil
+              and Atlas.TaskManager and Atlas.TaskManager.tasks then
+              Atlas.TaskManager.tasks.leaves = true
             end
           end
           return "farm"
