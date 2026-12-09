@@ -1954,6 +1954,7 @@ return function(Atlas)
     local canKillMondo = ((tel.beeCount or 0) >= 35 and (tel.avgBeeLevel or 0) >= 9)
       or ((tel.beeCount or 0) >= 30 and tel.hasVicious and (tel.viciousLevel or 0) >= 8 and (tel.avgBeeLevel or 0) >= 8)
 
+    local apWalkSpeed = math.clamp(tonumber(cfg.walkspeed) or 45, 30, 200)
     local desired = {
       vars = {
         movement = moveMode,
@@ -1961,9 +1962,10 @@ return function(Atlas)
         jumpshortcuts = false,
         tweenspeed = 6,
         wsenabled = true,
-        walkspeed = math.clamp(tonumber(cfg.walkspeed) or 45, 30, 90),
+        antiglide = (cfg.antiglide == true),
+        walkspeed = apWalkSpeed,
         smartws = false,
-        walkspeed2 = 90,
+        walkspeed2 = math.max(90, apWalkSpeed),
         outsidefield = false,
         smartcombo = true,
         smartcoconut = true,
@@ -2368,6 +2370,7 @@ return function(Atlas)
       tostring(desired.vars.movement),
       tostring(desired.vars.cannon),
       tostring(desired.vars.walkspeed),
+      tostring(desired.vars.antiglide),
       tostring(desired.autofarm.field1),
       tostring(desired.autofarm.sprinklers),
       tostring(desired.autofarm.petals),
@@ -2583,7 +2586,9 @@ return function(Atlas)
     syncCtrl("config", "cannon", "vars", "cannon", "toggle")
     syncCtrl("config", "jumpshortcuts", "vars", "jumpshortcuts", "toggle")
     syncCtrl("config", "wsenabled", "vars", "wsenabled", "toggle")
+    syncCtrl("config", "antiglide", "vars", "antiglide", "toggle")
     syncCtrl("config", "walkspeed", "vars", "walkspeed", "slider")
+    syncCtrl("config", "walkspeed2", "vars", "walkspeed2", "slider")
 
     -- Farming & Convert
     syncCtrl("farming", "field1", "autofarm", "field1", "dropdown")

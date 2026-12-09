@@ -283,18 +283,20 @@ return function(Atlas)
         return
       end
       Atlas.ThreadManager:Add("walkspeed", function()
-        while Atlas.State and Atlas.State.SyncCounter ~= nil and task.wait(0.1) do
+        local lastAppliedWs = nil
+        while Atlas.State and Atlas.State.SyncCounter ~= nil and task.wait(0.05) do
           local hum = Atlas.Player and Atlas.Player.Humanoid
           if Atlas.State.IsRunning and hum then
             local baseWs = tonumber(varsCfg.walkspeed)
             if baseWs then
+              local targetWs = baseWs
               if varsCfg.smartws and varsCfg.outsidefield and Atlas.TaskManager and Atlas.TaskManager.status ~= "farm" then
-                local targetWs = tonumber(varsCfg.walkspeed2) or baseWs
-                if hum.WalkSpeed < targetWs then
-                  hum.WalkSpeed = targetWs
-                end
-              elseif hum.WalkSpeed < baseWs then
-                hum.WalkSpeed = baseWs
+                targetWs = tonumber(varsCfg.walkspeed2) or baseWs
+              end
+              local curWs = hum.WalkSpeed
+              if curWs < targetWs or (lastAppliedWs and math.abs(curWs - lastAppliedWs) < 0.05 and targetWs < lastAppliedWs) then
+                hum.WalkSpeed = targetWs
+                lastAppliedWs = targetWs
               end
             end
           end
@@ -304,6 +306,12 @@ return function(Atlas)
     end
     Atlas.ThreadManager:Cancel("walkspeed")
   end, varsCfg, "wsenabled")
+
+  configUI.antiglide = Atlas.UI.AddToggle("Anti Glide", moveSec, function(enabled)
+    if Atlas.Movement and type(Atlas.Movement.SetAntiGlide) == "function" then
+      Atlas.Movement.SetAntiGlide(enabled == true)
+    end
+  end, varsCfg, "antiglide", { Tooltip = "Eliminates ground sliding/overshoot at high Walk Speed (up to 200)" })
 
   configUI.smartws = Atlas.UI.AddToggle("Smart Walk Speed", moveSec, function(enabled)
     local nextLabel = enabled and "Minimum Walk Speed" or "Walk Speed"
@@ -326,8 +334,8 @@ return function(Atlas)
   configUI.smartcombo = Atlas.UI.AddToggle("Combo Coconuts", moveSec, nil, varsCfg, "smartcombo", { Icon = "rbxassetid://10709812485" })
   configUI.smartcoconut = Atlas.UI.AddToggle("Coconuts", moveSec, nil, varsCfg, "smartcoconut", { Icon = "rbxassetid://10709812485" })
   configUI.smartshower = Atlas.UI.AddToggle("Showers", moveSec, nil, varsCfg, "smartshower", { Icon = "rbxassetid://10709812485" })
-  configUI.walkspeed = Atlas.UI.AddSlider("Walk Speed", moveSec, nil, 30, 90, varsCfg, "walkspeed", { Left = true })
-  configUI.walkspeed2 = Atlas.UI.AddSlider("Maximum Walk Speed", moveSec, nil, 30, 90, varsCfg, "walkspeed2", { Left = true, Decimal = true })
+  configUI.walkspeed = Atlas.UI.AddSlider("Walk Speed", moveSec, nil, 30, 200, varsCfg, "walkspeed", { Left = true })
+  configUI.walkspeed2 = Atlas.UI.AddSlider("Maximum Walk Speed", moveSec, nil, 30, 200, varsCfg, "walkspeed2", { Left = true, Decimal = true })
 
   local maxTweenSpeed = _G.unlocktween and 40 or 12
   configUI.tweenspeed = Atlas.UI.AddSlider("Tween Speed", moveSec, function(rawSpeed)
@@ -341,8 +349,8 @@ return function(Atlas)
     end
   end, 6, maxTweenSpeed, varsCfg, "tweenspeed", { Left = true })
 
-  Atlas.UI.AddLabel("Speeds above 70 and 8 are not recommended", moveSec)
-  Atlas.UI.AddLabel("If your character is sliding change it", moveSec)
+  Atlas.UI.AddLabel("Use Anti Glide for high Walk Speeds", moveSec)
+  Atlas.UI.AddLabel("Tween speeds above 8 are not recommended", moveSec)
   Atlas.UI.Controls.ToggleFolder(moveSec, true)
 
   -- === Right Column: Settings (Config Presets) ===

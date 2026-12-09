@@ -712,10 +712,17 @@ return function(Atlas)
         end
         if type(varsCfg.walkspeed) ~= "number" or varsCfg.walkspeed ~= varsCfg.walkspeed then
           varsCfg.walkspeed = 45
-        elseif varsCfg.walkspeed > 90 then
-          varsCfg.walkspeed = 90
+        elseif varsCfg.walkspeed > 200 then
+          varsCfg.walkspeed = 200
         elseif varsCfg.walkspeed < 1 then
           varsCfg.walkspeed = 1
+        end
+        if type(varsCfg.walkspeed2) ~= "number" or varsCfg.walkspeed2 ~= varsCfg.walkspeed2 then
+          varsCfg.walkspeed2 = 90
+        elseif varsCfg.walkspeed2 > 200 then
+          varsCfg.walkspeed2 = 200
+        elseif varsCfg.walkspeed2 < 1 then
+          varsCfg.walkspeed2 = 1
         end
         if type(varsCfg.tweenspeed) ~= "number" or varsCfg.tweenspeed ~= varsCfg.tweenspeed then
           varsCfg.tweenspeed = 6
@@ -729,6 +736,7 @@ return function(Atlas)
         if ui.outsidefield then Controls.ToggleSwitch(ui.outsidefield, varsCfg.outsidefield) end
         Controls.SetDropdown(ui.movement, varsCfg.movement)
         Controls.ToggleSwitch(ui.wsenabled, varsCfg.wsenabled)
+        if ui.antiglide then Controls.ToggleSwitch(ui.antiglide, varsCfg.antiglide == true) end
         Controls.ToggleSwitch(ui.smartws, varsCfg.smartws)
         Controls.ToggleSwitch(ui.smartcombo, varsCfg.smartcombo)
         Controls.ToggleSwitch(ui.smartcoconut, varsCfg.smartcoconut)

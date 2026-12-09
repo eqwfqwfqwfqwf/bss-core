@@ -165,15 +165,17 @@ return function(Atlas)
       return nil
     end
     local fn
-    if hum == _cachedStateHum then
+    if type(hum) ~= "table" and hum == _cachedStateHum then
       fn = _cachedStateFn
     else
       local okFn, resFn = pcall(function()
         return hum.GetState
       end)
       fn = (okFn and type(resFn) == "function") and resFn or nil
-      _cachedStateHum = hum
-      _cachedStateFn = fn
+      if type(hum) ~= "table" then
+        _cachedStateHum = hum
+        _cachedStateFn = fn
+      end
     end
     if fn then
       local okSt, st = pcall(fn, hum)
@@ -182,6 +184,156 @@ return function(Atlas)
       end
     end
     return nil
+  end
+
+  local _antiGlideRayParams = nil
+  local _antiGlideRayChar = nil
+
+  local function isAntiGlideSafeOnGround(char, hrp, hum)
+    if not (char and hrp and hum and hum.Parent and hrp.Parent) then
+      return false
+    end
+    if hum.Health <= 0 or hum.Sit or hum.PlatformStand or hum.Jump then
+      return false
+    end
+    if Atlas.State and (Atlas.State.InTween or (Atlas.State._antiGlideSuspendUntil and os.clock() < Atlas.State._antiGlideSuspendUntil)) then
+      return false
+    end
+    local okAnc, anchored = pcall(function() return hrp.Anchored end)
+    if okAnc and anchored == true then
+      return false
+    end
+    if char:FindFirstChild("Glider") ~= nil
+      or hrp:FindFirstChild("AlignPosition") ~= nil
+      or hrp:FindFirstChildOfClass("BodyVelocity") ~= nil
+      or hrp:FindFirstChildOfClass("LinearVelocity") ~= nil then
+      return false
+    end
+    local okFm, floorMat = pcall(function() return hum.FloorMaterial end)
+    if okFm and Enum and Enum.Material then
+      if floorMat == Enum.Material.Air or (type(floorMat) == "table" and floorMat.Name == "Air") then
+        return false
+      end
+    end
+    local st = getHumanoidStateSafe(hum)
+    if st ~= nil and Enum and Enum.HumanoidStateType then
+      local okStMatch = (st == Enum.HumanoidStateType.Running)
+        or (st == Enum.HumanoidStateType.RunningNoPhysics)
+        or (st == Enum.HumanoidStateType.Landed)
+        or (type(st) == "table" and (st.Name == "Running" or st.Name == "RunningNoPhysics" or st.Name == "Landed"))
+      if not okStMatch then
+        return false
+      end
+    end
+    return true
+  end
+
+  -- Pure horizontal anti-glide velocity solver (preserves Y; kills stop skid, turn drift & wall bounce at high WalkSpeed up to 200)
+  Atlas.Movement.ComputeAntiGlideVelocity = function(vel, moveDir, walkSpeed, wallHitDist)
+    if not (vel and moveDir) then
+      return nil
+    end
+    local vx, vy, vz = vel.X, vel.Y, vel.Z
+    if vx ~= vx or vy ~= vy or vz ~= vz or vx == math.huge or vz == math.huge then
+      return nil
+    end
+    local mx, mz = moveDir.X, moveDir.Z
+    if mx ~= mx or mz ~= mz then
+      return nil
+    end
+    local mMagSq = mx * mx + mz * mz
+    if mMagSq < 0.0025 then
+      if (vx * vx + vz * vz) > 0.01 then
+        return Vector3.new(0, vy, 0)
+      end
+      return nil
+    end
+    local ws = tonumber(walkSpeed) or 16
+    if ws ~= ws or ws < 0 then
+      return nil
+    end
+    local invM = 1 / math.sqrt(mMagSq)
+    local dx, dz = mx * invM, mz * invM
+    local targetSpeed = ws
+    if type(wallHitDist) == "number" and wallHitDist == wallHitDist and wallHitDist >= 0 then
+      targetSpeed = math.min(ws, math.max(12, (wallHitDist - 1.5) * 20))
+    end
+    local tx, tz = dx * targetSpeed, dz * targetSpeed
+    local errX, errZ = tx - vx, tz - vz
+    if (errX * errX + errZ * errZ) < 0.04 then
+      return nil
+    end
+    return Vector3.new(tx, vy, tz)
+  end
+
+  local function stepAntiGlide()
+    local varsCfg = Atlas.Config and Atlas.Config.vars
+    if not (varsCfg and varsCfg.antiglide) then
+      return
+    end
+    if Atlas.State and Atlas.State.IsRunning == false then
+      return
+    end
+    local char = Atlas.Player and Atlas.Player.Character
+    local hrp = Atlas.Player and Atlas.Player.HRP
+    local hum = Atlas.Player and Atlas.Player.Humanoid
+    if not isAntiGlideSafeOnGround(char, hrp, hum) then
+      return
+    end
+    local okV, vel = pcall(function() return hrp.AssemblyLinearVelocity end)
+    if not okV or not vel or (vel.Y and vel.Y > 25) then
+      return
+    end
+    local okM, moveDir = pcall(function() return hum.MoveDirection end)
+    if not okM or not moveDir then
+      return
+    end
+    local ws = tonumber(hum.WalkSpeed) or 16
+    local wallDist = nil
+    local mx, mz = moveDir.X, moveDir.Z
+    local mMagSq = mx * mx + mz * mz
+    if mMagSq >= 0.0025 and ws > 55 and workspace and type(workspace.Raycast) == "function" then
+      local invM = 1 / math.sqrt(mMagSq)
+      local lookDist = math.clamp(ws * 0.045, 2.5, 7.5)
+      if _antiGlideRayChar ~= char or not _antiGlideRayParams then
+        local okRp, rp = pcall(RaycastParams.new)
+        if okRp and rp then
+          rp.FilterType = Enum.RaycastFilterType.Exclude
+          rp.FilterDescendantsInstances = { char }
+          rp.IgnoreWater = true
+          _antiGlideRayParams = rp
+          _antiGlideRayChar = char
+        end
+      end
+      if _antiGlideRayParams then
+        local okRay, hit = pcall(workspace.Raycast, workspace, hrp.Position, Vector3.new(mx * invM * lookDist, 0, mz * invM * lookDist), _antiGlideRayParams)
+        if okRay and hit and hit.Instance then
+          local okCol, canCol = pcall(function() return hit.Instance.CanCollide end)
+          if okCol and canCol == true then
+            wallDist = hit.Distance
+          end
+        end
+      end
+    end
+    local newVel = Atlas.Movement.ComputeAntiGlideVelocity(vel, moveDir, ws, wallDist)
+    if newVel then
+      pcall(function()
+        hrp.AssemblyLinearVelocity = newVel
+      end)
+    end
+  end
+
+  Atlas.Movement.SetAntiGlide = function(enabled)
+    if not (Atlas.ConnectionManager and Atlas.Services and Atlas.Services.RunService) then
+      return
+    end
+    if enabled then
+      if not Atlas.ConnectionManager:Get("antiglide") then
+        Atlas.ConnectionManager:Add("antiglide", Atlas.Services.RunService.Heartbeat:Connect(stepAntiGlide))
+      end
+    else
+      Atlas.ConnectionManager:Cancel("antiglide")
+    end
   end
 
   Atlas.Movement.SafeUnit = function(vec)
@@ -216,13 +368,27 @@ return function(Atlas)
     if not moveFn then
       return false
     end
+    local function dampStopVelocity()
+      if Atlas.Config and Atlas.Config.vars and Atlas.Config.vars.antiglide then
+        local ch = Atlas.Player and Atlas.Player.Character
+        local hrpNow = Atlas.Player and Atlas.Player.HRP
+        if isAntiGlideSafeOnGround(ch, hrpNow, hum) then
+          local okV, curV = pcall(function() return hrpNow.AssemblyLinearVelocity end)
+          if okV and curV and curV.Y <= 25 and (curV.X * curV.X + curV.Z * curV.Z) > 0.01 then
+            pcall(function() hrpNow.AssemblyLinearVelocity = Vector3.new(0, curV.Y, 0) end)
+          end
+        end
+      end
+    end
     if type(dx) ~= "number" or type(dz) ~= "number" then
       pcall(moveFn, hum, ZERO_VEC, false)
+      dampStopVelocity()
       return true
     end
     local dSq = dx * dx + dz * dz
     if dSq ~= dSq or dSq == math.huge or dSq < 1e-4 then
       pcall(moveFn, hum, ZERO_VEC, false)
+      dampStopVelocity()
       return true
     end
     local inv = 1 / math.sqrt(dSq)
@@ -985,6 +1151,9 @@ return function(Atlas)
     local function activateToy()
       local okTxt, bTxt, bCol = pcall(Atlas.ClientStatCache, Atlas.GameModules.ToyButtonText, Atlas.Player.LocalPlayer, toyObj)
       if okTxt and bTxt and bCol ~= "Red" then
+        if CANNON_DISCOVER_REQ[p2] and Atlas.State then
+          Atlas.State._antiGlideSuspendUntil = os.clock() + 1.2
+        end
         local okAct = pcall(Atlas.ClientStatCache, Atlas.Modules.Toys, Atlas.Player.LocalPlayer, toyObj)
         if not okAct then
           return nil

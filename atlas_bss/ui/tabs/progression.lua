@@ -60,6 +60,7 @@ return function(Atlas)
     if progUI.after_goal then Atlas.UI.Controls.SetDropdown(progUI.after_goal, ap.after_goal) end
     if progUI.movement_mode then Atlas.UI.Controls.SetDropdown(progUI.movement_mode, ap.movement_mode) end
     if progUI.walkspeed then Atlas.UI.Controls.SetSlider(progUI.walkspeed, ap.walkspeed, nil, true) end
+    if progUI.antiglide then Atlas.UI.Controls.ToggleSwitch(progUI.antiglide, ap.antiglide == true, true) end
     if progUI.autorejoin then Atlas.UI.Controls.ToggleSwitch(progUI.autorejoin, ap.autorejoin, true) end
     if progUI.antilag then Atlas.UI.Controls.ToggleSwitch(progUI.antilag, ap.antilag, true) end
     if progUI.buy_ticket_shop_items then Atlas.UI.Controls.ToggleSwitch(progUI.buy_ticket_shop_items, ap.buy_ticket_shop_items, true) end
@@ -107,7 +108,8 @@ return function(Atlas)
   -- === Left Column: Movement & AFK ===
   local moveSec = Atlas.UI.AddSection("Movement & AFK", leftCol)
   progUI.movement_mode = Atlas.UI.AddDropdown("Movement Mode", moveSec, { "Hybrid", "Tween", "Walk" }, nil, onOptionChanged, cfg, "movement_mode", { Width = 250 })
-  progUI.walkspeed = Atlas.UI.AddSlider("WalkSpeed", moveSec, onOptionChanged, 30, 70, cfg, "walkspeed", { Left = true })
+  progUI.walkspeed = Atlas.UI.AddSlider("WalkSpeed", moveSec, onOptionChanged, 30, 200, cfg, "walkspeed", { Left = true })
+  progUI.antiglide = Atlas.UI.AddToggle("Anti Glide", moveSec, onOptionChanged, cfg, "antiglide", { Tooltip = "Eliminates ground sliding/overshoot at high WalkSpeed (up to 200)" })
   progUI.autorejoin = Atlas.UI.AddToggle("Auto Rejoin", moveSec, onOptionChanged, cfg, "autorejoin")
   progUI.antilag = Atlas.UI.AddToggle("Basic Anti-Lag", moveSec, onOptionChanged, cfg, "antilag")
   if isDesktop then
@@ -141,6 +143,7 @@ return function(Atlas)
       after_goal = "Farm",
       movement_mode = "Hybrid",
       walkspeed = 45,
+      antiglide = false,
       autorejoin = true,
       antilag = true,
       buy_ticket_shop_items = true,

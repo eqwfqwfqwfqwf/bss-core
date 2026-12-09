@@ -758,6 +758,9 @@ return function(Atlas)
       end
     end
     T.SetAccentColor(p.Accent)
+    if Atlas.UI and Atlas.UI.Console and type(Atlas.UI.Console._refreshStatus) == "function" then
+      pcall(Atlas.UI.Console._refreshStatus)
+    end
     return true
   end
 
@@ -2197,9 +2200,9 @@ return function(Atlas)
   local activeEntries = {}
   local labelPool = {}
   local consoleLineSeq = 0
-  local statusLabel = nil
-  local statusText = nil
+  local statusText = ""
   local statusPersist = false
+  local statusStopped = false
   local dashboardBuffer = {}
   local dashboardLastFlush = os.clock()
   local webhookBuffer = {}
@@ -2306,6 +2309,54 @@ return function(Atlas)
     end
   end)
 
+  -- Pinned Live Current-Action Banner (always visible above log scroll, never scrolled off or filtered out)
+  local liveStatusBar = Instance.new("Frame")
+  liveStatusBar.Name = "LiveStatusBar"
+  liveStatusBar.Active = false
+  liveStatusBar.BackgroundColor3 = T.BgSubCard
+  liveStatusBar.BorderSizePixel = 0
+  liveStatusBar.ClipsDescendants = true
+  liveStatusBar.Position = UDim2.new(0, 10, 0, 48)
+  liveStatusBar.Size = UDim2.new(1, -20, 0, 26)
+  liveStatusBar.ZIndex = 42
+  T.ApplyCorner(liveStatusBar, 6)
+  local liveStatusStroke = T.ApplyStroke(liveStatusBar, T.Border, 1, 0.35)
+  T.BindRole(liveStatusBar, "BackgroundColor3", "BgSubCard")
+  if liveStatusStroke then T.BindRole(liveStatusStroke, "Color", "Border") end
+  liveStatusBar.Parent = consoleFrame
+
+  local liveDot = Instance.new("Frame")
+  liveDot.Name = "LiveDot"
+  liveDot.BackgroundColor3 = T.TextMuted
+  liveDot.BorderSizePixel = 0
+  liveDot.Position = UDim2.new(0, 9, 0.5, -3)
+  liveDot.Size = UDim2.fromOffset(6, 6)
+  liveDot.ZIndex = 43
+  T.ApplyCorner(liveDot, UDim.new(1, 0))
+  liveDot.Parent = liveStatusBar
+
+  local statusLabel = Instance.new("TextLabel")
+  statusLabel.Name = "LiveActionLabel"
+  statusLabel.Active = false
+  statusLabel.Selectable = false
+  statusLabel.BackgroundTransparency = 1
+  statusLabel.LayoutOrder = 2147483647
+  T.ApplyFont(statusLabel, "Mono")
+  statusLabel.TextSize = 12
+  statusLabel.TextColor3 = T.TextPrimary
+  statusLabel.TextXAlignment = Enum.TextXAlignment.Left
+  statusLabel.TextYAlignment = Enum.TextYAlignment.Center
+  statusLabel.TextWrapped = false
+  statusLabel.TextTruncate = Enum.TextTruncate.AtEnd
+  statusLabel.RichText = true
+  statusLabel.Position = UDim2.new(0, 21, 0, 0)
+  statusLabel.Size = UDim2.new(1, -28, 1, 0)
+  statusLabel.ZIndex = 43
+  statusLabel.Text = '<font color="#8491AB"><b>[IDLE]</b></font> Waiting for task...'
+  statusLabel.Parent = liveStatusBar
+  Atlas.UI.Console.statusBar = liveStatusBar
+  Atlas.UI.Console.statusLabel = statusLabel
+
   -- Console ScrollingFrame (Audit15 C1 invariants preserved 100%)
   local consoleScroll = Instance.new("ScrollingFrame")
   consoleScroll.Name = "ConsoleScroll"
@@ -2322,8 +2373,8 @@ return function(Atlas)
   consoleScroll.ScrollBarImageColor3 = T.Border
   consoleScroll.ScrollingDirection = Enum.ScrollingDirection.Y
   consoleScroll.VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar
-  consoleScroll.Position = UDim2.new(0, 10, 0, 50)
-  consoleScroll.Size = UDim2.new(1, -20, 1, -58)
+  consoleScroll.Position = UDim2.new(0, 10, 0, 78)
+  consoleScroll.Size = UDim2.new(1, -20, 1, -86)
   consoleScroll.ZIndex = 41
   consoleScroll.Parent = consoleFrame
   Atlas.UI.Console.scroll = consoleScroll
@@ -2424,8 +2475,46 @@ return function(Atlas)
     if not lbl then
       lbl = Atlas.UI.Templates.console:Clone()
     end
+    lbl.Visible = true
+    lbl.RichText = true
+    lbl.TextWrapped = true
+    lbl.ZIndex = 42
     return lbl
   end
+
+  local function refreshLiveStatusBanner()
+    if not (statusLabel and statusLabel.Parent) then
+      return
+    end
+    statusLabel.Visible = true
+    statusLabel.RichText = true
+    statusLabel.LayoutOrder = 2147483647
+    if statusText and statusText ~= "" then
+      local ac = T.Accent or Color3.fromRGB(245, 166, 35)
+      local accentHex = string.format("#%02X%02X%02X", math.round(ac.R * 255), math.round(ac.G * 255), math.round(ac.B * 255))
+      statusLabel.Text = '<font color="' .. accentHex .. '"><b>[LIVE]</b></font> ' .. escapeRichText(statusText)
+      liveDot.BackgroundColor3 = ac
+    elseif statusStopped then
+      statusLabel.Text = '<font color="#FB7185"><b>[STOPPED]</b></font> Automation paused'
+      liveDot.BackgroundColor3 = T.Danger
+    else
+      statusLabel.Text = '<font color="#8491AB"><b>[IDLE]</b></font> Waiting for task...'
+      liveDot.BackgroundColor3 = T.TextMuted
+    end
+  end
+  Atlas.UI.Console._refreshStatus = refreshLiveStatusBanner
+
+  pcall(function()
+    consoleFrame:GetPropertyChangedSignal("Visible"):Connect(function()
+      if consoleFrame.Visible then
+        refreshLiveStatusBanner()
+        if consoleScroll and consoleScroll.Parent and consoleScroll.CanvasPosition.Y <= 2 then
+          local maxY = math.max(0, getListContentY(consoleScroll) - getAbsY(consoleScroll))
+          consoleScroll.CanvasPosition = Vector2.new(0, maxY)
+        end
+      end
+    end)
+  end)
 
   Atlas.UI.Console.clear = function()
     for _, entry in ipairs(activeEntries) do
@@ -2434,6 +2523,9 @@ return function(Atlas)
       end
     end
     table.clear(activeEntries)
+    if consoleScroll and consoleScroll.Parent then
+      consoleScroll.CanvasPosition = Vector2.new(0, 0)
+    end
   end
 
   clearBtn.MouseButton1Click:Connect(function()
@@ -2442,6 +2534,7 @@ return function(Atlas)
 
   Atlas.UI.Console.status = function(skipPersist, ...)
     local text = formatVarargs(...)
+    text = string.match(text, "^%s*(.-)%s*$") or ""
     if Atlas.State then
       Atlas.State.LastStatusText = text
       if string.sub(text, 1, 9) == "AutoProg:" or string.sub(text, 1, 17) == "Auto Progression:" then
@@ -2451,78 +2544,32 @@ return function(Atlas)
         end
       end
     end
-    if not (consoleScroll and consoleScroll.Parent) then
-      if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.fileLog and text ~= "" then
-        pcall(Atlas.UI.Console.fileLog, "Status", text)
+
+    if text == "" then
+      if statusPersist and statusText and statusText ~= "" then
+        Atlas.UI.Console.log(statusText)
       end
+      statusPersist = false
+      statusText = ""
+      refreshLiveStatusBanner()
       return
     end
-    local ac = T.Accent or Color3.fromRGB(245, 166, 35)
-    local accentHex = string.format("#%02X%02X%02X", math.round(ac.R * 255), math.round(ac.G * 255), math.round(ac.B * 255))
-    local richStatus = '<font color="' .. accentHex .. '"><b>[LIVE]</b></font> ' .. escapeRichText(text)
-    local function snapScrollBottom()
-      local maxY = math.max(0, getListContentY(consoleScroll) - getAbsY(consoleScroll))
-      consoleScroll.CanvasPosition = Vector2.new(0, maxY)
-      if type(task) == "table" and type(task.defer) == "function" then
-        task.defer(function()
-          if consoleScroll and consoleScroll.Parent then
-            local maxY2 = math.max(0, getListContentY(consoleScroll) - getAbsY(consoleScroll))
-            consoleScroll.CanvasPosition = Vector2.new(0, maxY2)
-          end
-        end)
-      end
+
+    statusStopped = false
+    if statusText == text then
+      refreshLiveStatusBanner()
+      return
     end
-    if statusLabel then
-      if statusText == text then
-        return
-      end
-      local contentY = getListContentY(consoleScroll)
-      local absY = getAbsY(consoleScroll)
-      local wasPinned = (consoleScroll.CanvasPosition.Y + absY) >= (contentY - 24)
-      if statusPersist then
-        Atlas.UI.Console.log(statusText)
-      elseif Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.fileLog and text ~= "" then
-        pcall(Atlas.UI.Console.fileLog, "Status", text)
-      end
-      statusLabel.RichText = true
-      statusLabel.Text = richStatus
-      statusLabel.TextWrapped = true
-      statusLabel.AutomaticSize = Enum.AutomaticSize.Y
-      statusLabel.Size = UDim2.new(1, -12, 0, 0)
-      statusLabel.LayoutOrder = 2147483647
-      statusPersist = not skipPersist
-      statusText = text
-      if wasPinned then
-        snapScrollBottom()
-      end
-    else
-      if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.fileLog and text ~= "" then
-        pcall(Atlas.UI.Console.fileLog, "Status", text)
-      end
-      local contentY = getListContentY(consoleScroll)
-      local absY = getAbsY(consoleScroll)
-      local wasPinned = (consoleScroll.CanvasPosition.Y + absY) >= (contentY - 24)
-      local lbl = acquireLabel()
-      lbl.Active = false
-      lbl.Selectable = false
-      lbl.LayoutOrder = 2147483647
-      T.ApplyFont(lbl, "Mono")
-      lbl.TextSize = T.Sizes.ConsoleLine
-      lbl.TextColor3 = T.TextPrimary
-      lbl.TextWrapped = true
-      lbl.RichText = true
-      lbl.AutomaticSize = Enum.AutomaticSize.Y
-      lbl.Size = UDim2.new(1, -12, 0, 0)
-      lbl.ZIndex = 42
-      lbl.Text = richStatus
-      lbl.Parent = consoleScroll
-      statusPersist = not skipPersist
-      statusLabel = lbl
-      statusText = text
-      if wasPinned then
-        snapScrollBottom()
-      end
+
+    if statusPersist and statusText and statusText ~= "" then
+      Atlas.UI.Console.log(statusText)
+    elseif Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.fileLog then
+      pcall(Atlas.UI.Console.fileLog, "Status", text)
     end
+
+    statusPersist = not skipPersist
+    statusText = text
+    refreshLiveStatusBanner()
   end
 
   local LEVEL_BADGE_HEX = {
@@ -3154,6 +3201,23 @@ return function(Atlas)
     statusPillLbl.TextColor3 = fg
     if statusStroke then
       statusStroke.Color = fg
+    end
+    if mode == "STOPPED" then
+      statusStopped = true
+      statusPersist = false
+      statusText = ""
+      if Atlas.State then
+        Atlas.State.LastStatusText = ""
+      end
+      refreshLiveStatusBanner()
+    elseif mode == "IDLE" then
+      statusStopped = false
+      if statusText == "" then
+        refreshLiveStatusBanner()
+      end
+    else
+      statusStopped = false
+      refreshLiveStatusBanner()
     end
   end
 

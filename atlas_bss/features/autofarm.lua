@@ -1444,6 +1444,9 @@ function M.initRunner(Atlas)
         end
         if not Atlas.State.IsRunning or not afCfg.enabled or not (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
           tm.status = nil
+          if (not Atlas.State.IsRunning or not afCfg.enabled) and Atlas.State.LastStatusText and Atlas.State.LastStatusText ~= "" and Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.status then
+            pcall(Atlas.UI.Console.status, true)
+          end
           break
         end
         if (not taskItem.taskname or tm.tasks[taskItem.taskname])
@@ -1522,6 +1525,9 @@ function M.initRunner(Atlas)
       end
 
       if farmTaskName and Atlas.State.IsRunning and afCfg.enabled and Atlas.Player.IsAlive and Atlas.Player.IsAlive() then
+        if (not Atlas.State.LastStatusText or Atlas.State.LastStatusText == "") and Atlas.State.CurrentField and Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.status then
+          pcall(Atlas.UI.Console.status, true, "Farming", Atlas.State.CurrentField)
+        end
         if farmTaskName ~= "quests" and Atlas.State and Atlas.State.Quests and type(Atlas.State.Quests.tasks) == "table" then
           local savedPuff = Atlas.State.Quests.tasks.puffshrooms
           Atlas.State.Quests.tasks = savedPuff and { puffshrooms = savedPuff } or {}
