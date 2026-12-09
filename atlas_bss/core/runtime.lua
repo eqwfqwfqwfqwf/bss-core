@@ -233,10 +233,11 @@ function Runtime.fireSignal(sig, ...)
   return fired
 end
 
-function Runtime.clickButton(btn, containerToClose, waitSec, alsoDoneFn)
+function Runtime.clickButton(btn, containerToClose, waitSec, alsoDoneFn, nonBlocking)
   if btn == nil then
     return false
   end
+  local asyncDispatch = (nonBlocking == true) or (type(alsoDoneFn) == "function")
 
   local hadParent = false
   if containerToClose ~= nil then
@@ -348,7 +349,12 @@ function Runtime.clickButton(btn, containerToClose, waitSec, alsoDoneFn)
     end
     local fired = false
     if type(firesignal) == "function" and (not isBlindClick or not (activeConns and #activeConns > 0)) then
-      local okF = pcall(firesignal, sig)
+      local okF
+      if asyncDispatch and type(task) == "table" and type(task.spawn) == "function" then
+        okF = pcall(task.spawn, pcall, firesignal, sig)
+      else
+        okF = pcall(firesignal, sig)
+      end
       if okF then
         fired = true
         if isClosed() then
@@ -368,22 +374,31 @@ function Runtime.clickButton(btn, containerToClose, waitSec, alsoDoneFn)
         local okFire = false
         local fireMethod = safeReadProp(c, "Fire")
         if type(fireMethod) == "function" then
-          okFire = pcall(fireMethod, c)
+          if asyncDispatch and type(task) == "table" and type(task.spawn) == "function" then
+            okFire = pcall(task.spawn, pcall, fireMethod, c)
+          else
+            okFire = pcall(fireMethod, c)
+          end
           if okFire then
             fired = true
           end
-          if isClosed() then
+          if isClosed() or (asyncDispatch and waitClosed(0.06)) then
             return true
           end
         end
         if not okFire or (not isBlindClick and not isClosed()) then
           local fnProp = safeReadProp(c, "Function")
           if type(fnProp) == "function" then
-            local okFn = pcall(fnProp)
+            local okFn
+            if asyncDispatch and type(task) == "table" and type(task.spawn) == "function" then
+              okFn = pcall(task.spawn, pcall, fnProp)
+            else
+              okFn = pcall(fnProp)
+            end
             if okFn then
               fired = true
             end
-            if isClosed() then
+            if isClosed() or (asyncDispatch and waitClosed(0.06)) then
               return true
             end
           end
@@ -496,14 +511,28 @@ function Runtime.clickButton(btn, containerToClose, waitSec, alsoDoneFn)
       end
       local cx = math.floor(pos.X + size.X * 0.5 + insetX)
       local cy = math.floor(pos.Y + size.Y * 0.5 + insetY)
-      pcall(sendMouseBtn, vim, cx, cy, 0, true, game, 1)
+      local sendMouseMove = safeReadProp(vim, "SendMouseMoveEvent")
+      if type(sendMouseMove) == "function" then
+        pcall(sendMouseMove, vim, cx, cy, game)
+      end
+      pcall(sendMouseBtn, vim, cx, cy, 0, true, game, 0)
       task.wait(0.05)
-      pcall(sendMouseBtn, vim, cx, cy, 0, false, game, 1)
+      pcall(sendMouseBtn, vim, cx, cy, 0, false, game, 0)
       if isBlindClick then
         return true
       end
       if waitClosed(0.15) then
         return true
+      end
+      -- Mobile touchscreen fallback: SendTouchEvent Begin(0) -> End(2)
+      local sendTouch = safeReadProp(vim, "SendTouchEvent")
+      if type(sendTouch) == "function" then
+        pcall(sendTouch, vim, 1, 0, cx, cy)
+        task.wait(0.05)
+        pcall(sendTouch, vim, 1, 2, cx, cy)
+        if waitClosed(0.15) then
+          return true
+        end
       end
     end
   end

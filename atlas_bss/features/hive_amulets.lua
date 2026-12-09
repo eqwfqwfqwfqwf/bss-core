@@ -973,16 +973,28 @@ return function(Atlas)
 
   local function waitForTrackerUpdate(ctx, trackerKey, maxSec, wantDoublePassive, prevAt)
     local t0 = os.clock()
+    local visSince = nil
     while not (ctx and ctx.cancelled) and (os.clock() - t0) < maxSec do
       local lastAt = Atlas.State.Trackers[trackerKey]
       if lastAt and lastAt ~= prevAt and (os.clock() - lastAt) <= maxSec then
-        break
+        return true
       end
       if wantDoublePassive ~= nil then
         handleQuestionBoxFallback(wantDoublePassive)
       end
+      local pop = getRewardsPopUp()
+      if pop and pop.Visible then
+        visSince = visSince or os.clock()
+        if (os.clock() - visSince) >= 1.2 then
+          return false, "popup_visible"
+        end
+      else
+        visSince = nil
+      end
       Atlas.Services.RunService.Heartbeat:Wait()
     end
+    local lastAt = Atlas.State.Trackers[trackerKey]
+    return (lastAt ~= nil and lastAt ~= prevAt and (os.clock() - lastAt) <= maxSec)
   end
 
   local function checkAmuletPopup(ctx, filterCfg, titleMatch, amuletTypeName, toggleElemKey)
@@ -992,8 +1004,8 @@ return function(Atlas)
       return false
     end
     local frame = popup:FindFirstChild("AmuletFrame")
-    local titleObj = frame and frame:FindFirstChild("Title")
-    if not (titleObj and type(titleObj.Text) == "string" and string.find(titleObj.Text, titleMatch, 1, true)) then
+    local titleObj = (frame and frame:FindFirstChild("Title")) or popup:FindFirstChild("Title", true)
+    if not (titleObj and type(titleObj.Text) == "string" and string.find(string.lower(titleObj.Text), string.lower(titleMatch), 1, true)) then
       return "other_popup"
     end
     local okS, decision = pcall(amuletUtils.ShouldReplace, filterCfg, amuletTypeName)
@@ -1014,7 +1026,10 @@ return function(Atlas)
       return "done"
     else
       if amuletUtils.ResolvePopupChoice then
-        pcall(amuletUtils.ResolvePopupChoice, false)
+        local okRes, closed = pcall(amuletUtils.ResolvePopupChoice, false, nil, popup)
+        if not okRes or (closed ~= true and popup.Visible) then
+          return "stuck"
+        end
       end
     end
     return false
@@ -1053,18 +1068,31 @@ return function(Atlas)
       local popRes = checkAmuletPopup(ctx, moonCfg, "Moon Amulet", "Moon Amulet", "moonamulet")
       if popRes == "disable" or popRes == "done" or popRes == "other_popup" then
         return
+      elseif popRes == "stuck" then
+        Atlas.State.Trackers.moonamuletnextwake = os.clock() + 15
+        return
       elseif popRes == "cancelled" then
         return true
       end
       if Atlas.Movement.WalkTo(ctx, plat.Position, "Moon Amulet Generator") then
         local prevAt = Atlas.State.Trackers["Moon Amulet"]
         pcall(Atlas.ClientStatCache, Atlas.Modules.Toys, Atlas.Player.LocalPlayer, gen)
-        waitForTrackerUpdate(ctx, "Moon Amulet", 4, nil, prevAt)
+        local gotUpd, why = waitForTrackerUpdate(ctx, "Moon Amulet", 3, nil, prevAt)
         if ctx and ctx.cancelled then
           return true
         end
+        if not gotUpd and why ~= "popup_visible" then
+          local toyEv = Atlas.Events and ((Atlas.Events.FindFirstChild and Atlas.Events:FindFirstChild("ToyEvent")) or (not Atlas.Events.FindFirstChild and Atlas.Events.ToyEvent))
+          if toyEv and type(toyEv.FireServer) == "function" then
+            pcall(toyEv.FireServer, toyEv, "Moon Amulet Generator")
+            gotUpd, why = waitForTrackerUpdate(ctx, "Moon Amulet", 2.5, nil, prevAt)
+            if ctx and ctx.cancelled then
+              return true
+            end
+          end
+        end
         local lastAt = Atlas.State.Trackers["Moon Amulet"]
-        if lastAt and lastAt ~= prevAt then
+        if (lastAt and lastAt ~= prevAt) or why == "popup_visible" then
           rollFails = 0
         else
           rollFails = rollFails + 1
@@ -1130,6 +1158,9 @@ return function(Atlas)
         Atlas.UI.Console.status(nil, "Doing", amuletName, "Generator")
         local popRes = checkAmuletPopup(ctx, starCfg, amuletName, amuletName, "staramulet")
         if popRes == "disable" or popRes == "done" or popRes == "other_popup" then
+          return
+        elseif popRes == "stuck" then
+          Atlas.State.Trackers.staramuletnextwake = os.clock() + 15
           return
         elseif popRes == "cancelled" then
           return true

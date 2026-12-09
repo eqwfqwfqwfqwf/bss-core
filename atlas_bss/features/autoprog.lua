@@ -4342,11 +4342,27 @@ return function(Atlas)
     end
     local prof = P()
     local tierRank = { Bronze = 1, Silver = 2, Gold = 3, Diamond = 4, Supreme = 5 }
-    local rewardsPopUp = Atlas.Player.LocalPlayer and Atlas.Player.LocalPlayer:FindFirstChild("PlayerGui")
-      and Atlas.Player.LocalPlayer.PlayerGui:FindFirstChild("ScreenGui")
-      and Atlas.Player.LocalPlayer.PlayerGui.ScreenGui:FindFirstChild("RewardsPopUp")
+    local function getRewardsPopUpLive()
+      local lp = Atlas.Player and Atlas.Player.LocalPlayer
+      local pg = lp and lp:FindFirstChild("PlayerGui")
+      local sg = pg and pg:FindFirstChild("ScreenGui")
+      return sg and sg:FindFirstChild("RewardsPopUp") or nil
+    end
+    local rewardsPopUp = getRewardsPopUpLive()
+
+    local function stripRichAndTrim(s)
+      if type(s) ~= "string" then return "" end
+      return string.match(string.gsub(s, "<[^>]+>", ""), "^%s*(.-)%s*$") or ""
+    end
 
     local function resolvePopup(filterCfg, titleMatch, amuletTypeName, forceAccept, fallbackPassive, freshRewardData, moonCurrentCap)
+      local okRpP, rpHasPar = false, false
+      if rewardsPopUp then
+        okRpP, rpHasPar = pcall(function() return rewardsPopUp.Parent ~= nil end)
+      end
+      if not (okRpP and rpHasPar) then
+        rewardsPopUp = getRewardsPopUpLive()
+      end
       local visOk, isVis = false, false
       if rewardsPopUp then
         visOk, isVis = pcall(function()
@@ -4357,13 +4373,13 @@ return function(Atlas)
       local amuletFrame = nil
       if visOk and isVis then
         amuletFrame = rewardsPopUp:FindFirstChild("AmuletFrame")
-        local titleObj = amuletFrame and amuletFrame:FindFirstChild("Title")
-        if titleObj and type(titleObj.Text) == "string" and string.find(titleObj.Text, titleMatch, 1, true) then
+        local titleObj = (amuletFrame and amuletFrame:FindFirstChild("Title")) or rewardsPopUp:FindFirstChild("Title", true)
+        if titleObj and type(titleObj.Text) == "string" and string.find(string.lower(titleObj.Text), string.lower(titleMatch), 1, true) then
           popupMatches = true
         end
       end
       local payloadMatches = (type(freshRewardData) == "table" and type(freshRewardData[1]) == "table"
-        and type(freshRewardData[1].Type) == "string" and string.find(freshRewardData[1].Type, titleMatch, 1, true) ~= nil)
+        and type(freshRewardData[1].Type) == "string" and string.find(string.lower(freshRewardData[1].Type), string.lower(titleMatch), 1, true) ~= nil)
       if not popupMatches and not payloadMatches then
         return nil
       end
@@ -4378,70 +4394,113 @@ return function(Atlas)
           okS, res = pcall(Atlas.Features.AmuletUtils.ShouldReplace, filterCfg, amuletTypeName, freshRewardData)
           want = (okS and res == true)
         end
-        local infoNew = amuletFrame and amuletFrame:FindFirstChild("InfoNew")
-        local txt = infoNew and infoNew.Text
-        if (type(txt) ~= "string" or txt == "") and type(freshRewardData) == "table" and type(freshRewardData[1]) == "table"
+        local infoNew = (amuletFrame and amuletFrame:FindFirstChild("InfoNew")) or (rewardsPopUp and rewardsPopUp:FindFirstChild("InfoNew", true))
+        local txt = infoNew and stripRichAndTrim(infoNew.Text) or ""
+        if #txt == 0 and type(freshRewardData) == "table" and type(freshRewardData[1]) == "table"
           and Atlas.Modules and type(Atlas.Modules.Amulets) == "function" then
           local okD, d = pcall(Atlas.ClientStatCache, Atlas.Modules.Amulets, freshRewardData[1])
           if okD and type(d) == "string" then
-            txt = d
+            txt = stripRichAndTrim(d)
           end
         end
-        if titleMatch == "Moon Amulet" and type(moonCurrentCap) == "number" and type(txt) == "string" then
+        if #txt == 0 and type(freshRewardData) == "table" and type(freshRewardData[1]) == "table" and type(freshRewardData[1].Mods) == "table"
+          and Atlas.Modules and Atlas.Modules.StatModifiers and type(Atlas.Modules.StatModifiers.Description) == "function" then
+          local parts = {}
+          for _, m in ipairs(freshRewardData[1].Mods) do
+            local okM, md = pcall(Atlas.ClientStatCache, Atlas.Modules.StatModifiers.Description, m)
+            if okM and type(md) == "string" and #md > 0 then
+              table.insert(parts, stripRichAndTrim(md))
+            end
+          end
+          txt = table.concat(parts, "\n")
+        end
+        if titleMatch == "Moon Amulet" and type(moonCurrentCap) == "number" then
           local clean = string.gsub(txt, ",", "")
           local capNum = tonumber(string.match(clean, "%+(%d+)%s+Capacity"))
+          local rawGood = false
+          if type(freshRewardData) == "table" and type(freshRewardData[1]) == "table" and type(freshRewardData[1].Mods) == "table" then
+            for _, m in pairs(freshRewardData[1].Mods) do
+              if type(m) == "table" and (m.Type == "Capacity" or (type(m.Desc) == "string" and string.find(m.Desc, "Capacity", 1, true))) then
+                local v = tonumber(m.Value) or tonumber(m.Amount)
+                if v and (not capNum or v > capNum) then capNum = v end
+              end
+              local md = type(m) == "table" and (m.Desc or m.Type or m[1]) or m
+              if prof.IsGoodMoonDesc and prof.IsGoodMoonDesc(tostring(md or "")) == true then
+                rawGood = true
+              end
+            end
+          end
           if moonCurrentCap < 250000 then
             if capNum and capNum > moonCurrentCap then
               want = true
             end
           else
             -- C3 fix: at 250k+ cap, strictly require >= 250k Capacity AND an OR-match on good stat (never overwrite good rolls with garbage!)
-            want = (capNum ~= nil and capNum >= 250000) and (prof.IsGoodMoonDesc and prof.IsGoodMoonDesc(txt) == true)
+            want = (capNum ~= nil and capNum >= 250000) and (rawGood or (prof.IsGoodMoonDesc and prof.IsGoodMoonDesc(txt) == true))
           end
         end
-        if not want and (not filterCfg or not okS or res == "disable" or missingDef) and fallbackPassive and type(txt) == "string" then
+        if not want and (not filterCfg or not okS or res == "disable" or missingDef) and fallbackPassive and #txt > 0 then
           want = (string.find(txt, "+Passive: " .. fallbackPassive, 1, true) ~= nil)
             or (string.find(txt, fallbackPassive, 1, true) ~= nil)
         end
       end
 
+      local resolvedOk = false
       if Atlas.Features.AmuletUtils and type(Atlas.Features.AmuletUtils.ResolvePopupChoice) == "function" then
-        Atlas.Features.AmuletUtils.ResolvePopupChoice(want, freshRewardData, rewardsPopUp)
+        resolvedOk = Atlas.Features.AmuletUtils.ResolvePopupChoice(want, freshRewardData, rewardsPopUp) == true
       elseif popupMatches then
-        local btn = want and rewardsPopUp:FindFirstChild("YesButton") or rewardsPopUp:FindFirstChild("NoButton")
+        local btnName = want and "YesButton" or "NoButton"
+        local btn = rewardsPopUp:FindFirstChild(btnName) or rewardsPopUp:FindFirstChild(btnName, true)
         if btn then
           if Atlas.Runtime and Atlas.Runtime.clickButton then
-            Atlas.Runtime.clickButton(btn, rewardsPopUp, 0.25)
+            resolvedOk = Atlas.Runtime.clickButton(btn, rewardsPopUp, 0.25) == true
           elseif Atlas.Runtime and Atlas.Runtime.fireSignal then
             Atlas.Runtime.fireSignal(btn.MouseButton1Click)
+            task.wait(0.25)
+            resolvedOk = not (rewardsPopUp.Visible == true)
           end
-          task.wait(0.25)
         end
+      end
+      if not resolvedOk then
+        return nil
       end
       return want and "accepted" or "rejected"
     end
 
     local function sweepStuckAmuletPopup()
+      local okSwP, swHasPar = false, false
+      if rewardsPopUp then
+        okSwP, swHasPar = pcall(function() return rewardsPopUp.Parent ~= nil end)
+      end
+      if not (okSwP and swHasPar) then
+        rewardsPopUp = getRewardsPopUpLive()
+      end
       local titleTxt = nil
       local rewardData = nil
       local isVis = false
+      local fromIncomingKey = nil
       if rewardsPopUp then
         local visOk, vNow = pcall(function() return rewardsPopUp.Visible == true end)
         isVis = (visOk and vNow == true)
         if isVis then
           local amuletFrame = rewardsPopUp:FindFirstChild("AmuletFrame")
-          local titleObj = amuletFrame and amuletFrame:FindFirstChild("Title")
+          local titleObj = (amuletFrame and amuletFrame:FindFirstChild("Title")) or rewardsPopUp:FindFirstChild("Title", true)
           if titleObj and type(titleObj.Text) == "string" and #titleObj.Text > 0 then
-            titleTxt = titleObj.Text
+            titleTxt = stripRichAndTrim(titleObj.Text)
           end
         end
       end
       if not titleTxt and type(stats.IncomingAmulets) == "table" then
-        for _, incAm in pairs(stats.IncomingAmulets) do
+        session._sweptIncomingKeys = session._sweptIncomingKeys or {}
+        for kInc, incAm in pairs(stats.IncomingAmulets) do
           if type(incAm) == "table" and type(incAm.Type) == "string" and #incAm.Type > 0 then
-            titleTxt = incAm.Type
-            rewardData = { incAm }
-            break
+            local incKey = tostring(kInc) .. "|" .. tostring(incAm.Type) .. "|" .. tostring(incAm.Desc or "")
+            if not session._sweptIncomingKeys[incKey] then
+              titleTxt = incAm.Type
+              rewardData = { incAm }
+              fromIncomingKey = incKey
+              break
+            end
           end
         end
       end
@@ -4451,16 +4510,17 @@ return function(Atlas)
 
       if not rewardData then
         local lastOff = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.lastOfferedReward
-        rewardData = (type(lastOff) == "table" and (os.clock() - (lastOff.time or 0)) < 15
-          and type(lastOff.type) == "string" and string.find(titleTxt, lastOff.type, 1, true)) and lastOff.data or nil
+        rewardData = (type(lastOff) == "table" and lastOff._consumed ~= true and (os.clock() - (lastOff.time or 0)) < 15
+          and type(lastOff.type) == "string" and string.find(string.lower(titleTxt), string.lower(lastOff.type), 1, true)) and lastOff.data or nil
       end
 
+      local lowTitle = string.lower(titleTxt)
       local ams = type(stats.Amulets) == "table" and stats.Amulets or {}
-      if string.find(titleTxt, "Ant Amulet", 1, true)
-        or string.find(titleTxt, "King Beetle Amulet", 1, true)
-        or string.find(titleTxt, "Shell Amulet", 1, true)
-        or string.find(titleTxt, "Stick Bug Amulet", 1, true)
-        or string.find(titleTxt, "Cog Amulet", 1, true) then
+      if string.find(lowTitle, "ant amulet", 1, true)
+        or string.find(lowTitle, "king beetle amulet", 1, true)
+        or string.find(lowTitle, "shell amulet", 1, true)
+        or string.find(lowTitle, "stick bug amulet", 1, true)
+        or string.find(lowTitle, "cog amulet", 1, true) then
         local want = false
         local function isTierUpgrade(curEntry, pat)
           if curEntry == nil then return true end
@@ -4469,27 +4529,36 @@ return function(Atlas)
           local oldTier = type(oldType) == "string" and (string.match(oldType, "^(%w+)") or oldType) or nil
           return (tierRank[newTier] or 0) > (tierRank[oldTier] or 0)
         end
-        if string.find(titleTxt, "Ant Amulet", 1, true) then
+        if string.find(lowTitle, "ant amulet", 1, true) then
           want = isTierUpgrade(ams.Ant, "^(%w+)%s+Ant Amulet")
-        elseif string.find(titleTxt, "King Beetle Amulet", 1, true) then
+        elseif string.find(lowTitle, "king beetle amulet", 1, true) then
           want = (ams.KingBeetle == nil)
-        elseif string.find(titleTxt, "Shell Amulet", 1, true) then
+        elseif string.find(lowTitle, "shell amulet", 1, true) then
           want = isTierUpgrade(ams.Shell, "^(%w+)%s+Shell Amulet")
-        elseif string.find(titleTxt, "Stick Bug Amulet", 1, true) then
+        elseif string.find(lowTitle, "stick bug amulet", 1, true) then
           want = isTierUpgrade(ams.StickBug, "^(%w+)%s+Stick Bug Amulet")
-        elseif string.find(titleTxt, "Cog Amulet", 1, true) then
+        elseif string.find(lowTitle, "cog amulet", 1, true) then
           want = isTierUpgrade(ams.Cog, "^(%w+)%s+Cog Amulet")
+        end
+        if fromIncomingKey and not want then
+          session._sweptIncomingKeys[fromIncomingKey] = true
         end
         if Atlas.Features.AmuletUtils and type(Atlas.Features.AmuletUtils.ResolvePopupChoice) == "function" then
           local closed = Atlas.Features.AmuletUtils.ResolvePopupChoice(want, rewardData, rewardsPopUp)
+          if fromIncomingKey and closed then
+            session._sweptIncomingKeys[fromIncomingKey] = true
+          end
           return closed == true or (not rewardsPopUp or not rewardsPopUp.Visible)
         end
-      elseif string.find(titleTxt, "Moon Amulet", 1, true) then
+      elseif string.find(lowTitle, "moon amulet", 1, true) then
         local isFirstMoon = (tel.moonCapacity == 0) or (ams.Moon == nil)
         local filter = prof.BuildAmuletFilter("Moon", tel.color, "Moon", tel.moonCapacity)
         local outcome = resolvePopup(filter, "Moon Amulet", "Moon Amulet", isFirstMoon, nil, rewardData, tel.moonCapacity)
+        if fromIncomingKey then
+          session._sweptIncomingKeys[fromIncomingKey] = true
+        end
         return outcome ~= nil and (not rewardsPopUp or not rewardsPopUp.Visible)
-      elseif string.find(titleTxt, "Star Amulet", 1, true) then
+      elseif string.find(lowTitle, "star amulet", 1, true) then
         local offeredTier = string.match(titleTxt, "^(%w+)%s+Star Amulet")
         local fullName = (offeredTier or "Bronze") .. " Star Amulet"
         local isUpgrade = (tel.currentStarAmuletTier == nil)
@@ -4497,6 +4566,9 @@ return function(Atlas)
         local fallbackPassive = (offeredTier == "Supreme") and ((tel.color == "Red") and "Scorching Star" or "Pop Star") or nil
         local filter = prof.BuildAmuletFilter("Star", tel.color, offeredTier or "Bronze", tel.moonCapacity)
         local outcome = resolvePopup(filter, "Star Amulet", fullName, isUpgrade, fallbackPassive, rewardData, tel.moonCapacity)
+        if fromIncomingKey then
+          session._sweptIncomingKeys[fromIncomingKey] = true
+        end
         return outcome ~= nil and (not rewardsPopUp or not rewardsPopUp.Visible)
       end
       return false
@@ -4596,7 +4668,20 @@ return function(Atlas)
         while not c.cancelled and (os.clock() - t0) < maxSec do
           dismissDoublePassiveQuestionBox()
           local offNow = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.lastOfferedReward
-          if (rewardsPopUp and rewardsPopUp.Visible) or (type(offNow) == "table" and (offNow.time or 0) > preOfferTime) then
+          local hasFreshPayload = (type(offNow) == "table" and (offNow.time or 0) > preOfferTime)
+          if hasFreshPayload then
+            return true
+          end
+          if rewardsPopUp and rewardsPopUp.Visible then
+            -- Give ServerOfferReward listener up to 0.15s to populate lastOfferedReward if Visible flipped first
+            local tGrace = os.clock()
+            while not c.cancelled and (os.clock() - tGrace) < 0.15 do
+              local offG = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.lastOfferedReward
+              if type(offG) == "table" and (offG.time or 0) > preOfferTime then
+                break
+              end
+              Atlas.Services.RunService.Heartbeat:Wait()
+            end
             return true
           end
           Atlas.Services.RunService.Heartbeat:Wait()
@@ -4605,9 +4690,42 @@ return function(Atlas)
         return (rewardsPopUp and rewardsPopUp.Visible) or (type(offNow) == "table" and (offNow.time or 0) > preOfferTime)
       end
 
-      -- Suppress client RewardsPopUp animation while rolling headlessly (ServerOfferReward still delivers payload)
+      -- Only suppress client RewardsPopUp animation when BOTH accept and reject remotes exist;
+      -- in live BSS where ClientRejectAmulet is absent, letting RewardsPopUp open ensures NoButton/YesButton fallback always works.
+      local function isValidRemoteEv(ev)
+        if ev == nil or type(ev.FireServer) ~= "function" then
+          return false
+        end
+        if type(ev.IsA) == "function" then
+          local okIs, isRe = pcall(ev.IsA, ev, "RemoteEvent")
+          if okIs and isRe ~= true then
+            return false
+          end
+        end
+        return true
+      end
+      local function findEventStrict(evName)
+        if not Atlas.Events then return nil end
+        if type(Atlas.Events.FindFirstChild) == "function" then
+          local okF, found = pcall(Atlas.Events.FindFirstChild, Atlas.Events, evName)
+          if okF and isValidRemoteEv(found) then
+            return found
+          end
+          if type(Atlas.Events) == "table" then
+            local directTbl = rawget(Atlas.Events, evName)
+            if isValidRemoteEv(directTbl) then return directTbl end
+            local propsTbl = rawget(Atlas.Events, "_props")
+            local propEv = type(propsTbl) == "table" and propsTbl[evName] or nil
+            if isValidRemoteEv(propEv) then return propEv end
+          end
+          return nil
+        end
+        local okD, direct = pcall(function() return Atlas.Events[evName] end)
+        return (okD and isValidRemoteEv(direct)) and direct or nil
+      end
+      local hasHeadlessRemotes = (findEventStrict("ClientAcceptAmulet") ~= nil) and (findEventStrict("ClientRejectAmulet") ~= nil)
       if Atlas.State then
-        Atlas.State._headlessAmuletUntil = os.clock() + 6
+        Atlas.State._headlessAmuletUntil = hasHeadlessRemotes and (os.clock() + 6) or nil
       end
 
       -- 1. Primary: official BSS Activatables.Toys.ButtonEffect (async on mobile without hookfunction so QuestionBox never hangs 15s!)
@@ -4617,7 +4735,7 @@ return function(Atlas)
       else
         task.spawn(pcall, Atlas.ClientStatCache, Atlas.Modules.Toys, Atlas.Player.LocalPlayer, toy)
       end
-      local offered = waitForOffer(hasHook and 1.2 or 2.5)
+      local offered = waitForOffer(hasHook and 2.2 or 2.8)
 
       -- 2. Fallback A: ReplicatedStorage.Events.ToyEvent remote (100% headless, zero UI)
       if not offered and not c.cancelled then
@@ -4704,16 +4822,26 @@ return function(Atlas)
               else
                 Atlas.UI.Console.status(nil, "AutoProg: Rolling", amuletTypeName)
                 local rolledOk = false
+                local popupStuck = false
                 AutoProg.WithTempTween(ctx, needTween, function(c)
+                  if Atlas.State then Atlas.State._autoProgRollingAmulet = true end
                   local gotOffer, freshReward = activateAmuletGenerator(c, toy, genName)
                   if gotOffer then
-                    resolvePopup(filter, "Star Amulet", amuletTypeName, isStrictTierUpgrade, fallbackPassive, freshReward, tel.moonCapacity)
+                    local outcome = resolvePopup(filter, "Star Amulet", amuletTypeName, isStrictTierUpgrade, fallbackPassive, freshReward, tel.moonCapacity)
                     pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
-                    rolledOk = true
+                    if outcome ~= nil then
+                      rolledOk = true
+                    else
+                      popupStuck = true
+                      logMsg("AutoProg", amuletTypeName .. " popup remained open; will retry sweep")
+                    end
                   end
-                  if Atlas.State then Atlas.State._headlessAmuletUntil = nil end
+                  if Atlas.State then
+                    Atlas.State._autoProgRollingAmulet = nil
+                    Atlas.State._headlessAmuletUntil = nil
+                  end
                 end)
-                session.starNextWake = os.clock() + (rolledOk and 30 or ((ctx and ctx.cancelled) and 1 or 60))
+                session.starNextWake = os.clock() + (rolledOk and 30 or (popupStuck and 15 or ((ctx and ctx.cancelled) and 1 or 60)))
                 if rolledOk then
                   logMsg("AutoProg", "Rolled " .. amuletTypeName)
                   return "restart"
@@ -4745,16 +4873,26 @@ return function(Atlas)
               local isFirstMoon = (tel.moonCapacity == 0) or (type(stats.Amulets) ~= "table" or stats.Amulets.Moon == nil)
               Atlas.UI.Console.status(nil, "AutoProg: Rolling Moon Amulet")
               local rolledOk = false
+              local popupStuck = false
               AutoProg.WithTempTween(ctx, true, function(c)
+                if Atlas.State then Atlas.State._autoProgRollingAmulet = true end
                 local gotOffer, freshReward = activateAmuletGenerator(c, toy, "Moon Amulet Generator")
                 if gotOffer then
-                  resolvePopup(filter, "Moon Amulet", "Moon Amulet", isFirstMoon, nil, freshReward, tel.moonCapacity)
+                  local outcome = resolvePopup(filter, "Moon Amulet", "Moon Amulet", isFirstMoon, nil, freshReward, tel.moonCapacity)
                   pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
-                  rolledOk = true
+                  if outcome ~= nil then
+                    rolledOk = true
+                  else
+                    popupStuck = true
+                    logMsg("AutoProg", "Moon Amulet popup remained open; will retry sweep")
+                  end
                 end
-                if Atlas.State then Atlas.State._headlessAmuletUntil = nil end
+                if Atlas.State then
+                  Atlas.State._autoProgRollingAmulet = nil
+                  Atlas.State._headlessAmuletUntil = nil
+                end
               end)
-              session.moonNextWake = os.clock() + (rolledOk and 180 or ((ctx and ctx.cancelled) and 1 or 60))
+              session.moonNextWake = os.clock() + (rolledOk and 180 or (popupStuck and 15 or ((ctx and ctx.cancelled) and 1 or 60)))
               if rolledOk then
                 logMsg("AutoProg", "Rolled Moon Amulet")
                 return "restart"
