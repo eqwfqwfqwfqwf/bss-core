@@ -187,6 +187,14 @@ return function(Atlas)
       if tbl then
         tbl[id] = nil
       end
+      local fld = tm[1] and Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.field and Atlas.State.Trackers.field[tm[1]]
+      if fld then
+        if tm[2] and fld[tm[2]] then fld[tm[2]][id] = nil end
+        if tm[3] and fld[tm[3]] then fld[tm[3]][id] = nil end
+      end
+      if tm[4] and Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers[tm[4]] then
+        Atlas.State.Trackers[tm[4]][id] = nil
+      end
       tokensMap[id] = nil
       return true
     end
@@ -203,10 +211,16 @@ return function(Atlas)
 
   local function applySmartWalkSpeed(smartFlag)
     local vars = Atlas.Config.vars
-    if vars.wsenabled and vars.smartws and vars[smartFlag]
-      and Atlas.Player and Atlas.Player.Humanoid
-      and Atlas.Player.Humanoid.WalkSpeed < vars.walkspeed2 then
-      Atlas.Player.Humanoid.WalkSpeed = vars.walkspeed2
+    if vars.wsenabled and vars.smartws and vars[smartFlag] then
+      local boostWs = tonumber(vars.walkspeed2)
+      if boostWs and Atlas.State then
+        Atlas.State._smartWsBoostUntil = os.clock() + 1.5
+        Atlas.State._smartWsTarget = boostWs
+      end
+      if boostWs and Atlas.Player and Atlas.Player.Humanoid
+        and Atlas.Player.Humanoid.WalkSpeed < boostWs then
+        Atlas.Player.Humanoid.WalkSpeed = boostWs
+      end
     end
   end
 
@@ -229,15 +243,25 @@ return function(Atlas)
       end
       local dx = targetInfo.Position.X - hrp.Position.X
       local dz = targetInfo.Position.Z - hrp.Position.Z
-      if targetInfo.ChargeStart or (dx * dx + dz * dz) < 16 then
+      if targetInfo.ChargeStart or (dx * dx + dz * dz) < 9 then
         Atlas.Movement.SafeMove(0, 0)
-        while not ctx.cancelled and not ctx.cancelled2 and trackerMap[targetKey] and targetInfo.ChargeStart and (os.clock() - targetInfo.ChargeStart) < 1 do
+        local chargeWaitStart = os.clock()
+        while not ctx.cancelled and not ctx.cancelled2 and trackerMap[targetKey] do
+          if targetInfo.ChargeStart then
+            if (os.clock() - targetInfo.ChargeStart) >= 1 then
+              break
+            end
+          elseif (os.clock() - chargeWaitStart) >= 1.0 then
+            Atlas.Movement.MarkRecentlyReached(trackerMap, targetKey, 4.0)
+            break
+          end
           Atlas.Services.RunService.Heartbeat:Wait()
         end
         return true
       end
       if not (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) or (os.clock() - startClock) > 6 then
         Atlas.Movement.SafeMove(0, 0)
+        Atlas.Movement.MarkRecentlyReached(trackerMap, targetKey, 4.0)
         return true
       end
       Atlas.Movement.SafeMove(dx, dz)
@@ -247,6 +271,7 @@ return function(Atlas)
           stuckTime = stuckTime + dt
           if stuckTime > 0.4 or not (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) or (os.clock() - startClock) > 6 then
             Atlas.Movement.SafeMove(0, 0)
+            Atlas.Movement.MarkRecentlyReached(trackerMap, targetKey, 4.0)
             return true
           end
         else
@@ -598,11 +623,17 @@ return function(Atlas)
         if allowBalloonContinue or needBalloonForBlessing
           or (cCfg.balloonbag and (not cCfg.balloonbloat or isBubbleBloatFull()))
           or (not cCfg.balloonbag and cCfg.balloonbloat and isBubbleBloatFull()) then
+          if Atlas.Features.EnsureHoneyMaskForConvert(ctx, allowActions) then
+            return "restart"
+          end
           return "balloon"
         end
       end
 
       if isConvertingNow and (forceConvert or cCfg.honey or cCfg.balloon) and pct > 0 then
+        if Atlas.Features.EnsureHoneyMaskForConvert(ctx, allowActions) then
+          return "restart"
+        end
         return "honey"
       end
 
@@ -1008,7 +1039,7 @@ return function(Atlas)
             lastConvProgressAt = os.clock()
           else
             local totalConvVal = polNow + (hbPol or 0)
-            if lastConvPollen == nil or totalConvVal < lastConvPollen - 1e-3 then
+            if lastConvPollen == nil or totalConvVal < lastConvPollen - 1e-3 or totalConvVal > lastConvPollen + 1e-3 then
               lastConvPollen = totalConvVal
               lastConvProgressAt = os.clock()
               retriedNudge = false
@@ -1201,7 +1232,7 @@ return function(Atlas)
     end
 
     local afterPos = Atlas.Player.HRP.Position
-    Atlas.State.CurrentFieldPart = nil
+    local fZones = workspace and workspace:FindFirstChild("FlowerZones")
     for _, bound in ipairs(Atlas.Data.FieldBounds) do
       if ctx.cancelled or ctx.cancelled2 then
         return true
@@ -1209,8 +1240,11 @@ return function(Atlas)
       if bound.min.X <= afterPos.X and afterPos.X <= bound.max.X
         and bound.min.Y <= afterPos.Y and afterPos.Y <= bound.max.Y
         and bound.min.Z <= afterPos.Z and afterPos.Z <= bound.max.Z then
+        local realPart = fZones and fZones:FindFirstChild(bound.name)
+        if realPart then
+          Atlas.State.CurrentFieldPart = realPart
+        end
         if bound.name ~= Atlas.State.CurrentField then
-          Atlas.State.CurrentFieldPart = bound.name
           return true
         end
         if Atlas.Features and Atlas.Features.MarkFieldEntered then
@@ -2318,6 +2352,7 @@ return function(Atlas)
           local dz = pos.Z - hrp.Position.Z
           local distSq = dx * dx + dz * dz
           if (not bestInfo or distSq < bestDistSq)
+            and not Atlas.Movement.IsRecentlyReached(tracker, key)
             and not (ctx.xflame and isOutsideCtxRange(ctx, pos))
             and not isAvoided(ctx, pos) then
             bestInfo = info
@@ -2373,6 +2408,7 @@ return function(Atlas)
           local dz = pos.Z - hrp.Position.Z
           local distSq = dx * dx + dz * dz
           if (not bestInfo or distSq < bestDistSq)
+            and not Atlas.Movement.IsRecentlyReached(tracker, key)
             and not (ctx.xflame and isOutsideCtxRange(ctx, pos))
             and not isAvoided(ctx, pos) then
             bestInfo = info
@@ -2478,6 +2514,7 @@ return function(Atlas)
             local dz = pos.Z - hrp.Position.Z
             local distSq = dx * dx + dz * dz
             if (not bestInfo or distSq < bestDistSq)
+              and not Atlas.Movement.IsRecentlyReached(tracker, key)
               and not (ctx.xflame and isOutsideCtxRange(ctx, pos))
               and not isAvoided(ctx, pos) then
               bestInfo = info
@@ -3709,8 +3746,10 @@ return function(Atlas)
     local isSparkle = (bestInfo and bestInfo.Kind == "Sparkles")
     setLiveAction((isSparkle and "Digging Sparkles" or "Collecting Leaves") .. fieldTag(), isSparkle and "quest" or "farm")
     local approachR = isSparkle and 1.6 or 2.5
-    if Atlas.Movement.MoveInField(nil, ctx, bestPos, approachR, leaves, bestKey) then
-      Atlas.Movement.MarkRecentlyReached(leaves, bestKey, 4.0)
+    if Atlas.Movement.MoveInField(nil, ctx, bestPos, approachR, leaves, bestKey, isSparkle and "soft" or nil) then
+      if not (ctx.cancelled or ctx.cancelled2) then
+        Atlas.Movement.MarkRecentlyReached(leaves, bestKey, 4.0)
+      end
       return true
     end
     Atlas.Movement.SafeMove(0, 0)
@@ -3718,6 +3757,11 @@ return function(Atlas)
     local waitStart = os.clock()
     local lastDigAt = 0
     local popped = false
+    local appliedSparkleHoldBrake = false
+    if isSparkle and Atlas.State then
+      Atlas.State._tokenBrakeSpeed = 36
+      appliedSparkleHoldBrake = true
+    end
     while not ctx.cancelled and not ctx.cancelled2
       and (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) do
       local curEntry = leaves[bestKey]
@@ -3748,6 +3792,9 @@ return function(Atlas)
         end
       end
       Atlas.Services.RunService.Heartbeat:Wait()
+    end
+    if appliedSparkleHoldBrake and Atlas.State then
+      Atlas.State._tokenBrakeSpeed = nil
     end
     Atlas.Movement.SafeMove(0, 0)
     local stillAliveSparkle = isSparkle and (not popped) and bestKey and bestKey.Parent

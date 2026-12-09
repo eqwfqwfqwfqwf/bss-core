@@ -153,11 +153,15 @@ return function(Atlas)
           or (type(p3) == "table" and type(p3.Mods) == "table" and p3.Mods)
           or nil
         if type(modsList) == "table" then
-          for i, item in ipairs(modsList) do
-            v1 = Atlas.ClientStatCache(Atlas.Modules.StatModifiers.Description, item)
-            local cleaned = cleanModLine(v1)
-            if #cleaned > 0 then
-              table.insert(v2, cleaned)
+          local smDesc = Atlas.Modules and Atlas.Modules.StatModifiers and Atlas.Modules.StatModifiers.Description
+          if type(smDesc) == "function" then
+            for i, item in ipairs(modsList) do
+              local okD, descVal = pcall(Atlas.ClientStatCache, smDesc, item)
+              v1 = okD and descVal or nil
+              local cleaned = cleanModLine(v1)
+              if #cleaned > 0 then
+                table.insert(v2, cleaned)
+              end
             end
           end
         else
@@ -991,6 +995,7 @@ return function(Atlas)
     end
     return os.time()
   end
+  Atlas.Features.GetServerTimeNow = getServerTimeNowSafe
 
   local function parseDurationText(txt)
     if type(txt) ~= "string" or #txt == 0 then
@@ -999,14 +1004,20 @@ return function(Atlas)
     -- Strip HTML/RichText tags (e.g. <font ...>...</font>, <b>...</b>) without eating "< 1m"
     local clean = string.gsub(txt, "</?%a[^>]*>", " ")
     local lower = string.lower(clean)
-    -- 1. Nd HH:MM:SS
-    local d4, h4, m4, s4 = string.match(lower, "(%d+)%s*d%a*%s*(%d+):(%d+):(%d+)")
+    -- 1. Nd HH:MM:SS (strict day unit anchor so words like "5 defeats 14:30" never match as days)
+    local d4, h4, m4, s4 = string.match(lower, "(%d+)%s*days?%f[%A]%s*(%d+):(%d+):(%d+)")
+    if not d4 then
+      d4, h4, m4, s4 = string.match(lower, "(%d+)%s*d%f[%A]%s*(%d+):(%d+):(%d+)")
+    end
     if d4 then
       local rem = (tonumber(d4) or 0) * 86400 + (tonumber(h4) or 0) * 3600 + (tonumber(m4) or 0) * 60 + (tonumber(s4) or 0)
       return rem > 0 and rem or nil
     end
     -- 2. Nd HH:MM (days + hours:minutes without seconds)
-    local d3, h3d, m3d = string.match(lower, "(%d+)%s*d%a*%s*(%d+):(%d+)")
+    local d3, h3d, m3d = string.match(lower, "(%d+)%s*days?%f[%A]%s*(%d+):(%d+)")
+    if not d3 then
+      d3, h3d, m3d = string.match(lower, "(%d+)%s*d%f[%A]%s*(%d+):(%d+)")
+    end
     if d3 then
       local rem = (tonumber(d3) or 0) * 86400 + (tonumber(h3d) or 0) * 3600 + (tonumber(m3d) or 0) * 60
       return rem > 0 and rem or nil
@@ -1129,6 +1140,9 @@ return function(Atlas)
       guiDisabled = true
     end
     local okVis, vis = pcall(function() return node.Visible end)
+    if okVis and vis == false then
+      guiDisabled = true
+    end
     local isLabel = (okCls and cls == "TextLabel")
       or (okName and type(nm) == "string" and (nm == "TimerLabel" or string.find(nm, "Timer", 1, true) ~= nil))
     if isLabel then
@@ -1179,6 +1193,11 @@ return function(Atlas)
             break
           end
           cur = p
+          local okPv, pVis = pcall(function() return cur.Visible end)
+          if okPv and pVis == false then
+            parentGuiDisabled = true
+            break
+          end
           local okPc, pCls = pcall(function() return cur.ClassName end)
           local okPn, pNm = pcall(function() return cur.Name end)
           if (okPc and (pCls == "BillboardGui" or pCls == "SurfaceGui")) or (okPn and pNm == "TimerGui") then
@@ -1214,27 +1233,31 @@ return function(Atlas)
     if minGap > 0 and lastStatCacheRefreshAt > 0 and (nowClk - lastStatCacheRefreshAt) < minGap then
       return false
     end
-    lastStatCacheRefreshAt = nowClk
     if type(csc.Update) == "function" then
       local ok1, res1 = pcall(Atlas.ClientStatCache, csc.Update, csc)
       if ok1 and res1 ~= nil then
+        lastStatCacheRefreshAt = nowClk
         return true
       end
       local ok2, res2 = pcall(Atlas.ClientStatCache, csc.Update)
       if ok2 and res2 ~= nil then
+        lastStatCacheRefreshAt = nowClk
         return true
       end
       if ok1 or ok2 then
+        lastStatCacheRefreshAt = nowClk
         return true
       end
     end
     if type(csc.UpdateIfOlderThan) == "function" then
       local ok3 = pcall(Atlas.ClientStatCache, csc.UpdateIfOlderThan, csc, 0)
       if ok3 then
+        lastStatCacheRefreshAt = nowClk
         return true
       end
       local ok4 = pcall(Atlas.ClientStatCache, csc.UpdateIfOlderThan, nil, 0)
       if ok4 then
+        lastStatCacheRefreshAt = nowClk
         return true
       end
     end
@@ -1561,13 +1584,32 @@ return function(Atlas)
     local canon = getCanonicalBossKey(p1)
     if Atlas.State and Atlas.State.Trackers and type(Atlas.State.Trackers.bossMissingUntil) == "table" then
       local bmu = Atlas.State.Trackers.bossMissingUntil
+      local fromCd = Atlas.State.Trackers.bossMissingFromServerCd
       local missKey = (type(bmu[p1]) == "number" and p1) or (canon and type(bmu[canon]) == "number" and canon) or nil
       if missKey then
         local missUntil = bmu[missKey]
         if os.clock() < missUntil then
-          return
+          if type(fromCd) == "table" and fromCd[missKey] then
+            local dynRem = Atlas.Features.GetBossCooldownRemaining(p1)
+            if type(dynRem) == "number" and dynRem > 0 then
+              local newUntil = os.clock() + dynRem
+              if newUntil < missUntil then
+                bmu[missKey] = newUntil
+              end
+              return
+            else
+              -- Mid-session CDR upgrade (e.g. Gifted Vicious Bee -15%) cleared server cooldown early
+              bmu[missKey] = nil
+              fromCd[missKey] = nil
+            end
+          else
+            return
+          end
         else
           bmu[missKey] = nil
+          if type(fromCd) == "table" then
+            fromCd[missKey] = nil
+          end
         end
       end
     end
@@ -3004,6 +3046,10 @@ return function(Atlas)
                         -- Strictly higher tier than both configured target and currently equipped amulet
                         pcall(_c1_3 or _c1_2, normPayload)
                         return
+                      elseif offRank > expRank and offRank == curRank then
+                        -- Offered tier equals equipped higher-tier amulet while config targets lower tier: reject
+                        pcall(_c1_2, normPayload)
+                        return
                       end
                     else
                       local expectedType = string.find(v12.Type, item[2], 1, true) and v12.Type or (v12.Type .. " " .. item[2])
@@ -3017,12 +3063,14 @@ return function(Atlas)
                   if v10 ~= "disable" then
                     pcall((v10 and (_c1_3 or _c1_2)) or _c1_2, normPayload)
                   else
+                    pcall(_c1_2, normPayload)
                     if item[3] and Atlas.UI and Atlas.UI.Controls and Atlas.UI.Controls.ToggleSwitch then
                       Atlas.UI.Controls.ToggleSwitch(item[3], false)
                     end
                   end
                   return
                 else
+                  pcall(_c1_2, normPayload)
                   if item[3] and Atlas.UI and Atlas.UI.Controls and Atlas.UI.Controls.ToggleSwitch then
                     Atlas.UI.Controls.ToggleSwitch(item[3], false)
                   end
@@ -4215,7 +4263,7 @@ return function(Atlas)
       end
     end
   end)(v14)
-  local TOKEN_TASK_NAMES = { token = true, prioritytoken = true, tokenlink = true }
+  local TOKEN_TASK_NAMES = { token = true, prioritytoken = true, tokenlink = true, leaves = true }
   local function shouldPreemptTask2Routine(prioKey)
     local tm = Atlas.TaskManager
     if not (tm and tm.task2 and tm.context and not tm.context.avoid) then
@@ -5060,18 +5108,14 @@ return function(Atlas)
 
         local ok1, r1 = pcall(hookfunction, v12, newcclosure(fnMove))
         ok1 = ok1 and type(r1) == "function"
-        if ok1 then origMove = r1 end
+        if ok1 then origMove = r1; Atlas.State.Session[v12] = r1 end
         local ok2, r2 = false, nil
-        if ok1 then ok2, r2 = pcall(hookfunction, v13, newcclosure(fnMovePart)); ok2 = ok2 and type(r2) == "function"; if ok2 then origMovePart = r2 end end
+        if ok1 then ok2, r2 = pcall(hookfunction, v13, newcclosure(fnMovePart)); ok2 = ok2 and type(r2) == "function"; if ok2 then origMovePart = r2; Atlas.State.Session[v13] = r2 end end
         local ok3, r3 = false, nil
-        if ok2 then ok3, r3 = pcall(hookfunction, v14, newcclosure(fnCreate)); ok3 = ok3 and type(r3) == "function"; if ok3 then origCreate = r3 end end
+        if ok2 then ok3, r3 = pcall(hookfunction, v14, newcclosure(fnCreate)); ok3 = ok3 and type(r3) == "function"; if ok3 then origCreate = r3; Atlas.State.Session[v14] = r3 end end
         local ok4, r4 = false, nil
-        if ok3 then ok4, r4 = pcall(hookfunction, v15, newcclosure(fnDestroy)); ok4 = ok4 and type(r4) == "function"; if ok4 then origDestroy = r4 end end
+        if ok3 then ok4, r4 = pcall(hookfunction, v15, newcclosure(fnDestroy)); ok4 = ok4 and type(r4) == "function"; if ok4 then origDestroy = r4; Atlas.State.Session[v15] = r4 end end
         if ok1 and ok2 and ok3 and ok4 then
-          Atlas.State.Session[v12] = r1
-          Atlas.State.Session[v13] = r2
-          Atlas.State.Session[v14] = r3
-          Atlas.State.Session[v15] = r4
           scanExistingRbcMobs()
         else
           if ok1 then _RT.restoreFunction(Atlas, v12) end
@@ -5341,7 +5385,7 @@ return function(Atlas)
             local afB = Atlas.Config.autofarm or {}
             local aqB = Atlas.Config.autoquest or {}
             local fcB = Atlas.Config.face or {}
-            local nearOn = (aqB.enabled == true and aqB.nearblooms == true)
+            local nearOn = (aqB.enabled == true and aqB.nearblooms == true and Atlas.State.Quests and Atlas.State.Quests.tasks and Atlas.State.Quests.tasks.blooms == true)
             local blField = Atlas.Movement.RawHelper(payload.Pos)
             if afB.blooms or nearOn or fcB.blooms then
               Atlas.State.Trackers.bloom[payload.ID] = { Position = payload.Pos, Field = blField, AddedAt = os.clock() }
@@ -5391,7 +5435,7 @@ return function(Atlas)
           local afB = Atlas.Config.autofarm or {}
           local aqB = Atlas.Config.autoquest or {}
           local fcB = Atlas.Config.face or {}
-          local nearOn = (aqB.enabled == true and aqB.nearblooms == true)
+          local nearOn = (aqB.enabled == true and aqB.nearblooms == true and Atlas.State.Quests and Atlas.State.Quests.tasks and Atlas.State.Quests.tasks.blooms == true)
           local blField = Atlas.Movement.RawHelper(payload.Pos)
           if afB.blooms or nearOn or fcB.blooms then
             Atlas.State.Trackers.bloom[payload.ID] = { Position = payload.Pos, Field = blField, AddedAt = os.clock() }
@@ -5427,22 +5471,18 @@ return function(Atlas)
         end
       end
       local ok1, o1 = pcall(hookfunction, v2, newcclosure(fnSpawn))
-      if ok1 and type(o1) == "function" then origSpawn = o1 else ok1 = false end
+      if ok1 and type(o1) == "function" then origSpawn = o1; Atlas.State.Session[v2] = o1 else ok1 = false end
       local ok2, o2 = false, nil
       if ok1 then
         ok2, o2 = pcall(hookfunction, v6, newcclosure(fnUpdate))
-        if ok2 and type(o2) == "function" then origUpdate = o2 else ok2 = false end
+        if ok2 and type(o2) == "function" then origUpdate = o2; Atlas.State.Session[v6] = o2 else ok2 = false end
       end
       local ok3, o3 = false, nil
       if ok2 then
         ok3, o3 = pcall(hookfunction, v8, newcclosure(fnRemove))
-        if ok3 and type(o3) == "function" then origRemove = o3 else ok3 = false end
+        if ok3 and type(o3) == "function" then origRemove = o3; Atlas.State.Session[v8] = o3 else ok3 = false end
       end
-      if ok1 and ok2 and ok3 then
-        Atlas.State.Session[v2] = o1
-        Atlas.State.Session[v6] = o2
-        Atlas.State.Session[v8] = o3
-      else
+      if not (ok1 and ok2 and ok3) then
         if ok1 then _RT.restoreFunction(Atlas, v2) end
         if ok2 then _RT.restoreFunction(Atlas, v6) end
         if ok3 then _RT.restoreFunction(Atlas, v8) end
@@ -5615,28 +5655,23 @@ return function(Atlas)
         end
       end
       local ok1, o1 = pcall(hookfunction, v2, newcclosure(fnCreate))
-      if ok1 and type(o1) == "function" then origCreate = o1 else ok1 = false end
+      if ok1 and type(o1) == "function" then origCreate = o1; Atlas.State.Session[v2] = o1 else ok1 = false end
       local ok2, o2 = false, nil
       if ok1 then
         ok2, o2 = pcall(hookfunction, v8, newcclosure(fnDestroy))
-        if ok2 and type(o2) == "function" then origDestroy = o2 else ok2 = false end
+        if ok2 and type(o2) == "function" then origDestroy = o2; Atlas.State.Session[v8] = o2 else ok2 = false end
       end
       local ok3, o3 = false, nil
       if ok2 then
         ok3, o3 = pcall(hookfunction, v10, newcclosure(fnCharge))
-        if ok3 and type(o3) == "function" then origCharge = o3 else ok3 = false end
+        if ok3 and type(o3) == "function" then origCharge = o3; Atlas.State.Session[v10] = o3 else ok3 = false end
       end
       local ok4, o4 = false, nil
       if ok3 then
         ok4, o4 = pcall(hookfunction, v12, newcclosure(fnUncharge))
-        if ok4 and type(o4) == "function" then origUncharge = o4 else ok4 = false end
+        if ok4 and type(o4) == "function" then origUncharge = o4; Atlas.State.Session[v12] = o4 else ok4 = false end
       end
-      if ok1 and ok2 and ok3 and ok4 then
-        Atlas.State.Session[v2] = o1
-        Atlas.State.Session[v8] = o2
-        Atlas.State.Session[v10] = o3
-        Atlas.State.Session[v12] = o4
-      else
+      if not (ok1 and ok2 and ok3 and ok4) then
         if ok1 then _RT.restoreFunction(Atlas, v2) end
         if ok2 then _RT.restoreFunction(Atlas, v8) end
         if ok3 then _RT.restoreFunction(Atlas, v10) end
@@ -5732,11 +5767,28 @@ return function(Atlas)
             and lfField and lfField ~= "Ant Field"
             and Atlas.State.FieldTokens and Atlas.State.FieldTokens[lfField]
             and Atlas.TaskManager then
-            Atlas.TaskManager.tasks.sparkles = true
-            if allowCancel and Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name ~= "sparkles"
-              and Atlas.TaskManager.context and Atlas.TaskManager.priority.sparkles
-              and Atlas.TaskManager.priority.sparkles < Atlas.TaskManager.task1.priority then
-              Atlas.TaskManager.context.cancelled = true
+            local blockedByBoss = false
+            if Atlas.Features and type(Atlas.Features.IsFieldBlockedByBoss) == "function" then
+              blockedByBoss = Atlas.Features.IsFieldBlockedByBoss(lfField) == true
+            else
+              local isMR = Atlas.Features and Atlas.Features.IsMonsterReady
+              if lfField == "Stump Field" and isMR and isMR("StumpSnail") then
+                blockedByBoss = true
+              elseif lfField == "Coconut Field" and isMR and isMR("CoconutCrab") then
+                blockedByBoss = true
+              elseif lfField == "Mountain Top Field" and Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.mondo then
+                blockedByBoss = true
+              end
+            end
+            if not blockedByBoss then
+              Atlas.TaskManager.tasks.sparkles = true
+              local t1Name = Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name
+              if allowCancel and t1Name and t1Name ~= "sparkles"
+                and not (t1Name == "stumpsnail" and lfField == "Stump Field")
+                and Atlas.TaskManager.context and Atlas.TaskManager.priority.sparkles
+                and Atlas.TaskManager.priority.sparkles < Atlas.TaskManager.task1.priority then
+                Atlas.TaskManager.context.cancelled = true
+              end
             end
           end
           return true
@@ -6149,7 +6201,11 @@ return function(Atlas)
           end
         elseif p1Str == "Spend 500 billion honey to guarantee 2 passive abilities?" or string.find(p1Str, "guarantee 2 passive", 1, true) then
           if isAuto then
-            return (Atlas.Config and Atlas.Config.amulet and Atlas.Config.amulet.rolldouble) and true or false
+            local t1Name = Atlas.TaskManager and Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name
+            if t1Name == "amulet" then
+              return (Atlas.Config and Atlas.Config.amulet and Atlas.Config.amulet.rolldouble) and true or false
+            end
+            return false
           end
         end
         if origAsk then

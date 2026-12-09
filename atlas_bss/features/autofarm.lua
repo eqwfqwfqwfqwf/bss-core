@@ -146,6 +146,9 @@ end
 
 function M.initBuffs(Atlas)
   local _R = Atlas._R
+  Atlas.Features.IsFieldBlockedByBoss = function(fieldName)
+    return isFieldBlockedByBoss(Atlas, fieldName)
+  end
 
   local function shouldUseBuff(itemName, activeTimes, isSeconds, intervalVal, useOnTimer, usePop, useScorch, useGummy)
     local unit = isSeconds and 1 or 60
@@ -958,6 +961,9 @@ function M.initRunner(Atlas)
       _gearEquipBackoff[itemName] = nil
       return
     end
+    if Atlas.Features.IsGearOnBackoff(itemName) then
+      return true
+    end
 
     local stats = getStatsSafe()
     local isAccessory = isHatLikeName(itemName)
@@ -995,97 +1001,110 @@ function M.initRunner(Atlas)
       and (itemName == "Demon Mask" or (itemName == "Diamond Mask" and not hasGlider)) then
       varsCfg.movement = "Tween"
       usedTempTween = true
+      if Atlas.Movement and type(Atlas.Movement.SetHazardCanTouch) == "function" then
+        Atlas.Movement.SetHazardCanTouch(false)
+      end
     end
 
     local function finishEquip(ret)
       if usedTempTween and varsCfg then
         varsCfg.movement = prevMove
+        if prevMove == "Walk" and Atlas.Movement and type(Atlas.Movement.SetHazardCanTouch) == "function" then
+          Atlas.Movement.SetHazardCanTouch(true)
+        end
       end
       return ret
     end
 
-    local shops = Atlas.Data.Shops
-    local arrived = false
-    for attempt = 1, 4 do
-      if ctx and ctx.cancelled then
-        return finishEquip(true)
-      end
-      if itemName == "Gummy Mask" or itemName == "Gummyballer" then
-        arrived = Atlas.Movement.SpecialActions["Glue Dispenser"](ctx, shops.GummyBearShop) == true
-      elseif itemName == "Bubble Mask" or itemName == "Tide Popper" then
-        arrived = Atlas.Movement.WalkTo(ctx, shops.BlueHQ, itemName) == true
-      elseif itemName == "Fire Mask" or itemName == "Dark Scythe" then
-        arrived = Atlas.Movement.WalkTo(ctx, shops.RedHQ, itemName) == true
-      elseif itemName == "Diamond Mask" then
-        arrived = Atlas.Movement.WalkTo(ctx, shops.DiamondMaskShop, itemName) == true
-      elseif itemName == "Demon Mask" then
-        arrived = Atlas.Movement.WalkTo(ctx, shops.LavaShop, itemName) == true
-      elseif itemName == "Honey Mask" then
-        arrived = Atlas.Movement.WalkTo(ctx, shops.MasterRoomShop, itemName) == true
-      elseif itemName == "Beekeeper's Mask" then
-        arrived = Atlas.Movement.WalkTo(ctx, shops.Mountaintop, itemName) == true
-      elseif itemName == "Propeller Hat" then
-        arrived = Atlas.Movement.WalkTo(ctx, shops.ProShop, itemName) == true
-      elseif itemName == "Helmet" then
-        arrived = Atlas.Movement.WalkTo(ctx, shops.BasicShop, itemName) == true
-      elseif itemName == "Petal Wand" then
-        arrived = Atlas.Movement.WalkTo(ctx, shops["Petal Shop"], itemName) == true
-      else
-        local helpers = Atlas.Features and Atlas.Features.ProgHelpers
-        if helpers and type(helpers.ensureShopItemIndex) == "function" then
-          pcall(helpers.ensureShopItemIndex)
+    local okRun, runRet = pcall(function()
+      local shops = Atlas.Data.Shops
+      local arrived = false
+      for attempt = 1, 4 do
+        if ctx and ctx.cancelled then
+          return true
         end
-        local shopMap = Atlas.Data and Atlas.Data.ShopItems and Atlas.Data.ShopItems.shopitems
-        local shopName = type(shopMap) == "table" and shopMap[itemName] or nil
-        local shopPos = shopName and shops and shops[shopName] or nil
-        if shopPos and Atlas.Movement.WalkTo(ctx, shopPos, itemName) then
-          arrived = true
+        if itemName == "Gummy Mask" or itemName == "Gummyballer" then
+          arrived = Atlas.Movement.SpecialActions["Glue Dispenser"](ctx, shops.GummyBearShop) == true
+        elseif itemName == "Bubble Mask" or itemName == "Tide Popper" then
+          arrived = Atlas.Movement.WalkTo(ctx, shops.BlueHQ, itemName) == true
+        elseif itemName == "Fire Mask" or itemName == "Dark Scythe" then
+          arrived = Atlas.Movement.WalkTo(ctx, shops.RedHQ, itemName) == true
+        elseif itemName == "Diamond Mask" then
+          arrived = Atlas.Movement.WalkTo(ctx, shops.DiamondMaskShop, itemName) == true
+        elseif itemName == "Demon Mask" then
+          arrived = Atlas.Movement.WalkTo(ctx, shops.LavaShop, itemName) == true
+        elseif itemName == "Honey Mask" then
+          arrived = Atlas.Movement.WalkTo(ctx, shops.MasterRoomShop, itemName) == true
+        elseif itemName == "Beekeeper's Mask" then
+          arrived = Atlas.Movement.WalkTo(ctx, shops.Mountaintop, itemName) == true
+        elseif itemName == "Propeller Hat" then
+          arrived = Atlas.Movement.WalkTo(ctx, shops.ProShop, itemName) == true
+        elseif itemName == "Helmet" then
+          arrived = Atlas.Movement.WalkTo(ctx, shops.BasicShop, itemName) == true
+        elseif itemName == "Petal Wand" then
+          arrived = Atlas.Movement.WalkTo(ctx, shops["Petal Shop"], itemName) == true
+        else
+          local helpers = Atlas.Features and Atlas.Features.ProgHelpers
+          if helpers and type(helpers.ensureShopItemIndex) == "function" then
+            pcall(helpers.ensureShopItemIndex)
+          end
+          local shopMap = Atlas.Data and Atlas.Data.ShopItems and Atlas.Data.ShopItems.shopitems
+          local shopName = type(shopMap) == "table" and shopMap[itemName] or nil
+          local shopPos = shopName and shops and shops[shopName] or nil
+          if shopPos and Atlas.Movement.WalkTo(ctx, shopPos, itemName) then
+            arrived = true
+          end
+        end
+        if arrived then
+          break
+        end
+        if attempt == 4 then
+          _gearEquipBackoff[itemName] = os.clock() + 30
+          return true
         end
       end
-      if arrived then
-        break
-      end
-      if attempt == 4 then
-        _gearEquipBackoff[itemName] = os.clock() + 30
-        return finishEquip(true)
-      end
-    end
 
-    local function invokeEquipOnce()
-      local okEq, eqRes = pcall(function()
-        return Atlas.Events.ItemPackageEvent:InvokeServer("Equip", { Type = itemName, Category = category })
-      end)
-      if okEq and eqRes then
-        task.wait(0.25)
+      local function invokeEquipOnce()
+        local okEq, eqRes = pcall(function()
+          return Atlas.Events.ItemPackageEvent:InvokeServer("Equip", { Type = itemName, Category = category })
+        end)
+        if okEq and eqRes then
+          task.wait(0.25)
+          if Atlas.GameModules and Atlas.GameModules.ClientStatCache and Atlas.GameModules.ClientStatCache.Update then
+            pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
+          end
+          return true
+        end
+        task.wait(0.2)
         if Atlas.GameModules and Atlas.GameModules.ClientStatCache and Atlas.GameModules.ClientStatCache.Update then
           pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
         end
-        return true
+        if Atlas.Features.IsGearEquipped(itemName) then
+          return true
+        end
+        return false
       end
-      task.wait(0.2)
-      if Atlas.GameModules and Atlas.GameModules.ClientStatCache and Atlas.GameModules.ClientStatCache.Update then
-        pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
-      end
-      if Atlas.Features.IsGearEquipped(itemName) then
-        return true
-      end
-      return false
-    end
 
-    task.wait(0.25)
-    local equippedOk = invokeEquipOnce()
-    if not equippedOk and not (ctx and ctx.cancelled) then
       task.wait(0.25)
-      equippedOk = invokeEquipOnce()
-    end
-    if equippedOk then
-      _gearEquipBackoff[itemName] = nil
-      return finishEquip(nil)
-    else
+      local equippedOk = invokeEquipOnce()
+      if not equippedOk and not (ctx and ctx.cancelled) then
+        task.wait(0.25)
+        equippedOk = invokeEquipOnce()
+      end
+      if equippedOk then
+        _gearEquipBackoff[itemName] = nil
+        return nil
+      else
+        _gearEquipBackoff[itemName] = os.clock() + 30
+        Atlas.UI.Console.error("Failed to equip", itemName)
+        return true
+      end
+    end)
+    if not okRun then
       _gearEquipBackoff[itemName] = os.clock() + 30
-      Atlas.UI.Console.error("Failed to equip", itemName)
       return finishEquip(true)
     end
+    return finishEquip(runRet)
   end
 
   Atlas.Features.CheckDemonMask = function(ctx, mobName)
@@ -1731,12 +1750,18 @@ function M.initRunner(Atlas)
                 if Atlas.State then
                   Atlas.State._statusNeedsFarmRefresh = true
                 end
+                if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.clearLiveAction then
+                  pcall(Atlas.UI.Console.clearLiveAction)
+                end
                 break
               end
             else
               tm.status = nil
               if Atlas.State then
                 Atlas.State._statusNeedsFarmRefresh = true
+              end
+              if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.clearLiveAction then
+                pcall(Atlas.UI.Console.clearLiveAction)
               end
               if Atlas.UI.Console then
                 Atlas.UI.Console.error("[Task:" .. tostring(taskItem and taskItem.name) .. "]", res)

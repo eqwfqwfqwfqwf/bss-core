@@ -2522,7 +2522,13 @@ return function(Atlas)
     statusLabel.RichText = true
     statusLabel.LayoutOrder = 2147483647
     local primaryText = (liveActionText and liveActionText ~= "") and liveActionText or statusText
-    if primaryText and primaryText ~= "" then
+    if statusStopped then
+      statusLabel.Text = '<font color="#FB7185"><b>[STOPPED]</b></font> Automation paused'
+      liveDot.BackgroundColor3 = T.Danger
+      if goalLabel and goalLabel.Parent then
+        goalLabel.Text = "Paused"
+      end
+    elseif primaryText and primaryText ~= "" then
       local ac = resolveCategoryColor(liveActionCat)
       local accentHex = string.format("#%02X%02X%02X", math.round(ac.R * 255), math.round(ac.G * 255), math.round(ac.B * 255))
       statusLabel.Text = '<font color="' .. accentHex .. '"><b>[LIVE]</b></font> ' .. escapeRichText(primaryText)
@@ -2537,12 +2543,6 @@ return function(Atlas)
           goalLabel.Text = "Active"
         end
       end
-    elseif statusStopped then
-      statusLabel.Text = '<font color="#FB7185"><b>[STOPPED]</b></font> Automation paused'
-      liveDot.BackgroundColor3 = T.Danger
-      if goalLabel and goalLabel.Parent then
-        goalLabel.Text = "Paused"
-      end
     else
       statusLabel.Text = '<font color="#8491AB"><b>[IDLE]</b></font> Waiting for task...'
       liveDot.BackgroundColor3 = T.TextMuted
@@ -2555,6 +2555,9 @@ return function(Atlas)
 
   Atlas.UI.Console.setLiveAction = function(actionText, category)
     local clean = (type(actionText) == "string") and (string.match(actionText, "^%s*(.-)%s*$") or "") or ""
+    if statusStopped and clean ~= "" and Atlas.State and not Atlas.State.IsRunning then
+      return
+    end
     if Atlas.State then
       Atlas.State.LiveActionText = clean
     end
@@ -2563,7 +2566,7 @@ return function(Atlas)
     end
     liveActionText = clean
     liveActionCat = category
-    if clean ~= "" then
+    if clean ~= "" and (not Atlas.State or Atlas.State.IsRunning) then
       statusStopped = false
     end
     refreshLiveStatusBanner()
@@ -2640,8 +2643,20 @@ return function(Atlas)
       return
     end
 
-    statusStopped = false
+    if statusStopped and Atlas.State and not Atlas.State.IsRunning then
+      return
+    end
+    if not Atlas.State or Atlas.State.IsRunning then
+      statusStopped = false
+    end
     if statusText == text then
+      if not skipPersist then
+        liveActionText = ""
+        liveActionCat = nil
+        if Atlas.State then
+          Atlas.State.LiveActionText = ""
+        end
+      end
       refreshLiveStatusBanner()
       return
     end

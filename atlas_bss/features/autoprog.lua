@@ -3605,16 +3605,39 @@ return function(Atlas)
       if toy and toy:FindFirstChild("Platform") then
         local okBtn, btnText, btnCol = pcall(Atlas.ClientStatCache, Atlas.GameModules.ToyButtonText, Atlas.Player.LocalPlayer, toy)
         if okBtn and btnText and btnCol ~= "Red" then
+          local preEggs = type(stats.Eggs) == "table" and stats.Eggs or {}
+          local preBeeEgg = (tonumber(preEggs[goal.bee]) or 0) + (tonumber(preEggs[goal.bee .. "Bee"]) or 0)
           Atlas.UI.Console.status(nil, "AutoProg: Claiming", goal.bee, "Bee")
           if Atlas.Movement.WalkTo(ctx, toy.Platform.Position, toyName) then
-            pcall(Atlas.ClientStatCache, Atlas.Modules.Toys, Atlas.Player.LocalPlayer, toy)
+            local invoked = false
+            local toysFn = Atlas.Modules and Atlas.Modules.Toys
+            if type(toysFn) == "function" then
+              invoked = pcall(Atlas.ClientStatCache, toysFn, Atlas.Player.LocalPlayer, toy) == true
+            end
+            if not invoked then
+              local toyEv = Atlas.Events and ((Atlas.Events.FindFirstChild and Atlas.Events:FindFirstChild("ToyEvent")) or (not Atlas.Events.FindFirstChild and Atlas.Events.ToyEvent))
+              if toyEv and type(toyEv.FireServer) == "function" then
+                invoked = pcall(toyEv.FireServer, toyEv, toyName) == true
+              end
+            end
             task.wait(0.5)
             pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
             if Atlas.Features and Atlas.Features.SyncBeeCountAndFields then
               pcall(Atlas.Features.SyncBeeCountAndFields)
             end
-            logMsg("AutoProg", "Claimed " .. goal.bee .. " Bee")
-            return "restart", goal
+            local okPostS, postStats = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get)
+            local postEggs = (okPostS and type(postStats) == "table" and type(postStats.Eggs) == "table") and postStats.Eggs or {}
+            local postBeeEgg = (tonumber(postEggs[goal.bee]) or 0) + (tonumber(postEggs[goal.bee .. "Bee"]) or 0)
+            local okBtn2, _, btnCol2 = pcall(Atlas.ClientStatCache, Atlas.GameModules.ToyButtonText, Atlas.Player.LocalPlayer, toy)
+            local claimedOk = (postBeeEgg > preBeeEgg) or (okBtn2 and btnCol2 == "Red")
+            if claimedOk then
+              session.eventNextWake = os.clock() + 10
+              logMsg("AutoProg", "Claimed " .. goal.bee .. " Bee")
+              return "restart", goal
+            end
+            session.eventNextWake = os.clock() + 60
+            logMsg("AutoProg", "Failed to verify " .. goal.bee .. " Bee claim; backing off 60s")
+            return nil, goal
           end
           if ctx and ctx.cancelled then
             return "restart", goal
@@ -5111,6 +5134,11 @@ return function(Atlas)
       return true
     end
     local avail = math.max(0, tonumber(availHoney) or 0)
+    -- Stage 6 SSA reserve: when close to 40/40 Gifted (>= 38) and without SSA yet, protect 10B Honey for the SSA roll
+    if st and st.stage == 6 and not (exactGoalBuy and exactGoalBuy > 0)
+      and tel and (tonumber(tel.discoveredGiftedCount) or 0) >= 38 and not tel.hasTargetSsaPassive then
+      avail = math.max(0, avail - 10000000000)
+    end
     if not allowPurchase or avail < 1000000 then
       return ownedRJ > 0 and minReq == 1
     end
@@ -5122,7 +5150,8 @@ return function(Atlas)
     if exactGoalBuy and exactGoalBuy > 0 then
       wantBuy = math.min(exactGoalBuy, maxAfford)
     else
-      wantBuy = math.clamp(maxAfford, 1, 10000)
+      local maxSingleBuy = (st and st.stage == 6) and 2000 or 10000
+      wantBuy = math.clamp(maxAfford, 1, maxSingleBuy)
     end
     if wantBuy <= 0 then
       return ownedRJ >= minReq
@@ -5679,10 +5708,52 @@ return function(Atlas)
     local failedAny = false
     local questRjLeft = questRjRem
 
+    local function countLiveDiscoveredGifted(curStats)
+      if type(curStats) ~= "table" then
+        return 0
+      end
+      local seen = {}
+      local n = 0
+      local dgt = curStats.DiscGiftTypes or curStats.DiscoveredGiftedTypes
+      if type(dgt) == "table" then
+        for k, v in pairs(dgt) do
+          local bName = (type(k) == "string" and v) and k or (type(v) == "string" and v) or nil
+          if bName and not seen[bName] then
+            seen[bName] = true
+            n = n + 1
+          end
+        end
+      end
+      if type(curStats.Honeycomb) == "table" then
+        for _, col in pairs(curStats.Honeycomb) do
+          if type(col) == "table" then
+            for _, cell in pairs(col) do
+              if type(cell) == "table" and type(cell.Type) == "string" and h.isCellGifted(cell) and not seen[cell.Type] then
+                seen[cell.Type] = true
+                n = n + 1
+              end
+            end
+          end
+        end
+      end
+      return n
+    end
+
     for rIdx = 1, maxBatchRolls do
       if ctx and ctx.cancelled then
         cancelled = true
         break
+      end
+      if st.stage == 6 and questRjLeft <= 0 then
+        if rollsDone > 0 and (rollsDone % 5 == 0) then
+          local okUpd, updSt = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
+          if okUpd and type(updSt) == "table" then
+            stats = updSt
+          end
+        end
+        if countLiveDiscoveredGifted(stats) >= 40 then
+          break
+        end
       end
       local curRJ = (stats.Eggs and tonumber(stats.Eggs.RoyalJelly)) or 0
       if curRJ <= 0 or (st.stage >= 6 and curRJ < (minRjNeeded or 1) and questRjLeft <= 0) then

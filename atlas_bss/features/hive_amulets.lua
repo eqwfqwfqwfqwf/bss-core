@@ -1169,18 +1169,36 @@ return function(Atlas)
           local prevAt = Atlas.State.Trackers[amuletName]
           local wantDouble = (Atlas.Config and Atlas.Config.amulet and Atlas.Config.amulet.rolldouble) == true
           local hasHook = (Atlas.Runtime and Atlas.Runtime.hasHookFunction and Atlas.Runtime.hasHookFunction()) == true
-          if hasHook then
-            pcall(Atlas.ClientStatCache, Atlas.Modules.Toys, Atlas.Player.LocalPlayer, gen)
+          local toysFn = Atlas.Modules and Atlas.Modules.Toys
+          if type(toysFn) == "function" then
+            if hasHook then
+              pcall(Atlas.ClientStatCache, toysFn, Atlas.Player.LocalPlayer, gen)
+            else
+              -- Mobile / no-hookfunction: spawn Toys asynchronously so waitForTrackerUpdate can click QuestionBox concurrently
+              task.spawn(pcall, Atlas.ClientStatCache, toysFn, Atlas.Player.LocalPlayer, gen)
+            end
           else
-            -- Mobile / no-hookfunction: spawn Toys asynchronously so waitForTrackerUpdate can click QuestionBox concurrently
-            task.spawn(pcall, Atlas.ClientStatCache, Atlas.Modules.Toys, Atlas.Player.LocalPlayer, gen)
+            local toyEv = Atlas.Events and ((Atlas.Events.FindFirstChild and Atlas.Events:FindFirstChild("ToyEvent")) or (not Atlas.Events.FindFirstChild and Atlas.Events.ToyEvent))
+            if toyEv and type(toyEv.FireServer) == "function" then
+              pcall(toyEv.FireServer, toyEv, genName)
+            end
           end
-          waitForTrackerUpdate(ctx, amuletName, hasHook and 4 or 6, wantDouble, prevAt)
+          local gotUpd, why = waitForTrackerUpdate(ctx, amuletName, hasHook and 4 or 6, wantDouble, prevAt)
           if ctx and ctx.cancelled then
             return true
           end
+          if not gotUpd and why ~= "popup_visible" then
+            local toyEv = Atlas.Events and ((Atlas.Events.FindFirstChild and Atlas.Events:FindFirstChild("ToyEvent")) or (not Atlas.Events.FindFirstChild and Atlas.Events.ToyEvent))
+            if toyEv and type(toyEv.FireServer) == "function" then
+              pcall(toyEv.FireServer, toyEv, genName)
+              gotUpd, why = waitForTrackerUpdate(ctx, amuletName, 2.5, wantDouble, prevAt)
+              if ctx and ctx.cancelled then
+                return true
+              end
+            end
+          end
           local lastAt = Atlas.State.Trackers[amuletName]
-          if lastAt and lastAt ~= prevAt then
+          if (lastAt and lastAt ~= prevAt) or why == "popup_visible" then
             rollFails = 0
           else
             rollFails = rollFails + 1

@@ -135,8 +135,8 @@ return function(Atlas)
       and Atlas.Movement and type(Atlas.Movement.RawHelper) == "function" then
       local okP, activeP = pcall(Atlas.Features.GetActivePlanters)
       if okP and type(activeP) == "table" then
-        for _, p in ipairs(activeP) do
-          if type(p) == "table" and p.IsMine and p.Pos and p.Active ~= false then
+        for _, p in pairs(activeP) do
+          if type(p) == "table" and p.IsMine and p.Pos and p.Active ~= false and not p.Collected then
             local okF, z = pcall(Atlas.Movement.RawHelper, p.Pos)
             if okF and type(z) == "string" and FIELD_META[z] then
               out[z] = true
@@ -501,8 +501,14 @@ return function(Atlas)
       local leavesTrk = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.leaves
       if type(leavesTrk) == "table" then
         local wantKind = task.isSparkle and "Sparkles" or "LeafBurst"
+        local ttl = task.isSparkle and 60 or 15
+        local nowClk = os.clock()
+        local isRecent = Atlas.Movement and Atlas.Movement.IsRecentlyReached
         for lk, lv in pairs(leavesTrk) do
-          if lk and lk.Parent and type(lv) == "table" and (not lv.Particle or lv.Particle.Parent)
+          if lk and lk.Parent and type(lv) == "table"
+            and ((not lv.Particle) or (lv.Particle.Parent and lv.Particle.Enabled ~= false))
+            and ((not lv.AddedAt) or ((nowClk - lv.AddedAt) <= ttl))
+            and not (isRecent and isRecent(leavesTrk, lk))
             and (lv.Kind == wantKind or lv.Kind == nil) then
             local lf = lv.Field or (lk.Position and Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(lk.Position))
             if lf == fieldName then

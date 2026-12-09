@@ -272,12 +272,15 @@ function M.registerBoosters(Atlas)
       local readyBoosters = {}
       local hasReadyBooster = false
       local beeCount = tonumber(Atlas.Player and Atlas.Player.BeeCount) or 0
+      local gates = Atlas.State and Atlas.State.Gates and Atlas.State.Gates.gates
       for _, bName in ipairs({ "Field Booster", "Blue Field Booster", "Red Field Booster" }) do
         if bCfg.allowed[bName] then
           local meetsBees = true
           if bName == "Field Booster" and beeCount < 25 then
             meetsBees = false
-          elseif bName == "Red Field Booster" and beeCount < 15 then
+          elseif bName == "Blue Field Booster" and not (gates and gates.BlueHQ) then
+            meetsBees = false
+          elseif bName == "Red Field Booster" and (beeCount < 15 or not (gates and gates.RedHQ)) then
             meetsBees = false
           end
           if meetsBees then
@@ -1259,6 +1262,7 @@ function M.registerToysAndShrine(Atlas)
         _nextToysCheck = os.clock() + (hadFailure and 45 or 10)
         return true
       end
+      _nextToysCheck = os.clock() + 15
       return
     end
     _nextToysCheck = os.clock() + (minWait or 300)
@@ -1374,7 +1378,7 @@ function M.registerToysAndShrine(Atlas)
                 return
               end
               task.wait(0.25)
-              Atlas.UI.Console.status(true)
+              Atlas.UI.Console.status(true, "Purchasing", offer.DisplayName)
               local okBuy, resBuy = pcall(function()
                 return Atlas.Events.ItemPackageEvent:InvokeServer("Purchase", { Type = slotKey, Category = "Bundle", Amount = 1 })
               end)
@@ -1736,7 +1740,14 @@ function M.registerToysAndShrine(Atlas)
       local okDonate, donateRes = pcall(function()
         return Atlas.Events.WindShrineDonation:InvokeServer(donateItem, donateAmt)
       end)
-      _nextShrineCheck = (okDonate and donateRes) and (os.clock() + 3600) or (os.clock() + 60)
+      if not (okDonate and donateRes) then
+        _nextShrineCheck = os.clock() + 300
+        if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.warn then
+          Atlas.UI.Console.warn("[Wind Shrine]", "Donation failed for", donateItem, "; backing off 300s")
+        end
+        return
+      end
+      _nextShrineCheck = os.clock() + 3600
       task.wait(0.5)
       pcall(function()
         Atlas.Events.WindShrineTrigger:FireServer()

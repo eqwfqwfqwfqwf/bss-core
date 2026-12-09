@@ -284,12 +284,37 @@ return function(Atlas)
 
   local _tokenBrakeSpeed = nil
 
+  Atlas.Movement.SetHazardCanTouch = function(canTouch)
+    pcall(function()
+      local decos = workspace:FindFirstChild("Decorations")
+      local hall = decos and decos:FindFirstChild("Diamond Mask Hall")
+      if hall then
+        for _, item in ipairs(hall:GetChildren()) do
+          if item:FindFirstChild("TouchInterest") then
+            item.CanTouch = canTouch
+          end
+        end
+      end
+      local retro = workspace:FindFirstChild("RetroEvent")
+      local portal = retro and retro:FindFirstChild("RetroChallengePortal")
+      local trig = portal and portal:FindFirstChild("Trigger")
+      if trig then
+        trig.CanTouch = canTouch
+      end
+      local zone30 = decos and decos:FindFirstChild("30BeeZone")
+      local pit = zone30 and zone30:FindFirstChild("Pit")
+      if pit then
+        pit.CanTouch = canTouch
+      end
+    end)
+  end
+
   local function stepAntiGlide()
     local varsCfg = Atlas.Config and Atlas.Config.vars
     if not (varsCfg and varsCfg.antiglide) then
       return
     end
-    if Atlas.State and Atlas.State.IsRunning == false then
+    if not (Atlas.State and Atlas.State.IsRunning) then
       return
     end
     local char = Atlas.Player and Atlas.Player.Character
@@ -2195,11 +2220,40 @@ return function(Atlas)
 
         local wpStart = os.clock()
         local lastPos = Atlas.Player.HRP.Position
+        local prevPosX, prevPosZ = nil, nil
+        local lastDt = 0.033
         local stuckDur = 0
         local stuckFrames = 0
         local jumped = false
+        local pathBraked = false
+        local nextWp = path[idx + 1]
+        local isBrakeWp = (nextWp == nil)
+        if not isBrakeWp and idx > 1 then
+          local prevWp = path[idx - 1]
+          if prevWp then
+            local ax, az = wp.Position.X - prevWp.Position.X, wp.Position.Z - prevWp.Position.Z
+            local bx, bz = nextWp.Position.X - wp.Position.X, nextWp.Position.Z - wp.Position.Z
+            local aSq, bSq = ax * ax + az * az, bx * bx + bz * bz
+            if aSq > 1e-4 and bSq > 1e-4 then
+              local turnDot = (ax * bx + az * bz) / math.sqrt(aSq * bSq)
+              if turnDot < 0.75 then
+                isBrakeWp = true
+              end
+            end
+          end
+        end
+        local function clearPathBrake()
+          if pathBraked then
+            pathBraked = false
+            _tokenBrakeSpeed = nil
+            if Atlas.State then
+              Atlas.State._tokenBrakeSpeed = nil
+            end
+          end
+        end
         while true do
           if not Atlas.Player.IsAlive() or (ctx and ctx.cancelled) then
+            clearPathBrake()
             Atlas.Movement.SafeMove(0, 0)
             return
           end
@@ -2207,26 +2261,61 @@ return function(Atlas)
           local dx = wp.Position.X - curPos.X
           local dz = wp.Position.Z - curPos.Z
           local distSq = dx * dx + dz * dz
-          if distSq < 16 then
+          local humWs = (Atlas.Player.Humanoid and tonumber(Atlas.Player.Humanoid.WalkSpeed)) or 16
+          local cfgWs = (Atlas.Config and Atlas.Config.vars and Atlas.Config.vars.wsenabled and tonumber(Atlas.Config.vars.walkspeed)) or 16
+          local effWs = math.max(humWs, cfgWs)
+          local wpReach = math.clamp(math.max(4, effWs * lastDt * 0.7), 4, 7.5)
+          local wpReachSq = wpReach * wpReach
+          local segOvershot = false
+          if prevPosX ~= nil then
+            local vx = curPos.X - prevPosX
+            local vz = curPos.Z - prevPosZ
+            local segLenSq = vx * vx + vz * vz
+            if segLenSq > 1e-6 and segLenSq <= 400 then
+              local t = math.clamp(((wp.Position.X - prevPosX) * vx + (wp.Position.Z - prevPosZ) * vz) / segLenSq, 0, 1)
+              local cx = prevPosX + t * vx
+              local cz = prevPosZ + t * vz
+              local sdx = wp.Position.X - cx
+              local sdz = wp.Position.Z - cz
+              if (sdx * sdx + sdz * sdz) <= 20.25 then
+                segOvershot = true
+              end
+            end
+          end
+          prevPosX, prevPosZ = curPos.X, curPos.Z
+          if distSq < wpReachSq or segOvershot then
+            clearPathBrake()
             break
           end
           if curPos.Y + 2 < startY then
-            local nextWp = path[idx + 1]
             if nextWp then
               local ndx = nextWp.Position.X - curPos.X
               local ndz = nextWp.Position.Z - curPos.Z
               if ndx * ndx + ndz * ndz < distSq then
+                clearPathBrake()
                 break
               end
             end
           end
           if (os.clock() - wpStart) > 20 then
+            clearPathBrake()
             Atlas.Movement.SafeMove(0, 0)
             Atlas.Movement.RecordStuckAbort(ctx, wp.Position - curPos)
             return
           end
+          if isBrakeWp and effWs > 90 and distSq < 100 then
+            local bSpd = math.clamp(math.sqrt(distSq) * 9.5, 42, effWs)
+            _tokenBrakeSpeed = bSpd
+            if Atlas.State then
+              Atlas.State._tokenBrakeSpeed = bSpd
+            end
+            pathBraked = true
+          elseif pathBraked then
+            clearPathBrake()
+          end
           Atlas.Movement.SafeMove(dx, dz)
           local dt = math.min((waitRenderStep()) or 0.016, 0.1)
+          lastDt = dt
           local hrpNow = Atlas.Player.HRP
           local curP = hrpNow and hrpNow.Position
           local hdx = curP and (curP.X - lastPos.X) or 0
@@ -2239,6 +2328,7 @@ return function(Atlas)
               Atlas.Movement.JumpHelper()
             end
             if stuckDur > 0.9 and stuckFrames >= 4 then
+              clearPathBrake()
               Atlas.Movement.SafeMove(0, 0)
               Atlas.Movement.RecordStuckAbort(ctx, wp.Position - curP)
               return
@@ -2520,8 +2610,10 @@ return function(Atlas)
     end
 
     local function finishReach(wasOvershot)
-      restoreBrakedWalkSpeed()
+      -- Stop movement and clamp velocity BEFORE clearing _tokenBrakeSpeed / restoring full WalkSpeed
+      -- so same-frame stepAntiGlide cannot blast past an uncollected token at WS 150-200.
       if isSoftToken and baseWalkSpeed > 65 and p5 and p6 ~= nil and p5[p6] then
+        Atlas.Movement.SafeMove(0, 0)
         local char = Atlas.Player and Atlas.Player.Character
         local hrp = Atlas.Player and Atlas.Player.HRP
         local hum = Atlas.Player and Atlas.Player.Humanoid
@@ -2529,7 +2621,7 @@ return function(Atlas)
           local okV, vel = pcall(function() return hrp.AssemblyLinearVelocity end)
           if okV and vel then
             local hSq = vel.X * vel.X + vel.Z * vel.Z
-            if hSq > 900 then
+            if hSq > 784 then
               local scale = 28 / math.sqrt(hSq)
               pcall(function()
                 hrp.AssemblyLinearVelocity = Vector3.new(vel.X * scale, vel.Y, vel.Z * scale)
@@ -2538,6 +2630,7 @@ return function(Atlas)
           end
         end
       end
+      restoreBrakedWalkSpeed()
       if p8 and p6 ~= nil then
         p8[p6] = true
         return p1
@@ -2565,7 +2658,7 @@ return function(Atlas)
       local liveHumWs = (Atlas.Player.Humanoid and tonumber(Atlas.Player.Humanoid.WalkSpeed)) or baseWalkSpeed
       if appliedBrakeWs == nil then
         baseWalkSpeed = liveHumWs
-      elseif liveHumWs > appliedBrakeWs + 1.0 then
+      elseif liveHumWs > baseWalkSpeed + 1.0 then
         baseWalkSpeed = liveHumWs
       end
       curWs = baseWalkSpeed

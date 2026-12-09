@@ -135,7 +135,7 @@ return function(Atlas)
         lastAutoRefresh = nowClk
         pcall(Atlas.Features.RefreshClientStatCache, 60)
       end
-      local now = os.time()
+      local now = (Atlas.Features and type(Atlas.Features.GetServerTimeNow) == "function" and Atlas.Features.GetServerTimeNow()) or os.time()
       if lblCommando then lblCommando.Text = "Commando Chick: " .. (formatBossCooldown("Commando Chick", now) or "✅") end
       if lblCrab then lblCrab.Text = "Coconut Crab: " .. (formatBossCooldown("CoconutCrab", now) or "✅") end
       if lblTunnel then lblTunnel.Text = "Tunnel Bear: " .. (formatBossCooldown("TunnelBear", now) or "✅") end

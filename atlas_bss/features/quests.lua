@@ -904,20 +904,53 @@ function M.registerClaimQuests(Atlas)
           elseif bearName == "Polar Bear" then
             canReach = (beeCount >= 15)
           elseif bearName == "Honey Bee" then
-            if beeCount >= 15 then
+            if beeCount >= 15 and (npcFailUntil["Honey Bee"] or 0) <= nowG then
+              local npcTypes = Atlas.Modules and Atlas.Modules.NPCTypes
+              local hbDef = type(npcTypes) == "table" and npcTypes["Honey Bee"] or nil
               local hasHoneyEq = (Atlas.Features and Atlas.Features.IsGearEquipped and Atlas.Features.IsGearEquipped("Honey Mask"))
                 or (type(stats.EquippedAccessories) == "table" and stats.EquippedAccessories.Hat == "Honey Mask")
-              if hasHoneyEq then
-                canReach = true
-              elseif Atlas.Features and Atlas.Features.OwnsGear and Atlas.Features.OwnsGear("Honey Mask")
-                and not (Atlas.Features.IsGearOnBackoff and Atlas.Features.IsGearOnBackoff("Honey Mask"))
-                and type(Atlas.Features.EquipGear) == "function" then
-                local eqFailed = Atlas.Features.EquipGear(ctx, "Honey Mask")
-                if ctx and ctx.cancelled then
-                  return true
+              local hbTitle, hbPhase = nil, nil
+              if type(hbDef) == "table" then
+                hbTitle, hbPhase = getQuestDisplayAndPhase("Honey Bee", hbDef, stats)
+                if not hbPhase and not hasHoneyEq then
+                  -- Probe with a shallow copy wearing Honey Mask in case GetNextEventPhase gates on Hat,
+                  -- while STILL returning nil when Honey Bee has no available/completable quest!
+                  local probeStats = {}
+                  for sk, sv in pairs(stats) do probeStats[sk] = sv end
+                  local probeEq = {}
+                  if type(stats.EquippedAccessories) == "table" then
+                    for ek, ev in pairs(stats.EquippedAccessories) do probeEq[ek] = ev end
+                  end
+                  probeEq.Hat = "Honey Mask"
+                  probeStats.EquippedAccessories = probeEq
+                  hbTitle, hbPhase = getQuestDisplayAndPhase("Honey Bee", hbDef, probeStats)
                 end
-                if not eqFailed then
-                  canReach = true
+              end
+              if hbPhase then
+                local hbSig = tostring(hbTitle or "") .. "|" .. tostring(hbPhase)
+                local prevHbSig = npcLastPhaseSig["Honey Bee"]
+                local hbOnBackoff = false
+                if prevHbSig and prevHbSig.sig == hbSig then
+                  local fCnt = math.max(1, prevHbSig.fails or 1)
+                  local bSec = (fCnt == 1 and 30) or (fCnt == 2 and 120) or (fCnt == 3 and 300) or 600
+                  if (nowG - prevHbSig.at) < bSec then
+                    hbOnBackoff = true
+                  end
+                end
+                if not hbOnBackoff then
+                  if hasHoneyEq then
+                    canReach = true
+                  elseif Atlas.Features and Atlas.Features.OwnsGear and Atlas.Features.OwnsGear("Honey Mask")
+                    and not (Atlas.Features.IsGearOnBackoff and Atlas.Features.IsGearOnBackoff("Honey Mask"))
+                    and type(Atlas.Features.EquipGear) == "function" then
+                    local eqFailed = Atlas.Features.EquipGear(ctx, "Honey Mask")
+                    if ctx and ctx.cancelled then
+                      return true
+                    end
+                    if not eqFailed then
+                      canReach = true
+                    end
+                  end
                 end
               end
             end
@@ -1784,10 +1817,20 @@ function M.registerQuestPriority(Atlas)
               end
               if feedKey and cellX and cellY and walkToOwnHive(ctx) then
                 Atlas.UI.Console.status(nil, "Auto Quest: Feeding", feedAmt .. "x", feedKey, "(" .. titleStr .. ")")
-                local okFeed, remFeed, okApply, newHc = pcall(Atlas.Events.ConstructHiveCellFromEgg.InvokeServer, Atlas.Events.ConstructHiveCellFromEgg, cellX, cellY, feedKey, feedAmt, false)
+                local okFeed, remFeed, okApply, newHc, newDisc, newUses = pcall(Atlas.Events.ConstructHiveCellFromEgg.InvokeServer, Atlas.Events.ConstructHiveCellFromEgg, cellX, cellY, feedKey, feedAmt, false)
                 if okFeed and okApply then
                   if remFeed ~= nil then eggs[feedKey] = remFeed end
                   if type(newHc) == "table" then stats.Honeycomb = newHc end
+                  if type(newDisc) == "table" then stats.DiscoveredBees = newDisc end
+                  if type(newUses) == "table" then
+                    stats.Totals = type(stats.Totals) == "table" and stats.Totals or {}
+                    stats.Totals.EggUses = newUses
+                  elseif Atlas.GameModules and Atlas.GameModules.ClientStatCache and type(Atlas.GameModules.ClientStatCache.Update) == "function" then
+                    pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
+                  end
+                  if Atlas.State and Atlas.State.Quests then
+                    Atlas.State.Quests.lastcheck = 0
+                  end
                 end
                 questActionBackoff[bKey] = os.clock() + 4
                 return true
@@ -1884,8 +1927,8 @@ function M.registerQuestFarming(Atlas)
         return
       end
       local planterMap = Atlas.State and Atlas.State.PlanterData and Atlas.State.PlanterData.planters
-      for _, p in ipairs(activePlanters) do
-        if type(p) == "table" and p.IsMine and p.Active ~= false and type(p.GrowthPercent) == "number" and p.GrowthPercent < 1 and p.Pos then
+      for _, p in pairs(activePlanters) do
+        if type(p) == "table" and p.IsMine and p.Active ~= false and not p.Collected and type(p.GrowthPercent) == "number" and p.GrowthPercent < 1 and p.Pos then
           local potName = p.PotModel and p.PotModel.Name or nil
           local pType = p.Type
           local def = planterMap and pType and (planterMap[pType] or (type(pType) == "string" and planterMap[pType .. "Planter"])) or nil
@@ -1904,8 +1947,8 @@ function M.registerQuestFarming(Atlas)
       end
       return
     else
-      for _, p in ipairs(activePlanters) do
-        if type(p) == "table" and p.IsMine and p.Active ~= false and type(p.GrowthPercent) == "number" and p.GrowthPercent < 1 and p.Pos then
+      for _, p in pairs(activePlanters) do
+        if type(p) == "table" and p.IsMine and p.Active ~= false and not p.Collected and type(p.GrowthPercent) == "number" and p.GrowthPercent < 1 and p.Pos then
           local fieldName = Atlas.Movement.RawHelper(p.Pos)
           if type(fieldName) == "string" and #fieldName > 0 and not isFieldBlockedByBoss(fieldName) then
             if fieldName ~= Atlas.State.CurrentField then
@@ -1992,12 +2035,17 @@ function M.registerQuestFarming(Atlas)
       return nil
     end
     local curField = Atlas.State and Atlas.State.CurrentField
+    local nowClock = os.clock()
+    local isRecent = Atlas.Movement and Atlas.Movement.IsRecentlyReached
     local counts = {}
     local curCount = 0
     for k, info in pairs(leavesTrk) do
-      if k and k.Parent and type(info) == "table" and (not info.Particle or info.Particle.Parent) then
+      if k and k.Parent and type(info) == "table" then
+        local partAlive = (not info.Particle) or (info.Particle.Parent and info.Particle.Enabled ~= false)
+        local ttl = (info.Kind == "Sparkles") and 60 or 15
+        local fresh = (not info.AddedAt) or ((nowClock - info.AddedAt) <= ttl)
         local kindMatch = (not wantKind) or (info.Kind == wantKind) or (info.Kind == nil)
-        if kindMatch then
+        if partAlive and fresh and kindMatch and not (isRecent and isRecent(leavesTrk, k)) then
           local fName = info.Field or (k.Position and Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(k.Position))
           if fName and fieldTokens[fName] and not isFieldBlockedByBoss(fName) then
             counts[fName] = (counts[fName] or 0) + 1
@@ -2155,11 +2203,15 @@ function M.registerQuestFarming(Atlas)
           target = pickAccessibleColorField(cfg.bestwhitefield, { "Pumpkin Patch", "Pineapple Patch", "Spider Field", "Dandelion Field" }, fieldTokens)
           if tType == "Farm" then labelWhat = "white pollen" end
         elseif item.Type2 == "Any" then
+          local lootGuardField = (Atlas.State._sparkleLootUntil and os.clock() < Atlas.State._sparkleLootUntil
+            and Atlas.State._sparkleLootField and Atlas.State._sparkleLootField == Atlas.State.CurrentField
+            and fieldTokens[Atlas.State.CurrentField] and not isFieldBlockedByBoss(Atlas.State.CurrentField))
+            and Atlas.State.CurrentField or nil
           if item.NeedSparkles then
-            target = pickLiveFlowerEventField("Sparkles", cfg, fieldTokens) or pickAnyQuestField(cfg, fieldTokens)
+            target = lootGuardField or pickLiveFlowerEventField("Sparkles", cfg, fieldTokens) or pickAnyQuestField(cfg, fieldTokens)
             labelWhat = "sparkle tokens"
           elseif item.NeedLeaves then
-            target = pickLiveFlowerEventField("LeafBurst", cfg, fieldTokens) or pickAnyQuestField(cfg, fieldTokens)
+            target = lootGuardField or pickLiveFlowerEventField("LeafBurst", cfg, fieldTokens) or pickAnyQuestField(cfg, fieldTokens)
             labelWhat = "leaf tokens"
           else
             target = pickAnyQuestField(cfg, fieldTokens)

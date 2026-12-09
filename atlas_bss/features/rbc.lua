@@ -590,7 +590,7 @@ function M.initCore(Atlas)
     resolveRoboBearPrompt()
     if rbpGui and rbpGui.Visible then
       if Atlas.Config.rbc and Atlas.Config.rbc.enabled then
-        Atlas.UI.Console.status(true)
+        Atlas.UI.Console.status(true, "RBC: Selecting prompt")
         local menuLoopStart = os.clock()
         local lastProgressClock = menuLoopStart
         local lastScreenSig = ""
@@ -1182,9 +1182,15 @@ function M.initCore(Atlas)
           end
         end
         local liveRoundNum = tonumber(liveChal.Round) or 1
+        local ownsGear = Atlas.Features and Atlas.Features.OwnsGear
+        local isGearEq = Atlas.Features and Atlas.Features.IsGearEquipped
+        local isGearBackoff = Atlas.Features and Atlas.Features.IsGearOnBackoff
         if liveRoundNum ~= 10 and liveRoundNum ~= 20 and rbcCfg.mask and liveRoundNum >= (tonumber(rbcCfg.maskmin) or 5) then
           local maskName = rbcCfg[gearColor .. "mask"]
           if maskName and Atlas.Player.Character and not Atlas.Player.Character:FindFirstChild(maskName)
+            and (not isGearEq or not isGearEq(maskName))
+            and (not ownsGear or ownsGear(maskName))
+            and (not isGearBackoff or not isGearBackoff(maskName))
             and equipGear and equipGear(ctx, maskName) then
             return true
           end
@@ -1192,6 +1198,9 @@ function M.initCore(Atlas)
         if rbcCfg.tool and liveRoundNum >= (tonumber(rbcCfg.toolmin) or 4) then
           local toolName = rbcCfg[gearColor .. "tool"]
           if toolName and Atlas.Player.Character and not Atlas.Player.Character:FindFirstChild(toolName)
+            and (not isGearEq or not isGearEq(toolName))
+            and (not ownsGear or ownsGear(toolName))
+            and (not isGearBackoff or not isGearBackoff(toolName))
             and equipGear and equipGear(ctx, toolName) then
             return true
           end
@@ -1480,7 +1489,7 @@ function M.registerStart(Atlas)
           return
         end
         task.wait(0.25)
-        Atlas.UI.Console.status(true)
+        Atlas.UI.Console.status(true, "Buying", bestChoice.drive, "Drive")
         local okBuy, resBuy = pcall(function()
           return Atlas.Events.ItemPackageEvent:InvokeServer("Purchase", pkg)
         end)

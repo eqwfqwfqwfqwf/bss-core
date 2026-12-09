@@ -153,6 +153,10 @@ return function(Atlas)
   local moveSec = Atlas.UI.AddSection("Movement", leftCol)
 
   local function setHazardCanTouch(canTouch)
+    if Atlas.Movement and type(Atlas.Movement.SetHazardCanTouch) == "function" then
+      Atlas.Movement.SetHazardCanTouch(canTouch)
+      return
+    end
     pcall(function()
       local decos = workspace:FindFirstChild("Decorations")
       local hall = decos and decos:FindFirstChild("Diamond Mask Hall")
@@ -284,24 +288,44 @@ return function(Atlas)
       end
       Atlas.ThreadManager:Add("walkspeed", function()
         local lastAppliedWs = nil
+        local prevTargetWs = nil
+        local wasBraked = false
         while Atlas.State and Atlas.State.SyncCounter ~= nil and task.wait(0.05) do
           local hum = Atlas.Player and Atlas.Player.Humanoid
           if Atlas.State.IsRunning and hum then
             local baseWs = tonumber(varsCfg.walkspeed)
             if baseWs then
               local targetWs = baseWs
-              if varsCfg.smartws and varsCfg.outsidefield and Atlas.TaskManager and Atlas.TaskManager.status ~= "farm" then
-                targetWs = tonumber(varsCfg.walkspeed2) or baseWs
+              if varsCfg.smartws then
+                if varsCfg.outsidefield and Atlas.TaskManager and Atlas.TaskManager.status ~= "farm" then
+                  targetWs = tonumber(varsCfg.walkspeed2) or baseWs
+                end
+                local boostUntil = Atlas.State._smartWsBoostUntil
+                local boostTarget = tonumber(Atlas.State._smartWsTarget)
+                if boostUntil and boostTarget then
+                  if os.clock() < boostUntil then
+                    targetWs = math.max(targetWs, boostTarget)
+                  else
+                    Atlas.State._smartWsBoostUntil = nil
+                    Atlas.State._smartWsTarget = nil
+                  end
+                end
               end
               local brakeCap = Atlas.State and Atlas.State._tokenBrakeSpeed
-              if type(brakeCap) == "number" and brakeCap > 0 and brakeCap < targetWs then
-                targetWs = brakeCap
-              end
+              local isBraked = (type(brakeCap) == "number" and brakeCap > 0 and brakeCap < targetWs)
+              local desiredWs = isBraked and brakeCap or targetWs
               local curWs = hum.WalkSpeed
-              if curWs < targetWs or (lastAppliedWs and math.abs(curWs - lastAppliedWs) < 0.05 and targetWs < lastAppliedWs) then
-                hum.WalkSpeed = targetWs
-                lastAppliedWs = targetWs
+              local shouldApply = (curWs < desiredWs)
+                or (isBraked and curWs > desiredWs + 0.05)
+                or (prevTargetWs ~= nil and targetWs < prevTargetWs and curWs > desiredWs + 0.05)
+                or (wasBraked and not isBraked and math.abs(curWs - desiredWs) > 0.05)
+                or (lastAppliedWs and math.abs(curWs - lastAppliedWs) < 0.05 and desiredWs < lastAppliedWs)
+              if shouldApply then
+                hum.WalkSpeed = desiredWs
+                lastAppliedWs = desiredWs
               end
+              prevTargetWs = targetWs
+              wasBraked = isBraked
             end
           end
         end

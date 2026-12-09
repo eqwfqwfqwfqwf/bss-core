@@ -382,7 +382,7 @@ function Runtime.clickButton(btn, containerToClose, waitSec, alsoDoneFn, nonBloc
           if okFire then
             fired = true
           end
-          if isClosed() or (asyncDispatch and waitClosed(0.06)) then
+          if isClosed() or (not isBlindClick and waitClosed(0.08)) then
             return true
           end
         end
@@ -398,7 +398,7 @@ function Runtime.clickButton(btn, containerToClose, waitSec, alsoDoneFn, nonBloc
             if okFn then
               fired = true
             end
-            if isClosed() or (asyncDispatch and waitClosed(0.06)) then
+            if isClosed() or (not isBlindClick and waitClosed(0.08)) then
               return true
             end
           end
@@ -489,20 +489,11 @@ function Runtime.clickButton(btn, containerToClose, waitSec, alsoDoneFn, nonBloc
     local pos = safeReadProp(btn, "AbsolutePosition")
     local size = safeReadProp(btn, "AbsoluteSize")
     if pos and size and type(pos.X) == "number" and type(pos.Y) == "number" and type(size.X) == "number" and type(size.Y) == "number" and size.X > 0 and size.Y > 0 then
+      -- In Roblox, GuiBase2d.AbsolutePosition is always offset by -GuiInset even when
+      -- ScreenGui.IgnoreGuiInset == true or ScreenInsets == Enum.ScreenInsets.None,
+      -- so VIM screen coordinates must always add GuiService:GetGuiInset().
       local insetX, insetY = 0, 0
-      local needInset = true
-      local findAnc = safeReadProp(btn, "FindFirstAncestorOfClass")
-      if type(findAnc) == "function" then
-        local okAnc, sg = pcall(findAnc, btn, "ScreenGui")
-        if okAnc and sg then
-          local ign = safeReadProp(sg, "IgnoreGuiInset")
-          local scrIns = safeReadProp(sg, "ScreenInsets")
-          if ign == true or (Enum and Enum.ScreenInsets and scrIns == Enum.ScreenInsets.None) then
-            needInset = false
-          end
-        end
-      end
-      local getInset = needInset and (okGuiSvc and guiSvc) and safeReadProp(guiSvc, "GetGuiInset") or nil
+      local getInset = (okGuiSvc and guiSvc) and safeReadProp(guiSvc, "GetGuiInset") or nil
       if type(getInset) == "function" then
         local okIn, topLeft = pcall(getInset, guiSvc)
         if okIn and topLeft and type(topLeft.X) == "number" and type(topLeft.Y) == "number" then
