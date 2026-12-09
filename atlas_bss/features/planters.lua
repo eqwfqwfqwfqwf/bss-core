@@ -407,22 +407,26 @@ function M.initData(Atlas)
 
     if p3 then
       if remainingSec ~= nil then
-        return math.floor(remainingSec)
+        return math.floor(remainingSec + 1e-4)
       end
-      return math.floor(growthRemSec)
+      return math.floor(growthRemSec + 1e-4)
+    end
+
+    local function formatPlanterDuration(sec)
+      local s = math.max(0, math.floor(sec + 1e-4))
+      if s >= 3600 then
+        return string.format("%02i:%02i:%02i", math.floor(s / 3600), math.floor(s / 60 % 60), math.floor(s % 60))
+      elseif s >= 60 then
+        return string.format("%02i:%02i", math.floor(s / 60), math.floor(s % 60))
+      else
+        return tostring(s) .. "s"
+      end
     end
 
     local fieldSuffix = fieldName and (" (" .. fieldName .. ")") or ""
 
     if remainingSec ~= nil then
-      local timeStr
-      if remainingSec >= 3600 then
-        timeStr = string.format("%02i:%02i:%02i", math.floor(remainingSec / 3600), math.floor(remainingSec / 60 % 60), math.floor(remainingSec % 60))
-      elseif remainingSec > 60 then
-        timeStr = string.format("%02i:%02i", math.floor(remainingSec / 60), math.floor(remainingSec % 60))
-      else
-        timeStr = math.floor(remainingSec) .. "s"
-      end
+      local timeStr = formatPlanterDuration(remainingSec)
       if p2 then
         return potName .. ": " .. timeStr .. " left" .. fieldSuffix
       end
@@ -430,11 +434,35 @@ function M.initData(Atlas)
     end
 
     if p2 then
+      local targetPct = 1
+      if not isQuestPlanter and type(pCfg) == "table" then
+        if pCfg.method == "Nectar" and type(pCfg.nectar) == "table" and pCfg.nectar.harvestatpercentage then
+          targetPct = math.clamp((tonumber(pCfg.nectar.harvestat) or 100) / 100, 0.01, 1)
+        elseif pCfg.method == "Cycles" and type(pCfg.cycles) == "table" and pCfg.cycles.lastcycle then
+          local cyc = pCfg.cycles["cycle" .. tostring(pCfg.cycles.lastcycle)]
+          if type(cyc) == "table" and cyc.harvestatpercentage then
+            targetPct = math.clamp((tonumber(cyc.harvestat) or 100) / 100, 0.01, 1)
+          end
+        elseif pCfg.method == "Manual" and type(pCfg.manual) == "table" then
+          for slotIdx = 1, 3 do
+            local slot = pCfg.manual["planter" .. slotIdx]
+            if type(slot) == "table" and slot.planter == potName and slot.harvestatpercentage then
+              targetPct = math.clamp((tonumber(slot.harvestat) or 100) / 100, 0.01, 1)
+              break
+            end
+          end
+        end
+      end
       local gui = p1.Gui
       local bar = gui and gui:FindFirstChild("Bar")
       local lbl = bar and bar:FindFirstChild("TextLabel")
-      local rawText = (lbl and type(lbl.Text) == "string") and lbl.Text or (potName .. " (" .. math.floor(growthPct * 100) .. "%)")
-      return string.gsub(string.gsub(rawText, " %(", ": "), "%)", "") .. fieldSuffix
+      local rawText = (lbl and type(lbl.Text) == "string" and #lbl.Text > 0) and lbl.Text or (potName .. " (" .. math.floor(growthPct * 100) .. "%)")
+      local baseStr = string.gsub(string.gsub(rawText, " %(", ": "), "%)", "")
+      local etaSec = math.max(0, targetPct - growthPct) * maxG
+      if etaSec > 0 then
+        return baseStr .. " | " .. formatPlanterDuration(etaSec) .. fieldSuffix
+      end
+      return baseStr .. fieldSuffix
     end
     return math.floor(growthPct * 100) .. "%"
   end
@@ -447,6 +475,8 @@ function M.registerTasks(Atlas)
   local _harvestFailCooldown = {}
   local _noUpvalNotified = false
 
+  local _fallbackGrowthSnap = {}
+
   Atlas.Features.GetActivePlanters = function()
     if not (Atlas.Runtime and Atlas.Runtime.hasGetUpvalue) or Atlas.Runtime.hasGetUpvalue() then
       local list = Atlas.Runtime and Atlas.Runtime.getUpvalue and Atlas.Runtime.getUpvalue(Atlas.GameModules and Atlas.GameModules.CheckNearbyPlanters, 1)
@@ -455,12 +485,20 @@ function M.registerTasks(Atlas)
       end
     end
     -- Fallback for mobile/executors without debug.getupvalue: reconstruct from ClientStatCache.Planters + workspace.Planters
-    local okS, stats = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get)
+    local csc = Atlas.GameModules and Atlas.GameModules.ClientStatCache
+    if not (csc and type(csc.Get) == "function") then
+      return nil
+    end
+    local okS, stats = pcall(Atlas.ClientStatCache, csc.Get, csc)
+    if not (okS and type(stats) == "table") then
+      okS, stats = pcall(Atlas.ClientStatCache, csc.Get)
+    end
     if not (okS and type(stats) == "table") then
       return nil
     end
     local rawPlanters = stats.Planters or stats.ActivePlanters
     if type(rawPlanters) ~= "table" then
+      table.clear(_fallbackGrowthSnap)
       return nil
     end
     local wsPlanters = workspace and workspace:FindFirstChild("Planters")
@@ -474,7 +512,9 @@ function M.registerTasks(Atlas)
       end
     end
     local out = {}
+    local seenActor = {}
     local nowEpoch = os.time()
+    local nowClk = os.clock()
     for k, entry in pairs(rawPlanters) do
       if type(entry) == "table" then
         local pType = entry.Type or entry.PlanterType or entry.Name
@@ -492,10 +532,22 @@ function M.registerTasks(Atlas)
         elseif not (typeof and typeof(pos) == "Vector3") then
           pos = nil
         end
-        local growth = tonumber(entry.GrowthPercent or entry.Growth)
-        if not growth then
+        local maxG = getPlanterMaxGrowth(Atlas, pType)
+        local rawGrowth = tonumber(entry.GrowthPercent or entry.Growth)
+        local growth = rawGrowth
+        if rawGrowth ~= nil then
+          seenActor[actorId] = true
+          local snap = _fallbackGrowthSnap[actorId]
+          if not snap or math.abs(snap.raw - rawGrowth) > 1e-6 then
+            snap = { raw = rawGrowth, at = nowClk }
+            _fallbackGrowthSnap[actorId] = snap
+          end
+          if rawGrowth >= 0 and rawGrowth < 1 and maxG > 0 then
+            local dt = math.max(0, nowClk - snap.at)
+            growth = math.clamp(rawGrowth + (dt / maxG), 0, 1)
+          end
+        else
           local st = tonumber(entry.StartTime or entry.PlantedTime)
-          local maxG = getPlanterMaxGrowth(Atlas, pType)
           if st and st > 1000000000 and maxG > 0 then
             growth = math.clamp((nowEpoch - st) / maxG, 0, 1)
           else
@@ -503,6 +555,7 @@ function M.registerTasks(Atlas)
           end
         end
         local potModel = nil
+        local potGui = nil
         if pos then
           for _, m in ipairs(wsModels) do
             local okPos, mPos = pcall(function()
@@ -513,6 +566,18 @@ function M.registerTasks(Atlas)
               local okD, dMag = pcall(function() return (mPos - pos).Magnitude end)
               if okD and type(dMag) == "number" and dMag < 12 then
                 potModel = m
+                if type(m.GetChildren) == "function" then
+                  local okGc, mCh = pcall(m.GetChildren, m)
+                  if okGc and type(mCh) == "table" then
+                    for _, mc in ipairs(mCh) do
+                      local okMn, mNm = pcall(function() return mc.Name end)
+                      if okMn and mNm == "Gui" then
+                        potGui = mc
+                        break
+                      end
+                    end
+                  end
+                end
                 break
               end
             end
@@ -527,9 +592,15 @@ function M.registerTasks(Atlas)
             IsMine = true,
             Active = true,
             PotModel = potModel,
+            Gui = potGui,
             _fallback = true,
           })
         end
+      end
+    end
+    for aid in pairs(_fallbackGrowthSnap) do
+      if not seenActor[aid] then
+        _fallbackGrowthSnap[aid] = nil
       end
     end
     if #out == 0 then
