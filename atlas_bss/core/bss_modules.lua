@@ -550,7 +550,14 @@ return function(Atlas)
   Atlas.ClientStatCache = (_RT and _RT.newCClosure) and _RT.newCClosure(v7) or (type(newcclosure) == "function" and newcclosure(v7) or v7)
   local hasIntrospect = (_RT and _RT.hasGetUpvalue and _RT.hasGetUpvalue()) or type(getconnections) == "function" or type(get_signal_cons) == "function"
   for _ = 1, 5 do
-    local okUpd, updRes = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache and Atlas.GameModules.ClientStatCache.Update)
+    local cscMod = Atlas.GameModules.ClientStatCache
+    local okUpd, updRes = false, nil
+    if cscMod and type(cscMod.Update) == "function" then
+      okUpd, updRes = pcall(Atlas.ClientStatCache, cscMod.Update, cscMod)
+      if not (okUpd and updRes) then
+        okUpd, updRes = pcall(Atlas.ClientStatCache, cscMod.Update)
+      end
+    end
     if okUpd and updRes then
       if not hasIntrospect then
         break

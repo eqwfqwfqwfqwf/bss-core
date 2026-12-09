@@ -61,11 +61,66 @@ local function clearBossMissingState(Atlas, bossKey, spawnerName)
   end
 end
 
+local function refreshStatsForBoss(Atlas, minIntervalSec)
+  if Atlas.Features and type(Atlas.Features.RefreshClientStatCache) == "function" then
+    return Atlas.Features.RefreshClientStatCache(minIntervalSec or 0)
+  end
+  local csc = Atlas.GameModules and Atlas.GameModules.ClientStatCache
+  if csc and type(csc.Update) == "function" then
+    local ok1, r1 = pcall(Atlas.ClientStatCache, csc.Update, csc)
+    if ok1 and r1 ~= nil then
+      return true
+    end
+    local ok2 = pcall(Atlas.ClientStatCache, csc.Update)
+    return ok1 or ok2
+  end
+  return false
+end
+
+local function readStatsForBoss(Atlas)
+  local csc = Atlas.GameModules and Atlas.GameModules.ClientStatCache
+  if not (csc and type(csc.Get) == "function") then
+    return nil
+  end
+  local ok1, st1 = pcall(Atlas.ClientStatCache, csc.Get, csc)
+  if ok1 and type(st1) == "table" then
+    return st1
+  end
+  local ok2, st2 = pcall(Atlas.ClientStatCache, csc.Get)
+  if ok2 and type(st2) == "table" then
+    return st2
+  end
+  return nil
+end
+
+local function checkBossCooldownBeforeTravel(Atlas, spawnerName, stats)
+  local getRem = Atlas.Features and Atlas.Features.GetBossCooldownRemaining
+  if type(getRem) ~= "function" then
+    return nil
+  end
+  local rem = getRem(spawnerName, stats)
+  if type(rem) == "number" and rem > 0 then
+    return rem
+  end
+  if refreshStatsForBoss(Atlas, 20) then
+    local freshStats = readStatsForBoss(Atlas)
+    rem = getRem(spawnerName, freshStats or stats)
+    if type(rem) == "number" and rem > 0 then
+      if Atlas.State and Atlas.State.Trackers then
+        Atlas.State.Trackers.bossMissingUntil = Atlas.State.Trackers.bossMissingUntil or {}
+        Atlas.State.Trackers.bossMissingUntil[spawnerName] = os.clock() + rem
+      end
+      return rem
+    end
+  end
+  return nil
+end
+
+local bossDiagLastLog = {}
+
 local function handleBossNotFound(Atlas, bossKey, spawnerName, displayName)
   -- Force-refresh ClientStatCache to catch stale MonsterTimes on server before deciding backoff
-  if Atlas.GameModules and Atlas.GameModules.ClientStatCache and Atlas.GameModules.ClientStatCache.Update then
-    pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
-  end
+  refreshStatsForBoss(Atlas, 0)
   local rem = Atlas.Features and Atlas.Features.GetBossCooldownRemaining and Atlas.Features.GetBossCooldownRemaining(spawnerName) or nil
   local delay
   if type(rem) == "number" and rem > 0 then
@@ -78,6 +133,14 @@ local function handleBossNotFound(Atlas, bossKey, spawnerName, displayName)
     delay = bumpBossMissingBackoff(bossKey)
     if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.warn then
       Atlas.UI.Console.warn("[Boss]", tostring(displayName) .. " not found; backing off " .. tostring(math.floor(delay / 60)) .. "m")
+      local nowClk = os.clock()
+      if Atlas.Features and type(Atlas.Features.DebugBossCooldown) == "function" and (not bossDiagLastLog[spawnerName] or (nowClk - bossDiagLastLog[spawnerName]) >= 120) then
+        bossDiagLastLog[spawnerName] = nowClk
+        local okD, diagStr = pcall(Atlas.Features.DebugBossCooldown, spawnerName)
+        if okD and type(diagStr) == "string" then
+          Atlas.UI.Console.log("[BossDiag]", diagStr)
+        end
+      end
     end
   end
   local wakeAt = os.clock() + delay
@@ -91,9 +154,18 @@ end
 local function computePostKillWake(Atlas, bossKey, spawnerName)
   resetBossBackoff(bossKey)
   clearBossMissingState(Atlas, bossKey, spawnerName)
-  if Atlas.GameModules and Atlas.GameModules.ClientStatCache and Atlas.GameModules.ClientStatCache.Update then
-    pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
+  if Atlas.State and Atlas.State.Trackers and spawnerName then
+    Atlas.State.Trackers.killtimes = Atlas.State.Trackers.killtimes or {}
+    local srvNow = os.time()
+    if workspace and type(workspace.GetServerTimeNow) == "function" then
+      local okT, t = pcall(workspace.GetServerTimeNow, workspace)
+      if okT and type(t) == "number" and t == t and t > 1000000000 then
+        srvNow = t
+      end
+    end
+    Atlas.State.Trackers.killtimes[spawnerName] = srvNow
   end
+  refreshStatsForBoss(Atlas, 0)
   local rem = Atlas.Features and Atlas.Features.GetBossCooldownRemaining and Atlas.Features.GetBossCooldownRemaining(spawnerName) or nil
   local delay = (type(rem) == "number" and rem > 60) and rem or 300
   return os.clock() + delay
@@ -124,8 +196,13 @@ function M.registerBosses(Atlas)
           local targetVal = k:FindFirstChild("Target")
           local hrp = k:FindFirstChild("HumanoidRootPart")
           if hrp and targetVal and targetVal.Value and targetVal.Value.Name == lpName then
-            if spName and Atlas.State and Atlas.State.Trackers and type(Atlas.State.Trackers.bossMissingUntil) == "table" then
-              Atlas.State.Trackers.bossMissingUntil[spName] = nil
+            if spName and Atlas.State and Atlas.State.Trackers then
+              if type(Atlas.State.Trackers.bossMissingUntil) == "table" then
+                Atlas.State.Trackers.bossMissingUntil[spName] = nil
+              end
+              if type(Atlas.State.Trackers.killtimes) == "table" then
+                Atlas.State.Trackers.killtimes[spName] = nil
+              end
             end
             return k, hrp
           end
@@ -143,8 +220,13 @@ function M.registerBosses(Atlas)
                 local hrp = m:FindFirstChild("HumanoidRootPart")
                 if hrp and targetVal and targetVal.Value and targetVal.Value.Name == lpName then
                   bucket[m] = true
-                  if spName and Atlas.State and Atlas.State.Trackers and type(Atlas.State.Trackers.bossMissingUntil) == "table" then
-                    Atlas.State.Trackers.bossMissingUntil[spName] = nil
+                  if spName and Atlas.State and Atlas.State.Trackers then
+                    if type(Atlas.State.Trackers.bossMissingUntil) == "table" then
+                      Atlas.State.Trackers.bossMissingUntil[spName] = nil
+                    end
+                    if type(Atlas.State.Trackers.killtimes) == "table" then
+                      Atlas.State.Trackers.killtimes[spName] = nil
+                    end
                   end
                   return m, hrp
                 end
@@ -467,8 +549,8 @@ function M.registerBosses(Atlas)
       return
     end
     crabWake = nil
-    local stats = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get)
-    local crabRem = Atlas.Features and Atlas.Features.GetBossCooldownRemaining and Atlas.Features.GetBossCooldownRemaining("CoconutCrab", stats) or nil
+    local stats = readStatsForBoss(Atlas)
+    local crabRem = checkBossCooldownBeforeTravel(Atlas, "CoconutCrab", stats)
     if type(crabRem) == "number" and crabRem > 0 then
       crabWake = os.clock() + crabRem
       return
@@ -695,8 +777,8 @@ function M.registerBosses(Atlas)
       return
     end
     tbWake = nil
-    local stats = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get)
-    local tbRem = Atlas.Features and Atlas.Features.GetBossCooldownRemaining and Atlas.Features.GetBossCooldownRemaining("TunnelBear", stats) or nil
+    local stats = readStatsForBoss(Atlas)
+    local tbRem = checkBossCooldownBeforeTravel(Atlas, "TunnelBear", stats)
     if type(tbRem) == "number" and tbRem > 0 then
       tbWake = os.clock() + tbRem
       return
@@ -848,8 +930,8 @@ function M.registerBosses(Atlas)
       return
     end
     kbWake = nil
-    local stats = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get)
-    local kbRem = Atlas.Features and Atlas.Features.GetBossCooldownRemaining and Atlas.Features.GetBossCooldownRemaining("King Beetle Cave", stats) or nil
+    local stats = readStatsForBoss(Atlas)
+    local kbRem = checkBossCooldownBeforeTravel(Atlas, "King Beetle Cave", stats)
     if type(kbRem) == "number" and kbRem > 0 then
       kbWake = os.clock() + kbRem
       return
@@ -2482,8 +2564,8 @@ function M.registerStumpSnail(Atlas)
       return
     end
     snailWake = nil
-    local stats = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get)
-    local snailRem = Atlas.Features and Atlas.Features.GetBossCooldownRemaining and Atlas.Features.GetBossCooldownRemaining("StumpSnail", stats) or nil
+    local stats = readStatsForBoss(Atlas)
+    local snailRem = checkBossCooldownBeforeTravel(Atlas, "StumpSnail", stats)
     if type(snailRem) == "number" and snailRem > 0 then
       snailWake = os.clock() + snailRem
       return

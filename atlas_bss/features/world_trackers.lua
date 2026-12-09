@@ -897,6 +897,91 @@ return function(Atlas)
     ["Commando Chick"] = 1800,     -- 30m
   }
 
+  local BOSS_ALIASES = {
+    CoconutCrab = { "CoconutCrab", "Coconut Crab", "CoconutCrabSpawner", "Coconut Crab Spawner" },
+    TunnelBear = { "TunnelBear", "Tunnel Bear", "TunnelBearSpawner" },
+    ["King Beetle Cave"] = { "King Beetle Cave", "KingBeetle", "King Beetle", "KingBeetleCave" },
+    StumpSnail = { "StumpSnail", "Stump Snail", "StumpSnailSpawner" },
+    ["Commando Chick"] = { "Commando Chick", "CommandoChick" },
+  }
+
+  local BOSS_MONSTER_TYPES = {
+    CoconutCrab = "Coconut Crab",
+    TunnelBear = "Tunnel Bear",
+    ["King Beetle Cave"] = "King Beetle",
+    StumpSnail = "Stump Snail",
+    ["Commando Chick"] = "Commando Chick",
+  }
+
+  local function normalizeBossKey(s)
+    if type(s) ~= "string" then
+      return ""
+    end
+    return string.lower((string.gsub(s, "[^%w]", "")))
+  end
+
+  local BOSS_CANON_BY_NORM = {}
+  for canon, aliases in pairs(BOSS_ALIASES) do
+    BOSS_CANON_BY_NORM[normalizeBossKey(canon)] = canon
+    for _, a in ipairs(aliases) do
+      BOSS_CANON_BY_NORM[normalizeBossKey(a)] = canon
+    end
+  end
+
+  local function getCanonicalBossKey(spawnerName)
+    if type(spawnerName) ~= "string" then
+      return nil
+    end
+    if BOSS_BASE_COOLDOWNS[spawnerName] then
+      return spawnerName
+    end
+    return BOSS_CANON_BY_NORM[normalizeBossKey(spawnerName)]
+  end
+
+  local function buildBossCandidateKeys(spawnerName, spInstance)
+    local keys = {}
+    local seen = {}
+    local normSet = {}
+    local function addKey(k)
+      if type(k) == "string" and #k > 0 and not seen[k] then
+        seen[k] = true
+        table.insert(keys, k)
+        local nk = normalizeBossKey(k)
+        if #nk > 0 then
+          normSet[nk] = true
+        end
+      end
+    end
+    addKey(spawnerName)
+    if spInstance then
+      local okN, spN = pcall(function() return spInstance.Name end)
+      if okN and type(spN) == "string" then
+        addKey(spN)
+      end
+      local okMt, mtObj = pcall(function() return spInstance:FindFirstChild("MonsterType") end)
+      if okMt and mtObj then
+        local okV, mtV = pcall(function() return mtObj.Value end)
+        if okV and type(mtV) == "string" then
+          addKey(mtV)
+        end
+      end
+    end
+    local canon = getCanonicalBossKey(spawnerName)
+    if canon then
+      addKey(canon)
+      local aliases = BOSS_ALIASES[canon]
+      if type(aliases) == "table" then
+        for _, a in ipairs(aliases) do
+          addKey(a)
+        end
+      end
+      if BOSS_MONSTER_TYPES[canon] then
+        addKey(BOSS_MONSTER_TYPES[canon])
+      end
+    end
+    return keys, normSet, canon
+  end
+
   local function getServerTimeNowSafe()
     if workspace and type(workspace.GetServerTimeNow) == "function" then
       local okT, srvT = pcall(workspace.GetServerTimeNow, workspace)
@@ -907,79 +992,488 @@ return function(Atlas)
     return os.time()
   end
 
-  local function parseSpawnerTimerLabelSec(spawnerName)
-    local spFolder = workspace and workspace:FindFirstChild("MonsterSpawners")
-    local sp = spFolder and spFolder:FindFirstChild(spawnerName)
-    if not sp then
+  local function parseDurationText(txt)
+    if type(txt) ~= "string" or #txt == 0 then
       return nil
     end
-    local att = sp:FindFirstChild("Attachment") or sp:FindFirstChild("TimerAttachment")
-    local gui = (att and att:FindFirstChild("TimerGui")) or sp:FindFirstChild("TimerGui")
-    if not gui then
-      return nil
-    end
-    local okEn, en = pcall(function() return gui.Enabled end)
-    if okEn and en == false then
-      return nil
-    end
-    local lbl = gui:FindFirstChild("TimerLabel")
-    if not lbl then
-      return nil
-    end
-    local okVis, vis = pcall(function() return lbl.Visible end)
-    if okVis and vis == false then
-      return nil
-    end
-    local okTxt, txt = pcall(function() return lbl.Text end)
-    if not (okTxt and type(txt) == "string" and #txt >= 4) then
-      return nil
-    end
-    local d, h, m, s = string.match(txt, "(%d+)%s*d%s*(%d+):(%d+):(%d+)")
-    if d then
-      local rem = (tonumber(d) or 0) * 86400 + (tonumber(h) or 0) * 3600 + (tonumber(m) or 0) * 60 + (tonumber(s) or 0)
+    -- Strip HTML/RichText tags (e.g. <font ...>...</font>, <b>...</b>) without eating "< 1m"
+    local clean = string.gsub(txt, "</?%a[^>]*>", " ")
+    local lower = string.lower(clean)
+    -- 1. Nd HH:MM:SS
+    local d4, h4, m4, s4 = string.match(lower, "(%d+)%s*d%a*%s*(%d+):(%d+):(%d+)")
+    if d4 then
+      local rem = (tonumber(d4) or 0) * 86400 + (tonumber(h4) or 0) * 3600 + (tonumber(m4) or 0) * 60 + (tonumber(s4) or 0)
       return rem > 0 and rem or nil
     end
-    local h3, m3, s3 = string.match(txt, "(%d+):(%d+):(%d+)")
+    -- 2. Nd HH:MM (days + hours:minutes without seconds)
+    local d3, h3d, m3d = string.match(lower, "(%d+)%s*d%a*%s*(%d+):(%d+)")
+    if d3 then
+      local rem = (tonumber(d3) or 0) * 86400 + (tonumber(h3d) or 0) * 3600 + (tonumber(m3d) or 0) * 60
+      return rem > 0 and rem or nil
+    end
+    -- 3. HH:MM:SS
+    local h3, m3, s3 = string.match(lower, "(%d+):(%d+):(%d+)")
     if h3 then
       local rem = (tonumber(h3) or 0) * 3600 + (tonumber(m3) or 0) * 60 + (tonumber(s3) or 0)
       return rem > 0 and rem or nil
     end
-    local m2, s2 = string.match(txt, "(%d+):(%d+)")
+    -- 4. MM:SS
+    local m2, s2 = string.match(lower, "(%d+):(%d+)")
     if m2 then
       local rem = (tonumber(m2) or 0) * 60 + (tonumber(s2) or 0)
       return rem > 0 and rem or nil
     end
+    -- 5. Sub-minute / sub-hour shorthand ("< 1m", "<1m", "< 1h")
+    if string.match(lower, "<%s*1%s*m%f[%A]") then
+      return 30
+    end
+    if string.match(lower, "<%s*1%s*h%f[%A]") then
+      return 1800
+    end
+    -- 6. Unit-letter combinations (BSS TimeString: "1d 11h", "1d 11h 45m", "35h 12m", "22m 10s", "45s", "1 day 11 hrs")
+    local matchedAny = false
+    local total = 0
+    local du = string.match(lower, "(%d+)%s*days?%f[%A]") or string.match(lower, "(%d+)%s*d%f[%A]")
+    if du then
+      matchedAny = true
+      total = total + (tonumber(du) or 0) * 86400
+    end
+    local hu = string.match(lower, "(%d+)%s*hours?%f[%A]") or string.match(lower, "(%d+)%s*hrs?%f[%A]") or string.match(lower, "(%d+)%s*h%f[%A]")
+    if hu then
+      matchedAny = true
+      total = total + (tonumber(hu) or 0) * 3600
+    end
+    local mu = string.match(lower, "(%d+)%s*minutes?%f[%A]") or string.match(lower, "(%d+)%s*mins?%f[%A]") or string.match(lower, "(%d+)%s*m%f[%A]")
+    if mu then
+      matchedAny = true
+      total = total + (tonumber(mu) or 0) * 60
+    end
+    local su = string.match(lower, "(%d+)%s*seconds?%f[%A]") or string.match(lower, "(%d+)%s*secs?%f[%A]") or string.match(lower, "(%d+)%s*s%f[%A]")
+    if su then
+      matchedAny = true
+      total = total + (tonumber(su) or 0)
+    end
+    if matchedAny then
+      return total > 0 and total or nil
+    end
     return nil
   end
 
-  local function resolveSpawnerEffectiveCooldown(spawnerName)
-    local gm = Atlas.GameModules
-    local cmt = gm and gm.ClientMonsterTools
-    if cmt and cmt.GetSpawnerCooldown then
-      local ok1, cd1 = pcall(Atlas.ClientStatCache, cmt.GetSpawnerCooldown, spawnerName)
-      if ok1 and type(cd1) == "number" and cd1 == cd1 and cd1 > 0 then
-        return cd1
+  local function resolveLiveBossSpawner(spawnerName)
+    local spFolder = workspace and workspace:FindFirstChild("MonsterSpawners")
+    if not spFolder then
+      return nil
+    end
+    local candKeys, normSet, canon = buildBossCandidateKeys(spawnerName, nil)
+    local expectedMtNorm = canon and BOSS_MONSTER_TYPES[canon] and normalizeBossKey(BOSS_MONSTER_TYPES[canon]) or nil
+    if type(spFolder.GetChildren) == "function" then
+      local okCh, children = pcall(spFolder.GetChildren, spFolder)
+      if okCh and type(children) == "table" and #children > 0 then
+        -- Pass 1: exact name match
+        for _, ch in ipairs(children) do
+          local okN, nm = pcall(function() return ch.Name end)
+          if okN and nm == spawnerName then
+            return ch
+          end
+        end
+        -- Pass 2: alias or normalized name match
+        for _, ch in ipairs(children) do
+          local okN, nm = pcall(function() return ch.Name end)
+          if okN and type(nm) == "string" and normSet[normalizeBossKey(nm)] then
+            return ch
+          end
+        end
+        -- Pass 3: MonsterType StringValue match (only inspect existing children via GetChildren)
+        if expectedMtNorm then
+          for _, ch in ipairs(children) do
+            if type(ch.GetChildren) == "function" then
+              local okSub, subCh = pcall(ch.GetChildren, ch)
+              if okSub and type(subCh) == "table" then
+                for _, sc in ipairs(subCh) do
+                  local okSn, sn = pcall(function() return sc.Name end)
+                  if okSn and sn == "MonsterType" then
+                    local okSv, sv = pcall(function() return sc.Value end)
+                    if okSv and type(sv) == "string" and normalizeBossKey(sv) == expectedMtNorm then
+                      return ch
+                    end
+                  end
+                end
+              end
+            end
+          end
+        end
       end
     end
+    -- Fallback direct FindFirstChild for exact spawner name
+    for _, k in ipairs(candKeys) do
+      if k == spawnerName then
+        local okF, found = pcall(spFolder.FindFirstChild, spFolder, k)
+        if okF and found then
+          return found
+        end
+      end
+    end
+    return nil
+  end
+
+  local function scanSpawnerGui(node, depth, guiDisabled, diagOut)
+    if not node or depth > 6 then
+      return nil
+    end
+    local okEn, en = pcall(function() return node.Enabled end)
+    local okCls, cls = pcall(function() return node.ClassName end)
+    local okName, nm = pcall(function() return node.Name end)
+    local isGui = (okCls and (cls == "BillboardGui" or cls == "SurfaceGui" or cls == "ScreenGui"))
+      or (okName and type(nm) == "string" and string.find(nm, "Gui", 1, true) ~= nil)
+    if isGui and okEn and en == false then
+      guiDisabled = true
+    end
+    local okVis, vis = pcall(function() return node.Visible end)
+    local isLabel = (okCls and cls == "TextLabel")
+      or (okName and type(nm) == "string" and (nm == "TimerLabel" or string.find(nm, "Timer", 1, true) ~= nil))
+    if isLabel then
+      local okTxt, txt = pcall(function() return node.Text end)
+      if diagOut and okTxt and type(txt) == "string" and #txt > 0 then
+        table.insert(diagOut, tostring(nm) .. "(en=" .. tostring(not guiDisabled) .. ",vis=" .. tostring(vis) .. ",txt=" .. string.gsub(txt, "[\r\n]+", " ") .. ")")
+      end
+      if not guiDisabled and (not okVis or vis ~= false) and okTxt and type(txt) == "string" and #txt > 0 then
+        local rem = parseDurationText(txt)
+        if rem and rem > 0 then
+          return rem
+        end
+      end
+    end
+    if type(node.GetChildren) == "function" then
+      local okCh, chList = pcall(node.GetChildren, node)
+      if okCh and type(chList) == "table" then
+        for _, ch in ipairs(chList) do
+          local found = scanSpawnerGui(ch, depth + 1, guiDisabled, diagOut)
+          if found and found > 0 then
+            return found
+          end
+        end
+      end
+    end
+    return nil
+  end
+
+  local function parseSpawnerTimerLabelSec(spawnerName, spOverride, diagOut)
+    local sp = spOverride or resolveLiveBossSpawner(spawnerName)
+    if not sp then
+      return nil
+    end
+    local rem = scanSpawnerGui(sp, 0, false, diagOut)
+    if rem and rem > 0 then
+      return rem
+    end
+    -- Fallback FindFirstChild("TimerLabel", true) in case a custom spawner exposes recursive lookup without GetChildren
+    local okR, lbl = pcall(sp.FindFirstChild, sp, "TimerLabel", true)
+    if okR and lbl then
+      local okVis, vis = pcall(function() return lbl.Visible end)
+      if not okVis or vis ~= false then
+        local parentGuiDisabled = false
+        local cur = lbl
+        for _ = 1, 5 do
+          local okP, p = pcall(function() return cur.Parent end)
+          if not okP or not p or p == sp then
+            break
+          end
+          cur = p
+          local okPc, pCls = pcall(function() return cur.ClassName end)
+          local okPn, pNm = pcall(function() return cur.Name end)
+          if (okPc and (pCls == "BillboardGui" or pCls == "SurfaceGui")) or (okPn and pNm == "TimerGui") then
+            local okPe, pEn = pcall(function() return cur.Enabled end)
+            if okPe and pEn == false then
+              parentGuiDisabled = true
+            end
+            break
+          end
+        end
+        if not parentGuiDisabled then
+          local okTxt, txt = pcall(function() return lbl.Text end)
+          if okTxt and type(txt) == "string" and #txt > 0 then
+            local parsed = parseDurationText(txt)
+            if parsed and parsed > 0 then
+              return parsed
+            end
+          end
+        end
+      end
+    end
+    return nil
+  end
+
+  local lastStatCacheRefreshAt = 0
+  Atlas.Features.RefreshClientStatCache = function(minIntervalSec)
+    local csc = Atlas.GameModules and Atlas.GameModules.ClientStatCache
+    if not csc then
+      return false
+    end
+    local minGap = tonumber(minIntervalSec) or 0
+    local nowClk = os.clock()
+    if minGap > 0 and lastStatCacheRefreshAt > 0 and (nowClk - lastStatCacheRefreshAt) < minGap then
+      return false
+    end
+    lastStatCacheRefreshAt = nowClk
+    if type(csc.Update) == "function" then
+      local ok1, res1 = pcall(Atlas.ClientStatCache, csc.Update, csc)
+      if ok1 and res1 ~= nil then
+        return true
+      end
+      local ok2, res2 = pcall(Atlas.ClientStatCache, csc.Update)
+      if ok2 and res2 ~= nil then
+        return true
+      end
+      if ok1 or ok2 then
+        return true
+      end
+    end
+    if type(csc.UpdateIfOlderThan) == "function" then
+      local ok3 = pcall(Atlas.ClientStatCache, csc.UpdateIfOlderThan, csc, 0)
+      if ok3 then
+        return true
+      end
+      local ok4 = pcall(Atlas.ClientStatCache, csc.UpdateIfOlderThan, nil, 0)
+      if ok4 then
+        return true
+      end
+    end
+    return false
+  end
+
+  local function extractTimestampValue(val)
+    if type(val) == "number" and val == val and val > 0 then
+      if val > 1000000000000 then
+        return val / 1000
+      end
+      return val
+    end
+    if type(val) == "table" then
+      for _, field in ipairs({ "KillTime", "Time", "LastKill", "Timestamp", "time", "timestamp", 1 }) do
+        local v = val[field]
+        if type(v) == "number" and v == v and v > 0 then
+          if v > 1000000000000 then
+            return v / 1000
+          end
+          return v
+        end
+      end
+    end
+    return nil
+  end
+
+  local function lookupTimestampInMap(tbl, candKeys, normSet)
+    if type(tbl) ~= "table" then
+      return nil, nil
+    end
+    for _, k in ipairs(candKeys) do
+      local ts = extractTimestampValue(tbl[k])
+      if ts then
+        return ts, k
+      end
+    end
+    for k, v in pairs(tbl) do
+      if type(k) == "string" and normSet[normalizeBossKey(k)] then
+        local ts = extractTimestampValue(v)
+        if ts then
+          return ts, k
+        end
+      end
+    end
+    return nil, nil
+  end
+
+  local function readFullStatsTableSafe()
+    local csc = Atlas.GameModules and Atlas.GameModules.ClientStatCache
+    if not (csc and type(csc.Get) == "function") then
+      return nil
+    end
+    local ok1, st1 = pcall(Atlas.ClientStatCache, csc.Get, csc)
+    if ok1 and type(st1) == "table" and type(st1.MonsterTimes) == "table" then
+      return st1
+    end
+    local ok2, st2 = pcall(Atlas.ClientStatCache, csc.Get)
+    if ok2 and type(st2) == "table" and type(st2.MonsterTimes) == "table" then
+      return st2
+    end
+    if ok1 and type(st1) == "table" then
+      return st1
+    end
+    if ok2 and type(st2) == "table" then
+      return st2
+    end
+    return nil
+  end
+
+  local function readMonsterTimeSafe(spawnerName, statsOverride, spOverride)
+    local candKeys, normSet = buildBossCandidateKeys(spawnerName, spOverride)
+    local bestTs, bestKey = nil, nil
+    local function consider(ts, keyTag)
+      if type(ts) == "number" and ts == ts and ts > 0 then
+        if not bestTs or ts > bestTs then
+          bestTs = ts
+          bestKey = keyTag
+        end
+      end
+    end
+
+    local scannedMonsterTimes = false
+    if type(statsOverride) == "table" and type(statsOverride.MonsterTimes) == "table" then
+      scannedMonsterTimes = true
+      local ts, mk = lookupTimestampInMap(statsOverride.MonsterTimes, candKeys, normSet)
+      consider(ts, mk)
+    end
+
+    if not bestTs then
+      local fullStats = readFullStatsTableSafe()
+      if type(fullStats) == "table" and type(fullStats.MonsterTimes) == "table" then
+        scannedMonsterTimes = true
+        local ts, mk = lookupTimestampInMap(fullStats.MonsterTimes, candKeys, normSet)
+        consider(ts, mk)
+      end
+    end
+
+    if not bestTs and not scannedMonsterTimes then
+      local csc = Atlas.GameModules and Atlas.GameModules.ClientStatCache
+      if csc and type(csc.Get) == "function" then
+        -- Try fetching the MonsterTimes table directly (colon & nil-self & dot forms)
+        local mtTbl = nil
+        local okM1, m1 = pcall(Atlas.ClientStatCache, csc.Get, csc, "MonsterTimes")
+        if okM1 and type(m1) == "table" then
+          mtTbl = m1
+        else
+          local okM2, m2 = pcall(Atlas.ClientStatCache, csc.Get, nil, "MonsterTimes")
+          if okM2 and type(m2) == "table" then
+            mtTbl = m2
+          else
+            local okM3, m3 = pcall(Atlas.ClientStatCache, csc.Get, "MonsterTimes")
+            if okM3 and type(m3) == "table" then
+              mtTbl = m3
+            end
+          end
+        end
+        if type(mtTbl) == "table" then
+          local ts, mk = lookupTimestampInMap(mtTbl, candKeys, normSet)
+          consider(ts, mk)
+        end
+        if not bestTs then
+          for _, k in ipairs(candKeys) do
+            local path = { "MonsterTimes", k }
+            local ok1, v1 = pcall(Atlas.ClientStatCache, csc.Get, csc, path)
+            local ts1 = ok1 and extractTimestampValue(v1) or nil
+            if ts1 then
+              consider(ts1, k)
+              break
+            end
+            local ok2, v2 = pcall(Atlas.ClientStatCache, csc.Get, nil, path)
+            local ts2 = ok2 and extractTimestampValue(v2) or nil
+            if ts2 then
+              consider(ts2, k)
+              break
+            end
+            local ok3, v3 = pcall(Atlas.ClientStatCache, csc.Get, path)
+            local ts3 = ok3 and extractTimestampValue(v3) or nil
+            if ts3 then
+              consider(ts3, k)
+              break
+            end
+          end
+        end
+      end
+    end
+
+    -- Also check live session ServerMonsterEvent killtimes (catches un-replicated recent kills!)
+    if Atlas.State and Atlas.State.Trackers and type(Atlas.State.Trackers.killtimes) == "table" then
+      local ktTs, ktKey = lookupTimestampInMap(Atlas.State.Trackers.killtimes, candKeys, normSet)
+      if ktTs then
+        consider(ktTs, "killtimes:" .. tostring(ktKey))
+      end
+    end
+
+    return bestTs, bestKey
+  end
+
+  local function resolveSpawnerEffectiveCooldown(spawnerName, spOverride)
+    local gm = Atlas.GameModules
+    local cmt = gm and gm.ClientMonsterTools
+    local candKeys, _, canon = buildBossCandidateKeys(spawnerName, spOverride)
+    local canonBase = canon and BOSS_BASE_COOLDOWNS[canon] or nil
+    local minReasonable = canonBase and (canonBase * 0.25) or 0
+
+    local function acceptCd(val)
+      return type(val) == "number" and val == val and val > 0 and val >= minReasonable
+    end
+
+    if cmt and type(cmt.GetSpawnerCooldown) == "function" then
+      for _, k in ipairs(candKeys) do
+        local ok1, cd1 = pcall(Atlas.ClientStatCache, cmt.GetSpawnerCooldown, k)
+        if ok1 and acceptCd(cd1) then
+          return cd1
+        end
+        local ok2, cd2 = pcall(Atlas.ClientStatCache, cmt.GetSpawnerCooldown, cmt, k)
+        if ok2 and acceptCd(cd2) then
+          return cd2
+        end
+      end
+      if spOverride then
+        local ok3, cd3 = pcall(Atlas.ClientStatCache, cmt.GetSpawnerCooldown, spOverride)
+        if ok3 and acceptCd(cd3) then
+          return cd3
+        end
+        local ok4, cd4 = pcall(Atlas.ClientStatCache, cmt.GetSpawnerCooldown, cmt, spOverride)
+        if ok4 and acceptCd(cd4) then
+          return cd4
+        end
+      end
+    end
+
     local cdr = 0
-    if cmt and cmt.GetMonsterCooldownReduction then
+    if cmt and type(cmt.GetMonsterCooldownReduction) == "function" then
       local okCdr, cdrVal = pcall(Atlas.ClientStatCache, cmt.GetMonsterCooldownReduction)
+      if not (okCdr and type(cdrVal) == "number" and cdrVal == cdrVal and cdrVal >= 0 and cdrVal < 1) then
+        okCdr, cdrVal = pcall(Atlas.ClientStatCache, cmt.GetMonsterCooldownReduction, cmt)
+      end
       if okCdr and type(cdrVal) == "number" and cdrVal == cdrVal and cdrVal >= 0 and cdrVal < 1 then
         cdr = cdrVal
       end
     end
-    if cmt and cmt.GetSpawner and Atlas.Modules and Atlas.Modules.MonsterTypes then
-      local okSp, sp = pcall(Atlas.ClientStatCache, cmt.GetSpawner, spawnerName)
-      local mType = okSp and sp and sp.MonsterType and sp.MonsterType.Value or nil
-      local mInfo = mType and Atlas.Modules.MonsterTypes[mType] or nil
-      local baseCd = mInfo and mInfo.Stats and mInfo.Stats.RespawnCooldown or nil
-      if type(baseCd) == "number" and baseCd == baseCd and baseCd > 0 then
-        return baseCd * (1 - cdr)
+
+    local mTypes = Atlas.Modules and Atlas.Modules.MonsterTypes
+    if type(mTypes) == "table" then
+      -- Try direct live spawner MonsterType first
+      local spObj = spOverride
+      if not spObj and cmt and type(cmt.GetSpawner) == "function" then
+        for _, k in ipairs(candKeys) do
+          local okSp, sp = pcall(Atlas.ClientStatCache, cmt.GetSpawner, k)
+          if not (okSp and sp) then
+            okSp, sp = pcall(Atlas.ClientStatCache, cmt.GetSpawner, cmt, k)
+          end
+          if okSp and sp then
+            spObj = sp
+            break
+          end
+        end
+      end
+      if spObj then
+        local okMt, mtValObj = pcall(function() return spObj:FindFirstChild("MonsterType") or spObj.MonsterType end)
+        local mType = okMt and mtValObj and mtValObj.Value or nil
+        local mInfo = mType and mTypes[mType] or nil
+        local baseCd = mInfo and mInfo.Stats and mInfo.Stats.RespawnCooldown or nil
+        if type(baseCd) == "number" and baseCd == baseCd and baseCd > 0 then
+          return baseCd * (1 - cdr)
+        end
+      end
+      if canon and BOSS_MONSTER_TYPES[canon] then
+        local mInfo = mTypes[BOSS_MONSTER_TYPES[canon]]
+        local baseCd = mInfo and mInfo.Stats and mInfo.Stats.RespawnCooldown or nil
+        if type(baseCd) == "number" and baseCd == baseCd and baseCd > 0 then
+          return baseCd * (1 - cdr)
+        end
       end
     end
-    local canon = BOSS_BASE_COOLDOWNS[spawnerName]
-    if type(canon) == "number" then
-      return canon * (1 - cdr)
+
+    if type(canonBase) == "number" then
+      return canonBase * (1 - cdr)
     end
     return nil
   end
@@ -988,47 +1482,97 @@ return function(Atlas)
     if type(spawnerName) ~= "string" or spawnerName == "" then
       return nil
     end
-    local guiRem = parseSpawnerTimerLabelSec(spawnerName)
+    local sp = resolveLiveBossSpawner(spawnerName)
+    local guiRem = parseSpawnerTimerLabelSec(spawnerName, sp)
     if guiRem and guiRem > 0 then
       return guiRem
     end
-    local lastKill = nil
-    if type(statsOverride) == "table" and type(statsOverride.MonsterTimes) == "table" then
-      lastKill = statsOverride.MonsterTimes[spawnerName]
-    end
-    if type(lastKill) ~= "number" and Atlas.GameModules and Atlas.GameModules.ClientStatCache and Atlas.GameModules.ClientStatCache.Get then
-      local okLk, lk = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get, nil, { "MonsterTimes", spawnerName })
-      if okLk and type(lk) == "number" then
-        lastKill = lk
-      end
-    end
+    local lastKill = readMonsterTimeSafe(spawnerName, statsOverride, sp)
     if type(lastKill) ~= "number" or lastKill ~= lastKill or lastKill <= 0 then
       return nil
     end
-    local cd = resolveSpawnerEffectiveCooldown(spawnerName)
+    local cd = resolveSpawnerEffectiveCooldown(spawnerName, sp)
     if type(cd) ~= "number" or cd ~= cd or cd <= 0 then
       return nil
     end
-    local elapsed = getServerTimeNowSafe() - lastKill
+    local nowTs = getServerTimeNowSafe()
+    if lastKill > nowTs + 60 and (lastKill - nowTs) <= (cd * 1.25) then
+      return math.max(1, lastKill - nowTs)
+    end
+    local elapsed = nowTs - lastKill
     if elapsed < cd then
-      return math.max(1, cd - elapsed)
+      return math.min(cd, math.max(1, cd - elapsed))
     end
     return nil
   end
 
+  Atlas.Features.DebugBossCooldown = function(spawnerName)
+    local sp = resolveLiveBossSpawner(spawnerName)
+    local spNameStr = "nil"
+    if sp then
+      local okN, nm = pcall(function() return sp.Name end)
+      spNameStr = okN and tostring(nm) or "?"
+    end
+    local guiDiag = {}
+    local guiRem = parseSpawnerTimerLabelSec(spawnerName, sp, guiDiag)
+    local fullStats = readFullStatsTableSafe()
+    local lastKill, matchedKey = readMonsterTimeSafe(spawnerName, fullStats, sp)
+    local cd = resolveSpawnerEffectiveCooldown(spawnerName, sp)
+    local srvNow = getServerTimeNowSafe()
+    local mtKeys = {}
+    if type(fullStats) == "table" and type(fullStats.MonsterTimes) == "table" then
+      local n = 0
+      for k in pairs(fullStats.MonsterTimes) do
+        n = n + 1
+        if n <= 6 then
+          table.insert(mtKeys, tostring(k))
+        end
+      end
+      if n > 6 then
+        table.insert(mtKeys, "+" .. tostring(n - 6))
+      end
+    end
+    local rawCmtCd = "nil"
+    local cmt = Atlas.GameModules and Atlas.GameModules.ClientMonsterTools
+    if cmt and type(cmt.GetSpawnerCooldown) == "function" then
+      local okC, vC = pcall(Atlas.ClientStatCache, cmt.GetSpawnerCooldown, spawnerName)
+      rawCmtCd = okC and tostring(vC) or "err"
+    end
+    return string.format(
+      "%s sp=%s guiRem=%s gui=[%s] lk=%s(%s) cd=%s(raw=%s) srv=%d os=%d mtKeys=[%s]",
+      tostring(spawnerName),
+      spNameStr,
+      tostring(guiRem),
+      table.concat(guiDiag, ";"),
+      tostring(lastKill),
+      tostring(matchedKey),
+      tostring(cd),
+      rawCmtCd,
+      math.floor(srvNow),
+      math.floor(os.time()),
+      table.concat(mtKeys, ",")
+    )
+  end
+
   Atlas.Features.IsMonsterReady = function(p1)
-    local v2, v20
+    if type(p1) ~= "string" or p1 == "" then
+      return
+    end
+    local canon = getCanonicalBossKey(p1)
     if Atlas.State and Atlas.State.Trackers and type(Atlas.State.Trackers.bossMissingUntil) == "table" then
-      local missUntil = Atlas.State.Trackers.bossMissingUntil[p1]
-      if type(missUntil) == "number" then
+      local bmu = Atlas.State.Trackers.bossMissingUntil
+      local missKey = (type(bmu[p1]) == "number" and p1) or (canon and type(bmu[canon]) == "number" and canon) or nil
+      if missKey then
+        local missUntil = bmu[missKey]
         if os.clock() < missUntil then
           return
         else
-          Atlas.State.Trackers.bossMissingUntil[p1] = nil
+          bmu[missKey] = nil
         end
       end
     end
-    if p1 ~= "CoconutCrab" and p1 ~= "StumpSnail" and Atlas.State and Atlas.State.Trackers and type(Atlas.State.Trackers.mobNoAggroUntil) == "table" then
+    if p1 ~= "CoconutCrab" and p1 ~= "StumpSnail" and canon ~= "CoconutCrab" and canon ~= "StumpSnail"
+      and Atlas.State and Atlas.State.Trackers and type(Atlas.State.Trackers.mobNoAggroUntil) == "table" then
       local untilT = Atlas.State.Trackers.mobNoAggroUntil[p1]
       if type(untilT) == "number" then
         if os.clock() < untilT then
@@ -1042,11 +1586,16 @@ return function(Atlas)
     if bossRem and bossRem > 0 then
       return
     end
-    v2 = resolveSpawnerEffectiveCooldown(p1)
+    local sp = resolveLiveBossSpawner(p1)
+    local v2 = resolveSpawnerEffectiveCooldown(p1, sp)
     if v2 then
-      v20 = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, { "MonsterTimes", p1 })
+      local v20 = readMonsterTimeSafe(p1, nil, sp)
       if type(v20) == "number" and v20 > 0 then
-        if v2 < getServerTimeNowSafe() - v20 then
+        local nowTs = getServerTimeNowSafe()
+        if v20 > nowTs + 60 and (v20 - nowTs) <= (v2 * 1.25) then
+          return
+        end
+        if v2 < nowTs - v20 then
           return true
         else
           return
@@ -3410,7 +3959,8 @@ return function(Atlas)
           or (type(sp) == "table" and type(sp.Name) == "string" and sp.Name)
           or nil
         if spName then
-          Atlas.State.Trackers.killtimes[spName] = os.time()
+          local killTs = (type(p1.KillTime) == "number" and p1.KillTime == p1.KillTime and p1.KillTime > 0) and p1.KillTime or getServerTimeNowSafe()
+          Atlas.State.Trackers.killtimes[spName] = killTs
         end
       end
     end

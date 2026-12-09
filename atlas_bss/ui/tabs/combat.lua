@@ -72,12 +72,29 @@ return function(Atlas)
   local lblKing = Atlas.UI.AddLabel("King Beetle: --", timersSec)
   local lblSnail = Atlas.UI.AddLabel("Stump Snail: --", timersSec)
 
+  local function formatDurationLabel(rem)
+    if rem >= 3600 then
+      return string.format("%02i:%02i:%02i", math.floor(rem / 3600), math.floor(rem / 60 % 60), math.floor(rem % 60))
+    elseif rem > 60 then
+      return string.format("%02i:%02i", math.floor(rem / 60), math.floor(rem % 60))
+    else
+      return tostring(math.floor(rem)) .. "s"
+    end
+  end
+
   local function formatBossCooldown(spawnerName, nowTs)
     local rem = nil
     if Atlas.Features and type(Atlas.Features.GetBossCooldownRemaining) == "function" then
       local okRem, r = pcall(Atlas.Features.GetBossCooldownRemaining, spawnerName)
       if okRem and type(r) == "number" and r > 0 then
         rem = r
+      end
+    end
+    if not rem then
+      local bmu = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.bossMissingUntil
+      local missUntil = type(bmu) == "table" and bmu[spawnerName] or nil
+      if type(missUntil) == "number" and os.clock() < missUntil then
+        return "~" .. formatDurationLabel(math.max(1, missUntil - os.clock()))
       end
     end
     if not rem then
@@ -89,7 +106,10 @@ return function(Atlas)
       if not ok1 or type(cd) ~= "number" then
         return nil
       end
-      local ok2, lastTime = pcall(Atlas.ClientStatCache, gm.ClientStatCache.Get, nil, { "MonsterTimes", spawnerName })
+      local ok2, lastTime = pcall(Atlas.ClientStatCache, gm.ClientStatCache.Get, gm.ClientStatCache, { "MonsterTimes", spawnerName })
+      if not (ok2 and type(lastTime) == "number") then
+        ok2, lastTime = pcall(Atlas.ClientStatCache, gm.ClientStatCache.Get, nil, { "MonsterTimes", spawnerName })
+      end
       if not ok2 or type(lastTime) ~= "number" then
         return nil
       end
@@ -99,19 +119,22 @@ return function(Atlas)
       end
     end
     if rem and rem > 0 then
-      if rem >= 3600 then
-        return string.format("%02i:%02i:%02i", math.floor(rem / 3600), math.floor(rem / 60 % 60), math.floor(rem % 60))
-      elseif rem > 60 then
-        return string.format("%02i:%02i", math.floor(rem / 60), math.floor(rem % 60))
-      else
-        return tostring(math.floor(rem)) .. "s"
-      end
+      return formatDurationLabel(rem)
     end
     return nil
   end
 
+  Atlas.Features.FormatBossCooldownLabel = formatBossCooldown
+
   Atlas.ThreadManager:Add("mobtimers", function()
+    local startedAt = os.clock()
+    local lastAutoRefresh = startedAt
     while Atlas.State and Atlas.State.SyncCounter ~= nil do
+      local nowClk = os.clock()
+      if (nowClk - lastAutoRefresh) >= 60 and Atlas.Features and type(Atlas.Features.RefreshClientStatCache) == "function" then
+        lastAutoRefresh = nowClk
+        pcall(Atlas.Features.RefreshClientStatCache, 60)
+      end
       local now = os.time()
       if lblCommando then lblCommando.Text = "Commando Chick: " .. (formatBossCooldown("Commando Chick", now) or "✅") end
       if lblCrab then lblCrab.Text = "Coconut Crab: " .. (formatBossCooldown("CoconutCrab", now) or "✅") end
