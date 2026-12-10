@@ -377,7 +377,8 @@ function M.registerBosses(Atlas)
     else
       local cfPos = Atlas.State.CurrentFieldPos
       local cfSize = Atlas.State.CurrentFieldSize or Vector3.new(100, 0, 100)
-      local hoverPos = cfPos and Vector3.new(cfPos.X, cfPos.Y + 34, cfPos.Z) or Vector3.new(-258, 106, 466)
+      -- Proven safe standing HRP altitude (~109.5 = cfPos.Y + 38): 100% above Crab claws/body while keeping Crab aggroed & bees attacking non-stop
+      local hoverPos = cfPos and Vector3.new(cfPos.X, cfPos.Y + 38, cfPos.Z) or Vector3.new(-258, 109.5, 466)
       if Atlas.State and Atlas.State._crabPart then
         pcall(function() Atlas.State._crabPart:Destroy() end)
         Atlas.State._crabPart = nil
@@ -389,7 +390,7 @@ function M.registerBosses(Atlas)
       local platW = math.max((cfSize.X or 100) + 24, 120)
       local platD = math.max((cfSize.Z or 100) + 24, 120)
       part.Size = Vector3.new(platW, 4, platD)
-      -- Top surface at hoverPos.Y - 3 so standing character HRP rests squarely at hoverPos.Y directly over Coconut Field
+      -- Top surface at hoverPos.Y - 3 (~106.5) so standing character HRP rests squarely at hoverPos.Y (~109.5) directly over Coconut Field
       part.Position = Vector3.new(hoverPos.X, hoverPos.Y - 5, hoverPos.Z)
       part.Parent = workspace
       if Atlas.State then
@@ -419,7 +420,62 @@ function M.registerBosses(Atlas)
           end
           Atlas.Services.RunService.Heartbeat:Wait()
         end
+        if Atlas.Movement and Atlas.Movement.SafeMove then
+          Atlas.Movement.SafeMove(0, 0)
+        end
         return Atlas.Player and Atlas.Player.HRP ~= nil and isNearHoverPos(Atlas.Player.HRP.Position, 18, 18)
+      end
+
+      local function dodgeFallingCoconutOnPlatform(hrpPos)
+        local cocos = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.crabcoconut
+        if type(cocos) ~= "table" or not hrpPos then
+          return false
+        end
+        local nowClk = os.clock()
+        local activeCocos = {}
+        local threatened = false
+        for cocoPos, info in pairs(cocos) do
+          if type(info) ~= "table" or not info.End or info.End <= nowClk then
+            cocos[cocoPos] = nil
+          elseif cocoPos and cocoPos.X and cocoPos.Z then
+            table.insert(activeCocos, cocoPos)
+            local dx = hrpPos.X - cocoPos.X
+            local dz = hrpPos.Z - cocoPos.Z
+            if (dx * dx + dz * dz) <= 676 then -- 26 studs hazard radius
+              threatened = true
+            end
+          end
+        end
+        if not threatened then
+          return false
+        end
+        local maxOffX = math.max(20, platW * 0.5 - 16)
+        local maxOffZ = math.max(20, platD * 0.5 - 16)
+        local bestPos, bestMinDistSq = nil, -1
+        for i = 0, 7 do
+          local ang = i * (math.pi * 0.25)
+          local candX = math.clamp(hoverPos.X + math.cos(ang) * 32, hoverPos.X - maxOffX, hoverPos.X + maxOffX)
+          local candZ = math.clamp(hoverPos.Z + math.sin(ang) * 32, hoverPos.Z - maxOffZ, hoverPos.Z + maxOffZ)
+          local minDSq = math.huge
+          for _, cPos in ipairs(activeCocos) do
+            local cx = candX - cPos.X
+            local cz = candZ - cPos.Z
+            local dSq = cx * cx + cz * cz
+            if dSq < minDSq then
+              minDSq = dSq
+            end
+          end
+          if minDSq > bestMinDistSq then
+            bestMinDistSq = minDSq
+            bestPos = Vector3.new(candX, hoverPos.Y, candZ)
+          end
+        end
+        if bestPos and Atlas.Movement and Atlas.Movement.MoveInField then
+          Atlas.Movement.MoveInField(nil, ctx, bestPos, 3.0, nil, nil, nil, nil, nil, nil, { brake = true, earlyBrake = true })
+          Atlas.Movement.SafeMove(0, 0)
+          return true
+        end
+        return false
       end
 
       if Atlas.Player and Atlas.Player.HRP
@@ -452,20 +508,11 @@ function M.registerBosses(Atlas)
         return true
       end
       clearBossMissingState(Atlas, "crab", "CoconutCrab")
-      local fightOpts = {
-        origin = hoverPos,
-        range = 30,
-        loot = true,
-        ignoreprio = true,
-        ignoreflower = true,
-        ignorefield = true,
-        ignoreconvert = true,
-        ignoresprinklers = true,
-        ignoreavoidmobs = true,
-        ignoremask = true,
-        ignoremats = true,
-        ignorestatus = true,
-      }
+      if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.setLiveAction then
+        pcall(Atlas.UI.Console.setLiveAction, "Hovering over Coconut Crab", "combat")
+      end
+      -- Pure calm hover on the top platform: never wander off for field tokens/bubbles/clouds so bees stay 100% on Crab DPS;
+      -- only sidestep incoming Falling Coconuts (Radius 20) on top of the platform so player takes ZERO damage.
       while crabModel.Parent and Atlas.Services.RunService.Heartbeat:Wait() do
         if ctx.cancelled then
           if isPlayerDead(Atlas) then
@@ -474,8 +521,9 @@ function M.registerBosses(Atlas)
           cleanupCrabPart()
           return true
         end
-        if not (Atlas.Player and Atlas.Player.HRP)
-          or ((not isNearHoverPos(Atlas.Player.HRP.Position, 45, 14)) and not tweenAndSettleOnHover()) then
+        local hrpNow = Atlas.Player and Atlas.Player.HRP
+        if not hrpNow
+          or (((not isNearHoverPos(hrpNow.Position, 45, 12)) or hrpNow.Position.Y < hoverPos.Y - 5) and not tweenAndSettleOnHover()) then
           if not ctx.cancelled or isPlayerDead(Atlas) then
             crabWake = os.clock() + bumpBossBackoff("crab")
           end
@@ -487,7 +535,11 @@ function M.registerBosses(Atlas)
         if useStinger or useStarSaw or combatCfg.craboil then
           Atlas.Features.UseBuffs({ Skip = true, Stingers = useStinger, StarSaw = useStarSaw, Oil = combatCfg.craboil })
         end
-        Atlas.Features.SetTaskContext("crab", fightOpts)
+        if not dodgeFallingCoconutOnPlatform(hrpNow.Position) then
+          if Atlas.Movement and Atlas.Movement.SafeMove then
+            Atlas.Movement.SafeMove(0, 0)
+          end
+        end
       end
       cleanupCrabPart()
       if not crabModel.Parent then
@@ -546,22 +598,52 @@ function M.registerBosses(Atlas)
     if Atlas.TaskManager and Atlas.TaskManager.task1 then
       Atlas.TaskManager.task1.priority = 0
     end
+    Atlas.UI.Console.status(nil, "Looting Coconut Crab")
+    if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.setLiveAction then
+      pcall(Atlas.UI.Console.setLiveAction, "Looting Coconut Crab drops", "farm")
+    end
     local lootOpts = {
       loot = true,
       loot2 = true,
       ignoreprio = true,
       ignoreflower = true,
+      ignoresprinklers = true,
+      ignoreavoidmobs = true,
       ignoremask = true,
       ignoremats = true,
       ignoreconvert = true,
       ignorestatus = true,
     }
-    while os.clock() - lootStart < 40 and Atlas.Services.RunService.Heartbeat:Wait() do
+    local emptyLootSince = nil
+    local function hasCrabFieldTokens()
+      local fb = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.field and Atlas.State.Trackers.field["Coconut Field"]
+      if type(fb) ~= "table" then
+        return false
+      end
+      for _, bName in ipairs({ "tokenlink", "priotokenloot", "priotoken", "treattoken", "token" }) do
+        if type(fb[bName]) == "table" and next(fb[bName]) ~= nil then
+          return true
+        end
+      end
+      return false
+    end
+    while os.clock() - lootStart < 38 and Atlas.Services.RunService.Heartbeat:Wait() do
       if Atlas.Player and Atlas.Player.Humanoid and Atlas.Player.Humanoid.Health ~= 0 then
         if ctx.cancelled then
           break
         end
         Atlas.Features.SetTaskContext("crab", lootOpts)
+        local elapsedLoot = os.clock() - lootStart
+        if elapsedLoot >= 12 then
+          if hasCrabFieldTokens() then
+            emptyLootSince = nil
+          else
+            emptyLootSince = emptyLootSince or os.clock()
+            if (os.clock() - emptyLootSince) >= 3.5 then
+              break
+            end
+          end
+        end
       else
         if not (Atlas.State and Atlas.State.IsRunning) or not (Atlas.TaskManager and Atlas.TaskManager.tasks and Atlas.TaskManager.tasks.crab) then
           break

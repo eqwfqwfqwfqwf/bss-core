@@ -4032,6 +4032,16 @@ return function(Atlas)
           end
         end
 
+        if ctx.loot2 then
+          if bucketName == "tokenlink" or (tm and tm[2] == "tokenlink") then
+            score = score - 45
+          elseif bucketName == "priotokenloot" or (tm and (tm[2] == "priotokenloot" or tm[4] == "rare")) then
+            score = score - 35
+          elseif bucketName == "priotoken" or (tm and tm[2] == "priotoken") then
+            score = score - 25
+          end
+        end
+
         if qIcons and tm and tm[6] and qIcons[tm[6]] then
           score = score - 28
         end
