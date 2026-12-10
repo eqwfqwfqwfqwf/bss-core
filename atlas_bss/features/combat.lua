@@ -270,6 +270,7 @@ function M.registerBosses(Atlas)
 
   local function killCrab(ctx)
     local part = nil
+    local crabModel = nil
     local function cleanupCrabPart()
       if part then
         pcall(function() part:Destroy() end)
@@ -311,7 +312,8 @@ function M.registerBosses(Atlas)
           return nil
         end
       end
-      local crabModel, crabHrp = Atlas.Features.CombatClock(ctx, "cococrab")
+      local crabHrp
+      crabModel, crabHrp = Atlas.Features.CombatClock(ctx, "cococrab")
       local combatCfg = Atlas.Config.combat
       if not crabModel then
         if not ctx.cancelled then
@@ -373,7 +375,9 @@ function M.registerBosses(Atlas)
       end
       if Atlas.ConnectionManager then Atlas.ConnectionManager:Cancel("crab") end
     else
-      local hoverPos = Vector3.new(-258, 106, 483)
+      local cfPos = Atlas.State.CurrentFieldPos
+      local cfSize = Atlas.State.CurrentFieldSize or Vector3.new(100, 0, 100)
+      local hoverPos = cfPos and Vector3.new(cfPos.X, cfPos.Y + 34, cfPos.Z) or Vector3.new(-258, 106, 466)
       if Atlas.State and Atlas.State._crabPart then
         pcall(function() Atlas.State._crabPart:Destroy() end)
         Atlas.State._crabPart = nil
@@ -382,65 +386,55 @@ function M.registerBosses(Atlas)
       part.Anchored = true
       part.CanCollide = true
       part.Transparency = 1
-      part.Size = (Atlas.State.CurrentFieldSize or Vector3.new(100, 4, 100)) + Vector3.new(10, 1, 10)
-      part.Position = hoverPos
+      local platW = math.max((cfSize.X or 100) + 24, 120)
+      local platD = math.max((cfSize.Z or 100) + 24, 120)
+      part.Size = Vector3.new(platW, 4, platD)
+      -- Top surface at hoverPos.Y - 3 so standing character HRP rests squarely at hoverPos.Y directly over Coconut Field
+      part.Position = Vector3.new(hoverPos.X, hoverPos.Y - 5, hoverPos.Z)
       part.Parent = workspace
       if Atlas.State then
         Atlas.State._crabPart = part
       end
-      if 50 < ((Atlas.Player.HRP.Position - hoverPos)).magnitude and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= "Coconut Field" then
-        if ((Atlas.Player.HRP.Position - Atlas.Data.Shops.GummyBearShop)).magnitude < 500 and not Atlas.Movement.TalkToNPC(ctx) then
-          cleanupCrabPart()
-          return true
-        elseif Atlas.Movement.TweenTo(ctx, Vector3.new(-450, 123, 483)) then
-          local t0 = os.clock()
-          while Atlas.Player and Atlas.Player.HRP and 0.1 < Atlas.Player.HRP.AssemblyLinearVelocity.magnitude and os.clock() - t0 < 2 do
-            Atlas.Services.RunService.Heartbeat:Wait()
-          end
-          if not (Atlas.Player and Atlas.Player.HRP) or ((Atlas.Player.HRP.Position - Vector3.new(-450, 123, 483))).magnitude > 9 then
-            if not ctx.cancelled or isPlayerDead(Atlas) then
-              crabWake = os.clock() + bumpBossBackoff("crab")
-            end
-            cleanupCrabPart()
-            return true
-          end
-          while not (ctx.cancelled or not (os.clock() - t0 < 8)) do
-            Atlas.Services.RunService.Heartbeat:Wait()
-          end
-          if ctx.cancelled then
-            if isPlayerDead(Atlas) then
-              crabWake = os.clock() + bumpBossBackoff("crab")
-            end
-            cleanupCrabPart()
-            return true
-          end
-        else
-          if not ctx.cancelled or isPlayerDead(Atlas) then
-            crabWake = os.clock() + bumpBossBackoff("crab")
-          end
-          cleanupCrabPart()
-          return true
+
+      local function isNearHoverPos(hrpPos, maxHoriz, maxVert)
+        if not hrpPos then
+          return false
         end
+        local dx = hrpPos.X - hoverPos.X
+        local dz = hrpPos.Z - hoverPos.Z
+        return (dx * dx + dz * dz) <= (maxHoriz * maxHoriz) and math.abs(hrpPos.Y - hoverPos.Y) <= maxVert
+      end
+
+      local function tweenAndSettleOnHover()
+        if not Atlas.Movement.TweenTo(ctx, hoverPos) then
+          return false
+        end
+        local settleStart = os.clock()
+        while not ctx.cancelled and Atlas.Player and Atlas.Player.HRP and (os.clock() - settleStart) < 1.8 do
+          local dt = os.clock() - settleStart
+          local v = Atlas.Player.HRP.AssemblyLinearVelocity
+          local vMag = v and v.Magnitude or 0
+          if dt >= 0.25 and vMag < 0.5 and math.abs(Atlas.Player.HRP.Position.Y - hoverPos.Y) <= 10 then
+            break
+          end
+          Atlas.Services.RunService.Heartbeat:Wait()
+        end
+        return Atlas.Player and Atlas.Player.HRP ~= nil and isNearHoverPos(Atlas.Player.HRP.Position, 18, 18)
+      end
+
+      if Atlas.Player and Atlas.Player.HRP
+        and ((Atlas.Player.HRP.Position - Atlas.Data.Shops.GummyBearShop)).magnitude < 500
+        and not Atlas.Movement.TalkToNPC(ctx) then
+        cleanupCrabPart()
+        return true
       end
       if not (Atlas.Player and Atlas.Player.HRP) then
         crabWake = os.clock() + bumpBossBackoff("crab")
         cleanupCrabPart()
         return true
       end
-      if 9 < ((Atlas.Player.HRP.Position - hoverPos)).magnitude then
-        if Atlas.Movement.TweenTo(ctx, hoverPos) then
-          local t0 = os.clock()
-          while Atlas.Player and Atlas.Player.HRP and 0.1 < Atlas.Player.HRP.AssemblyLinearVelocity.magnitude and os.clock() - t0 < 2 do
-            Atlas.Services.RunService.Heartbeat:Wait()
-          end
-          if not (Atlas.Player and Atlas.Player.HRP) or 9 < ((Atlas.Player.HRP.Position - hoverPos)).magnitude then
-            if not ctx.cancelled or isPlayerDead(Atlas) then
-              crabWake = os.clock() + bumpBossBackoff("crab")
-            end
-            cleanupCrabPart()
-            return true
-          end
-        else
+      if not isNearHoverPos(Atlas.Player.HRP.Position, 12, 12) then
+        if not tweenAndSettleOnHover() then
           if not ctx.cancelled or isPlayerDead(Atlas) then
             crabWake = os.clock() + bumpBossBackoff("crab")
           end
@@ -448,7 +442,7 @@ function M.registerBosses(Atlas)
           return true
         end
       end
-      local crabModel = Atlas.Features.CombatClock(ctx, "cococrab")
+      crabModel = Atlas.Features.CombatClock(ctx, "cococrab")
       local combatCfg = Atlas.Config.combat
       if not crabModel then
         if not ctx.cancelled then
@@ -465,6 +459,9 @@ function M.registerBosses(Atlas)
         ignoreprio = true,
         ignoreflower = true,
         ignorefield = true,
+        ignoreconvert = true,
+        ignoresprinklers = true,
+        ignoreavoidmobs = true,
         ignoremask = true,
         ignoremats = true,
         ignorestatus = true,
@@ -477,7 +474,8 @@ function M.registerBosses(Atlas)
           cleanupCrabPart()
           return true
         end
-        if not (Atlas.Player and Atlas.Player.HRP) or (10 < math.abs(Atlas.Player.HRP.Position.Y - hoverPos.Y) and not Atlas.Movement.TweenTo(ctx, hoverPos)) then
+        if not (Atlas.Player and Atlas.Player.HRP)
+          or ((not isNearHoverPos(Atlas.Player.HRP.Position, 45, 14)) and not tweenAndSettleOnHover()) then
           if not ctx.cancelled or isPlayerDead(Atlas) then
             crabWake = os.clock() + bumpBossBackoff("crab")
           end
@@ -515,8 +513,15 @@ function M.registerBosses(Atlas)
           end
           return true
         end
-        if Atlas.Player and Atlas.Player.HRP and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) == "Coconut Field" then
-          backInField = true
+        local landT0 = os.clock()
+        while not ctx.cancelled and Atlas.Player and Atlas.Player.HRP and (os.clock() - landT0) < 0.6 do
+          if Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) == "Coconut Field" then
+            backInField = true
+            break
+          end
+          Atlas.Services.RunService.Heartbeat:Wait()
+        end
+        if backInField then
           break
         end
       end
@@ -525,7 +530,7 @@ function M.registerBosses(Atlas)
       end
     end
     if ctx.cancelled then
-      if isPlayerDead(Atlas) and crabModel.Parent then
+      if isPlayerDead(Atlas) and crabModel and crabModel.Parent then
         crabWake = os.clock() + bumpBossBackoff("crab")
       end
       cleanupCrabPart()
