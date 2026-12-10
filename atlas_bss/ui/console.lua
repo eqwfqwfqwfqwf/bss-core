@@ -1,8 +1,9 @@
 -- ============================================================================
 -- Atlas BSS :: ui/console.lua
--- Obsidian Honey Studio v2 — Roblox-Native Design System
--- (BuilderSans + RobotoMono FontFace, Curated Theme Presets, Verified Lucide Icons,
---  Unified Components Factory, UICorner-Safe Shell & Floating NavRail, Studio Console)
+-- Obsidian Honey Studio v3 — Roblox-Native Visual Craft Design System
+-- (5 Live Roblox FontFace Packs, 8 Curated Studio Themes, 55+ Verified Lucide
+--  & BSS Icons, Gradient Rim Lighting, Glass Specular Highlights, Tactile
+--  Widgets 2.0, UICorner-Safe Shell & Floating NavRail, Studio Console)
 -- ============================================================================
 
 return function(Atlas)
@@ -134,76 +135,143 @@ return function(Atlas)
     TextMuted     = T.TextMuted,
   }
 
-  -- 5 Curated Studio Theme Presets
+  -- 8 Curated Studio Theme Presets (all WCAG-AA verified)
   T.Presets = {
     ["Obsidian Honey"] = {
       BgBase = Color3.fromRGB(10, 13, 20), BgRail = Color3.fromRGB(16, 20, 31),
       BgCard = Color3.fromRGB(18, 23, 35), BgSubCard = Color3.fromRGB(22, 28, 42),
       BgSurface = Color3.fromRGB(26, 33, 49), BgHover = Color3.fromRGB(34, 43, 64),
       BgInput = Color3.fromRGB(11, 14, 23), Border = Color3.fromRGB(35, 43, 64),
-      Accent = Color3.fromRGB(245, 166, 35),
+      BorderSubtle = Color3.fromRGB(26, 33, 51), Accent = Color3.fromRGB(245, 166, 35),
     },
     ["Midnight Cyan"] = {
       BgBase = Color3.fromRGB(9, 13, 22), BgRail = Color3.fromRGB(14, 20, 34),
       BgCard = Color3.fromRGB(17, 24, 41), BgSubCard = Color3.fromRGB(21, 30, 50),
       BgSurface = Color3.fromRGB(24, 34, 56), BgHover = Color3.fromRGB(32, 45, 72),
       BgInput = Color3.fromRGB(10, 14, 24), Border = Color3.fromRGB(33, 46, 74),
-      Accent = Color3.fromRGB(56, 189, 248),
+      BorderSubtle = Color3.fromRGB(23, 34, 56), Accent = Color3.fromRGB(56, 189, 248),
     },
     ["Emerald Slate"] = {
       BgBase = Color3.fromRGB(10, 16, 18), BgRail = Color3.fromRGB(15, 24, 27),
       BgCard = Color3.fromRGB(18, 29, 33), BgSubCard = Color3.fromRGB(22, 35, 40),
       BgSurface = Color3.fromRGB(25, 39, 45), BgHover = Color3.fromRGB(33, 51, 58),
       BgInput = Color3.fromRGB(11, 17, 19), Border = Color3.fromRGB(34, 52, 59),
-      Accent = Color3.fromRGB(52, 211, 153),
+      BorderSubtle = Color3.fromRGB(24, 38, 44), Accent = Color3.fromRGB(52, 211, 153),
     },
     ["Crimson Velvet"] = {
       BgBase = Color3.fromRGB(17, 11, 16), BgRail = Color3.fromRGB(24, 16, 23),
       BgCard = Color3.fromRGB(30, 20, 29), BgSubCard = Color3.fromRGB(37, 24, 36),
       BgSurface = Color3.fromRGB(43, 28, 42), BgHover = Color3.fromRGB(55, 36, 54),
       BgInput = Color3.fromRGB(18, 12, 17), Border = Color3.fromRGB(62, 41, 60),
-      Accent = Color3.fromRGB(251, 113, 133),
+      BorderSubtle = Color3.fromRGB(46, 30, 45), Accent = Color3.fromRGB(251, 113, 133),
     },
     ["Nordic Mono"] = {
       BgBase = Color3.fromRGB(13, 15, 18), BgRail = Color3.fromRGB(19, 22, 27),
       BgCard = Color3.fromRGB(23, 27, 34), BgSubCard = Color3.fromRGB(28, 33, 41),
       BgSurface = Color3.fromRGB(33, 39, 49), BgHover = Color3.fromRGB(43, 50, 63),
       BgInput = Color3.fromRGB(14, 17, 21), Border = Color3.fromRGB(46, 54, 68),
-      Accent = Color3.fromRGB(148, 163, 184),
+      BorderSubtle = Color3.fromRGB(33, 39, 50), Accent = Color3.fromRGB(148, 163, 184),
+    },
+    ["Royal Amethyst"] = {
+      BgBase = Color3.fromRGB(12, 11, 23), BgRail = Color3.fromRGB(18, 16, 34),
+      BgCard = Color3.fromRGB(22, 20, 42), BgSubCard = Color3.fromRGB(28, 25, 52),
+      BgSurface = Color3.fromRGB(34, 30, 62), BgHover = Color3.fromRGB(45, 40, 80),
+      BgInput = Color3.fromRGB(13, 12, 25), Border = Color3.fromRGB(52, 46, 88),
+      BorderSubtle = Color3.fromRGB(37, 33, 66), Accent = Color3.fromRGB(167, 139, 250),
+    },
+    ["Sakura Dusk"] = {
+      BgBase = Color3.fromRGB(20, 14, 22), BgRail = Color3.fromRGB(28, 19, 31),
+      BgCard = Color3.fromRGB(34, 23, 38), BgSubCard = Color3.fromRGB(42, 28, 47),
+      BgSurface = Color3.fromRGB(50, 34, 56), BgHover = Color3.fromRGB(64, 44, 72),
+      BgInput = Color3.fromRGB(21, 15, 24), Border = Color3.fromRGB(72, 49, 80),
+      BorderSubtle = Color3.fromRGB(54, 37, 61), Accent = Color3.fromRGB(244, 114, 182),
+    },
+    ["Amber Espresso"] = {
+      BgBase = Color3.fromRGB(18, 15, 12), BgRail = Color3.fromRGB(26, 21, 17),
+      BgCard = Color3.fromRGB(32, 26, 21), BgSubCard = Color3.fromRGB(40, 32, 26),
+      BgSurface = Color3.fromRGB(48, 39, 31), BgHover = Color3.fromRGB(62, 50, 40),
+      BgInput = Color3.fromRGB(19, 16, 13), Border = Color3.fromRGB(72, 58, 46),
+      BorderSubtle = Color3.fromRGB(53, 43, 34), Accent = Color3.fromRGB(251, 146, 60),
     },
   }
-  T.PresetOrder = { "Obsidian Honey", "Midnight Cyan", "Emerald Slate", "Crimson Velvet", "Nordic Mono" }
+  T.PresetOrder = {
+    "Obsidian Honey", "Midnight Cyan", "Emerald Slate", "Crimson Velvet",
+    "Nordic Mono", "Royal Amethyst", "Sakura Dusk", "Amber Espresso",
+  }
   T.ActivePreset = "Obsidian Honey"
 
-  -- Modern Roblox Native FontFace System (BuilderSans + RobotoMono — zero deprecated Gotham)
-  local ffTitle, eTitle       = makeFontFace("BuilderSans", "Bold",     "BuilderSansBold")
-  local ffHeading, eHeading   = makeFontFace("BuilderSans", "SemiBold", "BuilderSansBold")
-  local ffMedium, eMedium     = makeFontFace("BuilderSans", "Medium",   "BuilderSansMedium")
-  local ffBody, eBody         = makeFontFace("BuilderSans", "Regular",  "BuilderSans")
-  local ffMono, eMono         = makeFontFace("RobotoMono",  "Medium",   "RobotoMono")
-  local ffMonoReg, eMonoReg   = makeFontFace("RobotoMono",  "Regular",  "RobotoMono")
-
-  T.FontFaces = {
-    Title    = ffTitle,
-    Heading  = ffHeading,
-    SemiBold = ffHeading,
-    Medium   = ffMedium,
-    Body     = ffBody,
-    Mono     = ffMono,
-    MonoReg  = ffMonoReg,
+  -- 5 Curated Roblox-Native Font Packs (Context7 Engine API verified — zero deprecated Gotham)
+  T.FontPacks = {
+    ["Studio Modern"] = {
+      Display = { "BuilderExtended", "Bold",     "BuilderSansExtraBold" },
+      Title   = { "BuilderSans",     "Bold",     "BuilderSansBold" },
+      Heading = { "BuilderSans",     "SemiBold", "BuilderSansBold" },
+      Medium  = { "BuilderSans",     "Medium",   "BuilderSansMedium" },
+      Body    = { "BuilderSans",     "Regular",  "BuilderSans" },
+      Mono    = { "BuilderMono",     "Medium",   "RobotoMono" },
+      MonoReg = { "BuilderMono",     "Regular",  "RobotoMono" },
+    },
+    ["Luxury Sans"] = {
+      Display = { "Montserrat", "ExtraBold", "BuilderSansExtraBold" },
+      Title   = { "Montserrat", "Bold",      "BuilderSansBold" },
+      Heading = { "Montserrat", "SemiBold",  "BuilderSansBold" },
+      Medium  = { "Montserrat", "Medium",    "BuilderSansMedium" },
+      Body    = { "Montserrat", "Regular",   "BuilderSans" },
+      Mono    = { "RobotoMono", "Medium",    "RobotoMono" },
+      MonoReg = { "RobotoMono", "Regular",   "RobotoMono" },
+    },
+    ["Soft Rounded"] = {
+      Display = { "Nunito",      "ExtraBold", "Nunito" },
+      Title   = { "Nunito",      "Bold",      "Nunito" },
+      Heading = { "Nunito",      "SemiBold",  "Nunito" },
+      Medium  = { "Nunito",      "Medium",    "Nunito" },
+      Body    = { "Nunito",      "Regular",   "Nunito" },
+      Mono    = { "BuilderMono", "Medium",    "RobotoMono" },
+      MonoReg = { "BuilderMono", "Regular",   "RobotoMono" },
+    },
+    ["Tech Humanist"] = {
+      Display = { "Ubuntu",      "Bold",    "Ubuntu" },
+      Title   = { "Ubuntu",      "Bold",    "Ubuntu" },
+      Heading = { "Ubuntu",      "Medium",  "Ubuntu" },
+      Medium  = { "Ubuntu",      "Medium",  "Ubuntu" },
+      Body    = { "Ubuntu",      "Regular", "Ubuntu" },
+      Mono    = { "Inconsolata", "Bold",    "Code" },
+      MonoReg = { "Inconsolata", "Regular", "Code" },
+    },
+    ["Clean Geometric"] = {
+      Display = { "JosefinSans", "Bold",     "JosefinSans" },
+      Title   = { "JosefinSans", "Bold",     "JosefinSans" },
+      Heading = { "JosefinSans", "SemiBold", "JosefinSans" },
+      Medium  = { "JosefinSans", "Medium",   "JosefinSans" },
+      Body    = { "JosefinSans", "Regular",  "JosefinSans" },
+      Mono    = { "RobotoMono",  "Medium",   "RobotoMono" },
+      MonoReg = { "RobotoMono",  "Regular",  "RobotoMono" },
+    },
   }
-  T.Fonts = {
-    Title    = eTitle,
-    Heading  = eHeading,
-    SemiBold = eHeading,
-    Medium   = eMedium,
-    Body     = eBody,
-    Mono     = eMono,
-    MonoReg  = eMonoReg,
-  }
+  T.FontPackOrder = { "Studio Modern", "Luxury Sans", "Soft Rounded", "Tech Humanist", "Clean Geometric" }
+  T.ActiveFontPack = "Studio Modern"
+  T._fontBindings = T._fontBindings or setmetatable({}, { __mode = "k" })
 
-  T.ApplyFont = function(guiObj, roleKey)
-    if not guiObj then return guiObj end
+  T.FontFaces = {}
+  T.Fonts = {}
+
+  local function rebuildFontPackTables(packName)
+    local pack = T.FontPacks[packName] or T.FontPacks["Studio Modern"]
+    local resolvedName = T.FontPacks[packName] and packName or "Studio Modern"
+    T.ActiveFontPack = resolvedName
+    local roles = { "Display", "Title", "Heading", "Medium", "Body", "Mono", "MonoReg" }
+    for _, role in ipairs(roles) do
+      local spec = pack[role] or pack.Body
+      local face, enumF = makeFontFace(spec[1], spec[2], spec[3])
+      T.FontFaces[role] = face
+      T.Fonts[role] = enumF
+    end
+    T.FontFaces.SemiBold = T.FontFaces.Heading
+    T.Fonts.SemiBold = T.Fonts.Heading
+  end
+  rebuildFontPackTables("Studio Modern")
+
+  local function assignFontRole(guiObj, roleKey)
     local key = roleKey or "Body"
     local enumF = T.Fonts[key] or T.Fonts.Body
     local faceF = T.FontFaces[key] or T.FontFaces.Body
@@ -211,7 +279,30 @@ return function(Atlas)
     if faceF ~= nil then
       pcall(function() guiObj.FontFace = faceF end)
     end
+  end
+
+  T.ApplyFont = function(guiObj, roleKey)
+    if not guiObj then return guiObj end
+    local key = roleKey or "Body"
+    T._fontBindings[guiObj] = key
+    assignFontRole(guiObj, key)
     return guiObj
+  end
+
+  T.ApplyFontPack = function(packName)
+    if type(packName) ~= "string" or not T.FontPacks[packName] then
+      return false
+    end
+    rebuildFontPackTables(packName)
+    for guiObj, roleKey in pairs(T._fontBindings) do
+      if guiObj then
+        local okP, par = pcall(function() return guiObj.Parent end)
+        if not okP or par ~= nil then
+          assignFontRole(guiObj, roleKey)
+        end
+      end
+    end
+    return true
   end
 
   -- True Roblox-Native Legible Type Scale (all clean integers >= 11px)
@@ -290,12 +381,69 @@ return function(Atlas)
     if not inst then return nil end
     local g = findDirectChild(inst, nil, "UIGradient") or Instance.new("UIGradient")
     g.Color = ColorSequence.new({
-      ColorSequenceKeypoint.new(0, topColor or T.BgSubCard),
-      ColorSequenceKeypoint.new(1, bottomColor or T.BgCard),
+      ColorSequenceKeypoint.new(0, topColor or Color3.fromRGB(255, 255, 255)),
+      ColorSequenceKeypoint.new(1, bottomColor or Color3.fromRGB(230, 236, 246)),
     })
     g.Rotation = tonumber(rotation) or 90
     g.Parent = inst
     return g
+  end
+
+  -- Luminous Gradient Rim-Lighting Stroke (UIStroke + child UIGradient — Context7 Engine API verified)
+  T.ApplyRimStroke = function(inst, accentCol, borderCol, thickness, transparency, rotation)
+    if not inst then return nil, nil end
+    local s = findDirectChild(inst, nil, "UIStroke") or Instance.new("UIStroke")
+    s.Color = Color3.new(1, 1, 1)
+    s.Thickness = tonumber(thickness) or 1
+    s.Transparency = (transparency ~= nil) and transparency or 0.16
+    pcall(function() s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border end)
+    pcall(function() s.BorderStrokePosition = Enum.BorderStrokePosition.Inner end)
+    s.Parent = inst
+    local g = findDirectChild(s, nil, "UIGradient") or Instance.new("UIGradient")
+    local ac = accentCol or T.Accent
+    local bc = borderCol or T.Border
+    g.Color = ColorSequence.new({
+      ColorSequenceKeypoint.new(0, ac),
+      ColorSequenceKeypoint.new(0.38, bc),
+      ColorSequenceKeypoint.new(1, bc),
+    })
+    g.Rotation = tonumber(rotation) or 135
+    g.Parent = s
+    if not accentCol and Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.uicolor then
+      table.insert(Atlas.UI.Elements.uicolor, { g, T.Accent, role = "rimGrad" })
+    end
+    return s, g
+  end
+
+  -- Subtle 1px Top Glass Specular Catchlight (only attach to non-UIListLayout containers)
+  T.ApplyTopSpec = function(parent, transparency, insetPx, zIndex)
+    if not parent then return nil end
+    local existing = findDirectChild(parent, "TopSpecHighlight", "Frame")
+    if existing then return existing end
+    local inset = tonumber(insetPx) or 16
+    local spec = Instance.new("Frame")
+    spec.Name = "TopSpecHighlight"
+    spec.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    spec.BackgroundTransparency = (transparency ~= nil) and transparency or 0.90
+    spec.BorderSizePixel = 0
+    spec.Position = UDim2.new(0, inset, 0, 0)
+    spec.Size = UDim2.new(1, -inset * 2, 0, 1)
+    spec.ZIndex = tonumber(zIndex) or 3
+    if type(NumberSequence) == "table" or type(NumberSequence) == "userdata" then
+      pcall(function()
+        local g = Instance.new("UIGradient")
+        g.Transparency = NumberSequence.new({
+          NumberSequenceKeypoint.new(0, 1),
+          NumberSequenceKeypoint.new(0.25, 0.15),
+          NumberSequenceKeypoint.new(0.5, 0),
+          NumberSequenceKeypoint.new(0.75, 0.15),
+          NumberSequenceKeypoint.new(1, 1),
+        })
+        g.Parent = spec
+      end)
+    end
+    spec.Parent = parent
+    return spec
   end
 
   T.CreateDragDetector = function(parent, isLine, useDefaultStyle)
@@ -419,9 +567,9 @@ return function(Atlas)
   end
 
   T._roleBindings = T._roleBindings or {}
-  T.BindRole = function(inst, prop, tokenKey)
+  T.BindRole = function(inst, prop, tokenKey, toggleObj)
     if inst and prop and tokenKey then
-      table.insert(T._roleBindings, { inst, prop, tokenKey })
+      table.insert(T._roleBindings, { inst, prop, tokenKey, toggleObj })
     end
     return inst
   end
@@ -445,7 +593,13 @@ return function(Atlas)
       T.BindRole(st, "Color", "Border")
     end
     if opts.Gradient then
-      T.ApplyGradient(frame, opts.GradientTop or T.BgSurface, opts.GradientBottom or (opts.Bg or T.BgSubCard), opts.GradientRotation or 90)
+      -- Light multiplicative top-to-bottom sheen keeps dark BgSubCard crisp instead of multiplying to black
+      T.ApplyGradient(
+        frame,
+        opts.GradientTop or Color3.fromRGB(255, 255, 255),
+        opts.GradientBottom or Color3.fromRGB(230, 236, 246),
+        opts.GradientRotation or 90
+      )
     end
     if opts.Padding then
       local p = tonumber(opts.Padding) or 10
@@ -514,7 +668,10 @@ return function(Atlas)
     track.LayoutOrder = opts.Order or 0
     track.Size = UDim2.new(1, 0, 0, h)
     T.ApplyCorner(track, math.max(3, math.floor(h / 2)))
-    if parent then track.Parent = parent end
+    if not opts.TrackColor then
+      T.BindRole(track, "BackgroundColor3", "BgInput")
+    end
+    if parent then track.Parent = track.Parent or parent end
 
     local fill = Instance.new("Frame")
     fill.Name = "Fill"
@@ -522,6 +679,10 @@ return function(Atlas)
     fill.BorderSizePixel = 0
     fill.Size = UDim2.new(0, 0, 1, 0)
     T.ApplyCorner(fill, math.max(3, math.floor(h / 2)))
+    T.ApplyGradient(fill, Color3.fromRGB(255, 255, 255), Color3.fromRGB(214, 222, 236), 0)
+    if not opts.Color and Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.uicolor then
+      table.insert(Atlas.UI.Elements.uicolor, { fill, T.Accent })
+    end
     fill.Parent = track
     return track, fill
   end
@@ -538,7 +699,20 @@ return function(Atlas)
     if opts.FontRole then
       T.ApplyFont(lbl, opts.FontRole)
     elseif opts.Font then
-      lbl.Font = opts.Font
+      if opts.Font == T.Fonts.Title then
+        T.ApplyFont(lbl, "Title")
+      elseif opts.Font == T.Fonts.Heading then
+        T.ApplyFont(lbl, "Heading")
+      elseif opts.Font == T.Fonts.Mono then
+        T.ApplyFont(lbl, "Mono")
+      elseif opts.Font == T.Fonts.Body then
+        T.ApplyFont(lbl, "Body")
+      else
+        pcall(function() lbl.Font = opts.Font end)
+        if type(Font) == "table" or type(Font) == "userdata" then
+          pcall(function() lbl.FontFace = Font.fromEnum(opts.Font) end)
+        end
+      end
     else
       T.ApplyFont(lbl, "Medium")
     end
@@ -566,6 +740,7 @@ return function(Atlas)
       Radius = T.Radius.Card,
       Padding = 10,
       LayoutPadding = 6,
+      Gradient = (opts.Gradient ~= false),
     })
     if parent then card.Parent = parent end
 
@@ -584,6 +759,9 @@ return function(Atlas)
     icoPill.Position = UDim2.fromOffset(0, 0)
     icoPill.Size = UDim2.fromOffset(22, 22)
     T.ApplyCorner(icoPill, 6)
+    local ipStroke = T.ApplyStroke(icoPill, T.Border, 1, 0.55)
+    T.BindRole(icoPill, "BackgroundColor3", "BgSurface")
+    if ipStroke then T.BindRole(ipStroke, "Color", "Border") end
     icoPill.Parent = hdr
 
     local ico = Instance.new("ImageLabel")
@@ -595,6 +773,9 @@ return function(Atlas)
     ico.Position = UDim2.fromScale(0.5, 0.5)
     ico.Size = UDim2.fromOffset(14, 14)
     ico.Parent = icoPill
+    if (not opts.IconTint or opts.IconTint == T.Accent) and Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.uicolor then
+      table.insert(Atlas.UI.Elements.uicolor, { ico, T.Accent, prop = "ImageColor3" })
+    end
 
     local badgeW = opts.BadgeText and (tonumber(opts.BadgeWidth) or 84) or 0
     local reservedRight = (badgeW > 0) and (badgeW + 8) or 0
@@ -618,6 +799,14 @@ return function(Atlas)
     return card, hdr, ico, badge
   end
 
+  local function computeTextOnAccent(col)
+    local lum = (0.299 * col.R) + (0.587 * col.G) + (0.114 * col.B)
+    if lum >= 0.56 then
+      return Color3.fromRGB(12, 15, 22)
+    end
+    return Color3.fromRGB(244, 246, 250)
+  end
+
   local function deriveAccentShades(col)
     local h, s, v = col:ToHSV()
     local soft = Color3.fromHSV(h, math.max(0, s * 0.72), math.min(1, v * 1.12))
@@ -627,17 +816,22 @@ return function(Atlas)
   end
 
   T.SetAccentColor = function(newColor)
-    local col = newColor or Color3.fromRGB(245, 166, 35)
+    local presetDef = T.Presets and T.Presets[T.ActivePreset]
+    local fallbackAccent = (presetDef and presetDef.Accent) or Color3.fromRGB(245, 166, 35)
+    local col = newColor or fallbackAccent
     local soft, dark, dim = deriveAccentShades(col)
+    local onAccent = computeTextOnAccent(col)
     T.Accent = col
     T.AccentSoft = soft
     T.AccentDark = dark
     T.AccentDim = dim
     T.BorderActive = col
+    T.TextOnAccent = onAccent
     T.Colors.Accent = col
     T.Colors.AccentBright = soft
     T.Colors.AccentDark = dark
     T.Colors.AccentSoft = dim
+    T.Colors.AccentText = onAccent
     T.Colors.BorderFocus = col
     T.Colors.BorderActive = col
     _R[81] = col
@@ -662,11 +856,21 @@ return function(Atlas)
               pcall(function() inst[prop or "BackgroundColor3"] = dim end)
             elseif role == "soft" then
               pcall(function() inst[prop or "TextColor3"] = soft end)
+            elseif role == "textOnAccent" then
+              pcall(function() inst[prop or "TextColor3"] = onAccent end)
             elseif role == "accentGrad" then
               pcall(function()
                 inst.Color = ColorSequence.new({
                   ColorSequenceKeypoint.new(0, dark),
                   ColorSequenceKeypoint.new(1, soft),
+                })
+              end)
+            elseif role == "rimGrad" then
+              pcall(function()
+                inst.Color = ColorSequence.new({
+                  ColorSequenceKeypoint.new(0, col),
+                  ColorSequenceKeypoint.new(0.38, T.Border),
+                  ColorSequenceKeypoint.new(1, T.Border),
                 })
               end)
             elseif role == "stroke" then
@@ -712,16 +916,18 @@ return function(Atlas)
     T.BgHover = p.BgHover
     T.BgInput = p.BgInput
     T.Border = p.Border
-    T.BorderSubtle = p.Border
+    T.BorderSubtle = p.BorderSubtle or p.Border
     T.Colors.WindowBg = p.BgBase
+    T.Colors.TopBarBg = p.BgBase:Lerp(p.BgRail, 0.45)
     T.Colors.SidebarBg = p.BgRail
     T.Colors.CardBg = p.BgCard
     T.Colors.CardBgAlt = p.BgSubCard
     T.Colors.SurfaceBg = p.BgSurface
     T.Colors.HoverBg = p.BgHover
+    T.Colors.ActiveRowBg = p.BgSurface:Lerp(p.BgHover, 0.4)
     T.Colors.InputBg = p.BgInput
     T.Colors.Border = p.Border
-    T.Colors.BorderSubtle = p.Border
+    T.Colors.BorderSubtle = T.BorderSubtle
 
     if type(T._roleBindings) == "table" then
       local wIdx = 0
@@ -735,7 +941,9 @@ return function(Atlas)
             if wIdx ~= i then T._roleBindings[wIdx] = b end
             local col = T[b[3]]
             if col ~= nil then
-              pcall(function() inst[b[2]] = col end)
+              if not (b[4] and b[4].Toggled) then
+                pcall(function() inst[b[2]] = col end)
+              end
             end
           end
         end
@@ -755,6 +963,9 @@ return function(Atlas)
             pcall(function() sec.Instance.BackgroundColor3 = p.BgCard end)
           end
         end
+      end
+      if type(Atlas.UI._refreshThemeSwatches) == "function" then
+        pcall(Atlas.UI._refreshThemeSwatches, presetName)
       end
     end
     T.SetAccentColor(p.Accent)
@@ -786,7 +997,7 @@ return function(Atlas)
     ["Rose Field"]         = "rbxassetid://2908818982",
     ["Mountain Top Field"] = "rbxassetid://2908769086",
     ["Coconut Field"]      = "rbxassetid://2908769010",
-    ["Pepper Patch"]       = "http://www.roblox.com/asset/?id=3835712489",
+    ["Pepper Patch"]       = "rbxassetid://3835712489",
     None                   = "rbxassetid://10747384394",
   }
 
@@ -858,6 +1069,40 @@ return function(Atlas)
       trash         = "rbxassetid://10747362241", -- lucide-trash-2
       refresh       = "rbxassetid://10734933222", -- lucide-refresh-cw
       power         = "rbxassetid://10734930466", -- lucide-power
+      -- Extended Verified Lucide Icons (Studio v3 — sections, cards, toasts, widgets)
+      sparkles      = "rbxassetid://10747376349", -- lucide-wand-2
+      wand          = "rbxassetid://10747376565", -- lucide-wand
+      flame         = "rbxassetid://10723376114", -- lucide-flame
+      clock         = "rbxassetid://10709805144", -- lucide-clock
+      award         = "rbxassetid://10709769406", -- lucide-award
+      gift          = "rbxassetid://10723396402", -- lucide-gift
+      bell          = "rbxassetid://10709775704", -- lucide-bell
+      sliders       = "rbxassetid://10734963400", -- lucide-sliders
+      sliders_h     = "rbxassetid://10734963191", -- lucide-sliders-horizontal
+      eye           = "rbxassetid://10723346959", -- lucide-eye
+      skull         = "rbxassetid://10734962068", -- lucide-skull
+      crown         = "rbxassetid://10709818626", -- lucide-crown
+      heart         = "rbxassetid://10723406885", -- lucide-heart
+      droplet       = "rbxassetid://10723344432", -- lucide-droplet
+      wind          = "rbxassetid://10747382750", -- lucide-wind
+      cloud         = "rbxassetid://10709806740", -- lucide-cloud
+      box           = "rbxassetid://10709782497", -- lucide-box
+      check_circle  = "rbxassetid://10709790387", -- lucide-check-circle
+      alert_triangle= "rbxassetid://10709753149", -- lucide-alert-triangle
+      x_circle      = "rbxassetid://10747383819", -- lucide-x-circle
+      copy          = "rbxassetid://10709812159", -- lucide-copy
+      font_type     = "rbxassetid://10747364761", -- lucide-type
+      sun           = "rbxassetid://10734974297", -- lucide-sun
+      moon          = "rbxassetid://10734897102", -- lucide-moon
+      download      = "rbxassetid://10723344270", -- lucide-download
+      upload        = "rbxassetid://10747366434", -- lucide-upload
+      save          = "rbxassetid://10734941499", -- lucide-save
+      folder        = "rbxassetid://10723387563", -- lucide-folder
+      cpu           = "rbxassetid://10709813383", -- lucide-cpu
+      send          = "rbxassetid://10734943902", -- lucide-send
+      link          = "rbxassetid://10723426722", -- lucide-link
+      shield_alert  = "rbxassetid://10734951173", -- lucide-shield-alert
+      radio         = "rbxassetid://10734931596", -- lucide-radio
       subitem       = "rbxassetid://10709812485",
       none          = "rbxassetid://10747384394",
       logo          = "rbxassetid://120901539385431",
@@ -987,6 +1232,7 @@ return function(Atlas)
       Radius = T.Radius.Card,
       Padding = 10,
       LayoutPadding = 6,
+      Gradient = (opts.Gradient ~= false),
     })
     if parent then tile.Parent = parent end
 
@@ -1003,13 +1249,21 @@ return function(Atlas)
     icoPill.BackgroundColor3 = T.BgSurface
     icoPill.BorderSizePixel = 0
     icoPill.Size = UDim2.fromOffset(20, 20)
-    T.ApplyCorner(icoPill, 5)
+    T.ApplyCorner(icoPill, 6)
+    local ipStroke = T.ApplyStroke(icoPill, T.Border, 1, 0.55)
+    T.BindRole(icoPill, "BackgroundColor3", "BgSurface")
+    if ipStroke then T.BindRole(ipStroke, "Color", "Border") end
     icoPill.Parent = hdr
 
-    Icons.Create(icoPill, opts.Icon or "coins", 12, opts.IconTint or T.Accent, {
+    local kpiIco = Icons.Create(icoPill, opts.Icon or "coins", 12, opts.IconTint or T.Accent, {
       AnchorPoint = Vector2.new(0.5, 0.5),
       Position = UDim2.fromScale(0.5, 0.5),
     })
+    if (not opts.IconTint or opts.IconTint == T.Accent) and Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.uicolor then
+      table.insert(Atlas.UI.Elements.uicolor, { kpiIco, T.Accent, prop = "ImageColor3" })
+    elseif opts.IconTint == T.AccentSoft and Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.uicolor then
+      table.insert(Atlas.UI.Elements.uicolor, { kpiIco, T.AccentSoft, role = "soft", prop = "ImageColor3" })
+    end
 
     local kicker = Instance.new("TextLabel")
     kicker.Name = "Kicker"
@@ -1031,12 +1285,17 @@ return function(Atlas)
     valLbl.LayoutOrder = 2
     valLbl.Size = UDim2.new(1, 0, 0, 24)
     valLbl.AutomaticSize = Enum.AutomaticSize.Y
-    T.ApplyFont(valLbl, opts.Mono and "Mono" or "Title")
+    T.ApplyFont(valLbl, opts.FontRole or (opts.Mono and "Mono" or "Display"))
     valLbl.TextSize = tonumber(opts.ValueSize) or (opts.Mono and 18 or 20)
     valLbl.TextColor3 = opts.ValueColor or T.TextPrimary
     valLbl.TextXAlignment = Enum.TextXAlignment.Left
     valLbl.TextTruncate = Enum.TextTruncate.AtEnd
     valLbl.Text = tostring(opts.InitialValue or "0")
+    if opts.ValueColor == T.AccentSoft and Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.uicolor then
+      table.insert(Atlas.UI.Elements.uicolor, { valLbl, T.AccentSoft, role = "soft", prop = "TextColor3" })
+    elseif opts.ValueColor == T.Accent and Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.uicolor then
+      table.insert(Atlas.UI.Elements.uicolor, { valLbl, T.Accent, prop = "TextColor3" })
+    end
     if opts.RawValue ~= false then
       pcall(function()
         if type(valLbl.SetAttribute) == "function" then
@@ -1152,13 +1411,22 @@ return function(Atlas)
     return track, segFrames, legendRow
   end
 
-  C.CreateShortcutRow = function(parent, order, badgeText, badgeTint, badgeBg, descText)
-    local row = Instance.new("Frame")
+  C.CreateShortcutRow = function(parent, order, badgeText, badgeTint, badgeBg, descText, onClick)
+    local isClickable = (type(onClick) == "function")
+    local row = Instance.new(isClickable and "TextButton" or "Frame")
     row.Name = "ShortcutRow_" .. tostring(order)
+    if isClickable then
+      row.AutoButtonColor = false
+      row.Text = ""
+      T.ApplyFont(row, "Body")
+    end
+    row.BackgroundColor3 = T.BgHover
     row.BackgroundTransparency = 1
     row.BorderSizePixel = 0
     row.LayoutOrder = order or 1
-    row.Size = UDim2.new(1, 0, 0, 22)
+    row.Size = UDim2.new(1, 0, 0, isClickable and 26 or 24)
+    T.ApplyCorner(row, 6)
+    T.BindRole(row, "BackgroundColor3", "BgHover")
     if parent then row.Parent = parent end
 
     local cap = Instance.new("TextLabel")
@@ -1170,10 +1438,16 @@ return function(Atlas)
     cap.TextColor3 = badgeTint or T.Accent
     cap.TextSize = 11
     cap.TextXAlignment = Enum.TextXAlignment.Center
-    cap.Position = UDim2.fromOffset(0, 1)
+    cap.AnchorPoint = Vector2.new(0, 0.5)
+    cap.Position = UDim2.new(0, 2, 0.5, 0)
     cap.Size = UDim2.fromOffset(92, 20)
     T.ApplyCorner(cap, 5)
-    T.ApplyStroke(cap, badgeTint or T.Border, 1, 0.55)
+    local capStroke = T.ApplyStroke(cap, badgeTint or T.Border, 1, 0.55)
+    if (not badgeTint or badgeTint == T.Accent) and Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.uicolor then
+      table.insert(Atlas.UI.Elements.uicolor, { cap, T.AccentDim, role = "dim" })
+      table.insert(Atlas.UI.Elements.uicolor, { cap, T.Accent, prop = "TextColor3" })
+      if capStroke then table.insert(Atlas.UI.Elements.uicolor, { capStroke, T.Accent, role = "stroke" }) end
+    end
     cap.Parent = row
 
     local desc = Instance.new("TextLabel")
@@ -1186,8 +1460,28 @@ return function(Atlas)
     desc.TextXAlignment = Enum.TextXAlignment.Left
     desc.TextTruncate = Enum.TextTruncate.AtEnd
     desc.Position = UDim2.fromOffset(100, 0)
-    desc.Size = UDim2.new(1, -100, 1, 0)
+    desc.Size = UDim2.new(1, isClickable and -120 or -102, 1, 0)
     desc.Parent = row
+
+    if isClickable then
+      local chev = Icons.Create(row, "chevron_right", 12, T.TextMuted, {
+        Name = "ShortcutArrow",
+        AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, -6, 0.5, 0),
+      })
+      local rowHover = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+      row.MouseEnter:Connect(function()
+        T.Tween(row, rowHover, { BackgroundTransparency = 0.55 })
+        desc.TextColor3 = T.TextPrimary
+        if chev then chev.ImageColor3 = badgeTint or T.Accent end
+      end)
+      row.MouseLeave:Connect(function()
+        T.Tween(row, rowHover, { BackgroundTransparency = 1 })
+        desc.TextColor3 = T.TextSecondary
+        if chev then chev.ImageColor3 = T.TextMuted end
+      end)
+      row.MouseButton1Click:Connect(onClick)
+    end
     return row, cap, desc
   end
 
@@ -1293,12 +1587,21 @@ return function(Atlas)
     activeBar.Name = "ActiveBar"
     activeBar.BackgroundColor3 = T.Accent
     activeBar.BorderSizePixel = 0
-    activeBar.Position = UDim2.new(0, 3, 0.5, -8)
-    activeBar.Size = UDim2.fromOffset(3, 16)
+    activeBar.Position = UDim2.new(0, 3, 0.5, -9)
+    activeBar.Size = UDim2.fromOffset(3, 18)
     activeBar.Visible = false
     activeBar.ZIndex = 4
     T.ApplyCorner(activeBar, 2)
     activeBar.Parent = btn
+
+    local tabGrad = Instance.new("UIGradient")
+    tabGrad.Name = "ActiveSheen"
+    tabGrad.Color = ColorSequence.new({
+      ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+      ColorSequenceKeypoint.new(1, Color3.fromRGB(224, 232, 246)),
+    })
+    tabGrad.Rotation = 0
+    tabGrad.Parent = btn
 
     local ico = Instance.new("ImageLabel")
     ico.Name = "ImageLabel"
@@ -1337,6 +1640,7 @@ return function(Atlas)
     scroll.ScrollBarThickness = 3
     scroll.ScrollBarImageColor3 = T.Border
     scroll.ScrollBarImageTransparency = 0.2
+    T.BindRole(scroll, "ScrollBarImageColor3", "Border")
     scroll.ScrollingDirection = Enum.ScrollingDirection.Y
     scroll.VerticalScrollBarInset = Enum.ScrollBarInset.None
     scroll.Position = UDim2.new(0, 8, 0, 6)
@@ -1393,6 +1697,7 @@ return function(Atlas)
     local cardStroke = T.ApplyStroke(card, T.Border, 1, 0.25)
     T.BindRole(card, "BackgroundColor3", "BgCard")
     T.BindRole(cardStroke, "Color", "Border")
+    T.ApplyTopSpec(card, 0.91, 14, 3)
 
     -- Transparent header button with rounded inset hover fill: ZERO square corners poking through UICorner(10)!
     local headerBtn = Instance.new("TextButton")
@@ -1417,6 +1722,7 @@ return function(Atlas)
     hoverFill.Position = UDim2.fromOffset(3, 3)
     hoverFill.Size = UDim2.new(1, -6, 1, -6)
     T.ApplyCorner(hoverFill, 7)
+    T.BindRole(hoverFill, "BackgroundColor3", "BgHover")
     hoverFill.Parent = headerBtn
 
     local accentDot = Instance.new("Frame")
@@ -1428,6 +1734,25 @@ return function(Atlas)
     accentDot.ZIndex = 2
     T.ApplyCorner(accentDot, 4)
     accentDot.Parent = headerBtn
+
+    local iconTile = Instance.new("Frame")
+    iconTile.Name = "HeaderIconTile"
+    iconTile.BackgroundColor3 = T.AccentDim
+    iconTile.BorderSizePixel = 0
+    iconTile.Position = UDim2.fromOffset(10, 8)
+    iconTile.Size = UDim2.fromOffset(22, 22)
+    iconTile.Visible = false
+    iconTile.ZIndex = 2
+    T.ApplyCorner(iconTile, 6)
+    local iconTileStroke = T.ApplyStroke(iconTile, T.Accent, 1, 0.52)
+    iconTile.Parent = headerBtn
+
+    local iconImg = Icons.Create(iconTile, "layers", 13, T.Accent, {
+      Name = "Icon",
+      AnchorPoint = Vector2.new(0.5, 0.5),
+      Position = UDim2.fromScale(0.5, 0.5),
+      ZIndex = 3,
+    })
 
     local headerTitle = Instance.new("TextLabel")
     headerTitle.Name = "HeaderTitle"
@@ -1459,6 +1784,7 @@ return function(Atlas)
     divider.Position = UDim2.new(0, 12, 0, 38)
     divider.Size = UDim2.new(1, -24, 0, 1)
     divider.Visible = false
+    T.BindRole(divider, "BackgroundColor3", "Border")
     divider.Parent = card
 
     local box = Instance.new("Frame")
@@ -1483,7 +1809,7 @@ return function(Atlas)
     boxPad.PaddingRight = UDim.new(0, 12)
     boxPad.Parent = box
 
-    return card, headerBtn, accentDot, headerTitle, chevron, divider, box, hoverFill
+    return card, headerBtn, accentDot, headerTitle, chevron, divider, box, hoverFill, iconTile, iconImg, iconTileStroke
   end
 
   function Build.Divider()
@@ -1500,6 +1826,7 @@ return function(Atlas)
     line.AnchorPoint = Vector2.new(0, 0.5)
     line.Position = UDim2.new(0, 0, 0.5, 0)
     line.Size = UDim2.new(1, 0, 0, 1)
+    T.BindRole(line, "BackgroundColor3", "Border")
     line.Parent = sep
     return sep, line
   end
@@ -1540,6 +1867,7 @@ return function(Atlas)
     row.BorderSizePixel = 0
     row.Size = UDim2.new(1, 0, 0, 36)
     T.ApplyCorner(row, T.Radius.Small)
+    T.BindRole(row, "BackgroundColor3", "BgHover")
 
     local lbl = Instance.new("TextLabel")
     lbl.Name = "Title"
@@ -1551,13 +1879,13 @@ return function(Atlas)
     lbl.TextXAlignment = Enum.TextXAlignment.Left
     lbl.TextTruncate = Enum.TextTruncate.AtEnd
     lbl.Position = UDim2.fromOffset(6, 0)
-    lbl.Size = UDim2.new(1, -58, 1, 0)
+    lbl.Size = UDim2.new(1, -60, 1, 0)
     lbl.Parent = row
 
     local track = Instance.new("TextButton")
     track.Name = "TextButton"
     track.AutoButtonColor = false
-    track.BackgroundColor3 = T.BgSurface
+    track.BackgroundColor3 = T.BgInput
     track.BorderSizePixel = 0
     T.ApplyFont(track, "Heading")
     track.Text = ""
@@ -1565,18 +1893,30 @@ return function(Atlas)
     track.TextSize = 12
     track.AnchorPoint = Vector2.new(1, 0.5)
     track.Position = UDim2.new(1, -4, 0.5, 0)
-    track.Size = UDim2.fromOffset(42, 22)
-    T.ApplyCorner(track, 11)
+    track.Size = UDim2.fromOffset(44, 24)
+    T.ApplyCorner(track, 12)
     local stroke = T.ApplyStroke(track, T.Border, 1, 0.22)
+    -- Light multiplicative gel sheen gives tactile 3D glow when ON without darkening OFF state
+    T.ApplyGradient(track, Color3.fromRGB(255, 255, 255), Color3.fromRGB(216, 224, 238), 135)
     track.Parent = row
+
+    local checkMark = Icons.Create(track, "check", 10, T.TextOnAccent, {
+      Name = "CheckMark",
+      AnchorPoint = Vector2.new(0, 0.5),
+      Position = UDim2.new(0, 7, 0.5, 0),
+      ZIndex = 2,
+    })
+    checkMark.Visible = false
 
     local knob = Instance.new("Frame")
     knob.Name = "Knob"
     knob.BackgroundColor3 = T.TextSecondary
     knob.BorderSizePixel = 0
     knob.Position = UDim2.fromOffset(3, 3)
-    knob.Size = UDim2.fromOffset(16, 16)
-    T.ApplyCorner(knob, 8)
+    knob.Size = UDim2.fromOffset(18, 18)
+    knob.ZIndex = 3
+    T.ApplyCorner(knob, 9)
+    T.ApplyStroke(knob, Color3.fromRGB(10, 13, 20), 1, 0.72)
     knob.Parent = track
 
     local hitbox = Instance.new("TextButton")
@@ -1586,11 +1926,11 @@ return function(Atlas)
     hitbox.BorderSizePixel = 0
     T.ApplyFont(hitbox, "Body")
     hitbox.Text = ""
-    hitbox.Size = UDim2.new(1, -50, 1, 0)
+    hitbox.Size = UDim2.new(1, -52, 1, 0)
     hitbox.ZIndex = 2
     hitbox.Parent = row
 
-    return row, track, knob, lbl, hitbox, stroke
+    return row, track, knob, lbl, hitbox, stroke, checkMark
   end
 
   function Build.TextBox()
@@ -1677,13 +2017,15 @@ return function(Atlas)
 
     local searchRow = Instance.new("Frame")
     searchRow.Name = "SearchRow"
-    searchRow.BackgroundColor3 = T.BgInput
+    searchRow.BackgroundColor3 = T.BgSubCard
     searchRow.BorderSizePixel = 0
     searchRow.Position = UDim2.fromOffset(6, 6)
     searchRow.Size = UDim2.new(1, -12, 0, 30)
     searchRow.Visible = false
     T.ApplyCorner(searchRow, 6)
-    T.ApplyStroke(searchRow, T.Border, 1, 0.3)
+    local searchRowStroke = T.ApplyStroke(searchRow, T.Border, 1, 0.3)
+    T.BindRole(searchRow, "BackgroundColor3", "BgSubCard")
+    if searchRowStroke then T.BindRole(searchRowStroke, "Color", "Border") end
     searchRow.Parent = drawer
 
     Icons.Create(searchRow, "search", 13, T.TextMuted, {
@@ -1706,6 +2048,14 @@ return function(Atlas)
     searchTb.Position = UDim2.fromOffset(28, 0)
     searchTb.Size = UDim2.new(1, -36, 1, 0)
     searchTb.Parent = searchRow
+    pcall(function()
+      searchTb.Focused:Connect(function()
+        if searchRowStroke then searchRowStroke.Color = T.BorderActive; searchRowStroke.Transparency = 0.05 end
+      end)
+      searchTb.FocusLost:Connect(function()
+        if searchRowStroke then searchRowStroke.Color = T.Border; searchRowStroke.Transparency = 0.3 end
+      end)
+    end)
 
     local listScroll = Instance.new("ScrollingFrame")
     listScroll.Name = "ScrollingFrame"
@@ -1715,6 +2065,7 @@ return function(Atlas)
     listScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
     listScroll.ScrollBarThickness = 3
     listScroll.ScrollBarImageColor3 = T.Border
+    T.BindRole(listScroll, "ScrollBarImageColor3", "Border")
     listScroll.ScrollingDirection = Enum.ScrollingDirection.Y
     listScroll.Position = UDim2.new(0, 4, 0, 4)
     listScroll.Size = UDim2.new(1, -8, 1, -8)
@@ -1761,16 +2112,21 @@ return function(Atlas)
     checkBadge.Visible = false
     checkBadge.ZIndex = 3
     T.ApplyCorner(checkBadge, 5)
-    T.ApplyStroke(checkBadge, T.Accent, 1, 0.5)
+    local cbStroke = T.ApplyStroke(checkBadge, T.Accent, 1, 0.5)
     -- NOTE: UIPadding affects child layout inside TextButton, so keep Right offset compensated
     checkBadge.Position = UDim2.new(1, 26, 0.5, 0)
-    Icons.Create(checkBadge, "check", 12, T.Accent, {
+    local cbIco = Icons.Create(checkBadge, "check", 12, T.Accent, {
       Name = "CheckIcon",
       AnchorPoint = Vector2.new(0.5, 0.5),
       Position = UDim2.fromScale(0.5, 0.5),
       ZIndex = 4,
     })
     checkBadge.Parent = item
+    if Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.uicolor then
+      table.insert(Atlas.UI.Elements.uicolor, { checkBadge, T.AccentDim, role = "dim" })
+      table.insert(Atlas.UI.Elements.uicolor, { cbIco, T.Accent, prop = "ImageColor3" })
+      if cbStroke then table.insert(Atlas.UI.Elements.uicolor, { cbStroke, T.Accent, role = "stroke" }) end
+    end
 
     return item, checkBadge, pad
   end
@@ -1783,7 +2139,9 @@ return function(Atlas)
     root.BorderSizePixel = 0
     root.Size = UDim2.new(1, 0, 0, 48)
     T.ApplyCorner(root, T.Radius.Control)
-    T.ApplyStroke(root, T.Border, 1, 0.3)
+    local cardStroke = T.ApplyStroke(root, T.Border, 1, 0.3)
+    T.BindRole(root, "BackgroundColor3", "BgSubCard")
+    if cardStroke then T.BindRole(cardStroke, "Color", "Border") end
 
     local titleLbl = Instance.new("TextLabel")
     titleLbl.Name = "TextLabel"
@@ -1810,7 +2168,9 @@ return function(Atlas)
     valPill.Position = UDim2.new(1, -62, 0, 6)
     valPill.Size = UDim2.fromOffset(52, 18)
     T.ApplyCorner(valPill, 5)
-    T.ApplyStroke(valPill, T.Border, 1, 0.3)
+    local valStroke = T.ApplyStroke(valPill, T.Border, 1, 0.3)
+    T.BindRole(valPill, "BackgroundColor3", "BgInput")
+    if valStroke then T.BindRole(valStroke, "Color", "Border") end
     valPill.Parent = root
 
     local track = Instance.new("Frame")
@@ -1828,9 +2188,22 @@ return function(Atlas)
     fill.BackgroundColor3 = Color3.new(1, 1, 1)
     fill.BorderSizePixel = 0
     fill.Size = UDim2.new(0, 0, 1, 0)
+    fill.ZIndex = 1
     T.ApplyCorner(fill, 3)
     local fillGrad = T.ApplyGradient(fill, T.AccentDark, T.AccentSoft, 0)
     fill.Parent = track
+
+    local thumbHalo = Instance.new("Frame")
+    thumbHalo.Name = "ThumbHalo"
+    thumbHalo.AnchorPoint = Vector2.new(0.5, 0.5)
+    thumbHalo.BackgroundColor3 = T.Accent
+    thumbHalo.BackgroundTransparency = 1
+    thumbHalo.BorderSizePixel = 0
+    thumbHalo.Position = UDim2.new(0, 0, 0.5, 0)
+    thumbHalo.Size = UDim2.fromOffset(22, 22)
+    thumbHalo.ZIndex = 2
+    T.ApplyCorner(thumbHalo, 11)
+    thumbHalo.Parent = track
 
     local thumb = Instance.new("Frame")
     thumb.Name = "Thumb"
@@ -1839,7 +2212,7 @@ return function(Atlas)
     thumb.BorderSizePixel = 0
     thumb.Position = UDim2.new(0, 0, 0.5, 0)
     thumb.Size = UDim2.fromOffset(14, 14)
-    thumb.ZIndex = 2
+    thumb.ZIndex = 3
     T.ApplyCorner(thumb, 7)
     local thumbStroke = T.ApplyStroke(thumb, T.Accent, 2, 0.08)
     thumb.Parent = track
@@ -1852,12 +2225,12 @@ return function(Atlas)
     hitbox.Text = ""
     hitbox.Position = UDim2.new(0, 6, 0, 22)
     hitbox.Size = UDim2.new(1, -12, 0, 26)
-    hitbox.ZIndex = 3
+    hitbox.ZIndex = 4
     hitbox.Parent = root
 
     local drag = T.CreateDragDetector(hitbox, true, false)
 
-    return root, titleLbl, valPill, track, fill, thumb, thumbStroke, hitbox, drag, fillGrad
+    return root, titleLbl, valPill, track, fill, thumb, thumbStroke, hitbox, drag, fillGrad, thumbHalo, cardStroke, valStroke
   end
 
   function Build.Modal()
@@ -1872,7 +2245,9 @@ return function(Atlas)
     modal.Size = UDim2.fromOffset(460, 520)
     modal.ZIndex = 95
     T.ApplyCorner(modal, T.Radius.Window)
-    T.ApplyStroke(modal, T.Border, 1, 0.15)
+    T.ApplyRimStroke(modal, nil, nil, 1, 0.14, 135)
+    T.ApplyTopSpec(modal, 0.88, 22, 99)
+    T.BindRole(modal, "BackgroundColor3", "BgBase")
 
     local body = Instance.new("Frame")
     body.Name = "Frame"
@@ -1891,6 +2266,7 @@ return function(Atlas)
     scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
     scroll.ScrollBarThickness = 4
     scroll.ScrollBarImageColor3 = T.Border
+    T.BindRole(scroll, "ScrollBarImageColor3", "Border")
     scroll.ScrollingDirection = Enum.ScrollingDirection.Y
     scroll.Position = UDim2.new(0, 0, 0, 0)
     scroll.Size = UDim2.new(1, 0, 1, -54)
@@ -1925,7 +2301,17 @@ return function(Atlas)
     searchTb.Size = UDim2.new(1, 0, 0, 36)
     searchTb.ZIndex = 97
     T.ApplyCorner(searchTb, T.Radius.Control)
-    T.ApplyStroke(searchTb, T.Border, 1, 0.22)
+    local mSearchStroke = T.ApplyStroke(searchTb, T.Border, 1, 0.22)
+    T.BindRole(searchTb, "BackgroundColor3", "BgInput")
+    if mSearchStroke then T.BindRole(mSearchStroke, "Color", "Border") end
+    pcall(function()
+      searchTb.Focused:Connect(function()
+        if mSearchStroke then mSearchStroke.Color = T.BorderActive; mSearchStroke.Transparency = 0 end
+      end)
+      searchTb.FocusLost:Connect(function()
+        if mSearchStroke then mSearchStroke.Color = T.Border; mSearchStroke.Transparency = 0.22 end
+      end)
+    end)
     local sPad = Instance.new("UIPadding")
     sPad.PaddingLeft = UDim.new(0, 12)
     sPad.PaddingRight = UDim.new(0, 12)
@@ -1940,6 +2326,7 @@ return function(Atlas)
     footerDiv.Position = UDim2.new(0, 12, 1, -54)
     footerDiv.Size = UDim2.new(1, -24, 0, 1)
     footerDiv.ZIndex = 97
+    T.BindRole(footerDiv, "BackgroundColor3", "Border")
     footerDiv.Parent = body
 
     local closeBtn = Instance.new("TextButton")
@@ -1956,7 +2343,20 @@ return function(Atlas)
     closeBtn.Size = UDim2.fromOffset(116, 34)
     closeBtn.ZIndex = 98
     T.ApplyCorner(closeBtn, T.Radius.Control)
-    T.ApplyStroke(closeBtn, T.Border, 1, 0.22)
+    local closeStroke = T.ApplyStroke(closeBtn, T.Border, 1, 0.22)
+    T.BindRole(closeBtn, "BackgroundColor3", "BgSurface")
+    if closeStroke then T.BindRole(closeStroke, "Color", "Border") end
+    pcall(function()
+      local hv = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+      closeBtn.MouseEnter:Connect(function()
+        T.Tween(closeBtn, hv, { BackgroundColor3 = T.BgHover })
+        if closeStroke then closeStroke.Color = T.BorderActive; closeStroke.Transparency = 0.3 end
+      end)
+      closeBtn.MouseLeave:Connect(function()
+        T.Tween(closeBtn, hv, { BackgroundColor3 = T.BgSurface })
+        if closeStroke then closeStroke.Color = T.Border; closeStroke.Transparency = 0.22 end
+      end)
+    end)
     closeBtn.Parent = body
 
     return modal, body, scroll, searchTb, closeBtn, lay
@@ -2114,7 +2514,9 @@ return function(Atlas)
   consoleFrame.Visible = false
   consoleFrame.ZIndex = 40
   T.ApplyCorner(consoleFrame, 12)
-  T.ApplyStroke(consoleFrame, T.Border, 1, 0.18)
+  T.ApplyRimStroke(consoleFrame, nil, nil, 1, 0.16, 135)
+  T.ApplyTopSpec(consoleFrame, 0.90, 18, 45)
+  T.BindRole(consoleFrame, "BackgroundColor3", "BgInput")
 
   -- Transparent 44px Header Bar (zero square-corner poke-through!)
   local consoleBar = Instance.new("Frame")
@@ -2142,6 +2544,7 @@ return function(Atlas)
   consoleDiv.Position = UDim2.new(0, 12, 1, -1)
   consoleDiv.Size = UDim2.new(1, -24, 0, 1)
   consoleDiv.ZIndex = 43
+  T.BindRole(consoleDiv, "BackgroundColor3", "Border")
   consoleDiv.Parent = consoleBar
 
   local consoleBadge = Instance.new("Frame")
@@ -2239,6 +2642,8 @@ return function(Atlas)
   end
   Atlas.UI.Console.setFilter = applyConsoleFilter
 
+  local CONSOLE_HOVER_TWEEN = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+
   for _, spec in ipairs(filterSpecs) do
     local fBtn = Instance.new("TextButton")
     fBtn.Name = "Filter_" .. spec.label
@@ -2256,6 +2661,18 @@ return function(Atlas)
     filterStrokes[spec.key] = T.ApplyStroke(fBtn, T.Border, 1, 0.45)
     fBtn.Parent = consoleBar
     filterButtons[spec.key] = fBtn
+    fBtn.MouseEnter:Connect(function()
+      if activeFilter ~= spec.key then
+        T.Tween(fBtn, CONSOLE_HOVER_TWEEN, { BackgroundColor3 = T.BgHover })
+        fBtn.TextColor3 = T.TextPrimary
+      end
+    end)
+    fBtn.MouseLeave:Connect(function()
+      if activeFilter ~= spec.key then
+        T.Tween(fBtn, CONSOLE_HOVER_TWEEN, { BackgroundColor3 = T.BgSurface })
+        fBtn.TextColor3 = T.TextSecondary
+      end
+    end)
     fBtn.MouseButton1Click:Connect(function()
       applyConsoleFilter(spec.key)
     end)
@@ -2275,8 +2692,20 @@ return function(Atlas)
   clearBtn.Size = UDim2.fromOffset(compactConsole and 46 or 52, 24)
   clearBtn.ZIndex = 43
   T.ApplyCorner(clearBtn, 6)
-  T.ApplyStroke(clearBtn, T.Border, 1, 0.3)
+  local clearStroke = T.ApplyStroke(clearBtn, T.Border, 1, 0.3)
+  T.BindRole(clearBtn, "BackgroundColor3", "BgSurface")
+  if clearStroke then T.BindRole(clearStroke, "Color", "Border") end
   clearBtn.Parent = consoleBar
+  clearBtn.MouseEnter:Connect(function()
+    T.Tween(clearBtn, CONSOLE_HOVER_TWEEN, { BackgroundColor3 = T.BgHover })
+    clearBtn.TextColor3 = T.TextPrimary
+    if clearStroke then clearStroke.Color = T.BorderActive end
+  end)
+  clearBtn.MouseLeave:Connect(function()
+    T.Tween(clearBtn, CONSOLE_HOVER_TWEEN, { BackgroundColor3 = T.BgSurface })
+    clearBtn.TextColor3 = T.TextSecondary
+    if clearStroke then clearStroke.Color = T.Border end
+  end)
 
   local closeConsoleBtn = Instance.new("TextButton")
   closeConsoleBtn.Name = "CloseBtn"
@@ -2289,13 +2718,25 @@ return function(Atlas)
   closeConsoleBtn.Size = UDim2.fromOffset(26, 24)
   closeConsoleBtn.ZIndex = 43
   T.ApplyCorner(closeConsoleBtn, 6)
-  T.ApplyStroke(closeConsoleBtn, T.Border, 1, 0.3)
-  Icons.Create(closeConsoleBtn, "close", 13, T.TextSecondary, {
+  local closeConsoleStroke = T.ApplyStroke(closeConsoleBtn, T.Border, 1, 0.3)
+  T.BindRole(closeConsoleBtn, "BackgroundColor3", "BgSurface")
+  if closeConsoleStroke then T.BindRole(closeConsoleStroke, "Color", "Border") end
+  local closeConsoleIco = Icons.Create(closeConsoleBtn, "close", 13, T.TextSecondary, {
     AnchorPoint = Vector2.new(0.5, 0.5),
     Position = UDim2.fromScale(0.5, 0.5),
     ZIndex = 44,
   })
   closeConsoleBtn.Parent = consoleBar
+  closeConsoleBtn.MouseEnter:Connect(function()
+    T.Tween(closeConsoleBtn, CONSOLE_HOVER_TWEEN, { BackgroundColor3 = T.DangerSoft })
+    if closeConsoleIco then closeConsoleIco.ImageColor3 = T.Danger end
+    if closeConsoleStroke then closeConsoleStroke.Color = T.Danger end
+  end)
+  closeConsoleBtn.MouseLeave:Connect(function()
+    T.Tween(closeConsoleBtn, CONSOLE_HOVER_TWEEN, { BackgroundColor3 = T.BgSurface })
+    if closeConsoleIco then closeConsoleIco.ImageColor3 = T.TextSecondary end
+    if closeConsoleStroke then closeConsoleStroke.Color = T.Border end
+  end)
   closeConsoleBtn.MouseButton1Click:Connect(function()
     consoleFrame.Visible = false
     if Atlas.Config and Atlas.Config.misc then
@@ -2326,6 +2767,17 @@ return function(Atlas)
   T.BindRole(liveStatusBar, "BackgroundColor3", "BgSubCard")
   if liveStatusStroke then T.BindRole(liveStatusStroke, "Color", "Border") end
   liveStatusBar.Parent = consoleFrame
+
+  local liveDotHalo = Instance.new("Frame")
+  liveDotHalo.Name = "LiveDotHalo"
+  liveDotHalo.BackgroundColor3 = T.TextMuted
+  liveDotHalo.BackgroundTransparency = 0.78
+  liveDotHalo.BorderSizePixel = 0
+  liveDotHalo.Position = UDim2.new(0, 6, 0, 6)
+  liveDotHalo.Size = UDim2.fromOffset(12, 12)
+  liveDotHalo.ZIndex = 42
+  T.ApplyCorner(liveDotHalo, UDim.new(1, 0))
+  liveDotHalo.Parent = liveStatusBar
 
   local liveDot = Instance.new("Frame")
   liveDot.Name = "LiveDot"
@@ -2394,6 +2846,7 @@ return function(Atlas)
   consoleScroll.ElasticBehavior = Enum.ElasticBehavior.WhenScrollable
   consoleScroll.ScrollBarThickness = isDesktop and 5 or 9
   consoleScroll.ScrollBarImageColor3 = T.Border
+  T.BindRole(consoleScroll, "ScrollBarImageColor3", "Border")
   consoleScroll.ScrollingDirection = Enum.ScrollingDirection.Y
   consoleScroll.VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar
   consoleScroll.Position = UDim2.new(0, 10, 0, 94)
@@ -2421,6 +2874,18 @@ return function(Atlas)
   consoleResize.Position = UDim2.new(1, -18, 1, -18)
   consoleResize.Size = UDim2.fromOffset(18, 18)
   consoleResize.Parent = consoleFrame
+  for rIdx, off in ipairs({ { 11, 11 }, { 6, 11 }, { 11, 6 } }) do
+    local rDot = Instance.new("Frame")
+    rDot.Name = "Grip_" .. rIdx
+    rDot.BackgroundColor3 = T.TextMuted
+    rDot.BackgroundTransparency = 0.3
+    rDot.BorderSizePixel = 0
+    rDot.Position = UDim2.fromOffset(off[1], off[2])
+    rDot.Size = UDim2.fromOffset(3, 3)
+    rDot.ZIndex = 46
+    T.ApplyCorner(rDot, 2)
+    rDot.Parent = consoleResize
+  end
   local cResizeDrag = T.CreateDragDetector(consoleResize, false, false)
   local cResizeMouseStart = nil
   local cResizeSizeStart = nil
@@ -2525,6 +2990,7 @@ return function(Atlas)
     if statusStopped then
       statusLabel.Text = '<font color="#FB7185"><b>[STOPPED]</b></font> Automation paused'
       liveDot.BackgroundColor3 = T.Danger
+      liveDotHalo.BackgroundColor3 = T.Danger
       if goalLabel and goalLabel.Parent then
         goalLabel.Text = "Paused"
       end
@@ -2533,6 +2999,7 @@ return function(Atlas)
       local accentHex = string.format("#%02X%02X%02X", math.round(ac.R * 255), math.round(ac.G * 255), math.round(ac.B * 255))
       statusLabel.Text = '<font color="' .. accentHex .. '"><b>[LIVE]</b></font> ' .. escapeRichText(primaryText)
       liveDot.BackgroundColor3 = ac
+      liveDotHalo.BackgroundColor3 = ac
       if goalLabel and goalLabel.Parent then
         if liveActionText ~= "" and statusText ~= "" and liveActionText ~= statusText then
           goalLabel.Text = "Goal: " .. statusText
@@ -2546,6 +3013,7 @@ return function(Atlas)
     else
       statusLabel.Text = '<font color="#8491AB"><b>[IDLE]</b></font> Waiting for task...'
       liveDot.BackgroundColor3 = T.TextMuted
+      liveDotHalo.BackgroundColor3 = T.TextMuted
       if goalLabel and goalLabel.Parent then
         goalLabel.Text = "Ready"
       end
@@ -2906,20 +3374,36 @@ return function(Atlas)
     if not (Atlas.UI and Atlas.UI.MainFrame and Atlas.Config) then
       return
     end
-    Atlas.UI.MainFrame.Visible = not Atlas.UI.MainFrame.Visible
+    local nextVis = not Atlas.UI.MainFrame.Visible
+    Atlas.UI.MainFrame.Visible = nextVis
+    if nextVis and type(Atlas.UI.MainFrame) == "userdata" then
+      pcall(function()
+        local sc = Atlas.UI.MainFrame:FindFirstChild("UIScale")
+        local targetSc = (sc and type(sc.Scale) == "number" and sc.Scale > 0) and sc.Scale or 1
+        if not sc then
+          sc = Instance.new("UIScale")
+          sc.Parent = Atlas.UI.MainFrame
+        end
+        sc.Scale = targetSc * 0.96
+        T.Tween(sc, TweenInfo.new(0.18, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Scale = targetSc })
+      end)
+    end
     if Atlas.UI._windowShadow then
-      pcall(function() Atlas.UI._windowShadow.Visible = Atlas.UI.MainFrame.Visible end)
+      pcall(function() Atlas.UI._windowShadow.Visible = nextVis end)
+    end
+    if Atlas.UI._windowShadowOuter then
+      pcall(function() Atlas.UI._windowShadowOuter.Visible = nextVis end)
     end
     if Atlas.Config.misc and Atlas.Config.misc.console and Atlas.UI.Console and Atlas.UI.Console.main then
-      Atlas.UI.Console.main.Visible = Atlas.UI.MainFrame.Visible
+      Atlas.UI.Console.main.Visible = nextVis
     end
     if Atlas.UI.ActiveBeeSelect and Atlas.UI.ActiveBeeSelect[1] then
       pcall(function()
         local actModal = Atlas.UI.ActiveBeeSelect[1]
-        actModal.Visible = Atlas.UI.MainFrame.Visible
+        actModal.Visible = nextVis
         local mMeta = Atlas.UI._modalMeta and Atlas.UI._modalMeta[actModal]
         if mMeta and mMeta.backdrop then
-          mMeta.backdrop.Visible = Atlas.UI.MainFrame.Visible
+          mMeta.backdrop.Visible = nextVis
         end
       end)
     end
@@ -2939,8 +3423,10 @@ return function(Atlas)
     mobileBtn.ZIndex = 120
     mobileBtn.Visible = (Atlas.Config and Atlas.Config.misc and Atlas.Config.misc.mobiletoggle == true) or false
     T.ApplyCorner(mobileBtn, 14)
-    local mStroke = T.ApplyStroke(mobileBtn, T.Accent, 1.5, 0.2)
-    T.ApplyGradient(mobileBtn, T.BgSubCard, T.BgBase, 135)
+    local mStroke = T.ApplyStroke(mobileBtn, T.Accent, 1.5, 0.18)
+    T.ApplyGradient(mobileBtn, Color3.fromRGB(255, 255, 255), Color3.fromRGB(218, 226, 242), 135)
+    T.BindRole(mobileBtn, "BackgroundColor3", "BgBase")
+    Atlas.UI.MobileToggleButton = mobileBtn
 
     local hexIcon = Icons.Create(mobileBtn, "hexagon", 24, T.Accent, {
       Name = "HexIcon",
@@ -2952,7 +3438,7 @@ return function(Atlas)
     local hexGlyph = Instance.new("TextLabel")
     hexGlyph.Name = "HexCenter"
     hexGlyph.BackgroundTransparency = 1
-    T.ApplyFont(hexGlyph, "Title")
+    T.ApplyFont(hexGlyph, "Display")
     hexGlyph.Text = "A"
     hexGlyph.TextColor3 = T.AccentSoft
     hexGlyph.TextSize = 11
@@ -2961,6 +3447,18 @@ return function(Atlas)
     hexGlyph.Size = UDim2.fromOffset(14, 14)
     hexGlyph.ZIndex = 122
     hexGlyph.Parent = mobileBtn
+
+    pcall(function()
+      local hv = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+      mobileBtn.MouseEnter:Connect(function()
+        T.Tween(mobileBtn, hv, { BackgroundColor3 = T.BgSubCard })
+        if mStroke then mStroke.Transparency = 0.04 end
+      end)
+      mobileBtn.MouseLeave:Connect(function()
+        T.Tween(mobileBtn, hv, { BackgroundColor3 = T.BgBase })
+        if mStroke then mStroke.Transparency = 0.18 end
+      end)
+    end)
 
     table.insert(Atlas.UI.Elements.uicolor, { hexIcon, T.Accent, prop = "ImageColor3" })
     table.insert(Atlas.UI.Elements.uicolor, { hexGlyph, T.AccentSoft, role = "soft", prop = "TextColor3" })
@@ -3080,19 +3578,35 @@ return function(Atlas)
   local mainPosX = math.clamp(math.floor((vp.X - mainW) * 0.5), 8, math.max(8, math.floor(vp.X - mainW - 8)))
   local mainPosY = math.clamp(math.floor((vp.Y - mainH) * 0.5), 16, math.max(16, math.floor(vp.Y - mainH - 8)))
 
-  -- Soft outer elevation shadow behind MainFrame (pure rounded geometry, zero external texture artifacts)
+  -- 2-layer soft outer elevation shadow behind MainFrame (pure rounded geometry, zero external texture artifacts)
   local oldShadow = findDirectChild(Atlas.UI.ScreenGui, "WindowShadow")
   if oldShadow then pcall(function() oldShadow:Destroy() end) end
+  local oldShadowOuter = findDirectChild(Atlas.UI.ScreenGui, "WindowShadowOuter")
+  if oldShadowOuter then pcall(function() oldShadowOuter:Destroy() end) end
+
+  local winShadowOuter = Instance.new("Frame")
+  winShadowOuter.Name = "WindowShadowOuter"
+  winShadowOuter.BackgroundColor3 = Color3.fromRGB(2, 4, 9)
+  winShadowOuter.BackgroundTransparency = 0.80
+  winShadowOuter.BorderSizePixel = 0
+  winShadowOuter.Position = UDim2.fromOffset(mainPosX - 12, mainPosY - 4)
+  winShadowOuter.Size = UDim2.fromOffset(mainW + 24, mainH + 22)
+  winShadowOuter.Visible = mainFrame.Visible
+  winShadowOuter.ZIndex = 0
+  T.ApplyCorner(winShadowOuter, 22)
+  winShadowOuter.Parent = Atlas.UI.ScreenGui
+  Atlas.UI._windowShadowOuter = winShadowOuter
+
   local winShadow = Instance.new("Frame")
   winShadow.Name = "WindowShadow"
   winShadow.BackgroundColor3 = Color3.fromRGB(2, 4, 8)
-  winShadow.BackgroundTransparency = 0.62
+  winShadow.BackgroundTransparency = 0.56
   winShadow.BorderSizePixel = 0
-  winShadow.Position = UDim2.fromOffset(mainPosX - 6, mainPosY - 2)
-  winShadow.Size = UDim2.fromOffset(mainW + 12, mainH + 12)
+  winShadow.Position = UDim2.fromOffset(mainPosX - 5, mainPosY - 1)
+  winShadow.Size = UDim2.fromOffset(mainW + 10, mainH + 10)
   winShadow.Visible = mainFrame.Visible
   winShadow.ZIndex = 0
-  T.ApplyCorner(winShadow, 18)
+  T.ApplyCorner(winShadow, 17)
   winShadow.Parent = Atlas.UI.ScreenGui
   Atlas.UI._windowShadow = winShadow
 
@@ -3102,9 +3616,14 @@ return function(Atlas)
     local s = mainFrame.Size
     local uis = mainFrame:FindFirstChild("UIScale")
     local sc = (uis and type(uis.Scale) == "number" and uis.Scale > 0) and uis.Scale or 1
-    winShadow.Position = UDim2.new(p.X.Scale, math.floor(p.X.Offset - 6 * sc), p.Y.Scale, math.floor(p.Y.Offset - 2 * sc))
-    winShadow.Size = UDim2.new(s.X.Scale, math.floor(s.X.Offset * sc + 12 * sc), s.Y.Scale, math.floor(s.Y.Offset * sc + 12 * sc))
+    winShadow.Position = UDim2.new(p.X.Scale, math.floor(p.X.Offset - 5 * sc), p.Y.Scale, math.floor(p.Y.Offset - 1 * sc))
+    winShadow.Size = UDim2.new(s.X.Scale, math.floor(s.X.Offset * sc + 10 * sc), s.Y.Scale, math.floor(s.Y.Offset * sc + 10 * sc))
     winShadow.Visible = mainFrame.Visible
+    if winShadowOuter and winShadowOuter.Parent then
+      winShadowOuter.Position = UDim2.new(p.X.Scale, math.floor(p.X.Offset - 12 * sc), p.Y.Scale, math.floor(p.Y.Offset - 4 * sc))
+      winShadowOuter.Size = UDim2.new(s.X.Scale, math.floor(s.X.Offset * sc + 24 * sc), s.Y.Scale, math.floor(s.Y.Offset * sc + 22 * sc))
+      winShadowOuter.Visible = mainFrame.Visible
+    end
   end
   Atlas.UI._syncWindowShadow = syncShadow
   pcall(function()
@@ -3129,7 +3648,8 @@ return function(Atlas)
   syncShadow()
 
   T.ApplyCorner(mainFrame, T.Radius.Window)
-  T.ApplyStroke(mainFrame, T.Border, 1, 0.16)
+  T.ApplyRimStroke(mainFrame, nil, nil, 1, 0.14, 135)
+  T.ApplyTopSpec(mainFrame, 0.88, 28, 6)
 
   -- Background image dim scrim (named "Frame" for config.lua Window Background compatibility)
   local bgScrim = Instance.new("Frame")
@@ -3139,6 +3659,7 @@ return function(Atlas)
   bgScrim.BorderSizePixel = 0
   bgScrim.Size = UDim2.fromScale(1, 1)
   bgScrim.ZIndex = 0
+  T.BindRole(bgScrim, "BackgroundColor3", "BgBase")
   bgScrim.Parent = mainFrame
 
   -- Inset Top Ambient Honey Hairline (inset 20px from both ends so it NEVER pokes outside UICorner(14)!)
@@ -3190,6 +3711,7 @@ return function(Atlas)
   topDivider.Position = UDim2.new(0, 12, 1, -1)
   topDivider.Size = UDim2.new(1, -24, 0, 1)
   topDivider.ZIndex = 5
+  T.BindRole(topDivider, "BackgroundColor3", "Border")
   topDivider.Parent = topBar
 
   -- Left Brand Emblem (32x32 Geometric Honeycomb Tile)
@@ -3233,7 +3755,7 @@ return function(Atlas)
   local winTitle = Instance.new("TextLabel")
   winTitle.Name = "TextLabel"
   winTitle.BackgroundTransparency = 1
-  T.ApplyFont(winTitle, "Title")
+  T.ApplyFont(winTitle, "Display")
   winTitle.Text = "Atlas v1.2"
   winTitle.TextColor3 = T.TextPrimary
   winTitle.TextSize = T.Sizes.WindowTitle
@@ -3340,7 +3862,7 @@ return function(Atlas)
   searchBox.BorderSizePixel = 0
   searchBox.Position = UDim2.new(0, 294, 0, 10)
   searchBox.Size = UDim2.new(1, -468, 0, 34)
-  searchBox.Visible = (mainW >= 560)
+  searchBox.Visible = (mainW >= 620)
   searchBox.ZIndex = 5
   T.ApplyCorner(searchBox, 9)
   local searchStroke = T.ApplyStroke(searchBox, T.Border, 1, 0.22)
@@ -3453,6 +3975,19 @@ return function(Atlas)
   end
   Atlas.UI._syncConsoleButton = syncConsoleBtnState
 
+  local TOP_HOVER_TWEEN = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+
+  consoleToggleBtn.MouseEnter:Connect(function()
+    if not (consoleFrame and consoleFrame.Visible) then
+      T.Tween(consoleToggleBtn, TOP_HOVER_TWEEN, { BackgroundColor3 = T.BgHover })
+      consoleBtnLbl.TextColor3 = T.TextPrimary
+      consoleBtnIco.ImageColor3 = T.TextPrimary
+      if consoleToggleStroke then consoleToggleStroke.Color = T.BorderActive; consoleToggleStroke.Transparency = 0.35 end
+    end
+  end)
+  consoleToggleBtn.MouseLeave:Connect(function()
+    syncConsoleBtnState()
+  end)
   consoleToggleBtn.MouseButton1Click:Connect(function()
     local nextVis = not consoleFrame.Visible
     consoleFrame.Visible = nextVis
@@ -3476,7 +4011,9 @@ return function(Atlas)
   minimizeBtn.Size = UDim2.fromOffset(34, 34)
   minimizeBtn.ZIndex = 5
   T.ApplyCorner(minimizeBtn, 9)
-  T.ApplyStroke(minimizeBtn, T.Border, 1, 0.25)
+  local minStroke = T.ApplyStroke(minimizeBtn, T.Border, 1, 0.25)
+  T.BindRole(minimizeBtn, "BackgroundColor3", "BgSurface")
+  if minStroke then T.BindRole(minStroke, "Color", "Border") end
   local minIco = Icons.Create(minimizeBtn, "minus", 14, T.TextSecondary, {
     Name = "Icon",
     AnchorPoint = Vector2.new(0.5, 0.5),
@@ -3485,6 +4022,16 @@ return function(Atlas)
   })
   minimizeBtn.Parent = topBar
   Atlas.UI._minimizeIcon = minIco
+  minimizeBtn.MouseEnter:Connect(function()
+    T.Tween(minimizeBtn, TOP_HOVER_TWEEN, { BackgroundColor3 = T.BgHover })
+    minIco.ImageColor3 = T.TextPrimary
+    if minStroke then minStroke.Color = T.BorderActive; minStroke.Transparency = 0.35 end
+  end)
+  minimizeBtn.MouseLeave:Connect(function()
+    T.Tween(minimizeBtn, TOP_HOVER_TWEEN, { BackgroundColor3 = T.BgSurface })
+    minIco.ImageColor3 = T.TextSecondary
+    if minStroke then minStroke.Color = T.Border; minStroke.Transparency = 0.25 end
+  end)
 
   local closeWinBtn = Instance.new("TextButton")
   closeWinBtn.Name = "CloseBtn"
@@ -3498,6 +4045,8 @@ return function(Atlas)
   closeWinBtn.ZIndex = 5
   T.ApplyCorner(closeWinBtn, 9)
   local closeWinStroke = T.ApplyStroke(closeWinBtn, T.Border, 1, 0.25)
+  T.BindRole(closeWinBtn, "BackgroundColor3", "BgSurface")
+  if closeWinStroke then T.BindRole(closeWinStroke, "Color", "Border") end
   local closeIco = Icons.Create(closeWinBtn, "close", 14, T.TextSecondary, {
     Name = "Icon",
     AnchorPoint = Vector2.new(0.5, 0.5),
@@ -3507,12 +4056,12 @@ return function(Atlas)
   closeWinBtn.Parent = topBar
 
   closeWinBtn.MouseEnter:Connect(function()
-    closeWinBtn.BackgroundColor3 = T.DangerSoft
+    T.Tween(closeWinBtn, TOP_HOVER_TWEEN, { BackgroundColor3 = T.DangerSoft })
     closeIco.ImageColor3 = T.Danger
     if closeWinStroke then closeWinStroke.Color = T.Danger end
   end)
   closeWinBtn.MouseLeave:Connect(function()
-    closeWinBtn.BackgroundColor3 = T.BgSurface
+    T.Tween(closeWinBtn, TOP_HOVER_TWEEN, { BackgroundColor3 = T.BgSurface })
     closeIco.ImageColor3 = T.TextSecondary
     if closeWinStroke then closeWinStroke.Color = T.Border end
   end)
@@ -3531,7 +4080,10 @@ return function(Atlas)
   navRail.Size = UDim2.new(0, railWidth, 1, -72)
   navRail.ZIndex = 2
   T.ApplyCorner(navRail, T.Radius.Rail)
-  T.ApplyStroke(navRail, T.BorderSubtle, 1, 0.25)
+  local navRailStroke = T.ApplyStroke(navRail, T.BorderSubtle, 1, 0.25)
+  T.BindRole(navRail, "BackgroundColor3", "BgRail")
+  if navRailStroke then T.BindRole(navRailStroke, "Color", "BorderSubtle") end
+  T.ApplyTopSpec(navRail, 0.92, 14, 3)
   navRail.Parent = mainFrame
 
   local navScroll = Instance.new("ScrollingFrame")
@@ -3543,6 +4095,7 @@ return function(Atlas)
   navScroll.ScrollBarThickness = 2
   navScroll.ScrollBarImageColor3 = T.Border
   navScroll.ScrollBarImageTransparency = 0.35
+  T.BindRole(navScroll, "ScrollBarImageColor3", "Border")
   navScroll.ScrollingDirection = Enum.ScrollingDirection.Y
   navScroll.Position = UDim2.new(0, 0, 0, 0)
   navScroll.Size = UDim2.new(1, 0, 1, 0)

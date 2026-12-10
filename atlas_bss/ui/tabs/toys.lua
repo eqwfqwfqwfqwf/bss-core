@@ -14,7 +14,8 @@ return function(Atlas)
   local toysUI = {}
   Atlas.UI.Elements.toys = toysUI
 
-  local leftCol, _, rightCol = Atlas.UI.AddTab("Toys", 7, "rbxassetid://10747361919", true)
+  local Icons = Atlas.UI.Icons
+  local leftCol, _, rightCol = Atlas.UI.AddTab("Toys", 7, Icons.Ids.toys, true)
   local isDesktop = (rightCol ~= nil) or (Atlas._R and Atlas._R[82])
 
   local dispensersCfg = Atlas.Config.dispensers
@@ -48,7 +49,7 @@ return function(Atlas)
   end
 
   -- === Left Column: Toys ===
-  local toysSec = Atlas.UI.AddSection("Toys", leftCol)
+  local toysSec = Atlas.UI.AddSection("Toys", leftCol, nil, { Icon = "toys" })
   toysUI.enabled = Atlas.UI.AddToggle("Auto Toys", toysSec, function(enabled)
     callTimer("toys", "toggle", enabled)
   end, toysCfg, "enabled")
@@ -64,7 +65,7 @@ return function(Atlas)
   Atlas.UI.Controls.ToggleFolder(toysSec, true)
 
   -- === Right Column: Miscellaneous ===
-  local miscSec = Atlas.UI.AddSection("Miscellaneous", leftCol, rightCol)
+  local miscSec = Atlas.UI.AddSection("Miscellaneous", leftCol, rightCol, { Icon = "sparkles" })
   local MISC_TOYS = {
     { "Auto Honeystorm", "honeystorm", nil, nil },
     { "Auto Wealth Clock", "wealthclock", nil, nil },
@@ -84,7 +85,7 @@ return function(Atlas)
   end
 
   -- === Left Column: Boosters ===
-  local boostersSec = Atlas.UI.AddSection("Boosters", leftCol)
+  local boostersSec = Atlas.UI.AddSection("Boosters", leftCol, nil, { Icon = "flame" })
   local function onBoostersChanged()
     callTimer("boosters")
   end
@@ -110,7 +111,7 @@ return function(Atlas)
 
   -- === Right Column: Beesmas & Gummy Beacon (Conditional) ===
   if Atlas.State.IsBeesmas then
-    local beesmasSec = Atlas.UI.AddSection("Beesmas", leftCol, rightCol)
+    local beesmasSec = Atlas.UI.AddSection("Beesmas", leftCol, rightCol, { Icon = "gift" })
     local BEESMAS_TOYS = {
       { "Auto Beesmas Feast", "beesmasfeast", nil },
       { "Auto Candles", "candles", "Honeyday Candles" },
@@ -162,7 +163,7 @@ return function(Atlas)
       end
     end
 
-    local gummySec = Atlas.UI.AddSection("Gummy Beacon", leftCol, rightCol)
+    local gummySec = Atlas.UI.AddSection("Gummy Beacon", leftCol, rightCol, { Icon = "droplet" })
     toysUI.gummybeacon = Atlas.UI.AddToggle("Auto Gummy Beacon", gummySec, onGummyBeaconChanged, beesmasCfg, "gummybeacon")
     toysUI.gummybeacon2 = Atlas.UI.AddToggle("Auto Activate", gummySec, function(enabled)
       callTimer("toys", "Gummy Beacon", enabled)
@@ -171,7 +172,7 @@ return function(Atlas)
   end
 
   -- === Left Column: Dispensers ===
-  local dispensersSec = Atlas.UI.AddSection("Dispensers", leftCol)
+  local dispensersSec = Atlas.UI.AddSection("Dispensers", leftCol, nil, { Icon = "coins" })
   local DISPENSERS = {
     { "Auto Blueberry Dispenser", "blueberry", { Group = true } },
     { "Auto Honey Dispenser", "honey", { Group = true } },
@@ -194,7 +195,7 @@ return function(Atlas)
   end
 
   -- === Left Column: Memory Match ===
-  local mmSec = Atlas.UI.AddSection("Memory Match", leftCol)
+  local mmSec = Atlas.UI.AddSection("Memory Match", leftCol, nil, { Icon = "award" })
   local MM_ITEMS = {
     Treat = "2028574353",
     ["Sunflower Seed"] = "1952682401",
@@ -243,7 +244,7 @@ return function(Atlas)
   end
 
   -- === Left Column: Wind Shrine ===
-  local shrineSec = Atlas.UI.AddSection("Wind Shrine", leftCol)
+  local shrineSec = Atlas.UI.AddSection("Wind Shrine", leftCol, nil, { Icon = "wind" })
   toysUI.windshrine = Atlas.UI.AddToggle("Auto Wind Shrine", shrineSec, function(enabled)
     callTimer("windshrine")
     enableAutoToysIfNeeded(enabled)
@@ -335,7 +336,7 @@ return function(Atlas)
   end)
 
   -- === Left Column: Materials ===
-  local matsSec = Atlas.UI.AddSection("Materials", leftCol)
+  local matsSec = Atlas.UI.AddSection("Materials", leftCol, nil, { Icon = "box" })
   toysUI.materials = Atlas.UI.AddToggle("Auto Materials", matsSec, function(enabled)
     if Atlas.TaskManager and Atlas.TaskManager.tasks then
       Atlas.TaskManager.tasks.materials = enabled and true or nil
@@ -345,7 +346,7 @@ return function(Atlas)
   openModalButton("Configure Materials", "Materials", matsSec, toysCfg, "materials2")
 
   -- === Left Column: Stickers ===
-  local stickersSec = Atlas.UI.AddSection("Stickers", leftCol)
+  local stickersSec = Atlas.UI.AddSection("Stickers", leftCol, nil, { Icon = "star" })
   toysUI.stacker = Atlas.UI.AddToggle("Auto Sticker Stacker", stickersSec, function(enabled)
     callTimer("stacker")
     enableAutoToysIfNeeded(enabled)
@@ -405,7 +406,7 @@ return function(Atlas)
   end, toysCfg, "hiddenstickers", { Tween = true })
 
   -- === Right Column: Dapper Bear Shop ===
-  local dapperSec = Atlas.UI.AddSection("Dapper Bear Shop", leftCol, rightCol)
+  local dapperSec = Atlas.UI.AddSection("Dapper Bear Shop", leftCol, rightCol, { Icon = "crown" })
   toysUI.bqbuy = Atlas.UI.AddToggle("Auto Buy Beequips", dapperSec, function(enabled)
     callTimer("dappershop")
     enableAutoToysIfNeeded(enabled)
@@ -857,7 +858,7 @@ return function(Atlas)
   toysUI.waxpredictor = Atlas.UI.AddToggle("Show Wax Predictor", dapperSec, syncInspectorHooks, miscCfg, "waxpredictor")
 
   -- === Right Column: Nectar Condenser ===
-  local condenserSec = Atlas.UI.AddSection("Nectar Condenser", leftCol, rightCol)
+  local condenserSec = Atlas.UI.AddSection("Nectar Condenser", leftCol, rightCol, { Icon = "droplet" })
   toysUI.condenser = Atlas.UI.AddToggle("Auto Nectar Condenser", condenserSec, function(enabled)
     callTimer("nectarcondenser")
     enableAutoToysIfNeeded(enabled)
@@ -884,16 +885,16 @@ return function(Atlas)
     end
   end
 
-  local moonSec = Atlas.UI.AddSection("Auto Moon Amulet", leftCol, rightCol)
+  local moonSec = Atlas.UI.AddSection("Auto Moon Amulet", leftCol, rightCol, { Icon = "moon" })
   toysUI.moonamulet = Atlas.UI.AddToggle("Auto Moon Amulet", moonSec, onAmuletRollChanged, amuletCfg, "moonenabled", { Tween = true, Tooltip = "This will stop after finding an amulet\nto replace" })
   openModalButton("Configure Amulet", "Moon Amulet", moonSec, amuletCfg, "moon")
 
-  local starSec = Atlas.UI.AddSection("Auto Star Amulet", leftCol, rightCol)
+  local starSec = Atlas.UI.AddSection("Auto Star Amulet", leftCol, rightCol, { Icon = "star" })
   toysUI.staramulet = Atlas.UI.AddToggle("Auto Star Amulet", starSec, onAmuletRollChanged, amuletCfg, "starenabled", { Cannon = true, Tooltip = "This will stop after finding an amulet\nto replace" })
   toysUI.rolldouble = Atlas.UI.AddToggle("Roll Double Passive", starSec, nil, amuletCfg, "rolldouble")
   openModalButton("Configure Amulet", "Star Amulet", starSec, amuletCfg, "star")
-  Atlas.UI.AddDivider(starSec, 5)
-  toysUI.availablerolls = Atlas.UI.AddLabel("Available Rolls: 0", starSec)
+  Atlas.UI.AddDivider(starSec, 8)
+  toysUI.availablerolls = Atlas.UI.AddLabel("Available Rolls: 0", starSec, false, { FontRole = "Mono" })
   Atlas.UI.AddButton("Refresh Available Rolls", starSec, function()
     local starCfg = Atlas.Config and Atlas.Config.amulet and Atlas.Config.amulet.star
     if type(starCfg) == "table" and type(starCfg.Type) == "string" then
@@ -906,10 +907,10 @@ return function(Atlas)
         toysUI.availablerolls.Text = "Available Rolls: " .. tostring(math.floor(honeyObj.Value / costObj.Value))
       end
     end
-  end)
+  end, { Variant = "ghost", Icon = "refresh" })
 
   -- === Right Column: Hive ===
-  local hiveSec = Atlas.UI.AddSection("Hive", leftCol, rightCol)
+  local hiveSec = Atlas.UI.AddSection("Hive", leftCol, rightCol, { Icon = "hexagon" })
   openModalButton("Select Position", "Bee Position", hiveSec, hiveCfg, "bee")
 
   local nonEventBees = {}
@@ -948,14 +949,15 @@ return function(Atlas)
     end
   end
 
+  Atlas.UI.AddDivider(hiveSec, 22, { Title = "Gifted Basic" })
   toysUI.giftedbasic = Atlas.UI.AddToggle("Auto Gifted Basic Bee", hiveSec, onHiveActionChanged, hiveCfg, "giftedbasic", { Bee = true })
   toysUI.buyeggs = Atlas.UI.AddToggle("Purchase Basic Eggs", hiveSec, onHiveActionChanged, hiveCfg, "buyeggs")
-  toysUI.eggsamount = Atlas.UI.AddSlider("Amount To Purchase", hiveSec, nil, 5, 100, hiveCfg, "eggsamount", { Left = true, Res = 5 })
+  toysUI.eggsamount = Atlas.UI.AddSlider("Basic Eggs Amount", hiveSec, nil, 5, 100, hiveCfg, "eggsamount", { Left = true, Res = 5 })
   toysUI.buyrj = Atlas.UI.AddToggle("Purchase Royal Jelly", hiveSec, onHiveActionChanged, hiveCfg, "buyrj")
-  toysUI.rjamount = Atlas.UI.AddSlider("Amount To Purchase", hiveSec, nil, 10, 100, hiveCfg, "rjamount", { Left = true, Res = 10 })
-  toysUI.buyall = Atlas.UI.AddToggle("Buy All At Once", hiveSec, nil, hiveCfg, "buyall")
-  Atlas.UI.AddLabel("Warning: Buying all at once using custom amounts that aren't possible in the game (basic eggs >1) could be detected, use at your own risk", hiveSec, true)
-  Atlas.UI.AddDivider(hiveSec, 10)
+  toysUI.rjamount = Atlas.UI.AddSlider("Royal Jelly Amount", hiveSec, nil, 10, 100, hiveCfg, "rjamount", { Left = true, Res = 10 })
+  toysUI.buyall = Atlas.UI.AddToggle("Buy All Eggs At Once", hiveSec, nil, hiveCfg, "buyall")
+  Atlas.UI.AddLabel("Warning: Buying all at once using custom amounts that aren't possible in the game (basic eggs >1) could be detected, use at your own risk", hiveSec, true, { Muted = true })
+  Atlas.UI.AddDivider(hiveSec, 22, { Title = "Royal Jelly" })
 
   local rjWarnTs = nil
   toysUI.rj = Atlas.UI.AddToggle("Auto Royal Jelly", hiveSec, function(enabled)
@@ -985,7 +987,7 @@ return function(Atlas)
     "Any Legendary",
     "Any Mythic",
   }, nil, onHiveActionChanged, hiveCfg, "rjrarity", { Multiple = true })
-  Atlas.UI.AddDivider(hiveSec, 10)
+  Atlas.UI.AddDivider(hiveSec, 22, { Title = "Mutations" })
 
   local mutWarnTs = nil
   local function warnIfAutoRollSettingsActive()
@@ -1048,15 +1050,15 @@ return function(Atlas)
     onHiveActionChanged()
   end, hiveCfg, "feedtype")
   toysUI.feedamount = Atlas.UI.AddSlider("Feed Amount", hiveSec, nil, 1, 200, hiveCfg, "feedamount", { Left = true })
-  toysUI.beetypes = Atlas.UI.AddDropdown("Bee Types", hiveSec, nonEventBees, nil, onHiveActionChanged, hiveCfg, "beetypes", { Multiple = true })
+  toysUI.beetypes = Atlas.UI.AddDropdown("Mutation Bee Types", hiveSec, nonEventBees, nil, onHiveActionChanged, hiveCfg, "beetypes", { Multiple = true })
   openModalButton("Configure Mutations", "Mutations", hiveSec, hiveCfg, "mutations2")
-  Atlas.UI.AddDivider(hiveSec, 10)
+  Atlas.UI.AddDivider(hiveSec, 22, { Title = "Leveling" })
 
   toysUI.lvlup = Atlas.UI.AddToggle("Auto Level Up Hive", hiveSec, onHiveActionChanged, hiveCfg, "lvlup")
   toysUI.buytreats = Atlas.UI.AddToggle("Auto Buy Treats", hiveSec, onHiveActionChanged, hiveCfg, "buytreats")
-  toysUI.buyall2 = Atlas.UI.AddToggle("Buy All At Once", hiveSec, nil, hiveCfg, "buyall2")
+  toysUI.buyall2 = Atlas.UI.AddToggle("Buy All Treats At Once", hiveSec, nil, hiveCfg, "buyall2")
   toysUI.targetlvl = Atlas.UI.AddSlider("Target Level", hiveSec, onHiveActionChanged, 2, 25, hiveCfg, "targetlvl", { Left = true })
-  toysUI.honeyneeded = Atlas.UI.AddLabel("Honey Needed: 0", hiveSec)
+  toysUI.honeyneeded = Atlas.UI.AddLabel("Honey Needed: 0", hiveSec, false, { FontRole = "Mono" })
   Atlas.UI.AddButton("Refresh Honey", hiveSec, function()
     local ok, cost = false, 0
     if Atlas.Features and Atlas.Features.LevelUpHive then
@@ -1064,5 +1066,5 @@ return function(Atlas)
     end
     local num = (ok and type(cost) == "number") and cost or 0
     toysUI.honeyneeded.Text = "Honey Needed: " .. tostring(Atlas.Utils.FormatNumber(num) or num)
-  end)
+  end, { Variant = "ghost", Icon = "refresh" })
 end

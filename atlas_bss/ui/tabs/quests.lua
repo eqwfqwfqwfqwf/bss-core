@@ -7,7 +7,8 @@ return function(Atlas)
   local questsUI = {}
   Atlas.UI.Elements.quests = questsUI
 
-  local leftCol, _, rightCol = Atlas.UI.AddTab("Quests", 5, "rbxassetid://10709781824", true)
+  local Icons = Atlas.UI.Icons
+  local leftCol, _, rightCol = Atlas.UI.AddTab("Quests", 5, Icons.Ids.quests, true)
   local isDesktop = (rightCol ~= nil) or (Atlas._R and Atlas._R[82])
   local autoquestCfg = Atlas.Config.autoquest
 
@@ -52,7 +53,7 @@ return function(Atlas)
   end
 
   -- === Left Column: Quests ===
-  local questsSec = Atlas.UI.AddSection("Quests", leftCol)
+  local questsSec = Atlas.UI.AddSection("Quests", leftCol, nil, { Icon = "quests" })
   questsUI.enabled = Atlas.UI.AddToggle("Auto Complete Quests", questsSec, onQuestsChanged, autoquestCfg, "enabled")
   questsUI.claim = Atlas.UI.AddDropdown("Auto Claim Quests", questsSec, claimBears, nil, function(selected)
     local active = (type(selected) == "table" and next(selected) ~= nil) and true or nil
@@ -63,7 +64,7 @@ return function(Atlas)
   Atlas.UI.Controls.ToggleFolder(questsSec, true)
 
   -- === Left Column: Main Quest Toggles ===
-  local mainQuestsSec = Atlas.UI.AddSection("Main Quest Toggles", leftCol)
+  local mainQuestsSec = Atlas.UI.AddSection("Main Quest Toggles", leftCol, nil, { Icon = "award" })
   if Atlas.State.IsBeesmas then
     questsUI.beebear = Atlas.UI.AddToggle("Auto Bee Bear", mainQuestsSec, onBearToggle, autoquestCfg, "beebear")
     questsUI.gummybear = Atlas.UI.AddToggle("Auto Gummy Bear", mainQuestsSec, onBearToggle, autoquestCfg, "gummybear")
@@ -88,9 +89,9 @@ return function(Atlas)
   end
 
   -- === Left Column: Repeatable Quest Toggles ===
-  local repQuestsSec = Atlas.UI.AddSection("Repeatable Quest Toggles", leftCol)
+  local repQuestsSec = Atlas.UI.AddSection("Repeatable Quest Toggles", leftCol, nil, { Icon = "refresh" })
   local REPEATABLE_BEARS = {
-    { "Auto Black Bear", "blackbear2" },
+    { "Black Bear (Repeatable)", "blackbear2" },
     { "Auto Brown Bear", "brownbear" },
     { "Auto Bucko Bee", "buckobee" },
     { "Auto Riley Bee", "rileybee" },
@@ -106,7 +107,7 @@ return function(Atlas)
   end
 
   -- === Right Column: Quest Settings ===
-  local settingsSec = Atlas.UI.AddSection("Quest Settings", leftCol, rightCol)
+  local settingsSec = Atlas.UI.AddSection("Quest Settings", leftCol, rightCol, { Icon = "sliders" })
   questsUI.bestbluefield = Atlas.UI.AddDropdown("Best Blue Field", settingsSec, Atlas.State.Trackers.bluefields, nil, onQuestsChanged, autoquestCfg, "bestbluefield", { Field = true, FieldColor = "blue", Width = 250 })
   questsUI.bestredfield = Atlas.UI.AddDropdown("Best Red Field", settingsSec, Atlas.State.Trackers.redfields, nil, onQuestsChanged, autoquestCfg, "bestredfield", { Field = true, FieldColor = "red", Width = 250 })
   questsUI.bestwhitefield = Atlas.UI.AddDropdown("Best White Field", settingsSec, Atlas.State.Trackers.whitefields, nil, onQuestsChanged, autoquestCfg, "bestwhitefield", { Field = true, FieldColor = "white", Width = 250 })
@@ -129,7 +130,7 @@ return function(Atlas)
       Atlas.ConnectionManager.blooms((autoquestCfg.enabled and enabled) or false)
     end
     onQuestsChanged()
-  end, autoquestCfg, "nearblooms", { Icon = "rbxassetid://10709812485" })
+  end, autoquestCfg, "nearblooms", { Icon = Icons.Ids.subitem })
   questsUI.dupedtokens = Atlas.UI.AddToggle("Do Duped Tokens", settingsSec, onQuestsChanged, autoquestCfg, "dupedtokens")
   questsUI.windshrine = Atlas.UI.AddToggle("Do Wind Shrine", settingsSec, onQuestsChanged, autoquestCfg, "windshrine")
   questsUI.memorymatch = Atlas.UI.AddToggle("Do Memory Match", settingsSec, onQuestsChanged, autoquestCfg, "memorymatch")
@@ -159,7 +160,7 @@ return function(Atlas)
   end
 
   -- === Right Column: Feed Settings ===
-  local feedSec = Atlas.UI.AddSection("Feed Settings", leftCol, rightCol)
+  local feedSec = Atlas.UI.AddSection("Feed Settings", leftCol, rightCol, { Icon = "heart" })
   questsUI.feedbees = Atlas.UI.AddToggle("Feed Bees", feedSec, onQuestsChanged, autoquestCfg, "feedbees")
   questsUI.levelbees = Atlas.UI.AddToggle("Level Up Bees", feedSec, onQuestsChanged, autoquestCfg, "levelbees")
   questsUI.treats = Atlas.UI.AddToggle("Purchase Treats To Level Up", feedSec, onQuestsChanged, autoquestCfg, "treats")

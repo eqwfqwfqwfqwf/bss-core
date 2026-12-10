@@ -97,7 +97,7 @@ local function detectBaseDir()
 end
 
 local DEFAULT_REMOTE_BASE = "https://raw.githubusercontent.com/eqwfqwfqwfqwf/bss-core/main/atlas_bss"
-local BUILD_TAG = "20261209-audit39"
+local BUILD_TAG = "20261210-audit40"
 local prefetchAborted = false
 local BASE_DIR = detectBaseDir()
 local REMOTE_BASE = nil
@@ -228,67 +228,94 @@ local function createBootSplash()
 
     local pill = Instance.new("Frame")
     pill.Name = "BootPill"
-    pill.BackgroundColor3 = Color3.fromRGB(12, 14, 20)
-    pill.BackgroundTransparency = 0.04
+    pill.BackgroundColor3 = Color3.fromRGB(10, 13, 20)
+    pill.BackgroundTransparency = 0.03
     pill.BorderSizePixel = 0
     pill.AnchorPoint = Vector2.new(0.5, 0)
     pill.Position = UDim2.new(0.5, 0, 0, 22)
-    pill.Size = UDim2.fromOffset(276, 46)
+    pill.Size = UDim2.fromOffset(292, 50)
     pill.Parent = sg
 
     local c = Instance.new("UICorner")
-    c.CornerRadius = UDim.new(0, 12)
+    c.CornerRadius = UDim.new(0, 13)
     c.Parent = pill
 
     local st = Instance.new("UIStroke")
-    st.Color = Color3.fromRGB(245, 166, 35)
-    st.Thickness = 1
-    st.Transparency = 0.25
+    st.Color = Color3.fromRGB(255, 255, 255)
+    st.Thickness = 1.2
+    st.Transparency = 0.22
+    pcall(function() st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border end)
     st.Parent = pill
+    pcall(function()
+      local sgGrad = Instance.new("UIGradient")
+      sgGrad.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 189, 89)),
+        ColorSequenceKeypoint.new(0.45, Color3.fromRGB(245, 166, 35)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(45, 56, 84)),
+      })
+      sgGrad.Rotation = 135
+      sgGrad.Parent = st
+    end)
 
     local title = Instance.new("TextLabel")
     title.BackgroundTransparency = 1
-    pcall(function() title.Font = Enum.Font.BuilderSansBold end)
-    pcall(function() title.FontFace = Font.new("rbxasset://fonts/families/BuilderSans.json", Enum.FontWeight.Bold) end)
-    title.Text = "Atlas Honey Studio"
+    pcall(function() title.Font = Enum.Font.BuilderSansExtraBold end)
+    pcall(function()
+      if type(Font) == "table" or type(Font) == "userdata" then
+        title.FontFace = Font.new("rbxasset://fonts/families/BuilderExtended.json", Enum.FontWeight.Bold)
+      end
+    end)
+    title.Text = "Atlas Studio"
     title.TextColor3 = Color3.fromRGB(244, 246, 250)
     title.TextSize = 14
     title.TextXAlignment = Enum.TextXAlignment.Left
-    title.Position = UDim2.fromOffset(14, 7)
-    title.Size = UDim2.fromOffset(174, 20)
+    title.Position = UDim2.fromOffset(14, 8)
+    title.Size = UDim2.fromOffset(166, 20)
     title.Parent = pill
 
     local cnt = Instance.new("TextLabel")
     cnt.BackgroundTransparency = 1
     pcall(function() cnt.Font = Enum.Font.RobotoMono end)
-    pcall(function() cnt.FontFace = Font.new("rbxasset://fonts/families/RobotoMono.json", Enum.FontWeight.Medium) end)
+    pcall(function()
+      if type(Font) == "table" or type(Font) == "userdata" then
+        cnt.FontFace = Font.new("rbxasset://fonts/families/BuilderMono.json", Enum.FontWeight.Medium)
+      end
+    end)
     cnt.Text = "Loading 0/" .. tostring(bootTotalCount)
-    cnt.TextColor3 = Color3.fromRGB(245, 166, 35)
+    cnt.TextColor3 = Color3.fromRGB(255, 189, 89)
     cnt.TextSize = 11
     cnt.TextXAlignment = Enum.TextXAlignment.Right
-    cnt.Position = UDim2.new(1, -106, 0, 7)
-    cnt.Size = UDim2.fromOffset(92, 20)
+    cnt.Position = UDim2.new(1, -112, 0, 8)
+    cnt.Size = UDim2.fromOffset(98, 20)
     cnt.Parent = pill
 
     local track = Instance.new("Frame")
-    track.BackgroundColor3 = Color3.fromRGB(26, 31, 46)
+    track.BackgroundColor3 = Color3.fromRGB(22, 28, 42)
     track.BorderSizePixel = 0
     track.ClipsDescendants = true
-    track.Position = UDim2.fromOffset(14, 32)
-    track.Size = UDim2.new(1, -28, 0, 4)
+    track.Position = UDim2.fromOffset(14, 34)
+    track.Size = UDim2.new(1, -28, 0, 5)
     track.Parent = pill
     local tc = Instance.new("UICorner")
-    tc.CornerRadius = UDim.new(0, 2)
+    tc.CornerRadius = UDim.new(0, 3)
     tc.Parent = track
 
     local fill = Instance.new("Frame")
-    fill.BackgroundColor3 = Color3.fromRGB(245, 166, 35)
+    fill.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
     fill.BorderSizePixel = 0
     fill.Size = UDim2.new(0.05, 0, 1, 0)
     fill.Parent = track
     local fc = Instance.new("UICorner")
-    fc.CornerRadius = UDim.new(0, 2)
+    fc.CornerRadius = UDim.new(0, 3)
     fc.Parent = fill
+    pcall(function()
+      local fg = Instance.new("UIGradient")
+      fg.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(191, 125, 22)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 189, 89)),
+      })
+      fg.Parent = fill
+    end)
 
     sg.Parent = parent
     bootSplashGui = sg

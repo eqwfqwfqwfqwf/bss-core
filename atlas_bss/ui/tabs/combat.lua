@@ -7,7 +7,9 @@ return function(Atlas)
   local combatUI = {}
   Atlas.UI.Elements.combat = combatUI
 
-  local leftCol, _, rightCol = Atlas.UI.AddTab("Combat", 4, "rbxassetid://10734975692", true)
+  local T = Atlas.UI.Theme
+  local Icons = Atlas.UI.Icons
+  local leftCol, _, rightCol = Atlas.UI.AddTab("Combat", 4, Icons.Ids.combat, true)
   local isDesktop = (rightCol ~= nil) or (Atlas._R and Atlas._R[82])
 
   local combatCfg = Atlas.Config.combat
@@ -53,7 +55,7 @@ return function(Atlas)
   }
 
   -- === Left Column: Combat ===
-  local combatSec = Atlas.UI.AddSection("Combat", leftCol)
+  local combatSec = Atlas.UI.AddSection("Combat", leftCol, nil, { Icon = "flame" })
   combatUI.demonmask = Atlas.UI.AddToggle("Auto Demon Mask", combatSec, function()
     callTimer("mask")
   end, combatCfg, "demonmask", { Tween = true, Tooltip = "Default mask is located in\nconvert settings" })
@@ -64,13 +66,87 @@ return function(Atlas)
   combatUI.starsaw2 = Atlas.UI.AddDropdown("Star Saw Whitelist", combatSec, STARSAW_WHITELIST, nil, nil, combatCfg, "starsaw2", { Multiple = true })
   Atlas.UI.Controls.ToggleFolder(combatSec, true)
 
-  -- === Right Column: Boss Timers ===
-  local timersSec = Atlas.UI.AddSection("Boss Timers", leftCol, rightCol)
-  local lblCommando = Atlas.UI.AddLabel("Commando Chick: --", timersSec)
-  local lblCrab = Atlas.UI.AddLabel("Coconut Crab: --", timersSec)
-  local lblTunnel = Atlas.UI.AddLabel("Tunnel Bear: --", timersSec)
-  local lblKing = Atlas.UI.AddLabel("King Beetle: --", timersSec)
-  local lblSnail = Atlas.UI.AddLabel("Stump Snail: --", timersSec)
+  -- === Right Column: Boss Timers (Studio v3 Status Cards — Zero Raw Emoji) ===
+  local timersSec = Atlas.UI.AddSection("Boss Timers", leftCol, rightCol, { Icon = "clock" })
+  local function createBossTimerRow(order, bossName, iconKey, iconTint)
+    local row = Instance.new("Frame")
+    row.Name = "BossTimer_" .. (bossName:gsub("%s+", ""))
+    row.LayoutOrder = order
+    row.Size = UDim2.new(1, 0, 0, 36)
+    T.ApplyCardStyle(row, {
+      Bg = T.BgSubCard,
+      Border = T.Border,
+      Radius = 8,
+      Gradient = true,
+    })
+    row.Parent = timersSec.Box
+
+    local icoPill = Instance.new("Frame")
+    icoPill.Name = "IconPill"
+    icoPill.BackgroundColor3 = T.BgSurface
+    icoPill.BorderSizePixel = 0
+    icoPill.AnchorPoint = Vector2.new(0, 0.5)
+    icoPill.Position = UDim2.new(0, 8, 0.5, 0)
+    icoPill.Size = UDim2.fromOffset(22, 22)
+    T.ApplyCorner(icoPill, 6)
+    T.BindRole(icoPill, "BackgroundColor3", "BgSurface")
+    icoPill.Parent = row
+
+    Icons.Create(icoPill, iconKey or "skull", 13, iconTint or T.Accent, {
+      AnchorPoint = Vector2.new(0.5, 0.5),
+      Position = UDim2.fromScale(0.5, 0.5),
+    })
+
+    local nameLbl = Instance.new("TextLabel")
+    nameLbl.Name = "BossName"
+    nameLbl.BackgroundTransparency = 1
+    T.ApplyFont(nameLbl, "Medium")
+    nameLbl.Text = bossName
+    nameLbl.TextColor3 = T.TextPrimary
+    nameLbl.TextSize = 13
+    nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+    nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
+    nameLbl.Position = UDim2.fromOffset(36, 0)
+    nameLbl.Size = UDim2.new(1, -124, 1, 0)
+    nameLbl.Parent = row
+
+    local pill = T.CreateBadge(row, "--", "neutral", nil, 76, "Mono")
+    pill.Name = "TimerBadge"
+    pill.Position = UDim2.new(1, -84, 0.5, -10)
+    local pillStroke = T.FindChild and T.FindChild(pill, nil, "UIStroke") or nil
+
+    return {
+      row = row,
+      pill = pill,
+      stroke = pillStroke,
+      setCooldown = function(remText)
+        if remText then
+          pill.Text = tostring(remText)
+          pill.BackgroundColor3 = T.BgInput
+          pill.TextColor3 = T.TextSecondary
+          if pillStroke then pillStroke.Color = T.Border end
+        else
+          pill.Text = "READY"
+          pill.BackgroundColor3 = T.SuccessSoft
+          pill.TextColor3 = T.Success
+          if pillStroke then pillStroke.Color = T.Success end
+        end
+      end,
+    }
+  end
+
+  local rowCommando = createBossTimerRow(1, "Commando Chick", "target", T.Warning)
+  local rowCrab     = createBossTimerRow(2, "Coconut Crab",   "skull",  T.Danger)
+  local rowTunnel   = createBossTimerRow(3, "Tunnel Bear",    "shield", T.Accent)
+  local rowKing     = createBossTimerRow(4, "King Beetle",    "crown",  T.Cyan)
+  local rowSnail    = createBossTimerRow(5, "Stump Snail",    "clock",  T.Success)
+  combatUI.boss_timers = {
+    commando = rowCommando.pill,
+    crab = rowCrab.pill,
+    tunnel = rowTunnel.pill,
+    king = rowKing.pill,
+    snail = rowSnail.pill,
+  }
 
   local function formatDurationLabel(rem)
     if rem >= 3600 then
@@ -136,11 +212,11 @@ return function(Atlas)
         pcall(Atlas.Features.RefreshClientStatCache, 60)
       end
       local now = (Atlas.Features and type(Atlas.Features.GetServerTimeNow) == "function" and Atlas.Features.GetServerTimeNow()) or os.time()
-      if lblCommando then lblCommando.Text = "Commando Chick: " .. (formatBossCooldown("Commando Chick", now) or "✅") end
-      if lblCrab then lblCrab.Text = "Coconut Crab: " .. (formatBossCooldown("CoconutCrab", now) or "✅") end
-      if lblTunnel then lblTunnel.Text = "Tunnel Bear: " .. (formatBossCooldown("TunnelBear", now) or "✅") end
-      if lblKing then lblKing.Text = "King Beetle: " .. (formatBossCooldown("King Beetle Cave", now) or "✅") end
-      if lblSnail then lblSnail.Text = "Stump Snail: " .. (formatBossCooldown("StumpSnail", now) or "✅") end
+      rowCommando.setCooldown(formatBossCooldown("Commando Chick", now))
+      rowCrab.setCooldown(formatBossCooldown("CoconutCrab", now))
+      rowTunnel.setCooldown(formatBossCooldown("TunnelBear", now))
+      rowKing.setCooldown(formatBossCooldown("King Beetle Cave", now))
+      rowSnail.setCooldown(formatBossCooldown("StumpSnail", now))
       task.wait(5)
     end
   end)
@@ -150,14 +226,14 @@ return function(Atlas)
   end
 
   -- === Left Column: Bosses ===
-  local bossesSec = Atlas.UI.AddSection("Bosses", leftCol)
+  local bossesSec = Atlas.UI.AddSection("Bosses", leftCol, nil, { Icon = "skull" })
   local function onBossBabyLoveChanged()
     callTimer("tunnelbear")
     callTimer("kingbeetle")
   end
 
   combatUI.babylove = Atlas.UI.AddToggle("Wait For Baby Love", bossesSec, onBossBabyLoveChanged, combatCfg, "babylove")
-  combatUI.babylovefarm = Atlas.UI.AddToggle("Farm Baby Love", bossesSec, onBossBabyLoveChanged, combatCfg, "babylovefarm", { Icon = "rbxassetid://10709812485" })
+  combatUI.babylovefarm = Atlas.UI.AddToggle("Farm Baby Love", bossesSec, onBossBabyLoveChanged, combatCfg, "babylovefarm", { Icon = Icons.Ids.subitem })
   combatUI.tunnelbear = Atlas.UI.AddToggle("Auto Kill Tunnel Bear", bossesSec, function()
     callTimer("tunnelbear")
   end, combatCfg, "tunnelbear")
@@ -169,7 +245,7 @@ return function(Atlas)
   openModalButton("Configure Amulet", "King Beetle Amulet", bossesSec, amuletCfg, "kb2")
 
   -- === Left Column: Monsters ===
-  local monstersSec = Atlas.UI.AddSection("Monsters", leftCol)
+  local monstersSec = Atlas.UI.AddSection("Monsters", leftCol, nil, { Icon = "combat" })
   combatUI.avoidmobs = Atlas.UI.AddToggle("Auto Avoid Mobs", monstersSec, nil, combatCfg, "avoidmobs")
   combatUI.aphid = Atlas.UI.AddToggle("Auto Kill Aphid", monstersSec, nil, combatCfg, "aphid")
 
@@ -189,7 +265,7 @@ return function(Atlas)
   end
 
   -- === Left Column: Vicious Bee ===
-  local viciousSec = Atlas.UI.AddSection("Vicious Bee", leftCol)
+  local viciousSec = Atlas.UI.AddSection("Vicious Bee", leftCol, nil, { Icon = "target" })
   local function onViciousChanged()
     if Atlas.State and Atlas.State.Trackers then
       Atlas.State.Trackers.viciousold = nil
@@ -214,14 +290,14 @@ return function(Atlas)
   end
 
   combatUI.vicious = Atlas.UI.AddToggle("Auto Kill Vicious Bee", viciousSec, onViciousChanged, combatCfg, "vicious")
-  combatUI.viciousdaily = Atlas.UI.AddToggle("Daily Reward Only", viciousSec, onViciousChanged, combatCfg, "viciousdaily", { Icon = "rbxassetid://10709812485" })
-  combatUI.viciousgifted = Atlas.UI.AddToggle("Gifted Vicious Only", viciousSec, onViciousChanged, combatCfg, "viciousgifted", { Icon = "rbxassetid://10709812485" })
-  combatUI.viciousignore = Atlas.UI.AddToggle("Ignore Daily If Gifted", viciousSec, onViciousChanged, combatCfg, "viciousignore", { Icon = "rbxassetid://10709812485" })
+  combatUI.viciousdaily = Atlas.UI.AddToggle("Daily Reward Only", viciousSec, onViciousChanged, combatCfg, "viciousdaily", { Icon = Icons.Ids.subitem })
+  combatUI.viciousgifted = Atlas.UI.AddToggle("Gifted Vicious Only", viciousSec, onViciousChanged, combatCfg, "viciousgifted", { Icon = Icons.Ids.subitem })
+  combatUI.viciousignore = Atlas.UI.AddToggle("Ignore Daily If Gifted", viciousSec, onViciousChanged, combatCfg, "viciousignore", { Icon = Icons.Ids.subitem })
   combatUI.viciousmin = Atlas.UI.AddSlider("Min Level", viciousSec, onViciousChanged, 1, 12, combatCfg, "viciousmin", { Left = true })
   combatUI.viciousmax = Atlas.UI.AddSlider("Max Level", viciousSec, onViciousChanged, 1, 12, combatCfg, "viciousmax", { Left = true })
 
   -- === Left Column: Coconut Crab ===
-  local crabSec = Atlas.UI.AddSection("Coconut Crab", leftCol)
+  local crabSec = Atlas.UI.AddSection("Coconut Crab", leftCol, nil, { Icon = "skull" })
   combatUI.crab = Atlas.UI.AddToggle("Auto Kill Coconut Crab", crabSec, function()
     callTimer("crab")
   end, combatCfg, "crab")
@@ -229,19 +305,19 @@ return function(Atlas)
   combatUI.craboil = Atlas.UI.AddToggle("Auto Oil", crabSec, nil, combatCfg, "craboil")
 
   -- === Right Column: Mondo Chick ===
-  local mondoSec = Atlas.UI.AddSection("Mondo Chick", leftCol, rightCol)
+  local mondoSec = Atlas.UI.AddSection("Mondo Chick", leftCol, rightCol, { Icon = "crown" })
   local function onMondoChanged()
     callTimer("mondo")
   end
 
   combatUI.mondo = Atlas.UI.AddToggle("Auto Kill Mondo Chick", mondoSec, onMondoChanged, combatCfg, "mondo")
   combatUI.lootmondo = Atlas.UI.AddToggle("Collect Mondo Chick Loot", mondoSec, nil, combatCfg, "lootmondo")
-  combatUI.mondotime = Atlas.UI.AddSlider("Time To Kill Mondo Chick At (minutes)", mondoSec, onMondoChanged, 1, 15, combatCfg, "mondotime", { Left = true })
+  combatUI.mondotime = Atlas.UI.AddSlider("Mondo Kill Time (min)", mondoSec, onMondoChanged, 1, 15, combatCfg, "mondotime", { Left = true })
   combatUI.mondoprep = Atlas.UI.AddToggle("Prepare To Kill Mondo Chick", mondoSec, onMondoChanged, combatCfg, "mondoprep")
-  combatUI.mondopreptime = Atlas.UI.AddSlider("Time Before Spawning (seconds)", mondoSec, onMondoChanged, 1, 60, combatCfg, "mondopreptime", { Left = true })
+  combatUI.mondopreptime = Atlas.UI.AddSlider("Prep Before Spawn (sec)", mondoSec, onMondoChanged, 1, 60, combatCfg, "mondopreptime", { Left = true })
 
   -- === Right Column: Ant Challenge ===
-  local antSec = Atlas.UI.AddSection("Ant Challenge", leftCol, rightCol)
+  local antSec = Atlas.UI.AddSection("Ant Challenge", leftCol, rightCol, { Icon = "shield" })
   local function onAntChanged()
     callTimer("antchallenge")
   end
@@ -253,7 +329,7 @@ return function(Atlas)
   openModalButton("Configure Amulet", "Ant Amulet", antSec, amuletCfg, "ant2")
 
   -- === Right Column: Stump Snail ===
-  local snailSec = Atlas.UI.AddSection("Stump Snail", leftCol, rightCol)
+  local snailSec = Atlas.UI.AddSection("Stump Snail", leftCol, rightCol, { Icon = "clock" })
   combatUI.snail = Atlas.UI.AddToggle("Train Stump Snail", snailSec, function()
     callTimer("snail")
   end, combatCfg, "snail")
@@ -262,8 +338,8 @@ return function(Atlas)
   openModalButton("Configure Amulet", "Shell Amulet", snailSec, amuletCfg, "snail2")
 
   -- === Right Column: Windy Bee ===
-  local windySec = Atlas.UI.AddSection("Windy Bee", leftCol, rightCol)
-  Atlas.UI.AddLabel("Auto hunts Wild Windy Bee", windySec)
+  local windySec = Atlas.UI.AddSection("Windy Bee", leftCol, rightCol, { Icon = "wind" })
+  Atlas.UI.AddLabel("Auto hunts Wild Windy Bee", windySec, true, { Muted = true })
   local function onWindyChanged()
     callTimer("windy")
   end

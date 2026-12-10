@@ -7,7 +7,10 @@ return function(Atlas)
   local plantersUI = {}
   Atlas.UI.Elements.planters = plantersUI
 
-  local leftCol, _, rightCol = Atlas.UI.AddTab("Planters", 6, "rbxassetid://10747362748", true)
+  local T = Atlas.UI.Theme
+  local Icons = Atlas.UI.Icons
+  local C = Atlas.UI.Components
+  local leftCol, _, rightCol = Atlas.UI.AddTab("Planters", 6, Icons.Ids.planters, true)
   local isDesktop = (rightCol ~= nil) or (Atlas._R and Atlas._R[82])
   local plantersCfg = Atlas.Config.planters
 
@@ -54,7 +57,7 @@ return function(Atlas)
   end
 
   -- === Left Column: Planters ===
-  local plantersSec = Atlas.UI.AddSection("Planters", leftCol)
+  local plantersSec = Atlas.UI.AddSection("Planters", leftCol, nil, { Icon = "planters" })
   plantersUI.enabled = Atlas.UI.AddToggle("Auto Planters", plantersSec, onPlantersChanged, plantersCfg, "enabled")
 
   plantersUI.method = Atlas.UI.AddDropdown("Method", plantersSec, { "Manual", "Nectar", "Cycles" }, nil, function(methodName)
@@ -84,11 +87,160 @@ return function(Atlas)
   end, plantersCfg, "method", { Width = 250 })
   Atlas.UI.Controls.ToggleFolder(plantersSec, true)
 
-  -- === Right Column: Planter Timers ===
-  local timersSec = Atlas.UI.AddSection("Planter Timers", leftCol, rightCol)
-  plantersUI.planter1 = Atlas.UI.AddLabel("Planter 1: --", timersSec)
-  plantersUI.planter2 = Atlas.UI.AddLabel("Planter 2: --", timersSec)
-  plantersUI.planter3 = Atlas.UI.AddLabel("Planter 3: --", timersSec)
+  -- === Right Column: Planter Timers (Studio v3 Live Slot Cards w/ BSS Art & Growth Bars) ===
+  local timersSec = Atlas.UI.AddSection("Planter Timers", leftCol, rightCol, { Icon = "clock" })
+  local planterSlots = {}
+  local function createPlanterSlotCard(slotIdx)
+    local card = Instance.new("Frame")
+    card.Name = "PlanterSlotCard_" .. tostring(slotIdx)
+    card.LayoutOrder = slotIdx
+    card.Size = UDim2.new(1, 0, 0, 58)
+    T.ApplyCardStyle(card, {
+      Bg = T.BgSubCard,
+      Border = T.Border,
+      Radius = 8,
+      Padding = 8,
+      LayoutPadding = 6,
+      Gradient = true,
+    })
+    card.Parent = timersSec.Box
+
+    local topRow = Instance.new("Frame")
+    topRow.Name = "TopRow"
+    topRow.BackgroundTransparency = 1
+    topRow.BorderSizePixel = 0
+    topRow.LayoutOrder = 1
+    topRow.Size = UDim2.new(1, 0, 0, 26)
+    topRow.Parent = card
+
+    local artTile = Instance.new("Frame")
+    artTile.Name = "PlanterArtTile"
+    artTile.BackgroundColor3 = T.BgSurface
+    artTile.BorderSizePixel = 0
+    artTile.Size = UDim2.fromOffset(26, 26)
+    T.ApplyCorner(artTile, 6)
+    local artStroke = T.ApplyStroke(artTile, T.Border, 1, 0.4)
+    T.BindRole(artTile, "BackgroundColor3", "BgSurface")
+    if artStroke then T.BindRole(artStroke, "Color", "Border") end
+    artTile.Parent = topRow
+
+    local artImg = Instance.new("ImageLabel")
+    artImg.Name = "PlanterIcon"
+    artImg.BackgroundTransparency = 1
+    artImg.Image = Icons.Ids.planters
+    artImg.ImageColor3 = T.TextMuted
+    artImg.AnchorPoint = Vector2.new(0.5, 0.5)
+    artImg.Position = UDim2.fromScale(0.5, 0.5)
+    artImg.Size = UDim2.fromOffset(18, 18)
+    artImg.Parent = artTile
+
+    local statusPill = T.CreateBadge(topRow, "EMPTY", "neutral", nil, 62, "Mono")
+    statusPill.Name = "StatusPill"
+    statusPill.Position = UDim2.new(1, -62, 0.5, -10)
+    local statusStroke = T.FindChild and T.FindChild(statusPill, nil, "UIStroke") or nil
+
+    local textLbl = Instance.new("TextLabel")
+    textLbl.Name = "PlanterLabel" .. tostring(slotIdx)
+    textLbl.BackgroundTransparency = 1
+    T.ApplyFont(textLbl, "MonoReg")
+    textLbl.Text = "Planter " .. tostring(slotIdx) .. ": --"
+    textLbl.TextColor3 = T.TextSecondary
+    textLbl.TextSize = 11
+    textLbl.TextXAlignment = Enum.TextXAlignment.Left
+    textLbl.TextTruncate = Enum.TextTruncate.AtEnd
+    textLbl.Position = UDim2.fromOffset(34, 0)
+    textLbl.Size = UDim2.new(1, -102, 1, 0)
+    textLbl.Parent = topRow
+
+    local _, barFill = C.CreateProgressBar(card, { Order = 2, Height = 5 })
+
+    planterSlots[slotIdx] = {
+      card = card,
+      artImg = artImg,
+      statusPill = statusPill,
+      statusStroke = statusStroke,
+      textLbl = textLbl,
+      barFill = barFill,
+    }
+    return textLbl
+  end
+
+  plantersUI.planter1 = createPlanterSlotCard(1)
+  plantersUI.planter2 = createPlanterSlotCard(2)
+  plantersUI.planter3 = createPlanterSlotCard(3)
+  plantersUI.slot_cards = planterSlots
+
+  local function resolvePlanterArt(potType)
+    if type(potType) ~= "string" or potType == "" then
+      return nil
+    end
+    local pMap = Icons.Ids and Icons.Ids.Planters
+    if type(pMap) ~= "table" then return nil end
+    if pMap[potType] then return pMap[potType] end
+    if pMap[potType .. " Planter"] then return pMap[potType .. " Planter"] end
+    local spaced = potType:gsub("(%l)(%u)", "%1 %2")
+    if pMap[spaced] then return pMap[spaced] end
+    if pMap[spaced .. " Planter"] then return pMap[spaced .. " Planter"] end
+    local lo = string.lower(potType:gsub("[%s%-]", ""))
+    for k, url in pairs(pMap) do
+      if type(k) == "string" and k ~= "None" then
+        local kl = string.lower(k:gsub("Planter", ""):gsub("[%s%-]", ""))
+        if kl == lo or string.find(kl, lo, 1, true) then
+          return url
+        end
+      end
+    end
+    return nil
+  end
+
+  local function updateSlotVisual(slotIdx, entry, nextText)
+    local sc = planterSlots[slotIdx]
+    if not sc then return end
+    if sc.textLbl.Text ~= nextText then
+      sc.textLbl.Text = nextText
+    end
+    if not entry then
+      sc.textLbl.TextColor3 = T.TextMuted
+      sc.artImg.Image = Icons.Ids.planters
+      sc.artImg.ImageColor3 = T.TextMuted
+      sc.barFill.Size = UDim2.new(0, 0, 1, 0)
+      sc.statusPill.Text = "EMPTY"
+      sc.statusPill.BackgroundColor3 = T.BgSurface
+      sc.statusPill.TextColor3 = T.TextSecondary
+      if sc.statusStroke then sc.statusStroke.Color = T.Border end
+      return
+    end
+    sc.textLbl.TextColor3 = T.TextPrimary
+    local artUrl = resolvePlanterArt(entry.Type or entry.Name)
+    if artUrl then
+      sc.artImg.Image = artUrl
+      sc.artImg.ImageColor3 = Color3.new(1, 1, 1)
+    else
+      sc.artImg.Image = Icons.Ids.planters
+      sc.artImg.ImageColor3 = T.Success
+    end
+    local pctNum = tonumber(entry.GrowthPercent)
+    if not pctNum and type(nextText) == "string" then
+      local parsedPct = string.match(nextText, "(%d+)%%")
+      if parsedPct then pctNum = (tonumber(parsedPct) or 0) / 100 end
+    end
+    pctNum = math.clamp(pctNum or 0, 0, 1)
+    local isReady = (pctNum >= 0.999) or (type(nextText) == "string" and string.find(string.lower(nextText), "ready", 1, true) ~= nil)
+    if isReady then pctNum = 1 end
+    sc.barFill.Size = UDim2.new(pctNum, 0, 1, 0)
+    sc.barFill.BackgroundColor3 = isReady and T.Success or T.Accent
+    if isReady then
+      sc.statusPill.Text = "READY"
+      sc.statusPill.BackgroundColor3 = T.SuccessSoft
+      sc.statusPill.TextColor3 = T.Success
+      if sc.statusStroke then sc.statusStroke.Color = T.Success end
+    else
+      sc.statusPill.Text = tostring(math.floor(pctNum * 100 + 0.5)) .. "%"
+      sc.statusPill.BackgroundColor3 = T.InfoSoft
+      sc.statusPill.TextColor3 = T.Cyan
+      if sc.statusStroke then sc.statusStroke.Color = T.Cyan end
+    end
+  end
 
   local function fetchActivePlanters()
     if Atlas.Features and Atlas.Features.GetActivePlanters then
@@ -143,18 +295,12 @@ return function(Atlas)
           end
         end
         local nextText = text or ("Planter " .. slot .. ": --")
-        if lbl.Text ~= nextText then
-          lbl.Text = nextText
-        end
+        updateSlotVisual(slot, entry, nextText)
       end
       slot = slot + 1
     end
     for s = slot, 3 do
-      local lbl = plantersUI["planter" .. s]
-      local emptyText = "Planter " .. s .. ": --"
-      if lbl and lbl.Text ~= emptyText then
-        lbl.Text = emptyText
-      end
+      updateSlotVisual(s, nil, "Planter " .. s .. ": --")
     end
   end
 
@@ -177,7 +323,7 @@ return function(Atlas)
   local manualUI = {}
   plantersUI.manual = manualUI
   for idx = 1, 3 do
-    local pSec = Atlas.UI.AddSection("Planter " .. idx, leftCol)
+    local pSec = Atlas.UI.AddSection("Planter " .. idx, leftCol, nil, { Icon = "planters" })
     local pCfg = plantersCfg.manual["planter" .. idx]
     manualUI[idx] = pSec
     manualUI["harvest" .. idx] = Atlas.UI.AddToggle("Auto Harvest", pSec, onPlantersChanged, pCfg, "harvest")
@@ -200,7 +346,7 @@ return function(Atlas)
   -- === Left Column: Nectar ===
   local nectarUI = {}
   plantersUI.nectar = nectarUI
-  local nectarSec = Atlas.UI.AddSection("Nectar", leftCol)
+  local nectarSec = Atlas.UI.AddSection("Nectar", leftCol, nil, { Icon = "droplet" })
   local nectarCfg = plantersCfg.nectar
   nectarUI.folder = nectarSec
 
@@ -246,11 +392,12 @@ return function(Atlas)
   local NECTAR_NAMES = { "Comforting", "Motivating", "Satisfying", "Refreshing", "Invigorating" }
   for _, nName in ipairs(NECTAR_NAMES) do
     local lowerName = string.lower(nName)
+    Atlas.UI.AddDivider(nectarSec, 22, { Title = nName .. " Nectar" })
     nectarUI["farm" .. nName] = Atlas.UI.AddToggle("Farm " .. nName .. " Nectar", nectarSec, onCustomNectarChanged, nectarCfg, lowerName)
     nectarUI[nName .. "p"] = Atlas.UI.AddSlider("Priority", nectarSec, onCustomNectarChanged, 1, 5, nectarCfg, lowerName .. "p", { Left = true })
     nectarUI[nName .. "min"] = Atlas.UI.AddSlider("Minimum (hours)", nectarSec, onCustomNectarChanged, 1, 24, nectarCfg, lowerName .. "min", { Left = true })
   end
-  Atlas.UI.AddLabel("Priority 1 is more important", nectarSec)
+  Atlas.UI.AddLabel("Priority 1 is more important", nectarSec, true, { Muted = true })
   if isDesktop then
     Atlas.UI.Controls.ToggleFolder(nectarSec, true)
   end
@@ -259,7 +406,7 @@ return function(Atlas)
   local cyclesUI = {}
   plantersUI.cycles = cyclesUI
   for cIdx = 1, 5 do
-    local cSec = Atlas.UI.AddSection("Cycle " .. cIdx, leftCol)
+    local cSec = Atlas.UI.AddSection("Cycle " .. cIdx, leftCol, nil, { Icon = "refresh" })
     local cCfg = plantersCfg.cycles["cycle" .. cIdx]
     cyclesUI[cIdx] = cSec
     cyclesUI["harvestatpercentage" .. cIdx] = Atlas.UI.AddToggle("Harvest At Percentage", cSec, onPlantersChanged, cCfg, "harvestatpercentage")
@@ -280,8 +427,7 @@ return function(Atlas)
   local rewardsUI = {}
   plantersUI.rewards = rewardsUI
   local rewardsCfg = plantersCfg.rewards
-  local rewardsSec = Atlas.UI.AddSection("Monthly Rewards", leftCol, rightCol)
-  Atlas.UI.AddLabel("This is not done yet", rewardsSec)
+  local rewardsSec = Atlas.UI.AddSection("Monthly Rewards", leftCol, rightCol, { Icon = "gift", Badge = "BETA", BadgeVariant = "warning", BadgeWidth = 52 })
   rewardsUI.enabled = Atlas.UI.AddToggle("Auto Monthly Rewards", rewardsSec, onPlantersChanged, rewardsCfg, "enabled")
   rewardsUI.swirled = Atlas.UI.AddToggle("Farm Swirled Wax", rewardsSec, onPlantersChanged, rewardsCfg, "swirled")
   rewardsUI.swirledp = Atlas.UI.AddDropdown("Swirled Wax Planters", rewardsSec, {
@@ -326,5 +472,5 @@ return function(Atlas)
     if printed == 0 and Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.log then
       Atlas.UI.Console.log("No planter timers found.")
     end
-  end)
+  end, { Variant = "ghost", Icon = "terminal" })
 end

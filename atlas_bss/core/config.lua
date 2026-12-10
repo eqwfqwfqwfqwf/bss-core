@@ -61,6 +61,7 @@ return function(Atlas)
       scale = false,
       color = false,
       theme = "Obsidian Honey",
+      font = "Studio Modern",
       menukey = "RightControl",
     },
   }

@@ -16,9 +16,12 @@ return function(Atlas)
   local wrappedLabels = _R[80] or {}
   _R[80] = wrappedLabels
 
-  local FOLDER_TWEEN = _R[10] or TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+  -- Smooth Studio v3 animation curves (ignores legacy 0.08s Linear _R[10])
+  local FOLDER_TWEEN = TweenInfo.new(0.18, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
   local FAST_TWEEN = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-  local MAIN_TWEEN = TweenInfo.new(0.16, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+  local SPRING_TWEEN = TweenInfo.new(0.24, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+  local MAIN_TWEEN = TweenInfo.new(0.20, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+  Atlas.UI._folderTween = FOLDER_TWEEN
 
   local function getViewportSize()
     local sg = Atlas.UI and Atlas.UI.ScreenGui
@@ -93,6 +96,9 @@ return function(Atlas)
         end
       end
     end
+    if Atlas.ConnectionManager and Atlas.ConnectionManager.Cancel then
+      pcall(function() Atlas.ConnectionManager:Cancel("modal_escape") end)
+    end
     if Atlas.UI.ScreenGui then
       local tip = findChild(Atlas.UI.ScreenGui, "AtlasStickerTooltip")
       if tip then pcall(function() tip:Destroy() end) end
@@ -157,7 +163,7 @@ return function(Atlas)
       _R[89] = Vector2.new(w, h)
 
       if Atlas.UI._searchBox then
-        Atlas.UI._searchBox.Visible = (w >= 560)
+        Atlas.UI._searchBox.Visible = (w >= 620)
       end
       if Atlas.UI._statusPill then
         Atlas.UI._statusPill.Visible = (w >= 460)
@@ -637,7 +643,7 @@ return function(Atlas)
   Atlas.UI.AddSection = function(title, col1, col2, opts)
     local titleStr = tostring(title or "")
     local section = { Dropdowns = {}, Title = titleStr, Open = false }
-    local folder, headerBtn, accentDot, hdrTitle, chevron, divider, box, hoverFill = Build.SectionCard()
+    local folder, headerBtn, accentDot, hdrTitle, chevron, divider, box, hoverFill, iconTile, iconImg, iconTileStroke = Build.SectionCard()
     folder.Name = titleStr .. "Section"
 
     Atlas.State.SyncCounter = Atlas.State.SyncCounter + 1
@@ -652,14 +658,43 @@ return function(Atlas)
 
     hdrTitle.Text = titleStr
 
-    if opts and opts.Accent then
-      accentDot.BackgroundColor3 = opts.Accent
+    local titleLeft = 29
+    local customAccent = opts and opts.Accent or nil
+    if opts and opts.Icon and iconTile and iconImg then
+      accentDot.Visible = false
+      iconTile.Visible = true
+      iconImg.Image = Icons.Get(opts.Icon, Icons.Ids.layers)
+      titleLeft = 39
+      if customAccent then
+        local h, s, v = customAccent:ToHSV()
+        iconTile.BackgroundColor3 = Color3.fromHSV(h, math.min(1, s * 0.75), math.max(0.12, math.min(0.24, v * 0.22)))
+        iconImg.ImageColor3 = customAccent
+        if iconTileStroke then iconTileStroke.Color = customAccent end
+      else
+        table.insert(Atlas.UI.Elements.uicolor, { iconTile, T.AccentDim, role = "dim" })
+        table.insert(Atlas.UI.Elements.uicolor, { iconImg, T.Accent, prop = "ImageColor3" })
+        if iconTileStroke then table.insert(Atlas.UI.Elements.uicolor, { iconTileStroke, T.Accent, role = "stroke" }) end
+      end
     else
-      table.insert(Atlas.UI.Elements.uicolor, { accentDot, T.Accent })
+      if customAccent then
+        accentDot.BackgroundColor3 = customAccent
+      else
+        table.insert(Atlas.UI.Elements.uicolor, { accentDot, T.Accent })
+      end
     end
+
+    local rightPad = 34
     if opts and opts.Badge then
-      T.CreateBadge(headerBtn, opts.Badge, opts.BadgeVariant or "neutral", nil, opts.BadgeWidth or 68)
+      local bw = tonumber(opts.BadgeWidth) or 60
+      local secBadge = T.CreateBadge(headerBtn, opts.Badge, opts.BadgeVariant or "neutral", opts.BadgeTextColor, bw, opts.BadgeFontRole)
+      if secBadge then
+        secBadge.Position = UDim2.new(1, -(bw + 36), 0.5, -10)
+        secBadge.ZIndex = 2
+      end
+      rightPad = bw + 44
     end
+    hdrTitle.Position = UDim2.fromOffset(titleLeft, 0)
+    hdrTitle.Size = UDim2.new(1, -(titleLeft + rightPad), 1, 0)
 
     table.insert(Atlas.UI.Elements.uicolor, { divider, divider.BackgroundColor3, true })
 
@@ -877,8 +912,19 @@ return function(Atlas)
       elseif opts.Muted then label.TextColor3 = T.TextSecondary
       elseif opts.Accent then label.TextColor3 = T.Accent end
       if opts.Size then label.TextSize = math.max(11, math.floor(opts.Size + 0.5)) end
-      if opts.FontRole then T.ApplyFont(label, opts.FontRole)
-      elseif opts.Font then label.Font = opts.Font end
+      if opts.FontRole then
+        T.ApplyFont(label, opts.FontRole)
+      elseif opts.Font then
+        if opts.Font == T.Fonts.Title then T.ApplyFont(label, "Title")
+        elseif opts.Font == T.Fonts.Heading then T.ApplyFont(label, "Heading")
+        elseif opts.Font == T.Fonts.Mono then T.ApplyFont(label, "Mono")
+        else
+          pcall(function() label.Font = opts.Font end)
+          if type(Font) == "table" or type(Font) == "userdata" then
+            pcall(function() label.FontFace = Font.fromEnum(opts.Font) end)
+          end
+        end
+      end
       if opts.RichText then label.RichText = true end
       if opts.Align then label.TextXAlignment = opts.Align end
     end
@@ -934,15 +980,18 @@ return function(Atlas)
     local idleBg, _, _, idleText, idleStroke = getButtonColors()
     if variant == "primary" then
       table.insert(Atlas.UI.Elements.uicolor, { button, T.Accent })
+      table.insert(Atlas.UI.Elements.uicolor, { button, T.TextOnAccent, role = "textOnAccent", prop = "TextColor3" })
       if stroke then
         table.insert(Atlas.UI.Elements.uicolor, { stroke, T.Accent, role = "stroke" })
       end
+      T.ApplyGradient(button, Color3.fromRGB(255, 255, 255), Color3.fromRGB(224, 230, 240), 90)
     elseif variant == "ghost" then
       T.BindRole(button, "BackgroundColor3", "BgCard")
       if stroke then T.BindRole(stroke, "Color", "Border") end
     elseif variant ~= "danger" then
       T.BindRole(button, "BackgroundColor3", "BgSurface")
       if stroke then T.BindRole(stroke, "Color", "Border") end
+      T.ApplyGradient(button, Color3.fromRGB(255, 255, 255), Color3.fromRGB(234, 238, 246), 90)
       local accentEdge = Instance.new("Frame")
       accentEdge.Name = "AccentEdge"
       accentEdge.BackgroundColor3 = T.Accent
@@ -954,6 +1003,21 @@ return function(Atlas)
       table.insert(Atlas.UI.Elements.uicolor, { accentEdge, T.Accent })
     end
 
+    if opts and opts.Icon then
+      local btnIcoCol = (variant == "primary") and T.TextOnAccent or ((variant == "danger") and T.Danger or T.Accent)
+      local bIco = Icons.Create(button, opts.Icon, 14, btnIcoCol, {
+        Name = "BtnIcon",
+        AnchorPoint = Vector2.new(0, 0.5),
+        Position = UDim2.new(0, (variant == "secondary") and 14 or 12, 0.5, 0),
+        ZIndex = 2,
+      })
+      if variant == "primary" then
+        table.insert(Atlas.UI.Elements.uicolor, { bIco, T.TextOnAccent, role = "textOnAccent", prop = "ImageColor3" })
+      elseif variant == "secondary" then
+        table.insert(Atlas.UI.Elements.uicolor, { bIco, T.Accent, prop = "ImageColor3" })
+      end
+    end
+
     button.BackgroundColor3 = idleBg
     button.TextColor3 = idleText
     if stroke then
@@ -961,29 +1025,42 @@ return function(Atlas)
       stroke.Transparency = (variant == "secondary") and 0.22 or 0.3
     end
 
+    local isHovered = false
+    local btnScale = nil
+    if type(button) == "userdata" then
+      btnScale = Instance.new("UIScale")
+      btnScale.Scale = 1
+      btnScale.Parent = button
+    end
+
     button.MouseEnter:Connect(function()
+      isHovered = true
       local _, hvBg = getButtonColors()
       T.Tween(button, FAST_TWEEN, { BackgroundColor3 = hvBg })
       if stroke and variant == "secondary" then
-        stroke.Color = T.BorderActive
-        stroke.Transparency = 0.35
+        T.Tween(stroke, FAST_TWEEN, { Color = T.BorderActive, Transparency = 0.3 })
+      elseif stroke and variant == "ghost" then
+        T.Tween(stroke, FAST_TWEEN, { Color = T.BorderActive, Transparency = 0.35 })
       end
     end)
     button.MouseLeave:Connect(function()
+      isHovered = false
       local idBg = getButtonColors()
       T.Tween(button, FAST_TWEEN, { BackgroundColor3 = idBg })
-      if stroke and variant == "secondary" then
-        stroke.Color = T.Border
-        stroke.Transparency = 0.22
+      if btnScale then T.Tween(btnScale, FAST_TWEEN, { Scale = 1 }) end
+      if stroke and (variant == "secondary" or variant == "ghost") then
+        T.Tween(stroke, FAST_TWEEN, { Color = T.Border, Transparency = 0.22 })
       end
     end)
     button.MouseButton1Down:Connect(function()
       local _, _, prBg = getButtonColors()
       button.BackgroundColor3 = prBg
+      if btnScale then T.Tween(btnScale, FAST_TWEEN, { Scale = 0.985 }) end
     end)
     button.MouseButton1Up:Connect(function()
-      local idBg = getButtonColors()
-      button.BackgroundColor3 = idBg
+      local idBg, hvBg = getButtonColors()
+      T.Tween(button, FAST_TWEEN, { BackgroundColor3 = isHovered and hvBg or idBg })
+      if btnScale then T.Tween(btnScale, SPRING_TWEEN, { Scale = 1 }) end
     end)
     button.MouseButton1Click:Connect(function()
       if type(cb) == "function" then
@@ -1001,13 +1078,13 @@ return function(Atlas)
     end
     local labelStr = tostring(text or "")
     local obj = {}
-    local row, track, knob, titleLbl, hitbox, trackStroke = Build.Toggle()
+    local row, track, knob, titleLbl, hitbox, trackStroke, checkMark = Build.Toggle()
     row.LayoutOrder = nextSectionOrder(section)
     titleLbl.Text = labelStr
     row.Parent = section.Box
 
     local leftOffset = 6
-    local rightReserve = 56
+    local rightReserve = 58
     if opts then
       if opts.Icon then
         local ico = Instance.new("ImageLabel")
@@ -1029,21 +1106,35 @@ return function(Atlas)
         T.ApplyFont(tipBtn, "Body")
         tipBtn.Text = ""
         tipBtn.AnchorPoint = Vector2.new(1, 0.5)
-        tipBtn.Position = UDim2.new(1, -52, 0.5, 0)
+        tipBtn.Position = UDim2.new(1, -54, 0.5, 0)
         tipBtn.Size = UDim2.fromOffset(20, 20)
         tipBtn.ZIndex = 4
         T.ApplyCorner(tipBtn, 10)
-        T.ApplyStroke(tipBtn, T.Border, 1, 0.3)
-        Icons.Create(tipBtn, "info", 12, T.TextSecondary, {
+        local tipStroke = T.ApplyStroke(tipBtn, T.Border, 1, 0.3)
+        T.BindRole(tipBtn, "BackgroundColor3", "BgInput")
+        if tipStroke then T.BindRole(tipStroke, "Color", "Border") end
+        local tipIco = Icons.Create(tipBtn, "info", 12, T.TextSecondary, {
           AnchorPoint = Vector2.new(0.5, 0.5),
           Position = UDim2.fromScale(0.5, 0.5),
           ZIndex = 5,
         })
         tipBtn.Parent = row
+        pcall(function()
+          tipBtn.MouseEnter:Connect(function()
+            T.Tween(tipBtn, FAST_TWEEN, { BackgroundColor3 = T.BgHover })
+            if tipIco then tipIco.ImageColor3 = T.Accent end
+            if tipStroke then tipStroke.Color = T.BorderActive; tipStroke.Transparency = 0.1 end
+          end)
+          tipBtn.MouseLeave:Connect(function()
+            T.Tween(tipBtn, FAST_TWEEN, { BackgroundColor3 = T.BgInput })
+            if tipIco then tipIco.ImageColor3 = T.TextSecondary end
+            if tipStroke then tipStroke.Color = T.Border; tipStroke.Transparency = 0.3 end
+          end)
+        end)
         tipBtn.MouseButton1Click:Connect(function()
           Atlas.UI.Notify(labelStr, opts.Tooltip)
         end)
-        rightReserve = 78
+        rightReserve = 80
       end
     end
 
@@ -1073,13 +1164,20 @@ return function(Atlas)
     obj.TextButton = track
     obj.Knob = knob
     obj.TrackStroke = trackStroke
+    obj.CheckMark = checkMark
     obj.Title = titleLbl
     obj.Text = labelStr
+
+    T.BindRole(track, "BackgroundColor3", "BgInput", obj)
+    if trackStroke then T.BindRole(trackStroke, "Color", "Border", obj) end
 
     if not skipColor and not (opts and opts.Danger) and Atlas.UI.Elements and Atlas.UI.Elements.uicolor then
       table.insert(Atlas.UI.Elements.uicolor, { track, T.Accent, toggleObj = obj })
       if trackStroke then
         table.insert(Atlas.UI.Elements.uicolor, { trackStroke, T.Accent, role = "stroke", toggleObj = obj })
+      end
+      if checkMark then
+        table.insert(Atlas.UI.Elements.uicolor, { checkMark, T.TextOnAccent, role = "textOnAccent", prop = "ImageColor3" })
       end
     end
     return obj
@@ -1090,6 +1188,7 @@ return function(Atlas)
     local knob = obj.Knob
     local titleLbl = obj.Title
     local stroke = obj.TrackStroke
+    local checkMark = obj.CheckMark
     local isDanger = (obj.Options and obj.Options.Danger == true)
     local activeCol = isDanger and T.Danger or T.Accent
 
@@ -1102,18 +1201,28 @@ return function(Atlas)
         end)
       end
       T.Tween(track, FAST_TWEEN, {
-        BackgroundColor3 = isOn and activeCol or T.BgSurface,
+        BackgroundColor3 = isOn and activeCol or T.BgInput,
       })
     end
+    if checkMark then
+      checkMark.Visible = (isOn == true)
+      checkMark.ImageColor3 = isDanger and Color3.fromRGB(255, 255, 255) or T.TextOnAccent
+    end
     if knob then
-      T.Tween(knob, FAST_TWEEN, {
+      if type(knob) == "userdata" then
+        knob.Size = UDim2.fromOffset(21, 16)
+      end
+      T.Tween(knob, SPRING_TWEEN, {
         Position = isOn and UDim2.fromOffset(23, 3) or UDim2.fromOffset(3, 3),
+        Size = UDim2.fromOffset(18, 18),
         BackgroundColor3 = isOn and Color3.fromRGB(255, 255, 255) or T.TextSecondary,
       })
     end
     if stroke then
-      stroke.Color = isOn and activeCol or T.Border
-      stroke.Transparency = isOn and 0.1 or 0.22
+      T.Tween(stroke, FAST_TWEEN, {
+        Color = isOn and activeCol or T.Border,
+        Transparency = isOn and 0.08 or 0.22,
+      })
     end
     if titleLbl then
       titleLbl.TextColor3 = isOn and T.TextPrimary or T.TextSecondary
@@ -1199,20 +1308,54 @@ return function(Atlas)
       container.Size = UDim2.new(1, 0, 0, 36)
     end
     tb.PlaceholderText = tostring(placeholder or "")
+    local capReserve = 0
+    if opts and type(opts.Caption) == "string" and opts.Caption ~= "" then
+      local capW = math.clamp(#opts.Caption * 7 + 14, 48, 92)
+      capReserve = capW + 6
+      local cap = Instance.new("TextLabel")
+      cap.Name = "FieldCaption"
+      cap.BackgroundColor3 = T.BgSubCard
+      cap.BorderSizePixel = 0
+      T.ApplyFont(cap, "Heading")
+      cap.Text = string.upper(opts.Caption)
+      cap.TextColor3 = T.TextMuted
+      cap.TextSize = 11
+      cap.TextXAlignment = Enum.TextXAlignment.Center
+      cap.TextTruncate = Enum.TextTruncate.AtEnd
+      cap.AnchorPoint = Vector2.new(1, 0.5)
+      cap.Position = UDim2.new(1, -6, 0.5, 0)
+      cap.Size = UDim2.fromOffset(capW, 22)
+      T.ApplyCorner(cap, 5)
+      T.BindRole(cap, "BackgroundColor3", "BgSubCard")
+      cap.Parent = container
+      tb.Size = UDim2.new(1, -(24 + capReserve), 1, 0)
+    end
     container.Parent = section.Box
 
+    local isFocused = false
+    pcall(function()
+      container.MouseEnter:Connect(function()
+        if not isFocused and stroke then
+          T.Tween(stroke, FAST_TWEEN, { Color = T.BorderActive, Transparency = 0.45 })
+        end
+      end)
+      container.MouseLeave:Connect(function()
+        if not isFocused and stroke then
+          T.Tween(stroke, FAST_TWEEN, { Color = T.Border, Transparency = 0.22 })
+        end
+      end)
+    end)
+
     tb.Focused:Connect(function()
+      isFocused = true
       if stroke then
-        stroke.Color = T.BorderActive
-        stroke.Thickness = 1.3
-        stroke.Transparency = 0
+        T.Tween(stroke, FAST_TWEEN, { Color = T.BorderActive, Thickness = 1.3, Transparency = 0 })
       end
     end)
     tb.FocusLost:Connect(function()
+      isFocused = false
       if stroke then
-        stroke.Color = T.Border
-        stroke.Thickness = 1
-        stroke.Transparency = 0.2
+        T.Tween(stroke, FAST_TWEEN, { Color = T.Border, Thickness = 1, Transparency = 0.22 })
       end
       if opts and opts.Number then
         local num = tonumber(tb.Text)
@@ -1306,6 +1449,7 @@ return function(Atlas)
     row.Size = UDim2.new(1, 0, 0, 36)
     row.Parent = section.Box
 
+    local keyBtnW = isDesktop and 136 or 92
     local lbl = Instance.new("TextLabel")
     lbl.Name = "Title"
     lbl.BackgroundTransparency = 1
@@ -1316,7 +1460,7 @@ return function(Atlas)
     lbl.TextXAlignment = Enum.TextXAlignment.Left
     lbl.TextTruncate = Enum.TextTruncate.AtEnd
     lbl.Position = UDim2.fromOffset(6, 0)
-    lbl.Size = UDim2.new(1, -148, 1, 0)
+    lbl.Size = UDim2.new(1, -(keyBtnW + 10), 1, 0)
     lbl.Parent = row
 
     local btn = Instance.new("TextButton")
@@ -1327,9 +1471,10 @@ return function(Atlas)
     T.ApplyFont(btn, "Mono")
     btn.TextColor3 = T.AccentSoft
     btn.TextSize = 12
+    btn.TextTruncate = Enum.TextTruncate.AtEnd
     btn.AnchorPoint = Vector2.new(1, 0.5)
     btn.Position = UDim2.new(1, 0, 0.5, 0)
-    btn.Size = UDim2.fromOffset(136, 28)
+    btn.Size = UDim2.fromOffset(keyBtnW, 28)
     T.ApplyCorner(btn, 7)
     local stroke = T.ApplyStroke(btn, T.Border, 1, 0.22)
     T.BindRole(btn, "BackgroundColor3", "BgInput")
@@ -1338,6 +1483,20 @@ return function(Atlas)
       table.insert(Atlas.UI.Elements.uicolor, { btn, T.AccentSoft, role = "soft", prop = "TextColor3" })
     end
     btn.Parent = row
+    pcall(function()
+      btn.MouseEnter:Connect(function()
+        if not (Atlas.State and Atlas.State.CapturingMenuKey) then
+          T.Tween(btn, FAST_TWEEN, { BackgroundColor3 = T.BgHover })
+          if stroke then stroke.Color = T.BorderActive; stroke.Transparency = 0.3 end
+        end
+      end)
+      btn.MouseLeave:Connect(function()
+        if not (Atlas.State and Atlas.State.CapturingMenuKey) then
+          T.Tween(btn, FAST_TWEEN, { BackgroundColor3 = T.BgInput })
+          if stroke then stroke.Color = T.Border; stroke.Transparency = 0.22 end
+        end
+      end)
+    end)
 
     local captureConn = nil
     local function stopCapture()
@@ -1549,18 +1708,20 @@ return function(Atlas)
       countBadge.ZIndex = 3
       T.ApplyCorner(countBadge, 5)
       countBadge.Parent = dropdown
+      if Atlas.UI.Elements and Atlas.UI.Elements.uicolor then
+        table.insert(Atlas.UI.Elements.uicolor, { countBadge, T.AccentDim, role = "dim" })
+        table.insert(Atlas.UI.Elements.uicolor, { countBadge, T.Accent, prop = "TextColor3" })
+      end
     end
 
     trigger.MouseEnter:Connect(function()
       if triggerStroke then
-        triggerStroke.Color = T.BorderActive
-        triggerStroke.Transparency = 0.35
+        T.Tween(triggerStroke, FAST_TWEEN, { Color = T.BorderActive, Transparency = 0.3 })
       end
     end)
     trigger.MouseLeave:Connect(function()
       if triggerStroke and not dd.Open then
-        triggerStroke.Color = T.Border
-        triggerStroke.Transparency = 0.22
+        T.Tween(triggerStroke, FAST_TWEEN, { Color = T.Border, Transparency = 0.22 })
       end
     end)
 
@@ -1765,14 +1926,16 @@ return function(Atlas)
     end
 
     itemBtn.MouseEnter:Connect(function()
-      if not (isMulti and entry[2]) then
+      local isActiveItem = (isMulti and entry[2]) or ((not isMulti) and dd._selectedKey == itemKey)
+      if not isActiveItem then
         itemBtn.BackgroundColor3 = T.BgHover
         itemBtn.BackgroundTransparency = 0.2
         itemBtn.TextColor3 = T.TextPrimary
       end
     end)
     itemBtn.MouseLeave:Connect(function()
-      if isMulti and entry[2] then
+      local isActiveItem = (isMulti and entry[2]) or ((not isMulti) and dd._selectedKey == itemKey)
+      if isActiveItem then
         itemBtn.BackgroundColor3 = T.AccentDim
         itemBtn.BackgroundTransparency = 0.45
         itemBtn.TextColor3 = T.TextPrimary
@@ -1809,6 +1972,16 @@ return function(Atlas)
       end)
     else
       itemBtn.MouseButton1Click:Connect(function()
+        dd._selectedKey = itemKey
+        for k, ent in pairs(dd.Items or {}) do
+          local sel = (k == itemKey)
+          if ent[4] then ent[4].Visible = sel end
+          if ent[1] then
+            ent[1].TextColor3 = sel and T.TextPrimary or T.TextSecondary
+            ent[1].BackgroundColor3 = sel and T.AccentDim or T.BgHover
+            ent[1].BackgroundTransparency = sel and 0.45 or 1
+          end
+        end
         Atlas.UI.Controls.ToggleDropdown(dd, section, false)
         if not (opts and opts.Clear) and dd.Button then
           dd.Button.Text = dd.Text .. ": " .. tostring(itemKey)
@@ -1898,6 +2071,18 @@ return function(Atlas)
       end
       updateMultiBadge(dd)
     else
+      dd._selectedKey = (val ~= nil and val ~= false) and val or nil
+      if dd.Items then
+        for k, ent in pairs(dd.Items) do
+          local sel = (dd._selectedKey ~= nil and k == dd._selectedKey)
+          if ent[4] then ent[4].Visible = sel end
+          if ent[1] then
+            ent[1].TextColor3 = sel and T.TextPrimary or T.TextSecondary
+            ent[1].BackgroundColor3 = sel and T.AccentDim or T.BgHover
+            ent[1].BackgroundTransparency = sel and 0.45 or 1
+          end
+        end
+      end
       if dd.Button then
         if val ~= nil and val ~= false then
           dd.Button.Text = dd.Text .. ": " .. tostring(val)
@@ -1942,7 +2127,7 @@ return function(Atlas)
       return nil
     end
     local obj = {}
-    local slider, titleLbl, valPill, track, fill, thumb, thumbStroke, hitbox, drag, fillGrad = Build.Slider()
+    local slider, titleLbl, valPill, track, fill, thumb, thumbStroke, hitbox, drag, fillGrad, thumbHalo, cardStroke, valStroke = Build.Slider()
     slider.LayoutOrder = nextSectionOrder(section)
     slider.Parent = section.Box
 
@@ -1957,8 +2142,39 @@ return function(Atlas)
       if thumbStroke then
         table.insert(Atlas.UI.Elements.uicolor, { thumbStroke, T.Accent, role = "stroke" })
       end
+      if thumbHalo then
+        table.insert(Atlas.UI.Elements.uicolor, { thumbHalo, T.Accent })
+      end
       table.insert(Atlas.UI.Elements.uicolor, { valPill, T.AccentSoft, role = "soft", prop = "TextColor3" })
     end
+
+    local isSliderActive = false
+    local isSliderHovered = false
+    local function setSliderHighlight(active, hovered)
+      local lit = active or hovered
+      if thumbHalo then
+        T.Tween(thumbHalo, FAST_TWEEN, { BackgroundTransparency = active and 0.70 or (hovered and 0.82 or 1) })
+      end
+      if thumb then
+        T.Tween(thumb, FAST_TWEEN, { Size = active and UDim2.fromOffset(16, 16) or UDim2.fromOffset(14, 14) })
+      end
+      if cardStroke then
+        T.Tween(cardStroke, FAST_TWEEN, { Color = lit and T.BorderActive or T.Border, Transparency = lit and 0.25 or 0.3 })
+      end
+      if valStroke then
+        T.Tween(valStroke, FAST_TWEEN, { Color = active and T.BorderActive or T.Border, Transparency = active and 0.12 or 0.3 })
+      end
+    end
+    pcall(function()
+      slider.MouseEnter:Connect(function()
+        isSliderHovered = true
+        setSliderHighlight(isSliderActive, true)
+      end)
+      slider.MouseLeave:Connect(function()
+        isSliderHovered = false
+        setSliderHighlight(isSliderActive, false)
+      end)
+    end)
 
     local trackStartX = nil
     local trackWidth = nil
@@ -1978,6 +2194,9 @@ return function(Atlas)
 
       fill.Size = UDim2.new(snappedRatio, 0, 1, 0)
       thumb.Position = UDim2.new(snappedRatio, 0, 0.5, 0)
+      if thumbHalo then
+        thumbHalo.Position = UDim2.new(snappedRatio, 0, 0.5, 0)
+      end
       valPill.Text = tostring(rounded)
 
       local prev = obj._lastVal
@@ -2014,6 +2233,8 @@ return function(Atlas)
 
     T.BindDrag(hitbox, drag, {
       onStart = function(pos)
+        isSliderActive = true
+        setSliderHighlight(true, isSliderHovered)
         trackStartX = track.AbsolutePosition.X
         trackWidth = track.AbsoluteSize.X
         setAncestorScrollLocked(true)
@@ -2025,6 +2246,8 @@ return function(Atlas)
         if pos then applyDragX(pos.X) end
       end,
       onEnd = function()
+        isSliderActive = false
+        setSliderHighlight(false, isSliderHovered)
         setAncestorScrollLocked(false)
         Atlas.Utils.SaveConfig()
       end,
@@ -2068,6 +2291,7 @@ return function(Atlas)
     obj.Track = track
     obj.Indicator = fill
     obj.Thumb = thumb
+    obj.ThumbHalo = thumbHalo
     obj.Value = valPill
     obj.Text = titleLbl
     obj._usesScaleFill = true
@@ -2111,6 +2335,9 @@ return function(Atlas)
     end
     if obj.Thumb then
       obj.Thumb.Position = UDim2.new(ratio, 0, 0.5, 0)
+    end
+    if obj.ThumbHalo then
+      obj.ThumbHalo.Position = UDim2.new(ratio, 0, 0.5, 0)
     end
     if obj.Value then
       obj.Value.Text = tostring(rounded)
@@ -2259,13 +2486,25 @@ return function(Atlas)
       hClose.Size = UDim2.fromOffset(26, 26)
       hClose.ZIndex = 6
       T.ApplyCorner(hClose, 7)
-      T.ApplyStroke(hClose, T.Border, 1, 0.3)
-      Icons.Create(hClose, "close", 13, T.TextSecondary, {
+      local hCloseStroke = T.ApplyStroke(hClose, T.Border, 1, 0.3)
+      local hCloseIco = Icons.Create(hClose, "close", 13, T.TextSecondary, {
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5),
         ZIndex = 7,
       })
       hClose.Parent = bar
+      pcall(function()
+        hClose.MouseEnter:Connect(function()
+          T.Tween(hClose, FAST_TWEEN, { BackgroundColor3 = T.DangerSoft })
+          if hCloseIco then hCloseIco.ImageColor3 = T.Danger end
+          if hCloseStroke then hCloseStroke.Color = T.Danger end
+        end)
+        hClose.MouseLeave:Connect(function()
+          T.Tween(hClose, FAST_TWEEN, { BackgroundColor3 = T.BgSurface })
+          if hCloseIco then hCloseIco.ImageColor3 = T.TextSecondary end
+          if hCloseStroke then hCloseStroke.Color = T.Border end
+        end)
+      end)
       hClose.MouseButton1Click:Connect(dismissPicker)
 
       local curH, curS, curV = T.Accent:ToHSV()
@@ -2369,7 +2608,8 @@ return function(Atlas)
           })
         end
         if not fromDrag then
-          valKnob.Position = UDim2.new(math.clamp(v, 0, 1), 0, 0.5, 0)
+          local cv = math.clamp(v, 0, 1)
+          valKnob.Position = UDim2.new(cv, math.round(7 - cv * 14), 0.5, 0)
           local ang = h * 2 * math.pi - math.pi
           local rad = s / 2
           wheelCursor.Position = UDim2.fromScale(math.cos(ang) * rad + 0.5, math.sin(ang) * rad * -1 + 0.5)
@@ -2419,39 +2659,63 @@ return function(Atlas)
       end
 
       T.BindDrag(wheel, wheelDrag, {
-        onStart = updateWheelFromPos,
+        onStart = function(pos)
+          pcall(function() scroll.ScrollingEnabled = false end)
+          updateWheelFromPos(pos)
+        end,
         onMove = updateWheelFromPos,
-        onEnd = function() Atlas.Utils.SaveConfig() end,
+        onEnd = function()
+          pcall(function() scroll.ScrollingEnabled = true end)
+          Atlas.Utils.SaveConfig()
+        end,
       })
 
       local function updateValFromPos(pos)
         local sw = valSlider.AbsoluteSize.X
         if not pos or not sw or sw <= 0 then return end
         local ratio = math.clamp((pos.X - valSlider.AbsolutePosition.X) / sw, 0, 1)
-        valKnob.Position = UDim2.new(ratio, 0, 0.5, 0)
+        valKnob.Position = UDim2.new(ratio, math.round(7 - ratio * 14), 0.5, 0)
         applyColor(curH, curS, ratio, true)
       end
 
       T.BindDrag(valSlider, valDrag, {
-        onStart = updateValFromPos,
+        onStart = function(pos)
+          pcall(function() scroll.ScrollingEnabled = false end)
+          updateValFromPos(pos)
+        end,
         onMove = updateValFromPos,
-        onEnd = function() Atlas.Utils.SaveConfig() end,
+        onEnd = function()
+          pcall(function() scroll.ScrollingEnabled = true end)
+          Atlas.Utils.SaveConfig()
+        end,
       })
 
       closeBtn.Position = UDim2.new(0.5, 58, 1, -27)
       closeBtn.Size = UDim2.fromOffset(104, 34)
       closeBtn.MouseButton1Click:Connect(dismissPicker)
 
-      local resetBtn = Build.Button()
+      local resetBtn, resetStroke = Build.Button()
       resetBtn.Name = "Reset"
-      resetBtn.Text = "Reset Honey"
+      resetBtn.Text = "Reset Theme"
       resetBtn.AnchorPoint = Vector2.new(0.5, 0.5)
       resetBtn.Position = UDim2.new(0.5, -58, 1, -27)
       resetBtn.Size = UDim2.fromOffset(104, 34)
       resetBtn.ZIndex = 98
       resetBtn.Parent = body
+      pcall(function()
+        resetBtn.MouseEnter:Connect(function()
+          T.Tween(resetBtn, FAST_TWEEN, { BackgroundColor3 = T.BgHover })
+          if resetStroke then resetStroke.Color = T.BorderActive; resetStroke.Transparency = 0.25 end
+        end)
+        resetBtn.MouseLeave:Connect(function()
+          T.Tween(resetBtn, FAST_TWEEN, { BackgroundColor3 = T.BgSurface })
+          if resetStroke then resetStroke.Color = T.Border; resetStroke.Transparency = 0.25 end
+        end)
+      end)
       resetBtn.MouseButton1Click:Connect(function()
-        applyColor((Color3.fromRGB(245, 166, 35)):ToHSV())
+        local pDef = T.Presets and T.Presets[T.ActivePreset]
+        local defCol = (pDef and pDef.Accent) or Color3.fromRGB(245, 166, 35)
+        applyColor(defCol:ToHSV())
       end)
 
       rgbInput.FocusLost:Connect(function()
@@ -2636,6 +2900,18 @@ return function(Atlas)
     mResize.Size = UDim2.fromOffset(18, 18)
     mResize.ZIndex = 99
     mResize.Parent = modal
+    for gIdx, off in ipairs({ { 11, 11 }, { 6, 11 }, { 11, 6 } }) do
+      local gDot = Instance.new("Frame")
+      gDot.Name = "Grip_" .. gIdx
+      gDot.BackgroundColor3 = T.TextMuted
+      gDot.BackgroundTransparency = 0.3
+      gDot.BorderSizePixel = 0
+      gDot.Position = UDim2.fromOffset(off[1], off[2])
+      gDot.Size = UDim2.fromOffset(3, 3)
+      gDot.ZIndex = 100
+      T.ApplyCorner(gDot, 2)
+      gDot.Parent = mResize
+    end
     local mResizeDrag = T.CreateDragDetector(mResize, false, false)
     local mMouseStart = nil
     local mSizeStart = nil
@@ -2672,18 +2948,52 @@ return function(Atlas)
     hClose.Size = UDim2.fromOffset(26, 26)
     hClose.ZIndex = 6
     T.ApplyCorner(hClose, 7)
-    T.ApplyStroke(hClose, T.Border, 1, 0.3)
-    Icons.Create(hClose, "close", 13, T.TextSecondary, {
+    local hCloseStroke = T.ApplyStroke(hClose, T.Border, 1, 0.3)
+    local hCloseIco = Icons.Create(hClose, "close", 13, T.TextSecondary, {
       AnchorPoint = Vector2.new(0.5, 0.5),
       Position = UDim2.fromScale(0.5, 0.5),
       ZIndex = 7,
     })
     hClose.Parent = bar
+    pcall(function()
+      hClose.MouseEnter:Connect(function()
+        T.Tween(hClose, FAST_TWEEN, { BackgroundColor3 = T.DangerSoft })
+        if hCloseIco then hCloseIco.ImageColor3 = T.Danger end
+        if hCloseStroke then hCloseStroke.Color = T.Danger end
+      end)
+      hClose.MouseLeave:Connect(function()
+        T.Tween(hClose, FAST_TWEEN, { BackgroundColor3 = T.BgSurface })
+        if hCloseIco then hCloseIco.ImageColor3 = T.TextSecondary end
+        if hCloseStroke then hCloseStroke.Color = T.Border end
+      end)
+    end)
     hClose.MouseButton1Click:Connect(dismissModal)
 
     -- Parent modal & register ActiveBeeSelect BEFORE builders (Amulet builder may yield)
     Atlas.UI.ActiveBeeSelect = { modal, modalBuilders.Bee, actionName }
     modal.Parent = Atlas.UI.ScreenGui
+    if Atlas.Services and Atlas.Services.UserInputService and Atlas.Services.UserInputService.InputBegan then
+      pcall(function()
+        local escConn = Atlas.Services.UserInputService.InputBegan:Connect(function(inp)
+          if inp and inp.KeyCode == Enum.KeyCode.Escape then
+            if not (Atlas.State and Atlas.State.CapturingMenuKey) then
+              dismissModal()
+            end
+          end
+        end)
+        if Atlas.ConnectionManager and Atlas.ConnectionManager.Add then
+          Atlas.ConnectionManager:Add("modal_escape", escConn)
+        end
+      end)
+    end
+    if type(modal) == "userdata" then
+      pcall(function()
+        local mScale = Instance.new("UIScale")
+        mScale.Scale = 0.96
+        mScale.Parent = modal
+        T.Tween(mScale, MAIN_TWEEN, { Scale = 1 })
+      end)
+    end
 
     local prevSuppress = Atlas.State and Atlas.State.SuppressConfigSave
     if Atlas.State then Atlas.State.SuppressConfigSave = true end
@@ -2945,7 +3255,7 @@ return function(Atlas)
     T.CreateText(infoCard, { Order = 1, Text = "You cannot enable more required mods than available in the pool.", Size = 11, Color = T.TextSecondary })
     T.CreateText(infoCard, { Order = 2, Text = "When more optional mods are enabled than slots available, it replaces whenever every rolled mod is wanted.", Size = 11, Color = T.TextSecondary })
 
-    local titleLbl = Atlas.UI.AddLabel(fullAmuletName, host, false, { Color = T.TextPrimary, Size = 16, Font = T.Fonts.Heading })
+    local titleLbl = Atlas.UI.AddLabel(fullAmuletName, host, false, { Color = T.TextPrimary, Size = 16, FontRole = "Heading" })
     titleLbl.Size = UDim2.new(1, 0, 0, 24)
 
     if not isFixedTier then

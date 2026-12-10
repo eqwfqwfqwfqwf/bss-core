@@ -795,6 +795,13 @@ return function(Atlas)
             pcall(Atlas.UI.Theme.ApplyPreset, themeName)
           end
         end
+        if ui.font then
+          local fontName = (type(varsCfg.font) == "string" and varsCfg.font ~= "") and varsCfg.font or "Studio Modern"
+          Controls.SetDropdown(ui.font, fontName, true)
+          if Atlas.UI and Atlas.UI.Theme and type(Atlas.UI.Theme.ApplyFontPack) == "function" then
+            pcall(Atlas.UI.Theme.ApplyFontPack, fontName)
+          end
+        end
         if type(ui.color) == "function" then
           local cVal = false
           if type(varsCfg.color) == "table"

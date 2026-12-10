@@ -45,7 +45,8 @@ return function(Atlas)
   local webhookUI = {}
   Atlas.UI.Elements.webhook = webhookUI
 
-  local leftCol, _, rightCol = Atlas.UI.AddTab("Webhook", 9, "rbxassetid://10723426722", true)
+  local Icons = Atlas.UI.Icons
+  local leftCol, _, rightCol = Atlas.UI.AddTab("Webhook", 9, Icons.Ids.webhook, true)
   local isDesktop = (rightCol ~= nil) or (Atlas._R and Atlas._R[82])
   local webhookCfg = Atlas.Config.webhook
 
@@ -93,7 +94,7 @@ return function(Atlas)
   end
 
   -- === Left Column: Webhook ===
-  local webhookSec = Atlas.UI.AddSection("Webhook", leftCol)
+  local webhookSec = Atlas.UI.AddSection("Webhook", leftCol, nil, { Icon = "webhook" })
   webhookUI.enabled = Atlas.UI.AddToggle("Enable Webhook", webhookSec, function(enabled)
     syncMainSocketNeeded()
     if enabled then
@@ -106,7 +107,7 @@ return function(Atlas)
     Atlas.ThreadManager:Cancel("webhook")
   end, webhookCfg, "enabled")
 
-  webhookUI.url = Atlas.UI.AddTextBox("Webhook URL", 0, webhookSec, function(rawUrl)
+  webhookUI.url = Atlas.UI.AddTextBox("Main Webhook URL", 0, webhookSec, function(rawUrl)
     local url = type(rawUrl) == "string" and string.match(rawUrl, "^%s*(.-)%s*$") or ""
     if url == "" then
       webhookCfg.url = ""
@@ -132,7 +133,7 @@ return function(Atlas)
       webhookUI.url.Instance.Text = ""
     end
     Atlas.UI.Notify("Webhook", "Invalid webhook URL")
-  end, webhookCfg, "url")
+  end, webhookCfg, "url", { Caption = "URL" })
 
   webhookUI.interval = Atlas.UI.AddSlider("Webhook Interval (minutes)", webhookSec, function()
     if webhookCfg.enabled and Atlas.ThreadManager:Get("webhook") then
@@ -140,23 +141,23 @@ return function(Atlas)
     end
   end, 1, 60, webhookCfg, "interval", { Left = true })
 
-  Atlas.UI.AddButton("Send Test", webhookSec, function()
+  Atlas.UI.AddButton("Send Test Webhook", webhookSec, function()
     if Atlas.Webhooks and Atlas.Webhooks.honey then
       pcall(Atlas.Webhooks.honey, Atlas.Webhooks)
     end
-  end)
+  end, { Variant = "primary", Icon = "send" })
   Atlas.UI.Controls.ToggleFolder(webhookSec, true)
 
   -- === Left Column: Graph Settings ===
-  local graphSec = Atlas.UI.AddSection("Graph Settings", leftCol)
-  webhookUI.graphenabled = Atlas.UI.AddToggle("Enabled", graphSec, function(enabled)
+  local graphSec = Atlas.UI.AddSection("Graph Settings", leftCol, nil, { Icon = "activity" })
+  webhookUI.graphenabled = Atlas.UI.AddToggle("Enable Graph", graphSec, function(enabled)
     syncMainSocketNeeded()
     if Atlas.Webhooks and Atlas.Webhooks.graphtask then
       Atlas.Webhooks:graphtask(enabled)
     end
   end, webhookCfg, "graph")
 
-  webhookUI.graphurl = Atlas.UI.AddTextBox("Webhook URL", 0, graphSec, function(rawUrl)
+  webhookUI.graphurl = Atlas.UI.AddTextBox("Graph Webhook URL", 0, graphSec, function(rawUrl)
     local url = type(rawUrl) == "string" and string.match(rawUrl, "^%s*(.-)%s*$") or ""
     if url == "" then
       webhookCfg.graphurl = ""
@@ -182,19 +183,19 @@ return function(Atlas)
       webhookUI.graphurl.Instance.Text = ""
     end
     Atlas.UI.Notify("Graph", "Invalid webhook URL")
-  end, webhookCfg, "graphurl")
+  end, webhookCfg, "graphurl", { Caption = "Graph" })
 
-  Atlas.UI.AddButton("Send Test", graphSec, function()
+  Atlas.UI.AddButton("Send Test Graph", graphSec, function()
     if Atlas.Webhooks and Atlas.Webhooks.sendgraph then
       pcall(Atlas.Webhooks.sendgraph, Atlas.Webhooks)
     end
-  end)
+  end, { Variant = "primary", Icon = "send" })
   if isDesktop then
     Atlas.UI.Controls.ToggleFolder(graphSec, true)
   end
 
   -- === Left Column: Dashboard ===
-  local dashSec = Atlas.UI.AddSection("Dashboard", leftCol)
+  local dashSec = Atlas.UI.AddSection("Dashboard", leftCol, nil, { Icon = "radio" })
   webhookUI.dashboard = Atlas.UI.AddToggle("Enable Dashboard", dashSec, function(enabled)
     if Atlas.Webhooks and Atlas.Webhooks.graphtask then
       Atlas.Webhooks:graphtask(enabled)
@@ -223,17 +224,17 @@ return function(Atlas)
     if Atlas.Net and Atlas.Net.ToggleDashboard then
       Atlas.Net.ToggleDashboard(webhookCfg.dashboard == true and newKey ~= "")
     end
-  end)
+  end, nil, nil, { Caption = "Key" })
 
   Atlas.UI.AddButton("Copy Link", dashSec, function()
     if type(setclipboard) == "function" then
       pcall(setclipboard, "https://gumtune.net")
     end
     Atlas.UI.Notify("Dashboard", "Copied dashboard link to clipboard")
-  end)
+  end, { Variant = "ghost", Icon = "link" })
 
   -- === Right Column: Webhook Settings ===
-  local settingsSec = Atlas.UI.AddSection("Webhook Settings", leftCol, rightCol)
+  local settingsSec = Atlas.UI.AddSection("Webhook Settings", leftCol, rightCol, { Icon = "bell" })
   webhookUI.balloon = Atlas.UI.AddToggle("Send Balloon Pollen", settingsSec, nil, webhookCfg, "balloon")
   webhookUI.nectars = Atlas.UI.AddToggle("Send Nectars", settingsSec, nil, webhookCfg, "nectars")
   webhookUI.planters = Atlas.UI.AddToggle("Send Planters", settingsSec, nil, webhookCfg, "planters")

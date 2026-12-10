@@ -7816,14 +7816,14 @@ return function(Atlas)
   end
 
   local DIRECTOR_BADGES = {
-    ZONE_RUSH     = { text = "ZONE RUSH",     bg = Color3.fromRGB(36, 120, 178), fg = Color3.fromRGB(224, 246, 255) },
-    HONEY_SPRINT  = { text = "HONEY SPRINT",  bg = Color3.fromRGB(178, 114, 24), fg = Color3.fromRGB(255, 244, 214) },
-    MAT_HARVEST   = { text = "MAT HARVEST",   bg = Color3.fromRGB(132, 74, 178), fg = Color3.fromRGB(242, 228, 255) },
-    QUEST_SYNERGY = { text = "QUEST SYNERGY", bg = Color3.fromRGB(30, 128, 78),  fg = Color3.fromRGB(218, 255, 234) },
-    GIFTED_SSA    = { text = "GIFTED SSA",    bg = Color3.fromRGB(182, 138, 28), fg = Color3.fromRGB(255, 248, 214) },
-    HIVE_BUILD    = { text = "HIVE BUILD",    bg = Color3.fromRGB(46, 102, 190), fg = Color3.fromRGB(226, 240, 255) },
-    GOAL_FARM     = { text = "COMPLETE",      bg = Color3.fromRGB(34, 112, 172), fg = Color3.fromRGB(224, 245, 255) },
-    GOAL_STOP     = { text = "COMPLETE",      bg = Color3.fromRGB(34, 112, 172), fg = Color3.fromRGB(224, 245, 255) },
+    ZONE_RUSH     = { text = "ZONE RUSH",     bg = Color3.fromRGB(16, 46, 70),  fg = Color3.fromRGB(56, 189, 248) },
+    HONEY_SPRINT  = { text = "HONEY SPRINT",  bg = Color3.fromRGB(54, 38, 16),  fg = Color3.fromRGB(251, 191, 36) },
+    MAT_HARVEST   = { text = "MAT HARVEST",   bg = Color3.fromRGB(40, 26, 68),  fg = Color3.fromRGB(192, 132, 252) },
+    QUEST_SYNERGY = { text = "QUEST SYNERGY", bg = Color3.fromRGB(16, 48, 38),  fg = Color3.fromRGB(52, 211, 153) },
+    GIFTED_SSA    = { text = "GIFTED SSA",    bg = Color3.fromRGB(54, 42, 16),  fg = Color3.fromRGB(255, 206, 92) },
+    HIVE_BUILD    = { text = "HIVE BUILD",    bg = Color3.fromRGB(22, 42, 74),  fg = Color3.fromRGB(96, 165, 250) },
+    GOAL_FARM     = { text = "COMPLETE",      bg = Color3.fromRGB(16, 48, 38),  fg = Color3.fromRGB(52, 211, 153) },
+    GOAL_STOP     = { text = "COMPLETE",      bg = Color3.fromRGB(16, 48, 38),  fg = Color3.fromRGB(52, 211, 153) },
   }
 
   local function buildLivePurpose(tel, st, cfg, desired, reservedHoney, slotCostNum, eventGoal)
@@ -7939,16 +7939,17 @@ return function(Atlas)
     local isOn = (cfg.enabled == true)
     cachedStatus.statusText = isOn and "Active • Manual config backed up" or "Idle • Manual controls active"
 
+    local uiTheme = Atlas.UI and Atlas.UI.Theme
     local stageRatio = 0
     local badgeTxt = isOn and "ACTIVE" or "IDLE"
-    local badgeBg = isOn and Color3.fromRGB(30, 118, 72) or Color3.fromRGB(52, 58, 72)
-    local badgeFg = isOn and Color3.fromRGB(218, 255, 232) or Color3.fromRGB(205, 214, 230)
+    local badgeBg = isOn and (uiTheme and uiTheme.SuccessSoft or Color3.fromRGB(16, 46, 38)) or (uiTheme and uiTheme.BgSurface or Color3.fromRGB(26, 33, 49))
+    local badgeFg = isOn and (uiTheme and uiTheme.Success or Color3.fromRGB(52, 211, 153)) or (uiTheme and uiTheme.TextSecondary or Color3.fromRGB(168, 179, 200))
 
-    local goalIconId = "rbxassetid://10734977012"
-    local goalIconTint = Color3.fromRGB(255, 168, 76)
+    local goalIconId = (Atlas.UI and Atlas.UI.Icons and Atlas.UI.Icons.Ids and Atlas.UI.Icons.Ids.target) or "rbxassetid://10734977012"
+    local goalIconTint = (uiTheme and uiTheme.AccentSoft) or Color3.fromRGB(255, 189, 89)
     local goalBadgeTxt = "0%"
-    local goalBadgeBg = Color3.fromRGB(42, 74, 126)
-    local goalBadgeFg = Color3.fromRGB(224, 238, 255)
+    local goalBadgeBg = (uiTheme and uiTheme.InfoSoft) or Color3.fromRGB(16, 38, 56)
+    local goalBadgeFg = (uiTheme and uiTheme.Cyan) or Color3.fromRGB(56, 189, 248)
     local goalFillRatio = 0
     local goalBarLbl = "Honey: 0 / 0"
 
@@ -8036,8 +8037,8 @@ return function(Atlas)
         cachedStatus.reqText = ng.reqText
         if ng.canAfford then
           goalBadgeTxt = "READY"
-          goalBadgeBg = Color3.fromRGB(30, 128, 72)
-          goalBadgeFg = Color3.fromRGB(220, 255, 232)
+          goalBadgeBg = (uiTheme and uiTheme.SuccessSoft) or Color3.fromRGB(16, 46, 38)
+          goalBadgeFg = (uiTheme and uiTheme.Success) or Color3.fromRGB(52, 211, 153)
         else
           goalBadgeTxt = tostring(ng.goalPct or 0) .. "%"
         end
@@ -8066,8 +8067,8 @@ return function(Atlas)
         goalFillRatio = lvRatio
         if st.goalReached then
           goalBadgeTxt = "DONE"
-          goalBadgeBg = Color3.fromRGB(34, 112, 172)
-          goalBadgeFg = Color3.fromRGB(224, 245, 255)
+          goalBadgeBg = (uiTheme and uiTheme.SuccessSoft) or Color3.fromRGB(16, 46, 38)
+          goalBadgeFg = (uiTheme and uiTheme.Success) or Color3.fromRGB(52, 211, 153)
         else
           goalBadgeTxt = math.floor(lvRatio * 100 + 0.5) .. "%"
         end
@@ -8085,16 +8086,16 @@ return function(Atlas)
       if d.autoquest.enabled then
         local nStack = qdNow and qdNow.stackedCount or 0
         questBadge = (nStack >= 2)
-          and ("<font color=\"#5aff78\">" .. tostring(nStack) .. "x Stack</font>")
-          or "<font color=\"#5aff78\">ON</font>"
+          and ("<font color=\"#34D399\">" .. tostring(nStack) .. "x Stack</font>")
+          or "<font color=\"#34D399\">ON</font>"
       else
-        questBadge = "<font color=\"#f5c242\">OFF</font>"
+        questBadge = "<font color=\"#FBBF24\">OFF</font>"
       end
-      local planterBadge = d.planters.enabled and "<font color=\"#5aff78\">Active</font>" or "OFF"
+      local planterBadge = d.planters.enabled and "<font color=\"#34D399\">Active</font>" or "OFF"
       local multStr = (dirNow and type(dirNow.activeMultipliers) == "table" and #dirNow.activeMultipliers > 0)
         and table.concat(dirNow.activeMultipliers, ", ") or "Base"
       cachedStatus.subsystemsText = string.format(
-        "<b>%s</b> • Mask: %s\nQuests: %s • Planters: %s\nBoosts: <font color=\"#9ec5ff\">%s</font>",
+        "<b>%s</b> • Mask: %s\nQuests: %s • Planters: %s\nBoosts: <font color=\"#38BDF8\">%s</font>",
         escRT(fieldName or "None"),
         escRT(ownedMaskTxt),
         questBadge,
@@ -8103,12 +8104,12 @@ return function(Atlas)
       )
 
       local purpose = buildLivePurpose(tel, st, cfg, d, reservedHoney, slotCostNum, evGoal)
-      cachedStatus.nowText = "Now: <font color=\"#8ad4ff\">" .. escRT(purpose.now) .. "</font>"
+      cachedStatus.nowText = "Now: <font color=\"#38BDF8\">" .. escRT(purpose.now) .. "</font>"
       cachedStatus.whyText = "Why: " .. tostring(purpose.why)
       cachedStatus.lastText = "Last: " .. tostring(purpose.last)
     else
       local purpose = buildLivePurpose(nil, nil, cfg, nil, 0, nil, nil)
-      cachedStatus.nowText = "Now: <font color=\"#8ad4ff\">" .. escRT(purpose.now) .. "</font>"
+      cachedStatus.nowText = "Now: <font color=\"#38BDF8\">" .. escRT(purpose.now) .. "</font>"
       cachedStatus.whyText = "Why: " .. tostring(purpose.why)
       cachedStatus.lastText = "Last: " .. tostring(purpose.last)
     end
@@ -8162,6 +8163,8 @@ return function(Atlas)
         progUI.mode_badge.Text = badgeTxt
         progUI.mode_badge.BackgroundColor3 = badgeBg
         progUI.mode_badge.TextColor3 = badgeFg
+        local mbSt = (uiTheme and uiTheme.FindChild) and uiTheme.FindChild(progUI.mode_badge, nil, "UIStroke") or nil
+        if mbSt then mbSt.Color = badgeFg end
       end
       if progUI.stage_fill then
         progUI.stage_fill.Size = UDim2.new(stageRatio, 0, 1, 0)
@@ -8174,6 +8177,8 @@ return function(Atlas)
         progUI.goal_badge.Text = goalBadgeTxt
         progUI.goal_badge.BackgroundColor3 = goalBadgeBg
         progUI.goal_badge.TextColor3 = goalBadgeFg
+        local gbSt = (uiTheme and uiTheme.FindChild) and uiTheme.FindChild(progUI.goal_badge, nil, "UIStroke") or nil
+        if gbSt then gbSt.Color = goalBadgeFg end
       end
       if progUI.goal_fill then
         progUI.goal_fill.Size = UDim2.new(goalFillRatio, 0, 1, 0)

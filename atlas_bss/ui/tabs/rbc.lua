@@ -7,7 +7,8 @@ return function(Atlas)
   local rbcUI = {}
   Atlas.UI.Elements.rbc = rbcUI
 
-  local leftCol, _, rightCol = Atlas.UI.AddTab("RBC", 8, "rbxassetid://113324128574355", true)
+  local Icons = Atlas.UI.Icons
+  local leftCol, _, rightCol = Atlas.UI.AddTab("RBC", 8, Icons.Ids.rbc, true)
   local isDesktop = (rightCol ~= nil) or (Atlas._R and Atlas._R[82])
 
   local amuletCfg = Atlas.Config.amulet
@@ -41,7 +42,7 @@ return function(Atlas)
   end
 
   -- === Left Column: Robo Bear Challenge ===
-  local rbcSec = Atlas.UI.AddSection("Robo Bear Challenge", leftCol)
+  local rbcSec = Atlas.UI.AddSection("Robo Bear Challenge", leftCol, nil, { Icon = "rbc" })
   local driveWarnTs = nil
 
   rbcUI.enabled = Atlas.UI.AddToggle("Auto RBC", rbcSec, function(enabled)
@@ -80,23 +81,23 @@ return function(Atlas)
   rbcUI.preset = Atlas.UI.AddDropdown("Preset", rbcSec, { "Blue", "Red", "White" }, nil, nil, rbcCfg, "preset")
   rbcUI.buydrives = Atlas.UI.AddDropdown("Drives To Buy", rbcSec, { "Blue", "Red", "White", "Glitched" }, nil, nil, rbcCfg, "buydrives", { Multiple = true, Drives = true })
   rbcUI.quitround = Atlas.UI.AddToggle("Quit When Reached Round", rbcSec, syncRbcState, rbcCfg, "quitround")
-  rbcUI.disableround = Atlas.UI.AddToggle("Disable RBC When Reached Round", rbcSec, syncRbcAndTimers, rbcCfg, "disableround", { Tooltip = "This is useful for when you want to do\nthe next round manually" })
-  rbcUI.minround = Atlas.UI.AddSlider("Minimum Round", rbcSec, syncRbcAndTimers, 4, 25, rbcCfg, "minround", { Left = true })
+  rbcUI.disableround = Atlas.UI.AddToggle("Disable RBC At Round", rbcSec, syncRbcAndTimers, rbcCfg, "disableround", { Tooltip = "This is useful for when you want to do\nthe next round manually" })
+  rbcUI.minround = Atlas.UI.AddSlider("Stop / Quit Min Round", rbcSec, syncRbcAndTimers, 4, 25, rbcCfg, "minround", { Left = true })
   rbcUI.buypass = Atlas.UI.AddToggle("Auto Buy Robo Pass", rbcSec, syncRbcAndTimers, rbcCfg, "buypass")
   rbcUI.passcooldown = Atlas.UI.AddSlider("Purchase Cooldown (mins)", rbcSec, syncRbcAndTimers, 0, 120, rbcCfg, "passcooldown", { Left = true })
   rbcUI.precise = Atlas.UI.AddToggle("Maintain 10x Precision", rbcSec, syncRbcAndTimers, rbcCfg, "precise", { Remote = true })
-  rbcUI.precisemin = Atlas.UI.AddSlider("Minimum Round", rbcSec, syncRbcAndTimers, 1, 15, rbcCfg, "precisemin", { Left = true })
+  rbcUI.precisemin = Atlas.UI.AddSlider("Precision Min Round", rbcSec, syncRbcAndTimers, 1, 15, rbcCfg, "precisemin", { Left = true })
   rbcUI.rerollbees = Atlas.UI.AddToggle("Reroll Bees For Digital", rbcSec, nil, rbcCfg, "rerollbees")
-  rbcUI.rerollbeesmax = Atlas.UI.AddSlider("Maximum Rerolls", rbcSec, nil, 0, 5, rbcCfg, "rerollbeesmax", { Left = true })
+  rbcUI.rerollbeesmax = Atlas.UI.AddSlider("Bee Rerolls Max", rbcSec, nil, 0, 5, rbcCfg, "rerollbeesmax", { Left = true })
   rbcUI.goldcog = Atlas.UI.AddToggle("Kill Gold Cogmowers", rbcSec, syncRbcState, rbcCfg, "goldcog")
-  rbcUI.goldcogmax = Atlas.UI.AddSlider("Maximum Round", rbcSec, syncRbcState, 1, 22, rbcCfg, "goldcogmax", { Left = true })
+  rbcUI.goldcogmax = Atlas.UI.AddSlider("Gold Cogmower Max Round", rbcSec, syncRbcState, 1, 22, rbcCfg, "goldcogmax", { Left = true })
   rbcUI.materials = Atlas.UI.AddToggle("Auto Use Materials", rbcSec, nil, rbcCfg, "materials")
   rbcUI.materials2 = openModalButton("Configure Materials", "RBC Materials", rbcSec, rbcCfg, "materials2")
   rbcUI.beepriority = openModalButton("Configure Bee Priority", "RBC Bee Priority", rbcSec, rbcCfg, "beepriority")
   Atlas.UI.Controls.ToggleFolder(rbcSec, true)
 
   -- === Left Column: Toys ===
-  local toysSec = Atlas.UI.AddSection("Toys", leftCol)
+  local toysSec = Atlas.UI.AddSection("Toys", leftCol, nil, { Icon = "toys" })
   local function syncRbcBoosters()
     syncRbcState()
     if Atlas.State and Atlas.State.Timers and Atlas.State.Timers.boosters then
@@ -110,45 +111,45 @@ return function(Atlas)
     end
   end
   rbcUI.boosters = Atlas.UI.AddToggle("Auto Boosters", toysSec, syncRbcBoosters, rbcCfg, "boosters")
-  rbcUI.boostersrbc = Atlas.UI.AddToggle("Only Use Boosters During RBC", toysSec, syncRbcBoosters, rbcCfg, "boostersrbc", { Icon = "rbxassetid://10709812485" })
-  rbcUI.boostersround = Atlas.UI.AddSlider("Minimum Round", toysSec, syncRbcBoosters, 1, 25, rbcCfg, "boostersround", { Left = true })
+  rbcUI.boostersrbc = Atlas.UI.AddToggle("Only Use Boosters During RBC", toysSec, syncRbcBoosters, rbcCfg, "boostersrbc", { Icon = Icons.Ids.subitem })
+  rbcUI.boostersround = Atlas.UI.AddSlider("Boosters Min Round", toysSec, syncRbcBoosters, 1, 25, rbcCfg, "boostersround", { Left = true })
   rbcUI.stacker = Atlas.UI.AddToggle("Auto Sticker Stacker", toysSec, syncRbcStacker, rbcCfg, "stacker")
-  rbcUI.stackerrbc = Atlas.UI.AddToggle("Only Use Stacker During RBC", toysSec, syncRbcStacker, rbcCfg, "stackerrbc", { Icon = "rbxassetid://10709812485" })
-  rbcUI.stackerround = Atlas.UI.AddSlider("Minimum Round", toysSec, syncRbcStacker, 1, 25, rbcCfg, "stackerround", { Left = true })
+  rbcUI.stackerrbc = Atlas.UI.AddToggle("Only Use Stacker During RBC", toysSec, syncRbcStacker, rbcCfg, "stackerrbc", { Icon = Icons.Ids.subitem })
+  rbcUI.stackerround = Atlas.UI.AddSlider("Stacker Min Round", toysSec, syncRbcStacker, 1, 25, rbcCfg, "stackerround", { Left = true })
 
   -- === Left Column: Amulet Settings ===
-  local amuletSec = Atlas.UI.AddSection("Amulet Settings", leftCol)
+  local amuletSec = Atlas.UI.AddSection("Amulet Settings", leftCol, nil, { Icon = "award" })
   rbcUI.amulet = Atlas.UI.AddToggle("Auto Cog Amulet", amuletSec, nil, amuletCfg, "cog")
   rbcUI.amuletold = Atlas.UI.AddToggle("Auto Keep Old", amuletSec, nil, amuletCfg, "cogold")
   openModalButton("Configure Amulet", "Cog Amulet", amuletSec, amuletCfg, "cog2")
 
   -- === Right Column: Quest Settings ===
-  local questSec = Atlas.UI.AddSection("Quest Settings", leftCol, rightCol)
-  rbcUI.bestbluefield = Atlas.UI.AddDropdown("Best Blue Field", questSec, Atlas.State.Trackers.bluefields, nil, syncRbcState, rbcCfg, "bestbluefield", { Field = true, FieldColor = "blue", Width = 250 })
-  rbcUI.bestredfield = Atlas.UI.AddDropdown("Best Red Field", questSec, Atlas.State.Trackers.redfields, nil, syncRbcState, rbcCfg, "bestredfield", { Field = true, FieldColor = "red", Width = 250 })
-  rbcUI.bestwhitefield = Atlas.UI.AddDropdown("Best White Field", questSec, Atlas.State.Trackers.whitefields, nil, syncRbcState, rbcCfg, "bestwhitefield", { Field = true, FieldColor = "white", Width = 250 })
+  local questSec = Atlas.UI.AddSection("Quest Settings", leftCol, rightCol, { Icon = "quests" })
+  rbcUI.bestbluefield = Atlas.UI.AddDropdown("Best Blue Field", questSec, Atlas.State.Trackers.bluefields, nil, syncRbcState, rbcCfg, "bestbluefield", { Field = true, FieldColor = "blue" })
+  rbcUI.bestredfield = Atlas.UI.AddDropdown("Best Red Field", questSec, Atlas.State.Trackers.redfields, nil, syncRbcState, rbcCfg, "bestredfield", { Field = true, FieldColor = "red" })
+  rbcUI.bestwhitefield = Atlas.UI.AddDropdown("Best White Field", questSec, Atlas.State.Trackers.whitefields, nil, syncRbcState, rbcCfg, "bestwhitefield", { Field = true, FieldColor = "white" })
   rbcUI.goomethod = Atlas.UI.AddDropdown("Goo Method", questSec, { "Passive", "Gumdrops" }, nil, nil, rbcCfg, "goomethod")
   rbcUI.homepage = Atlas.UI.AddToggle("Auto Homepage", questSec, syncRbcState, rbcCfg, "homepage")
-  rbcUI.homepagemin = Atlas.UI.AddSlider("Minimum Level", questSec, syncRbcState, 1, 10, rbcCfg, "homepagemin", { Left = true })
+  rbcUI.homepagemin = Atlas.UI.AddSlider("Homepage Min Level", questSec, syncRbcState, 1, 10, rbcCfg, "homepagemin", { Left = true })
   rbcUI.highestcog = Atlas.UI.AddToggle("Choose Highest Cog Quest", questSec, nil, rbcCfg, "highestcog")
-  rbcUI.cogconvert = Atlas.UI.AddToggle("Allow Convert Quests", questSec, nil, rbcCfg, "cogconvert", { Icon = "rbxassetid://10709812485" })
-  rbcUI.highestcogmax = Atlas.UI.AddSlider("Maximum Round For Cog Quest", questSec, nil, 1, 15, rbcCfg, "highestcogmax", { Left = true })
+  rbcUI.cogconvert = Atlas.UI.AddToggle("Allow Convert Quests", questSec, nil, rbcCfg, "cogconvert", { Icon = Icons.Ids.subitem })
+  rbcUI.highestcogmax = Atlas.UI.AddSlider("Max Round For Cog Quest", questSec, nil, 1, 15, rbcCfg, "highestcogmax", { Left = true })
   rbcUI.rerollquests = Atlas.UI.AddToggle("Reroll If Hive Color Not Met", questSec, nil, rbcCfg, "rerollquests")
-  rbcUI.rerollquestsmin = Atlas.UI.AddSlider("Minimum Round For Reroll", questSec, nil, 4, 25, rbcCfg, "rerollquestsmin", { Left = true })
+  rbcUI.rerollquestsmin = Atlas.UI.AddSlider("Min Round For Reroll", questSec, nil, 4, 25, rbcCfg, "rerollquestsmin", { Left = true })
   if isDesktop then
     Atlas.UI.Controls.ToggleFolder(questSec, true)
   end
 
   -- === Right Column: Upgrade Settings ===
-  local upgradeSec = Atlas.UI.AddSection("Upgrade Settings", leftCol, rightCol)
+  local upgradeSec = Atlas.UI.AddSection("Upgrade Settings", leftCol, rightCol, { Icon = "sparkles" })
   rbcUI.cogupgrades = Atlas.UI.AddToggle("Buy Cog Upgrades", upgradeSec, nil, rbcCfg, "cogupgrades")
   rbcUI.rerollupgrades = Atlas.UI.AddToggle("Reroll After Buying", upgradeSec, nil, rbcCfg, "rerollupgrades")
-  rbcUI.rerollupgradesmax = Atlas.UI.AddSlider("Maximum Rerolls", upgradeSec, nil, 0, 5, rbcCfg, "rerollupgradesmax", { Left = true })
+  rbcUI.rerollupgradesmax = Atlas.UI.AddSlider("Upgrade Rerolls Max", upgradeSec, nil, 0, 5, rbcCfg, "rerollupgradesmax", { Left = true })
   rbcUI.upgrades = Atlas.UI.AddToggle("Buy Custom Upgrades", upgradeSec, nil, rbcCfg, "upgrades")
   openModalButton("Configure Upgrades", "RBC Upgrades", upgradeSec, rbcCfg, "upgrades2")
 
   -- === Right Column: Equipment Settings ===
-  local equipSec = Atlas.UI.AddSection("Equipment Settings", leftCol, rightCol)
+  local equipSec = Atlas.UI.AddSection("Equipment Settings", leftCol, rightCol, { Icon = "shield" })
   local RBC_MASKS = {
     "Diamond Mask",
     "Bubble Mask",
@@ -160,13 +161,13 @@ return function(Atlas)
   local RBC_TOOLS = { "Dark Scythe", "Gummyballer", "Tide Popper", "Petal Wand" }
 
   rbcUI.mask = Atlas.UI.AddToggle("Auto Equip Mask", equipSec, syncRbcState, rbcCfg, "mask")
-  rbcUI.maskmin = Atlas.UI.AddSlider("Minimum Round", equipSec, syncRbcState, 4, 25, rbcCfg, "maskmin", { Left = true })
-  rbcUI.bluemask = Atlas.UI.AddDropdown("Best Blue Mask", equipSec, RBC_MASKS, nil, syncRbcState, rbcCfg, "bluemask", { Width = 250 })
-  rbcUI.redmask = Atlas.UI.AddDropdown("Best Red Mask", equipSec, RBC_MASKS, nil, syncRbcState, rbcCfg, "redmask", { Width = 250 })
-  rbcUI.whitemask = Atlas.UI.AddDropdown("Best White Mask", equipSec, RBC_MASKS, nil, syncRbcState, rbcCfg, "whitemask", { Width = 250 })
+  rbcUI.maskmin = Atlas.UI.AddSlider("Mask Equip Min Round", equipSec, syncRbcState, 4, 25, rbcCfg, "maskmin", { Left = true })
+  rbcUI.bluemask = Atlas.UI.AddDropdown("Best Blue Mask", equipSec, RBC_MASKS, nil, syncRbcState, rbcCfg, "bluemask")
+  rbcUI.redmask = Atlas.UI.AddDropdown("Best Red Mask", equipSec, RBC_MASKS, nil, syncRbcState, rbcCfg, "redmask")
+  rbcUI.whitemask = Atlas.UI.AddDropdown("Best White Mask", equipSec, RBC_MASKS, nil, syncRbcState, rbcCfg, "whitemask")
   rbcUI.tool = Atlas.UI.AddToggle("Auto Equip Tool", equipSec, syncRbcState, rbcCfg, "tool")
-  rbcUI.toolmin = Atlas.UI.AddSlider("Minimum Round", equipSec, syncRbcState, 4, 25, rbcCfg, "toolmin", { Left = true })
-  rbcUI.bluetool = Atlas.UI.AddDropdown("Best Blue Tool", equipSec, RBC_TOOLS, nil, syncRbcState, rbcCfg, "bluetool", { Width = 250 })
-  rbcUI.redtool = Atlas.UI.AddDropdown("Best Red Tool", equipSec, RBC_TOOLS, nil, syncRbcState, rbcCfg, "redtool", { Width = 250 })
-  rbcUI.whitetool = Atlas.UI.AddDropdown("Best White Tool", equipSec, RBC_TOOLS, nil, syncRbcState, rbcCfg, "whitetool", { Width = 250 })
+  rbcUI.toolmin = Atlas.UI.AddSlider("Tool Equip Min Round", equipSec, syncRbcState, 4, 25, rbcCfg, "toolmin", { Left = true })
+  rbcUI.bluetool = Atlas.UI.AddDropdown("Best Blue Tool", equipSec, RBC_TOOLS, nil, syncRbcState, rbcCfg, "bluetool")
+  rbcUI.redtool = Atlas.UI.AddDropdown("Best Red Tool", equipSec, RBC_TOOLS, nil, syncRbcState, rbcCfg, "redtool")
+  rbcUI.whitetool = Atlas.UI.AddDropdown("Best White Tool", equipSec, RBC_TOOLS, nil, syncRbcState, rbcCfg, "whitetool")
 end

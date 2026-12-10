@@ -13,7 +13,9 @@ return function(Atlas)
   local debugUI = {}
   Atlas.UI.Elements.debug = debugUI
 
-  local leftCol, _, rightCol = Atlas.UI.AddTab("Debug", 11, "rbxassetid://10709782845", true)
+  local T = Atlas.UI.Theme
+  local Icons = Atlas.UI.Icons
+  local leftCol, _, rightCol = Atlas.UI.AddTab("Debug", 11, Icons.Ids.debug, true)
   local isDesktop = (rightCol ~= nil) or (Atlas._R and Atlas._R[82])
 
   local autofarmCfg = Atlas.Config.autofarm
@@ -23,7 +25,7 @@ return function(Atlas)
   local detectedCfg = Atlas.Config.detected
 
   -- === Left Column: Debug ===
-  local debugSec = Atlas.UI.AddSection("Debug", leftCol)
+  local debugSec = Atlas.UI.AddSection("Debug", leftCol, nil, { Icon = "debug" })
 
   do
     local anonApplied = false
@@ -172,9 +174,9 @@ return function(Atlas)
   Atlas.UI.Controls.ToggleFolder(debugSec, true)
 
   -- === Right Column: Anti Lag ===
-  local antilagSec = Atlas.UI.AddSection("Anti Lag", leftCol, rightCol)
+  local antilagSec = Atlas.UI.AddSection("Anti Lag", leftCol, rightCol, { Icon = "cpu" })
   debugUI.tokens = Atlas.UI.AddToggle("Hide Tokens", antilagSec, nil, antilagCfg, "tokens")
-  debugUI.honeytokens = Atlas.UI.AddToggle("Only Hide Honey Tokens", antilagSec, nil, antilagCfg, "honeytokens", { Icon = "rbxassetid://10709812485" })
+  debugUI.honeytokens = Atlas.UI.AddToggle("Only Hide Honey Tokens", antilagSec, nil, antilagCfg, "honeytokens", { Icon = Icons.Ids.subitem })
   debugUI.particles = Atlas.UI.AddToggle("Hide Particles", antilagSec, nil, antilagCfg, "particles")
   debugUI.particlesbl = Atlas.UI.AddDropdown("Hidden Particles", antilagSec, {
     "Precise Targets",
@@ -448,6 +450,18 @@ return function(Atlas)
       cover.BackgroundColor3 = Color3.new(0, 0, 0)
       cover.BorderSizePixel = 0
       cover.ZIndex = 0
+      local hint = Instance.new("TextLabel")
+      hint.Name = "RecoveryHint"
+      hint.BackgroundTransparency = 1
+      T.ApplyFont(hint, "Medium")
+      hint.Text = "3D Rendering Disabled — Toggle off in Debug > Anti Lag"
+      hint.TextColor3 = T.TextMuted
+      hint.TextSize = 13
+      hint.AnchorPoint = Vector2.new(0.5, 1)
+      hint.Position = UDim2.new(0.5, 0, 1, -24)
+      hint.Size = UDim2.new(1, -32, 0, 22)
+      hint.ZIndex = 1
+      hint.Parent = cover
       cover.Parent = Atlas.UI.ScreenGui
       renderCover = cover
     elseif not enabled and renderCover then
@@ -558,8 +572,33 @@ return function(Atlas)
   end
 
   -- === Left Column: Detected Features ===
-  local detectedSec = Atlas.UI.AddSection("Detected Features", leftCol)
-  Atlas.UI.AddLabel("Use this at your own risk", detectedSec)
+  local detectedSec = Atlas.UI.AddSection("Detected Features", leftCol, nil, {
+    Icon = "shield_alert",
+    Accent = T.Danger,
+    Badge = "RISK",
+    BadgeVariant = "danger",
+    BadgeWidth = 50,
+  })
+  local riskCard = Instance.new("Frame")
+  riskCard.Name = "RiskCallout"
+  riskCard.LayoutOrder = 0
+  riskCard.Size = UDim2.new(1, 0, 0, 34)
+  riskCard.AutomaticSize = Enum.AutomaticSize.Y
+  T.ApplyCardStyle(riskCard, {
+    Bg = T.DangerSoft,
+    Border = T.Danger,
+    Radius = 7,
+    Padding = 8,
+    StrokeTransparency = 0.45,
+  })
+  T.CreateText(riskCard, {
+    Text = "High detection risk — use these features at your own risk.",
+    Size = 11,
+    FontRole = "Medium",
+    Color = T.Danger,
+    Height = 16,
+  })
+  riskCard.Parent = detectedSec.Box
 
   local function makeDetectedConfirm(title, getToggleRef, onDisable)
     local confirmTs = nil
@@ -638,8 +677,8 @@ return function(Atlas)
   end, detectedCfg, "rares", { Multiple = true })
 
   -- === Left Column: Boost Assist ===
-  local boostSec = Atlas.UI.AddSection("Boost Assist", leftCol)
-  debugUI.enabled = Atlas.UI.AddToggle("Enabled", boostSec, function(enabled)
+  local boostSec = Atlas.UI.AddSection("Boost Assist", leftCol, nil, { Icon = "sparkles" })
+  debugUI.enabled = Atlas.UI.AddToggle("Enable Boost Assist", boostSec, function(enabled)
     if enabled then
       if Atlas.ThreadManager:Get("boostassist") then
         return

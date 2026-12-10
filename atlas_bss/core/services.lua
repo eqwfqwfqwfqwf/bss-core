@@ -330,56 +330,73 @@ return function(Atlas)
       Atlas.UI.Templates = {}
       Atlas.UI.ActiveBeeSelect = nil
 
-      -- Base Obsidian Honey Studio palette (enriched with full helpers in ui/console.lua & ui/library.lua)
+      -- Base Obsidian Honey Studio v3 palette (enriched with full helpers in ui/console.lua & ui/library.lua)
       Atlas.UI.Theme = Atlas.UI.Theme or {
-        BgBase        = Color3.fromRGB(12, 14, 20),
-        BgRail        = Color3.fromRGB(15, 18, 26),
-        BgCard        = Color3.fromRGB(19, 22, 32),
-        BgSurface     = Color3.fromRGB(26, 31, 46),
-        BgHover       = Color3.fromRGB(32, 39, 58),
-        BgInput       = Color3.fromRGB(11, 13, 19),
-        Border        = Color3.fromRGB(38, 45, 66),
+        BgBase        = Color3.fromRGB(10, 13, 20),
+        BgRail        = Color3.fromRGB(16, 20, 31),
+        BgCard        = Color3.fromRGB(18, 23, 35),
+        BgSubCard     = Color3.fromRGB(22, 28, 42),
+        BgSurface     = Color3.fromRGB(26, 33, 49),
+        BgHover       = Color3.fromRGB(34, 43, 64),
+        BgInput       = Color3.fromRGB(11, 14, 23),
+        Border        = Color3.fromRGB(35, 43, 64),
+        BorderSubtle  = Color3.fromRGB(26, 33, 51),
         BorderActive  = Color3.fromRGB(245, 166, 35),
         Accent        = Color3.fromRGB(245, 166, 35),
-        AccentSoft    = Color3.fromRGB(255, 184, 77),
-        AccentDark    = Color3.fromRGB(186, 122, 22),
-        AccentDim     = Color3.fromRGB(48, 36, 18),
+        AccentSoft    = Color3.fromRGB(255, 189, 89),
+        AccentDark    = Color3.fromRGB(191, 125, 22),
+        AccentDim     = Color3.fromRGB(46, 35, 18),
         Cyan          = Color3.fromRGB(56, 189, 248),
         Success       = Color3.fromRGB(52, 211, 153),
-        SuccessSoft   = Color3.fromRGB(18, 48, 40),
+        SuccessSoft   = Color3.fromRGB(16, 46, 38),
         Danger        = Color3.fromRGB(251, 113, 133),
-        DangerSoft    = Color3.fromRGB(54, 22, 30),
+        DangerSoft    = Color3.fromRGB(52, 20, 29),
         Warning       = Color3.fromRGB(251, 191, 36),
-        WarningSoft   = Color3.fromRGB(52, 40, 18),
-        InfoSoft      = Color3.fromRGB(18, 38, 56),
-        TextPrimary   = Color3.fromRGB(243, 245, 249),
-        TextSecondary = Color3.fromRGB(139, 149, 167),
-        TextMuted     = Color3.fromRGB(92, 102, 122),
-        TextOnAccent  = Color3.fromRGB(14, 16, 22),
+        WarningSoft   = Color3.fromRGB(50, 39, 17),
+        InfoSoft      = Color3.fromRGB(16, 38, 56),
+        TextPrimary   = Color3.fromRGB(244, 246, 250),
+        TextSecondary = Color3.fromRGB(168, 179, 200),
+        TextMuted     = Color3.fromRGB(132, 145, 171),
+        TextOnAccent  = Color3.fromRGB(12, 15, 22),
       }
 
       do
         local MAX_TOASTS = 4
         local TOAST_DURATION = 4.2
-        local TOAST_WIDTH = 332
+        local TOAST_MAX_WIDTH = 336
         local toastStack = nil
         local activeToasts = {}
         local toastSeq = 0
-        local TWEEN_IN = TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-        local TWEEN_OUT = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+        local TWEEN_IN = TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+        local TWEEN_OUT = TweenInfo.new(0.20, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+
+        local function getToastWidth()
+          local vpW = 1280
+          pcall(function()
+            local sg = Atlas.UI and Atlas.UI.ScreenGui
+            if sg and sg.AbsoluteSize and sg.AbsoluteSize.X > 0 then
+              vpW = sg.AbsoluteSize.X
+            elseif workspace and workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize.X > 0 then
+              vpW = workspace.CurrentCamera.ViewportSize.X
+            end
+          end)
+          return math.clamp(math.floor(vpW - 24), 240, TOAST_MAX_WIDTH)
+        end
 
         local function getToastStack()
+          local tw = getToastWidth()
           if toastStack and toastStack.Parent == Atlas.UI.ScreenGui then
-            return toastStack
+            toastStack.Size = UDim2.fromOffset(tw + 8, 420)
+            return toastStack, tw
           end
           if not (Atlas.UI and Atlas.UI.ScreenGui and Atlas.UI.ScreenGui.Parent) then
-            return nil
+            return nil, tw
           end
           local holder = Instance.new("Frame")
           holder.Name = "AtlasToastStack"
           holder.AnchorPoint = Vector2.new(1, 0)
-          holder.Position = UDim2.new(1, -16, 0, 16)
-          holder.Size = UDim2.fromOffset(TOAST_WIDTH + 8, 420)
+          holder.Position = UDim2.new(1, -14, 0, 14)
+          holder.Size = UDim2.fromOffset(tw + 8, 420)
           holder.BackgroundTransparency = 1
           holder.BorderSizePixel = 0
           holder.ZIndex = 200
@@ -394,40 +411,41 @@ return function(Atlas)
           end)
           if not okP then
             pcall(function() holder:Destroy() end)
-            return nil
+            return nil, tw
           end
           toastStack = holder
-          return holder
+          return holder, tw
         end
 
-        local function pickToastAccent(titleLower, opts)
+        local function pickToastStyle(titleLower, opts)
           local T = Atlas.UI.Theme
           local kind = type(opts) == "table" and opts.Type or (type(opts) == "string" and opts or nil)
           if kind == "danger" or kind == "error" then
-            return T.Danger
+            return T.Danger, T.DangerSoft, "rbxassetid://10747383819"
           elseif kind == "warn" or kind == "warning" then
-            return T.Warning
+            return T.Warning, T.WarningSoft, "rbxassetid://10709753149"
           elseif kind == "success" then
-            return T.Success
+            return T.Success, T.SuccessSoft, "rbxassetid://10709790387"
           elseif kind == "info" or kind == "cyan" then
-            return T.Cyan
+            return T.Cyan, T.InfoSoft, "rbxassetid://10723415903"
           end
           if string.find(titleLower, "error", 1, true)
             or string.find(titleLower, "fail", 1, true)
             or string.find(titleLower, "stop", 1, true)
             or string.find(titleLower, "danger", 1, true)
           then
-            return T.Danger
+            return T.Danger, T.DangerSoft, "rbxassetid://10747383819"
           elseif string.find(titleLower, "warn", 1, true) then
-            return T.Warning
+            return T.Warning, T.WarningSoft, "rbxassetid://10709753149"
           elseif string.find(titleLower, "success", 1, true)
             or string.find(titleLower, "loaded", 1, true)
             or string.find(titleLower, "saved", 1, true)
             or string.find(titleLower, "copied", 1, true)
+            or string.find(titleLower, "applied", 1, true)
           then
-            return T.Success
+            return T.Success, T.SuccessSoft, "rbxassetid://10709790387"
           end
-          return T.Accent
+          return T.Accent, T.AccentDim, "rbxassetid://10747376349"
         end
 
         local function removeToastEntry(entry, immediate)
@@ -452,11 +470,23 @@ return function(Atlas)
           end
           pcall(function()
             local ts = Atlas.Services and Atlas.Services.TweenService
-            if ts then
+            if ts and type(card) == "userdata" then
               ts:Create(card, TWEEN_OUT, {
                 Position = UDim2.fromOffset(36, 0),
                 BackgroundTransparency = 1,
               }):Play()
+              for _, desc in ipairs(card:GetDescendants()) do
+                local cn = desc.ClassName
+                if cn == "TextLabel" or cn == "TextButton" then
+                  ts:Create(desc, TWEEN_OUT, { TextTransparency = 1, BackgroundTransparency = 1 }):Play()
+                elseif cn == "ImageLabel" then
+                  ts:Create(desc, TWEEN_OUT, { ImageTransparency = 1 }):Play()
+                elseif cn == "UIStroke" then
+                  ts:Create(desc, TWEEN_OUT, { Transparency = 1 }):Play()
+                elseif cn == "Frame" then
+                  ts:Create(desc, TWEEN_OUT, { BackgroundTransparency = 1 }):Play()
+                end
+              end
             end
           end)
           task.delay(0.22, function()
@@ -473,12 +503,11 @@ return function(Atlas)
           if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.log then
             pcall(Atlas.UI.Console.log, titleStr .. ":", flatBody)
           end
-          local stack = getToastStack()
+          local stack, toastW = getToastStack()
           if not stack then
             return
           end
 
-          -- Prune any externally destroyed entries and enforce stack cap
           for idx = #activeToasts, 1, -1 do
             local e = activeToasts[idx]
             if not e or not e.wrapper or not e.wrapper.Parent then
@@ -490,16 +519,17 @@ return function(Atlas)
           end
 
           local T = Atlas.UI.Theme
-          local accentCol = pickToastAccent(string.lower(titleStr), opts)
+          local accentCol, badgeBg, iconUrl = pickToastStyle(string.lower(titleStr), opts)
           local duration = (type(opts) == "table" and tonumber(opts.Duration)) or TOAST_DURATION
           duration = math.clamp(duration, 1.5, 15)
 
+          local textAreaW = math.max(150, toastW - 62)
           local bodyLines = math.max(1, (lineCount or 0) + 1)
-          if #bodyStr > 44 then
-            bodyLines = math.max(bodyLines, math.ceil(#bodyStr / 42))
+          if #bodyStr > 38 then
+            bodyLines = math.max(bodyLines, math.ceil(#bodyStr / 36))
           end
           local okSz, measured = pcall(function()
-            return Atlas.Services.TextService:GetTextSize(bodyStr, 13, (T.Fonts and T.Fonts.Body) or Enum.Font.BuilderSans, Vector2.new(TOAST_WIDTH - 36, 140))
+            return Atlas.Services.TextService:GetTextSize(bodyStr, 13, (T.Fonts and T.Fonts.Body) or Enum.Font.BuilderSans, Vector2.new(textAreaW, 140))
           end)
           local bodyH = (okSz and measured and measured.Y > 0)
             and math.clamp(measured.Y + 6, 20, 124)
@@ -507,7 +537,7 @@ return function(Atlas)
           if bodyStr == "" then
             bodyH = 0
           end
-          local cardH = (bodyH > 0) and (40 + bodyH + 10) or 46
+          local cardH = (bodyH > 0) and (40 + bodyH + 12) or 48
 
           toastSeq = toastSeq + 1
           local wrapper = Instance.new("Frame")
@@ -515,13 +545,13 @@ return function(Atlas)
           wrapper.BackgroundTransparency = 1
           wrapper.BorderSizePixel = 0
           wrapper.LayoutOrder = toastSeq
-          wrapper.Size = UDim2.fromOffset(TOAST_WIDTH, cardH)
+          wrapper.Size = UDim2.fromOffset(toastW, cardH)
           wrapper.ZIndex = 201
 
           local card = Instance.new("Frame")
           card.Name = "Card"
           card.BackgroundColor3 = T.BgCard
-          card.BackgroundTransparency = 0.04
+          card.BackgroundTransparency = 0.03
           card.BorderSizePixel = 0
           card.ClipsDescendants = true
           local isLiveRoblox = (type(card) == "userdata")
@@ -530,26 +560,37 @@ return function(Atlas)
           else
             card.Position = UDim2.fromOffset(0, 0)
           end
-          card.Size = UDim2.fromOffset(TOAST_WIDTH, cardH)
+          card.Size = UDim2.fromOffset(toastW, cardH)
           card.ZIndex = 202
           card.Parent = wrapper
 
           local corner = Instance.new("UICorner")
-          corner.CornerRadius = UDim.new(0, 10)
+          corner.CornerRadius = UDim.new(0, 11)
           corner.Parent = card
 
           local stroke = Instance.new("UIStroke")
-          stroke.Color = T.Border
+          stroke.Color = Color3.new(1, 1, 1)
           stroke.Thickness = 1
-          stroke.Transparency = 0.2
+          stroke.Transparency = 0.22
           pcall(function() stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border end)
           pcall(function() stroke.BorderStrokePosition = Enum.BorderStrokePosition.Inner end)
           stroke.Parent = card
+          pcall(function()
+            local rimGrad = Instance.new("UIGradient")
+            rimGrad.Color = ColorSequence.new({
+              ColorSequenceKeypoint.new(0, accentCol),
+              ColorSequenceKeypoint.new(0.45, T.Border),
+              ColorSequenceKeypoint.new(1, T.Border),
+            })
+            rimGrad.Rotation = 135
+            rimGrad.Parent = stroke
+          end)
 
+          -- Subtle light multiplicative top sheen (never darkens dark card into pitch black)
           local grad = Instance.new("UIGradient")
           grad.Color = ColorSequence.new({
-            ColorSequenceKeypoint.new(0, Color3.fromRGB(22, 28, 42)),
-            ColorSequenceKeypoint.new(1, T.BgCard),
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(230, 236, 246)),
           })
           grad.Rotation = 90
           grad.Parent = card
@@ -558,13 +599,41 @@ return function(Atlas)
           strip.Name = "AccentStrip"
           strip.BackgroundColor3 = accentCol
           strip.BorderSizePixel = 0
-          strip.Position = UDim2.fromOffset(8, 9)
-          strip.Size = UDim2.new(0, 3, 1, -20)
+          strip.Position = UDim2.fromOffset(7, 10)
+          strip.Size = UDim2.new(0, 3, 1, -22)
           strip.ZIndex = 203
           strip.Parent = card
           local stripCorner = Instance.new("UICorner")
           stripCorner.CornerRadius = UDim.new(0, 2)
           stripCorner.Parent = strip
+
+          local iconTile = Instance.new("Frame")
+          iconTile.Name = "IconTile"
+          iconTile.BackgroundColor3 = badgeBg or T.BgSurface
+          iconTile.BorderSizePixel = 0
+          iconTile.Position = UDim2.fromOffset(17, 11)
+          iconTile.Size = UDim2.fromOffset(24, 24)
+          iconTile.ZIndex = 203
+          iconTile.Parent = card
+          local itCorner = Instance.new("UICorner")
+          itCorner.CornerRadius = UDim.new(0, 7)
+          itCorner.Parent = iconTile
+          local itStroke = Instance.new("UIStroke")
+          itStroke.Color = accentCol
+          itStroke.Thickness = 1
+          itStroke.Transparency = 0.55
+          pcall(function() itStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border end)
+          itStroke.Parent = iconTile
+          local itImg = Instance.new("ImageLabel")
+          itImg.Name = "Icon"
+          itImg.BackgroundTransparency = 1
+          itImg.Image = iconUrl
+          itImg.ImageColor3 = accentCol
+          itImg.AnchorPoint = Vector2.new(0.5, 0.5)
+          itImg.Position = UDim2.fromScale(0.5, 0.5)
+          itImg.Size = UDim2.fromOffset(13, 13)
+          itImg.ZIndex = 204
+          itImg.Parent = iconTile
 
           local titleLbl = Instance.new("TextLabel")
           titleLbl.Name = "Title"
@@ -573,21 +642,26 @@ return function(Atlas)
             T.ApplyFont(titleLbl, "Heading")
           else
             pcall(function() titleLbl.Font = Enum.Font.BuilderSansBold end)
-            pcall(function() titleLbl.FontFace = Font.new("rbxasset://fonts/families/BuilderSans.json", Enum.FontWeight.SemiBold) end)
+            pcall(function()
+              if type(Font) == "table" or type(Font) == "userdata" then
+                titleLbl.FontFace = Font.new("rbxasset://fonts/families/BuilderSans.json", Enum.FontWeight.SemiBold)
+              end
+            end)
           end
           titleLbl.TextColor3 = T.TextPrimary
           titleLbl.TextSize = 14
           titleLbl.TextXAlignment = Enum.TextXAlignment.Left
           titleLbl.TextTruncate = Enum.TextTruncate.AtEnd
           titleLbl.Text = titleStr
-          titleLbl.Position = UDim2.fromOffset(19, 10)
-          titleLbl.Size = UDim2.new(1, -50, 0, 20)
+          titleLbl.Position = UDim2.fromOffset(48, 12)
+          titleLbl.Size = UDim2.new(1, -80, 0, 20)
           titleLbl.ZIndex = 203
           titleLbl.Parent = card
 
           local closeBtn = Instance.new("TextButton")
           closeBtn.Name = "Dismiss"
           closeBtn.AutoButtonColor = false
+          closeBtn.BackgroundColor3 = T.BgHover
           closeBtn.BackgroundTransparency = 1
           closeBtn.BorderSizePixel = 0
           if type(T.ApplyFont) == "function" then
@@ -596,9 +670,12 @@ return function(Atlas)
             pcall(function() closeBtn.Font = Enum.Font.BuilderSans end)
           end
           closeBtn.Text = ""
-          closeBtn.Position = UDim2.new(1, -28, 0, 8)
+          closeBtn.Position = UDim2.new(1, -30, 0, 10)
           closeBtn.Size = UDim2.fromOffset(22, 22)
           closeBtn.ZIndex = 204
+          local cbCorner = Instance.new("UICorner")
+          cbCorner.CornerRadius = UDim.new(0, 6)
+          cbCorner.Parent = closeBtn
           local closeIco = Instance.new("ImageLabel")
           closeIco.Name = "Icon"
           closeIco.BackgroundTransparency = 1
@@ -606,10 +683,20 @@ return function(Atlas)
           closeIco.ImageColor3 = T.TextSecondary
           closeIco.AnchorPoint = Vector2.new(0.5, 0.5)
           closeIco.Position = UDim2.fromScale(0.5, 0.5)
-          closeIco.Size = UDim2.fromOffset(13, 13)
+          closeIco.Size = UDim2.fromOffset(12, 12)
           closeIco.ZIndex = 205
           closeIco.Parent = closeBtn
           closeBtn.Parent = card
+          pcall(function()
+            closeBtn.MouseEnter:Connect(function()
+              closeBtn.BackgroundTransparency = 0.35
+              closeIco.ImageColor3 = T.TextPrimary
+            end)
+            closeBtn.MouseLeave:Connect(function()
+              closeBtn.BackgroundTransparency = 1
+              closeIco.ImageColor3 = T.TextSecondary
+            end)
+          end)
 
           if bodyH > 0 then
             local bodyLbl = Instance.new("TextLabel")
@@ -619,7 +706,11 @@ return function(Atlas)
               T.ApplyFont(bodyLbl, "Body")
             else
               pcall(function() bodyLbl.Font = Enum.Font.BuilderSans end)
-              pcall(function() bodyLbl.FontFace = Font.new("rbxasset://fonts/families/BuilderSans.json", Enum.FontWeight.Regular) end)
+              pcall(function()
+                if type(Font) == "table" or type(Font) == "userdata" then
+                  bodyLbl.FontFace = Font.new("rbxasset://fonts/families/BuilderSans.json", Enum.FontWeight.Regular)
+                end
+              end)
             end
             bodyLbl.TextColor3 = T.TextSecondary
             bodyLbl.TextSize = 13
@@ -627,8 +718,8 @@ return function(Atlas)
             bodyLbl.TextXAlignment = Enum.TextXAlignment.Left
             bodyLbl.TextYAlignment = Enum.TextYAlignment.Top
             bodyLbl.Text = bodyStr
-            bodyLbl.Position = UDim2.fromOffset(19, 34)
-            bodyLbl.Size = UDim2.new(1, -32, 0, bodyH)
+            bodyLbl.Position = UDim2.fromOffset(48, 35)
+            bodyLbl.Size = UDim2.new(1, -60, 0, bodyH)
             bodyLbl.ZIndex = 203
             bodyLbl.Parent = card
           end
@@ -636,12 +727,15 @@ return function(Atlas)
           local progress = Instance.new("Frame")
           progress.Name = "TimerBar"
           progress.BackgroundColor3 = accentCol
-          progress.BackgroundTransparency = 0.2
+          progress.BackgroundTransparency = 0.15
           progress.BorderSizePixel = 0
           progress.Position = UDim2.new(0, 10, 1, -3)
           progress.Size = UDim2.new(1, -20, 0, 2)
           progress.ZIndex = 203
           progress.Parent = card
+          local pbCorner = Instance.new("UICorner")
+          pbCorner.CornerRadius = UDim.new(0, 1)
+          pbCorner.Parent = progress
 
           local entry = { wrapper = wrapper, card = card, dismissed = false }
           closeBtn.MouseButton1Click:Connect(function()

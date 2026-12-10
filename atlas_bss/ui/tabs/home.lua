@@ -14,7 +14,7 @@ return function(Atlas)
   local leftCol, _, rightCol = Atlas.UI.AddTab("Home", 1, Icons.Ids.home, true, true)
 
   -- === Left Column: Live Telemetry (2x2 KPI Bento Grid + Efficiency Breakdown) ===
-  local telemetrySec = Atlas.UI.AddSection("Live Telemetry", leftCol)
+  local telemetrySec = Atlas.UI.AddSection("Live Telemetry", leftCol, nil, { Icon = "activity" })
 
   -- Helper: 2-column horizontal KPI row using Roblox native layout (50/50 split with 8px gutter)
   local function makeKpiRow(parentBox, name, order)
@@ -23,7 +23,7 @@ return function(Atlas)
     row.BackgroundTransparency = 1
     row.BorderSizePixel = 0
     row.LayoutOrder = order
-    row.Size = UDim2.new(1, 0, 0, 78)
+    row.Size = UDim2.new(1, 0, 0, 84)
     row.AutomaticSize = Enum.AutomaticSize.Y
     row.Parent = parentBox
     return row
@@ -38,7 +38,8 @@ return function(Atlas)
     InitialValue = "0",
     ValueColor = T.TextPrimary,
     ValueSize = 20,
-    Size = UDim2.new(0.5, -4, 0, 76),
+    FontRole = "Display",
+    Size = UDim2.new(0.5, -4, 0, 84),
     RawValue = true,
   })
   honeyTile.Position = UDim2.new(0, 0, 0, 0)
@@ -52,7 +53,8 @@ return function(Atlas)
     InitialValue = "0",
     ValueColor = T.AccentSoft,
     ValueSize = 20,
-    Size = UDim2.new(0.5, -4, 0, 76),
+    FontRole = "Display",
+    Size = UDim2.new(0.5, -4, 0, 84),
     RawValue = true,
   })
   hphTile.Position = UDim2.new(0.5, 4, 0, 0)
@@ -68,7 +70,7 @@ return function(Atlas)
     ValueColor = T.Cyan,
     ValueSize = 18,
     Mono = true,
-    Size = UDim2.new(0.5, -4, 0, 88),
+    Size = UDim2.new(0.5, -4, 0, 84),
     RawValue = true,
   })
   pollenTile.Position = UDim2.new(0, 0, 0, 0)
@@ -84,7 +86,7 @@ return function(Atlas)
     ValueColor = T.TextPrimary,
     ValueSize = 18,
     Mono = true,
-    Size = UDim2.new(0.5, -4, 0, 88),
+    Size = UDim2.new(0.5, -4, 0, 84),
     RawValue = true,
     SubRawValue = true,
   })
@@ -122,13 +124,11 @@ return function(Atlas)
     Height = 16,
   })
 
-  local function syncEfficiencyVisuals()
-    local txt = tostring((homeUI.farm_efficiency and homeUI.farm_efficiency.Text) or "")
-    local fP, tP, cP, sC = string.match(txt, "Field%s+(%d+)%%%s*|%s*Travel%s+(%d+)%%%s*|%s*Conv%s+(%d+)%%%s*|%s*Stuck%s+(%d+)")
-    local fNum = math.clamp(tonumber(fP) or 0, 0, 100)
-    local tNum = math.clamp(tonumber(tP) or 0, 0, 100 - fNum)
-    local cNum = math.clamp(tonumber(cP) or 0, 0, 100 - fNum - tNum)
-    local stuckNum = tonumber(sC) or 0
+  if segs.travel and Atlas.UI.Elements and Atlas.UI.Elements.uicolor then
+    table.insert(Atlas.UI.Elements.uicolor, { segs.travel, T.Accent })
+  end
+
+  local function applyEfficiencyBars(fNum, tNum, cNum, stuckNum)
     if segs.field then segs.field.Size = UDim2.new(fNum / 100, 0, 1, 0) end
     if segs.travel then
       segs.travel.Position = UDim2.new(fNum / 100, 0, 0, 0)
@@ -140,7 +140,7 @@ return function(Atlas)
     end
     if stuckBadge then
       stuckBadge.Text = tostring(stuckNum) .. " STUCK"
-      local stStroke = stuckBadge:FindFirstChildOfClass("UIStroke")
+      local stStroke = T.FindChild and T.FindChild(stuckBadge, nil, "UIStroke") or stuckBadge:FindFirstChildOfClass("UIStroke")
       if stuckNum > 0 then
         stuckBadge.BackgroundColor3 = T.DangerSoft
         stuckBadge.TextColor3 = T.Danger
@@ -151,6 +151,25 @@ return function(Atlas)
         if stStroke then stStroke.Color = T.Border end
       end
     end
+  end
+
+  local function syncEfficiencyVisuals()
+    local txt = tostring((homeUI.farm_efficiency and homeUI.farm_efficiency.Text) or "")
+    local fP, tP, cP, sC = string.match(txt, "Field%s+(%d+)%%%s*|%s*Travel%s+(%d+)%%%s*|%s*Conv%s+(%d+)%%%s*|%s*Stuck%s+(%d+)")
+    local fNum = math.clamp(tonumber(fP) or 0, 0, 100)
+    local tNum = math.clamp(tonumber(tP) or 0, 0, 100 - fNum)
+    local cNum = math.clamp(tonumber(cP) or 0, 0, 100 - fNum - tNum)
+    local stuckNum = tonumber(sC) or 0
+    applyEfficiencyBars(fNum, tNum, cNum, stuckNum)
+  end
+
+  homeUI.updateTelemetry = function(data)
+    if type(data) ~= "table" then return end
+    local fNum = math.clamp(math.floor((tonumber(data.fieldPct) or 0) + 0.5), 0, 100)
+    local tNum = math.clamp(math.floor((tonumber(data.travelPct) or 0) + 0.5), 0, 100 - fNum)
+    local cNum = math.clamp(math.floor((tonumber(data.convertPct) or 0) + 0.5), 0, 100 - fNum - tNum)
+    local stuckNum = math.max(0, math.floor(tonumber(data.stuckCount) or 0))
+    applyEfficiencyBars(fNum, tNum, cNum, stuckNum)
   end
 
   if homeUI.farm_efficiency then
@@ -177,7 +196,7 @@ return function(Atlas)
   Atlas.UI.Controls.ToggleFolder(telemetrySec, true)
 
   -- === Right Column: Master Control Center ===
-  local masterSec = Atlas.UI.AddSection("Master Control", leftCol, rightCol)
+  local masterSec = Atlas.UI.AddSection("Master Control", leftCol, rightCol, { Icon = "shield" })
 
   local engineCard, _, _, statusPill = C.CreateCard(masterSec.Box, {
     Name = "CardEngineStatus",
@@ -235,7 +254,7 @@ return function(Atlas)
     updateMasterStatus(stopped == true)
   end
 
-  homeUI.stop_everything = Atlas.UI.AddToggle("Stop Everything", masterSec, onStopEverything)
+  homeUI.stop_everything = Atlas.UI.AddToggle("Stop Everything", masterSec, onStopEverything, nil, nil, { Danger = true })
 
   Atlas.UI.AddDivider(masterSec, 8)
 
@@ -262,7 +281,7 @@ return function(Atlas)
     if Atlas.UI and Atlas.UI.Notify then
       Atlas.UI.Notify("Session Stats", "Session honey, rate and efficiency reset")
     end
-  end)
+  end, { Variant = "danger", Icon = "refresh" })
 
   Atlas.UI.AddButton("Toggle Console", masterSec, function()
     local consoleMain = Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.main
@@ -279,7 +298,7 @@ return function(Atlas)
     if Atlas.UI._syncConsoleButton then
       pcall(Atlas.UI._syncConsoleButton)
     end
-  end)
+  end, { Variant = "secondary", Icon = "terminal" })
 
   Atlas.UI.AddDivider(masterSec, 8)
 
@@ -289,15 +308,23 @@ return function(Atlas)
     Title = "QUICK SHORTCUTS",
     Icon = Icons.Ids.compass,
     IconTint = T.Cyan,
-    Height = 114,
+    Height = 118,
   })
   local menuKeyName = (Atlas.Config and Atlas.Config.vars and type(Atlas.Config.vars.menukey) == "string" and Atlas.Config.vars.menukey ~= "")
     and Atlas.Config.vars.menukey
     or "RightControl"
   local _, menuKeyCap = C.CreateShortcutRow(shortcutsCard, 2, menuKeyName, T.Accent, T.AccentDim, "Toggle Menu Visibility")
   homeUI.menukey_badge = menuKeyCap
-  C.CreateShortcutRow(shortcutsCard, 3, "Progression", T.Cyan, T.InfoSoft, "0 -> 50 Hive Director")
-  C.CreateShortcutRow(shortcutsCard, 4, "Config", T.Success, T.SuccessSoft, "Presets & Studio Theme")
+  homeUI.shortcut_progression = C.CreateShortcutRow(shortcutsCard, 3, "Progression", T.Cyan, T.InfoSoft, "0 -> 50 Hive Director", function()
+    if Atlas.UI and type(Atlas.UI.SelectTab) == "function" then
+      Atlas.UI.SelectTab("Progression")
+    end
+  end)
+  homeUI.shortcut_config = C.CreateShortcutRow(shortcutsCard, 4, "Config", T.Success, T.SuccessSoft, "Presets, Themes & Fonts", function()
+    if Atlas.UI and type(Atlas.UI.SelectTab) == "function" then
+      Atlas.UI.SelectTab("Config")
+    end
+  end)
 
   Atlas.UI.Controls.ToggleFolder(masterSec, true)
 
