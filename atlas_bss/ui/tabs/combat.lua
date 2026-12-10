@@ -55,7 +55,7 @@ return function(Atlas)
   }
 
   -- === Left Column: Combat ===
-  local combatSec = Atlas.UI.AddSection("Combat", leftCol, nil, { Icon = "flame" })
+  local combatSec = Atlas.UI.AddSection("Combat", leftCol, nil, { Icon = "combat" })
   combatUI.demonmask = Atlas.UI.AddToggle("Auto Demon Mask", combatSec, function()
     callTimer("mask")
   end, combatCfg, "demonmask", { Tween = true, Tooltip = "Default mask is located in\nconvert settings" })
@@ -92,11 +92,15 @@ return function(Atlas)
     T.BindRole(icoPill, "BackgroundColor3", "BgSurface")
     icoPill.Parent = row
 
-    Icons.Create(icoPill, iconKey or "skull", 13, iconTint or T.Accent, {
+    local bossIco = Icons.Create(icoPill, iconKey or "skull", 13, iconTint or T.Accent, {
       AnchorPoint = Vector2.new(0.5, 0.5),
       Position = UDim2.fromScale(0.5, 0.5),
     })
+    if (not iconTint or iconTint == T.Accent) and Atlas.UI.Elements and Atlas.UI.Elements.uicolor then
+      table.insert(Atlas.UI.Elements.uicolor, { bossIco, T.Accent, prop = "ImageColor3" })
+    end
 
+    local pillW = isDesktop and 86 or 72
     local nameLbl = Instance.new("TextLabel")
     nameLbl.Name = "BossName"
     nameLbl.BackgroundTransparency = 1
@@ -107,12 +111,12 @@ return function(Atlas)
     nameLbl.TextXAlignment = Enum.TextXAlignment.Left
     nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
     nameLbl.Position = UDim2.fromOffset(36, 0)
-    nameLbl.Size = UDim2.new(1, -124, 1, 0)
+    nameLbl.Size = UDim2.new(1, -(pillW + 48), 1, 0)
     nameLbl.Parent = row
 
-    local pill = T.CreateBadge(row, "--", "neutral", nil, 76, "Mono")
+    local pill = T.CreateBadge(row, "--", "neutral", nil, pillW, "Mono")
     pill.Name = "TimerBadge"
-    pill.Position = UDim2.new(1, -84, 0.5, -10)
+    pill.Position = UDim2.new(1, -(pillW + 8), 0.5, -10)
     local pillStroke = T.FindChild and T.FindChild(pill, nil, "UIStroke") or nil
 
     return {
@@ -121,11 +125,15 @@ return function(Atlas)
       stroke = pillStroke,
       setCooldown = function(remText)
         if remText then
+          pcall(function() pill:SetAttribute("CustomColor", nil) end)
+          if pillStroke then pcall(function() pillStroke:SetAttribute("CustomColor", nil) end) end
           pill.Text = tostring(remText)
-          pill.BackgroundColor3 = T.BgInput
+          pill.BackgroundColor3 = T.BgSurface
           pill.TextColor3 = T.TextSecondary
           if pillStroke then pillStroke.Color = T.Border end
         else
+          pcall(function() pill:SetAttribute("CustomColor", true) end)
+          if pillStroke then pcall(function() pillStroke:SetAttribute("CustomColor", true) end) end
           pill.Text = "READY"
           pill.BackgroundColor3 = T.SuccessSoft
           pill.TextColor3 = T.Success

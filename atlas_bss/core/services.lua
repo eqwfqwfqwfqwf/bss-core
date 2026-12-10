@@ -383,9 +383,22 @@ return function(Atlas)
           return math.clamp(math.floor(vpW - 24), 240, TOAST_MAX_WIDTH)
         end
 
+        local function getToastSafeTop()
+          local T = Atlas.UI and Atlas.UI.Theme
+          if T and type(T.GetSafeTopInset) == "function" then
+            local ok, v = pcall(T.GetSafeTopInset)
+            if ok and type(v) == "number" and v > 0 then
+              return v + 10
+            end
+          end
+          return 14
+        end
+
         local function getToastStack()
           local tw = getToastWidth()
+          local safeTop = getToastSafeTop()
           if toastStack and toastStack.Parent == Atlas.UI.ScreenGui then
+            toastStack.Position = UDim2.new(1, -14, 0, safeTop)
             toastStack.Size = UDim2.fromOffset(tw + 8, 420)
             return toastStack, tw
           end
@@ -395,7 +408,7 @@ return function(Atlas)
           local holder = Instance.new("Frame")
           holder.Name = "AtlasToastStack"
           holder.AnchorPoint = Vector2.new(1, 0)
-          holder.Position = UDim2.new(1, -14, 0, 14)
+          holder.Position = UDim2.new(1, -14, 0, safeTop)
           holder.Size = UDim2.fromOffset(tw + 8, 420)
           holder.BackgroundTransparency = 1
           holder.BorderSizePixel = 0
@@ -445,7 +458,7 @@ return function(Atlas)
           then
             return T.Success, T.SuccessSoft, "rbxassetid://10709790387"
           end
-          return T.Accent, T.AccentDim, "rbxassetid://10747376349"
+          return T.Accent, T.AccentDim, "rbxassetid://10709775704"
         end
 
         local function removeToastEntry(entry, immediate)
@@ -471,6 +484,7 @@ return function(Atlas)
           pcall(function()
             local ts = Atlas.Services and Atlas.Services.TweenService
             if ts and type(card) == "userdata" then
+              ts:Create(wrap, TWEEN_OUT, { Size = UDim2.fromOffset(wrap.Size.X.Offset, 0) }):Play()
               ts:Create(card, TWEEN_OUT, {
                 Position = UDim2.fromOffset(36, 0),
                 BackgroundTransparency = 1,
@@ -544,9 +558,23 @@ return function(Atlas)
           wrapper.Name = "Toast_" .. tostring(toastSeq)
           wrapper.BackgroundTransparency = 1
           wrapper.BorderSizePixel = 0
+          wrapper.ClipsDescendants = false
           wrapper.LayoutOrder = toastSeq
           wrapper.Size = UDim2.fromOffset(toastW, cardH)
           wrapper.ZIndex = 201
+
+          local tShadow = Instance.new("Frame")
+          tShadow.Name = "ToastShadow"
+          tShadow.BackgroundColor3 = Color3.fromRGB(2, 4, 9)
+          tShadow.BackgroundTransparency = 0.56
+          tShadow.BorderSizePixel = 0
+          tShadow.Position = UDim2.fromOffset(-3, 2)
+          tShadow.Size = UDim2.new(1, 6, 1, 4)
+          tShadow.ZIndex = 201
+          local tsCorner = Instance.new("UICorner")
+          tsCorner.CornerRadius = UDim.new(0, 13)
+          tsCorner.Parent = tShadow
+          tShadow.Parent = wrapper
 
           local card = Instance.new("Frame")
           card.Name = "Card"
@@ -575,8 +603,9 @@ return function(Atlas)
           pcall(function() stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border end)
           pcall(function() stroke.BorderStrokePosition = Enum.BorderStrokePosition.Inner end)
           stroke.Parent = card
+          local rimGrad = nil
           pcall(function()
-            local rimGrad = Instance.new("UIGradient")
+            rimGrad = Instance.new("UIGradient")
             rimGrad.Color = ColorSequence.new({
               ColorSequenceKeypoint.new(0, accentCol),
               ColorSequenceKeypoint.new(0.45, T.Border),
@@ -586,11 +615,11 @@ return function(Atlas)
             rimGrad.Parent = stroke
           end)
 
-          -- Subtle light multiplicative top sheen (never darkens dark card into pitch black)
+          -- Subtle neutral multiplicative top sheen
           local grad = Instance.new("UIGradient")
           grad.Color = ColorSequence.new({
             ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
-            ColorSequenceKeypoint.new(1, Color3.fromRGB(230, 236, 246)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(234, 234, 234)),
           })
           grad.Rotation = 90
           grad.Parent = card
@@ -623,6 +652,7 @@ return function(Atlas)
           itStroke.Thickness = 1
           itStroke.Transparency = 0.55
           pcall(function() itStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border end)
+          pcall(function() itStroke.BorderStrokePosition = Enum.BorderStrokePosition.Inner end)
           itStroke.Parent = iconTile
           local itImg = Instance.new("ImageLabel")
           itImg.Name = "Icon"
@@ -658,6 +688,7 @@ return function(Atlas)
           titleLbl.ZIndex = 203
           titleLbl.Parent = card
 
+          local closeHit = (Atlas._R and Atlas._R[82] == true) and 30 or 36
           local closeBtn = Instance.new("TextButton")
           closeBtn.Name = "Dismiss"
           closeBtn.AutoButtonColor = false
@@ -670,11 +701,11 @@ return function(Atlas)
             pcall(function() closeBtn.Font = Enum.Font.BuilderSans end)
           end
           closeBtn.Text = ""
-          closeBtn.Position = UDim2.new(1, -30, 0, 10)
-          closeBtn.Size = UDim2.fromOffset(22, 22)
+          closeBtn.Position = UDim2.new(1, -(closeHit + 6), 0, math.max(4, math.floor(22 - closeHit * 0.5)))
+          closeBtn.Size = UDim2.fromOffset(closeHit, closeHit)
           closeBtn.ZIndex = 204
           local cbCorner = Instance.new("UICorner")
-          cbCorner.CornerRadius = UDim.new(0, 6)
+          cbCorner.CornerRadius = UDim.new(0, 7)
           cbCorner.Parent = closeBtn
           local closeIco = Instance.new("ImageLabel")
           closeIco.Name = "Icon"
@@ -687,12 +718,27 @@ return function(Atlas)
           closeIco.ZIndex = 205
           closeIco.Parent = closeBtn
           closeBtn.Parent = card
+
+          local entry = {
+            wrapper = wrapper,
+            card = card,
+            rimGrad = rimGrad,
+            strip = strip,
+            iconTile = iconTile,
+            itStroke = itStroke,
+            itImg = itImg,
+            progress = nil,
+            isAccentKind = (accentCol == T.Accent),
+            dismissed = false,
+          }
           pcall(function()
             closeBtn.MouseEnter:Connect(function()
+              if entry.dismissed then return end
               closeBtn.BackgroundTransparency = 0.35
               closeIco.ImageColor3 = T.TextPrimary
             end)
             closeBtn.MouseLeave:Connect(function()
+              if entry.dismissed then return end
               closeBtn.BackgroundTransparency = 1
               closeIco.ImageColor3 = T.TextSecondary
             end)
@@ -717,11 +763,26 @@ return function(Atlas)
             bodyLbl.TextWrapped = true
             bodyLbl.TextXAlignment = Enum.TextXAlignment.Left
             bodyLbl.TextYAlignment = Enum.TextYAlignment.Top
+            bodyLbl.AutomaticSize = Enum.AutomaticSize.Y
             bodyLbl.Text = bodyStr
             bodyLbl.Position = UDim2.fromOffset(48, 35)
             bodyLbl.Size = UDim2.new(1, -60, 0, bodyH)
             bodyLbl.ZIndex = 203
             bodyLbl.Parent = card
+            -- Auto-expand card height on live Roblox when wider FontFace (e.g. Montserrat) wraps an extra line
+            pcall(function()
+              if type(bodyLbl.GetPropertyChangedSignal) == "function" then
+                bodyLbl:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+                  if entry.dismissed then return end
+                  local bh = bodyLbl.AbsoluteSize and bodyLbl.AbsoluteSize.Y or 0
+                  if bh > bodyH then
+                    local nh = math.min(180, math.ceil(40 + bh + 12))
+                    card.Size = UDim2.fromOffset(toastW, nh)
+                    wrapper.Size = UDim2.fromOffset(toastW, nh)
+                  end
+                end)
+              end
+            end)
           end
 
           local progress = Instance.new("Frame")
@@ -737,7 +798,7 @@ return function(Atlas)
           pbCorner.CornerRadius = UDim.new(0, 1)
           pbCorner.Parent = progress
 
-          local entry = { wrapper = wrapper, card = card, dismissed = false }
+          entry.progress = progress
           closeBtn.MouseButton1Click:Connect(function()
             removeToastEntry(entry, false)
           end)
@@ -764,6 +825,38 @@ return function(Atlas)
           task.delay(duration, function()
             removeToastEntry(entry, false)
           end)
+        end
+
+        Atlas.UI._refreshVisibleToasts = function()
+          local T = Atlas.UI and Atlas.UI.Theme
+          if not T then return end
+          for _, e in ipairs(activeToasts) do
+            if e and not e.dismissed and e.card and e.card.Parent then
+              pcall(function()
+                e.card.BackgroundColor3 = T.BgCard
+                if e.isAccentKind then
+                  if e.strip then e.strip.BackgroundColor3 = T.Accent end
+                  if e.iconTile then e.iconTile.BackgroundColor3 = T.AccentDim end
+                  if e.itStroke then e.itStroke.Color = T.Accent end
+                  if e.itImg then e.itImg.ImageColor3 = T.Accent end
+                  if e.progress then e.progress.BackgroundColor3 = T.Accent end
+                  if e.rimGrad then
+                    e.rimGrad.Color = ColorSequence.new({
+                      ColorSequenceKeypoint.new(0, T.Accent),
+                      ColorSequenceKeypoint.new(0.45, T.Border),
+                      ColorSequenceKeypoint.new(1, T.Border),
+                    })
+                  end
+                elseif e.rimGrad and e.strip then
+                  e.rimGrad.Color = ColorSequence.new({
+                    ColorSequenceKeypoint.new(0, e.strip.BackgroundColor3),
+                    ColorSequenceKeypoint.new(0.45, T.Border),
+                    ColorSequenceKeypoint.new(1, T.Border),
+                  })
+                end
+              end)
+            end
+          end
         end
       end
       Atlas.UI.Elements = { uicolor = {} }

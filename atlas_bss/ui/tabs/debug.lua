@@ -446,25 +446,93 @@ return function(Atlas)
     if enabled and not renderCover then
       local cover = Instance.new("Frame")
       cover.Name = "NoRenderCover"
-      cover.Size = UDim2.new(1, 0, 1, 0)
-      cover.BackgroundColor3 = Color3.new(0, 0, 0)
+      cover.Position = UDim2.fromOffset(0, -64)
+      cover.Size = UDim2.new(1, 0, 1, 64)
+      cover.BackgroundColor3 = Color3.fromRGB(6, 8, 12)
       cover.BorderSizePixel = 0
-      cover.ZIndex = 0
+      cover.ZIndex = -10
+
+      local cam = workspace.CurrentCamera
+      local vpX = (cam and cam.ViewportSize and cam.ViewportSize.X) or 1280
+      local cardW = math.clamp(vpX - 32, 240, 340)
+      local recCard = Instance.new("Frame")
+      recCard.Name = "RecoveryCard"
+      recCard.AnchorPoint = Vector2.new(0.5, 0.5)
+      recCard.Position = UDim2.fromScale(0.5, 0.5)
+      recCard.Size = UDim2.fromOffset(cardW, 134)
+      recCard.AutomaticSize = Enum.AutomaticSize.Y
+      recCard.ZIndex = -9
+      T.ApplyCardStyle(recCard, {
+        Bg = T.BgCard,
+        Border = T.Border,
+        Radius = T.Radius.Card,
+        Padding = 14,
+        LayoutPadding = 8,
+        Gradient = true,
+      })
+      recCard.Parent = cover
+
+      local recTitle = Instance.new("TextLabel")
+      recTitle.Name = "RecoveryTitle"
+      recTitle.BackgroundTransparency = 1
+      recTitle.LayoutOrder = 1
+      T.ApplyFont(recTitle, "Heading")
+      recTitle.Text = "3D Rendering Disabled"
+      recTitle.TextColor3 = T.TextPrimary
+      recTitle.TextSize = 15
+      recTitle.TextXAlignment = Enum.TextXAlignment.Center
+      recTitle.Size = UDim2.new(1, 0, 0, 20)
+      recTitle.ZIndex = -8
+      recTitle.Parent = recCard
+
+      local menuKeyTxt = (Atlas.Config and Atlas.Config.vars and type(Atlas.Config.vars.menukey) == "string" and Atlas.Config.vars.menukey ~= "")
+        and Atlas.Config.vars.menukey or "RightControl"
       local hint = Instance.new("TextLabel")
       hint.Name = "RecoveryHint"
       hint.BackgroundTransparency = 1
-      T.ApplyFont(hint, "Medium")
-      hint.Text = "3D Rendering Disabled — Toggle off in Debug > Anti Lag"
-      hint.TextColor3 = T.TextMuted
-      hint.TextSize = 13
-      hint.AnchorPoint = Vector2.new(0.5, 1)
-      hint.Position = UDim2.new(0.5, 0, 1, -24)
-      hint.Size = UDim2.new(1, -32, 0, 22)
-      hint.ZIndex = 1
-      hint.Parent = cover
+      hint.LayoutOrder = 2
+      T.ApplyFont(hint, "Body")
+      hint.Text = "Menu hotkey: " .. menuKeyTxt .. " • Toggle off in Debug → Anti Lag or tap below."
+      hint.TextColor3 = T.TextSecondary
+      hint.TextSize = 12
+      hint.TextWrapped = true
+      hint.TextXAlignment = Enum.TextXAlignment.Center
+      hint.Size = UDim2.new(1, 0, 0, 32)
+      hint.AutomaticSize = Enum.AutomaticSize.Y
+      hint.ZIndex = -8
+      hint.Parent = recCard
+
+      local restoreBtn = Instance.new("TextButton")
+      restoreBtn.Name = "RestoreRenderButton"
+      restoreBtn.LayoutOrder = 3
+      restoreBtn.AutoButtonColor = false
+      restoreBtn.BackgroundColor3 = T.Accent
+      restoreBtn.BorderSizePixel = 0
+      T.ApplyFont(restoreBtn, "Heading")
+      restoreBtn.Text = "Restore 3D Rendering"
+      restoreBtn.TextColor3 = T.TextOnAccent
+      restoreBtn.TextSize = 13
+      restoreBtn.Size = UDim2.new(1, 0, 0, 32)
+      restoreBtn.ZIndex = -8
+      T.ApplyCorner(restoreBtn, T.Radius.Control)
+      restoreBtn.MouseButton1Click:Connect(function()
+        if debugUI.rendering and Atlas.UI and Atlas.UI.Controls and Atlas.UI.Controls.ToggleSwitch then
+          Atlas.UI.Controls.ToggleSwitch(debugUI.rendering, false)
+        end
+      end)
+      restoreBtn.Parent = recCard
+
       cover.Parent = Atlas.UI.ScreenGui
       renderCover = cover
     elseif not enabled and renderCover then
+      if T.MarkDestroyed then
+        pcall(T.MarkDestroyed, renderCover)
+        pcall(function()
+          for _, d in ipairs(renderCover:GetDescendants()) do
+            T.MarkDestroyed(d)
+          end
+        end)
+      end
       pcall(function() renderCover:Destroy() end)
       renderCover = nil
     end
@@ -591,13 +659,33 @@ return function(Atlas)
     Padding = 8,
     StrokeTransparency = 0.45,
   })
-  T.CreateText(riskCard, {
-    Text = "High detection risk — use these features at your own risk.",
-    Size = 11,
-    FontRole = "Medium",
-    Color = T.Danger,
-    Height = 16,
-  })
+  local riskRow = Instance.new("Frame")
+  riskRow.Name = "RiskRow"
+  riskRow.BackgroundTransparency = 1
+  riskRow.BorderSizePixel = 0
+  riskRow.Size = UDim2.new(1, 0, 0, 16)
+  riskRow.AutomaticSize = Enum.AutomaticSize.Y
+  riskRow.Parent = riskCard
+  if Icons and Icons.Create then
+    Icons.Create(riskRow, "alert_triangle", 14, T.Danger, {
+      Name = "AlertIcon",
+      Position = UDim2.fromOffset(0, 1),
+    })
+  end
+  local riskLbl = Instance.new("TextLabel")
+  riskLbl.Name = "RiskText"
+  riskLbl.BackgroundTransparency = 1
+  T.ApplyFont(riskLbl, "Medium")
+  riskLbl.Text = "High detection risk — use these features at your own risk."
+  riskLbl.TextColor3 = T.Danger
+  riskLbl.TextSize = 11
+  riskLbl.TextWrapped = true
+  riskLbl.TextXAlignment = Enum.TextXAlignment.Left
+  riskLbl.TextYAlignment = Enum.TextYAlignment.Top
+  riskLbl.Position = UDim2.fromOffset(20, 0)
+  riskLbl.Size = UDim2.new(1, -20, 0, 16)
+  riskLbl.AutomaticSize = Enum.AutomaticSize.Y
+  riskLbl.Parent = riskRow
   riskCard.Parent = detectedSec.Box
 
   local function makeDetectedConfirm(title, getToggleRef, onDisable)
@@ -620,14 +708,14 @@ return function(Atlas)
   end
 
   local fastShowerToggle, fastCoconutToggle, fastComboToggle, tpRareToggle
-  fastShowerToggle = Atlas.UI.AddToggle("Fast Shower Tween", detectedSec, makeDetectedConfirm("Fast Shower Tween", function() return fastShowerToggle end), detectedCfg, "fastshower")
-  fastCoconutToggle = Atlas.UI.AddToggle("Fast Coconut Tween", detectedSec, makeDetectedConfirm("Fast Coconut Tween", function() return fastCoconutToggle end), detectedCfg, "fastcoconut")
-  fastComboToggle = Atlas.UI.AddToggle("Fast Combo Coconut Tween", detectedSec, makeDetectedConfirm("Fast Combo Coconut Tween", function() return fastComboToggle end), detectedCfg, "fastcombococonut")
+  fastShowerToggle = Atlas.UI.AddToggle("Fast Shower Tween", detectedSec, makeDetectedConfirm("Fast Shower Tween", function() return fastShowerToggle end), detectedCfg, "fastshower", { Danger = true })
+  fastCoconutToggle = Atlas.UI.AddToggle("Fast Coconut Tween", detectedSec, makeDetectedConfirm("Fast Coconut Tween", function() return fastCoconutToggle end), detectedCfg, "fastcoconut", { Danger = true })
+  fastComboToggle = Atlas.UI.AddToggle("Fast Combo Coconut Tween", detectedSec, makeDetectedConfirm("Fast Combo Coconut Tween", function() return fastComboToggle end), detectedCfg, "fastcombococonut", { Danger = true })
   tpRareToggle = Atlas.UI.AddToggle("Teleport To Rares", detectedSec, makeDetectedConfirm("Teleport To Rares", function() return tpRareToggle end, function()
     if Atlas.TaskManager and Atlas.TaskManager.tasks then
       Atlas.TaskManager.tasks.rare = nil
     end
-  end), detectedCfg, "tprare")
+  end), detectedCfg, "tprare", { Danger = true })
 
   debugUI.fastshower = fastShowerToggle
   debugUI.fastcoconut = fastCoconutToggle

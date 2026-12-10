@@ -1423,7 +1423,7 @@ return function(Atlas)
         local tl = Instance.new("TextLabel")
         tl.Name = "AtlasStickerTooltip"
         tl.BackgroundColor3 = T.BgCard
-        tl.BackgroundTransparency = 0.04
+        tl.BackgroundTransparency = 0.03
         tl.BorderSizePixel = 0
         tl.TextColor3 = T.TextPrimary
         T.ApplyFont(tl, "Medium")
@@ -1432,14 +1432,15 @@ return function(Atlas)
         tl.TextWrapped = true
         tl.TextXAlignment = Enum.TextXAlignment.Center
         tl.TextYAlignment = Enum.TextYAlignment.Center
+        tl.AnchorPoint = Vector2.new(0.5, 1)
         tl.ZIndex = 140
         T.ApplyCorner(tl, 8)
-        T.ApplyStroke(tl, T.BorderActive, 1, 0.25)
+        T.ApplyRimStroke(tl, nil, nil, 1, 0.2, 135)
         local pad = Instance.new("UIPadding")
-        pad.PaddingLeft = UDim.new(0, 8)
-        pad.PaddingRight = UDim.new(0, 8)
-        pad.PaddingTop = UDim.new(0, 5)
-        pad.PaddingBottom = UDim.new(0, 5)
+        pad.PaddingLeft = UDim.new(0, 10)
+        pad.PaddingRight = UDim.new(0, 10)
+        pad.PaddingTop = UDim.new(0, 6)
+        pad.PaddingBottom = UDim.new(0, 6)
         pad.Parent = tl
         sharedTooltip = tl
       end
@@ -1480,6 +1481,7 @@ return function(Atlas)
         icon.AnchorPoint = Vector2.new(0.5, 0.5)
         icon.BackgroundTransparency = 1
         icon.Image = sDef.Image or ""
+        icon.ScaleType = Enum.ScaleType.Fit
         icon.Position = UDim2.fromScale(0.5, 0.5)
         icon.Size = UDim2.new(0.82, 0, 0.82, 0)
         icon.Parent = tile
@@ -1515,7 +1517,8 @@ return function(Atlas)
             end
             cachedW = math.clamp(math.max(w1, w2) + 24, 140, 340)
           end
-          tl.Text = '<b>' .. escapeRichText(sName) .. '</b>\n<font color="#8B95A7">' .. escapeRichText(sDesc) .. "</font>"
+          tl.Text = '<b>' .. escapeRichText(sName) .. '</b>\n<font color="#A8B3C8">' .. escapeRichText(sDesc) .. "</font>"
+          tl.BackgroundColor3 = T.BgCard
           tl.AutomaticSize = Enum.AutomaticSize.Y
           tl.Size = UDim2.fromOffset(cachedW, 0)
           local inset = Vector2.new(0, 0)
@@ -1531,9 +1534,16 @@ return function(Atlas)
             icon:TweenSize(UDim2.new(0.95, 0, 0.95, 0), Enum.EasingDirection.Out, Enum.EasingStyle.Quad, 0.14, true)
           end)
           local sgSz = (Atlas.UI.ScreenGui and Atlas.UI.ScreenGui.AbsoluteSize) or Vector2.new(1280, 720)
-          local tx = math.clamp(tile.AbsolutePosition.X + tile.AbsoluteSize.X * 0.5 + inset.X - cachedW * 0.5, 8, math.max(8, sgSz.X - cachedW - 8))
-          local ty = math.clamp(tile.AbsolutePosition.Y + inset.Y - 48, 8, math.max(8, sgSz.Y - 52))
-          tl.Position = UDim2.fromOffset(tx, ty)
+          local safeTop = (T.GetSafeTopInset and T.GetSafeTopInset()) or 0
+          local centerX = math.clamp(tile.AbsolutePosition.X + tile.AbsoluteSize.X * 0.5 + inset.X, cachedW * 0.5 + 8, math.max(cachedW * 0.5 + 8, sgSz.X - cachedW * 0.5 - 8))
+          local anchorTopY = tile.AbsolutePosition.Y + inset.Y - 6
+          if anchorTopY < safeTop + 62 then
+            tl.AnchorPoint = Vector2.new(0.5, 0)
+            tl.Position = UDim2.fromOffset(centerX, tile.AbsolutePosition.Y + tile.AbsoluteSize.Y + inset.Y + 6)
+          else
+            tl.AnchorPoint = Vector2.new(0.5, 1)
+            tl.Position = UDim2.fromOffset(centerX, anchorTopY)
+          end
           tl.Parent = Atlas.UI.ScreenGui
         end)
 

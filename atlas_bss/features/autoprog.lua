@@ -1098,11 +1098,11 @@ return function(Atlas)
             totalParts = totalParts + 1
             doneRatioSum = doneRatioSum + frac
             if haveH < honeyCost then
-              table.insert(reqLines, "<font color=\"#ff6b52\">✗ " .. Atlas.Utils.FormatNumber(haveH) .. " / " .. Atlas.Utils.FormatNumber(honeyCost) .. " Honey</font>")
+              table.insert(reqLines, "<font color=\"#FB7185\">[-] " .. Atlas.Utils.FormatNumber(haveH) .. " / " .. Atlas.Utils.FormatNumber(honeyCost) .. " Honey</font>")
               table.insert(missingSummary, Atlas.Utils.FormatNumber(honeyCost - haveH) .. " Honey")
               canAfford = false
             else
-              table.insert(reqLines, "<font color=\"#5aff78\">✓ " .. Atlas.Utils.FormatNumber(math.min(haveH, honeyCost)) .. " / " .. Atlas.Utils.FormatNumber(honeyCost) .. " Honey</font>")
+              table.insert(reqLines, "<font color=\"#34D399\">[+] " .. Atlas.Utils.FormatNumber(math.min(haveH, honeyCost)) .. " / " .. Atlas.Utils.FormatNumber(honeyCost) .. " Honey</font>")
             end
           else
             local display = h.getEggDisplayName(cost.Type, cost.Category)
@@ -1126,10 +1126,10 @@ return function(Atlas)
             matDoneSum = matDoneSum + frac
             local isCraftable = (cfg.craft_gear_mats and cost.Type and Atlas.Modules.BlenderRecipes and Atlas.Modules.BlenderRecipes[cost.Type] ~= nil) == true
             if okHas and hasIt then
-              table.insert(reqLines, "<font color=\"#5aff78\">✓ " .. math.max(haveAmt, amt) .. " / " .. amt .. " " .. escRT(display) .. "</font>")
+              table.insert(reqLines, "<font color=\"#34D399\">[+] " .. math.max(haveAmt, amt) .. " / " .. amt .. " " .. escRT(display) .. "</font>")
             else
-              local craftTag = isCraftable and " <font color=\"#f5c242\">[Craft]</font>" or ""
-              table.insert(reqLines, "<font color=\"#ff6b52\">✗ " .. haveAmt .. " / " .. amt .. " " .. escRT(display) .. craftTag .. "</font>")
+              local craftTag = isCraftable and " <font color=\"#FBBF24\">[Craft]</font>" or ""
+              table.insert(reqLines, "<font color=\"#FB7185\">[-] " .. haveAmt .. " / " .. amt .. " " .. escRT(display) .. craftTag .. "</font>")
               table.insert(missingSummary, math.max(1, amt - haveAmt) .. "x " .. display)
               canAfford = false
               matsReady = false
@@ -8029,10 +8029,11 @@ return function(Atlas)
         ticketGoalTxt = string.format("Tickets: %d (All Event Goals Done)", tonumber(tel.tickets) or 0)
       end
 
+      local goalIconCustom = false
       if st.nextGear then
         local ng = st.nextGear
         goalIconId = "rbxassetid://10734977012"
-        goalIconTint = Color3.fromRGB(255, 168, 76)
+        goalIconTint = (uiTheme and uiTheme.AccentSoft) or Color3.fromRGB(255, 189, 89)
         cachedStatus.itemText = ng.itemName .. (ng.canAfford and " (Ready)" or "")
         cachedStatus.reqText = ng.reqText
         if ng.canAfford then
@@ -8051,7 +8052,8 @@ return function(Atlas)
       elseif not tel.hasTargetSsaPassive and cfg.auto_amulets then
         local pass = (tel.color == "Red") and "Scorching Star" or "Pop Star"
         goalIconId = "rbxassetid://10709818626"
-        goalIconTint = Color3.fromRGB(250, 208, 78)
+        goalIconTint = (uiTheme and uiTheme.Warning) or Color3.fromRGB(251, 191, 36)
+        goalIconCustom = true
         cachedStatus.itemText = "Supreme Star Amulet (" .. pass .. ")"
         cachedStatus.reqText = string.format("%d/40 Gifted Types • 10B Honey", tel.discoveredGiftedCount)
         local gPct = math.floor(math.clamp(tel.discoveredGiftedCount / 40, 0, 1) * 100 + 0.5)
@@ -8060,7 +8062,8 @@ return function(Atlas)
         goalBarLbl = "Honey: " .. fmtNum(tel.honey) .. " / 10B" .. (reservedHoney > 0 and (" • Reserved: " .. fmtNum(reservedHoney)) or "")
       else
         goalIconId = "rbxassetid://10709818626"
-        goalIconTint = Color3.fromRGB(110, 210, 255)
+        goalIconTint = (uiTheme and uiTheme.Cyan) or Color3.fromRGB(56, 189, 248)
+        goalIconCustom = true
         cachedStatus.itemText = "Target " .. tostring(tel.color) .. " Hive & Levels"
         cachedStatus.reqText = "Min Lv " .. string.format("%.1f", tel.minBeeLevel) .. "/" .. tostring(cfg.target_level) .. " • Target " .. tostring(tel.color) .. " Hive"
         local lvRatio = math.clamp((tel.minBeeLevel or 0) / math.max(1, tonumber(cfg.target_level) or 12), 0, 1)
@@ -8123,8 +8126,8 @@ return function(Atlas)
         local rate = math.max(0, math.floor((ft.pollenRate or 0) + 0.5))
         local tot = (ft.fieldTime or 0) + (ft.travelTime or 0) + (ft.convertTime or 0)
         if tot > 0 then
-          fPct = math.floor((ft.fieldTime or 0) / tot * 100 + 0.5)
-          tPct = math.floor((ft.travelTime or 0) / tot * 100 + 0.5)
+          fPct = math.clamp(math.floor((ft.fieldTime or 0) / tot * 100 + 0.5), 0, 100)
+          tPct = math.clamp(math.floor((ft.travelTime or 0) / tot * 100 + 0.5), 0, 100 - fPct)
           cPct = math.max(0, 100 - fPct - tPct)
         end
         local aborts = ft.stuckAborts or 0
@@ -8164,7 +8167,19 @@ return function(Atlas)
         progUI.mode_badge.BackgroundColor3 = badgeBg
         progUI.mode_badge.TextColor3 = badgeFg
         local mbSt = (uiTheme and uiTheme.FindChild) and uiTheme.FindChild(progUI.mode_badge, nil, "UIStroke") or nil
-        if mbSt then mbSt.Color = badgeFg end
+        if isOn then
+          pcall(function() progUI.mode_badge:SetAttribute("CustomColor", true) end)
+          if mbSt then
+            pcall(function() mbSt:SetAttribute("CustomColor", true) end)
+            mbSt.Color = badgeFg
+          end
+        else
+          pcall(function() progUI.mode_badge:SetAttribute("CustomColor", nil) end)
+          if mbSt then
+            pcall(function() mbSt:SetAttribute("CustomColor", nil) end)
+            mbSt.Color = (uiTheme and uiTheme.Border) or badgeFg
+          end
+        end
       end
       if progUI.stage_fill then
         progUI.stage_fill.Size = UDim2.new(stageRatio, 0, 1, 0)
@@ -8172,6 +8187,7 @@ return function(Atlas)
       if progUI.goal_icon then
         progUI.goal_icon.Image = goalIconId
         progUI.goal_icon.ImageColor3 = goalIconTint
+        pcall(function() progUI.goal_icon:SetAttribute("CustomColor", goalIconCustom and true or nil) end)
       end
       if progUI.goal_badge then
         progUI.goal_badge.Text = goalBadgeTxt
@@ -8194,7 +8210,7 @@ return function(Atlas)
           progUI.field_icon.ImageColor3 = Color3.new(1, 1, 1)
         else
           progUI.field_icon.Image = "rbxassetid://10723424505"
-          progUI.field_icon.ImageColor3 = Color3.fromRGB(130, 185, 255)
+          progUI.field_icon.ImageColor3 = (uiTheme and uiTheme.Cyan) or Color3.fromRGB(56, 189, 248)
         end
       end
       if progUI.eff_badge then

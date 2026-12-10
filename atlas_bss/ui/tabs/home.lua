@@ -61,6 +61,7 @@ return function(Atlas)
   homeUI.honey_per_hour = hphVal
 
   local kpiRow2 = makeKpiRow(telemetrySec.Box, "KpiRow2", 2)
+  kpiRow2.Size = UDim2.new(1, 0, 0, 92)
   local pollenTile, pollenVal = C.CreateKpiTile(kpiRow2, {
     Name = "CardPollenRate",
     Title = "POLLEN / SEC",
@@ -70,7 +71,7 @@ return function(Atlas)
     ValueColor = T.Cyan,
     ValueSize = 18,
     Mono = true,
-    Size = UDim2.new(0.5, -4, 0, 84),
+    Size = UDim2.new(0.5, -4, 0, 92),
     RawValue = true,
   })
   pollenTile.Position = UDim2.new(0, 0, 0, 0)
@@ -86,7 +87,7 @@ return function(Atlas)
     ValueColor = T.TextPrimary,
     ValueSize = 18,
     Mono = true,
-    Size = UDim2.new(0.5, -4, 0, 84),
+    Size = UDim2.new(0.5, -4, 0, 92),
     RawValue = true,
     SubRawValue = true,
   })
@@ -110,7 +111,7 @@ return function(Atlas)
 
   local _, segs = C.CreateSegmentedBar(effCard, {
     { key = "field",   name = "FieldSeg",   label = "Field",   color = T.Success },
-    { key = "travel",  name = "TravelSeg",  label = "Travel",  color = T.Accent },
+    { key = "travel",  name = "TravelSeg",  label = "Travel",  color = T.Accent, useAccent = true },
     { key = "convert", name = "ConvertSeg", label = "Convert", color = T.Cyan },
   }, { Order = 2, Height = 8, ShowLegend = true })
 
@@ -142,10 +143,14 @@ return function(Atlas)
       stuckBadge.Text = tostring(stuckNum) .. " STUCK"
       local stStroke = T.FindChild and T.FindChild(stuckBadge, nil, "UIStroke") or stuckBadge:FindFirstChildOfClass("UIStroke")
       if stuckNum > 0 then
+        pcall(function() stuckBadge:SetAttribute("CustomColor", true) end)
+        if stStroke then pcall(function() stStroke:SetAttribute("CustomColor", true) end) end
         stuckBadge.BackgroundColor3 = T.DangerSoft
         stuckBadge.TextColor3 = T.Danger
         if stStroke then stStroke.Color = T.Danger end
       else
+        pcall(function() stuckBadge:SetAttribute("CustomColor", nil) end)
+        if stStroke then pcall(function() stStroke:SetAttribute("CustomColor", nil) end) end
         stuckBadge.BackgroundColor3 = T.BgSurface
         stuckBadge.TextColor3 = T.TextSecondary
         if stStroke then stStroke.Color = T.Border end
@@ -167,8 +172,8 @@ return function(Atlas)
     if type(data) ~= "table" then return end
     local fNum = math.clamp(math.floor((tonumber(data.fieldPct) or 0) + 0.5), 0, 100)
     local tNum = math.clamp(math.floor((tonumber(data.travelPct) or 0) + 0.5), 0, 100 - fNum)
-    local cNum = math.clamp(math.floor((tonumber(data.convertPct) or 0) + 0.5), 0, 100 - fNum - tNum)
-    local stuckNum = math.max(0, math.floor(tonumber(data.stuckCount) or 0))
+    local cNum = math.clamp(math.floor((tonumber(data.convertPct or data.convPct) or 0) + 0.5), 0, 100 - fNum - tNum)
+    local stuckNum = math.max(0, math.floor(tonumber(data.stuckCount or data.stuckAborts) or 0))
     applyEfficiencyBars(fNum, tNum, cNum, stuckNum)
   end
 
@@ -225,7 +230,7 @@ return function(Atlas)
         statusPill.Text = "STOPPED"
         statusPill.BackgroundColor3 = T.DangerSoft
         statusPill.TextColor3 = T.Danger
-        local pStroke = statusPill:FindFirstChildOfClass("UIStroke")
+        local pStroke = (T.FindChild and T.FindChild(statusPill, nil, "UIStroke")) or statusPill:FindFirstChildOfClass("UIStroke")
         if pStroke then pStroke.Color = T.Danger end
       end
       statusDesc.Text = "All automation paused. Disable Stop Everything below to resume."
@@ -234,7 +239,7 @@ return function(Atlas)
         statusPill.Text = "RUNNING"
         statusPill.BackgroundColor3 = T.SuccessSoft
         statusPill.TextColor3 = T.Success
-        local pStroke = statusPill:FindFirstChildOfClass("UIStroke")
+        local pStroke = (T.FindChild and T.FindChild(statusPill, nil, "UIStroke")) or statusPill:FindFirstChildOfClass("UIStroke")
         if pStroke then pStroke.Color = T.Success end
       end
       statusDesc.Text = "Engine armed. Emergency stop immediately cancels active tasks and loops."
@@ -315,7 +320,7 @@ return function(Atlas)
     or "RightControl"
   local _, menuKeyCap = C.CreateShortcutRow(shortcutsCard, 2, menuKeyName, T.Accent, T.AccentDim, "Toggle Menu Visibility")
   homeUI.menukey_badge = menuKeyCap
-  homeUI.shortcut_progression = C.CreateShortcutRow(shortcutsCard, 3, "Progression", T.Cyan, T.InfoSoft, "0 -> 50 Hive Director", function()
+  homeUI.shortcut_progression = C.CreateShortcutRow(shortcutsCard, 3, "Progression", T.Cyan, T.InfoSoft, "0 → 50 Hive Director", function()
     if Atlas.UI and type(Atlas.UI.SelectTab) == "function" then
       Atlas.UI.SelectTab("Progression")
     end

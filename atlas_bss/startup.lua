@@ -149,7 +149,9 @@ return function(Atlas)
               fieldPct = fPct,
               travelPct = tPct,
               convPct = cPct,
+              convertPct = cPct,
               stuckAborts = aborts,
+              stuckCount = aborts,
             })
           end
           task.wait(1)

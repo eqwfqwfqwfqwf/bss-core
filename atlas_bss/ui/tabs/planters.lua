@@ -87,20 +87,32 @@ return function(Atlas)
   end, plantersCfg, "method", { Width = 250 })
   Atlas.UI.Controls.ToggleFolder(plantersSec, true)
 
-  -- === Right Column: Planter Timers (Studio v3 Live Slot Cards w/ BSS Art & Growth Bars) ===
+  -- === Right Column: Planter Timers (Studio v3 2-Line Live Slot Cards w/ BSS Art & Growth Bars) ===
   local timersSec = Atlas.UI.AddSection("Planter Timers", leftCol, rightCol, { Icon = "clock" })
   local planterSlots = {}
+  local parsePlanterDisplay
+  local updateSlotVisual
+
+  local function setCustomColorAttr(inst, flag)
+    if not inst then return end
+    pcall(function()
+      if type(inst.SetAttribute) == "function" then
+        inst:SetAttribute("CustomColor", flag and true or nil)
+      end
+    end)
+  end
+
   local function createPlanterSlotCard(slotIdx)
     local card = Instance.new("Frame")
     card.Name = "PlanterSlotCard_" .. tostring(slotIdx)
     card.LayoutOrder = slotIdx
-    card.Size = UDim2.new(1, 0, 0, 58)
+    card.Size = UDim2.new(1, 0, 0, 70)
     T.ApplyCardStyle(card, {
       Bg = T.BgSubCard,
       Border = T.Border,
       Radius = 8,
       Padding = 8,
-      LayoutPadding = 6,
+      LayoutPadding = 4,
       Gradient = true,
     })
     card.Parent = timersSec.Box
@@ -129,9 +141,10 @@ return function(Atlas)
     artImg.BackgroundTransparency = 1
     artImg.Image = Icons.Ids.planters
     artImg.ImageColor3 = T.TextMuted
+    artImg.ScaleType = Enum.ScaleType.Fit
     artImg.AnchorPoint = Vector2.new(0.5, 0.5)
     artImg.Position = UDim2.fromScale(0.5, 0.5)
-    artImg.Size = UDim2.fromOffset(18, 18)
+    artImg.Size = UDim2.fromOffset(22, 22)
     artImg.Parent = artTile
 
     local statusPill = T.CreateBadge(topRow, "EMPTY", "neutral", nil, 62, "Mono")
@@ -139,29 +152,83 @@ return function(Atlas)
     statusPill.Position = UDim2.new(1, -62, 0.5, -10)
     local statusStroke = T.FindChild and T.FindChild(statusPill, nil, "UIStroke") or nil
 
+    local titleLbl = Instance.new("TextLabel")
+    titleLbl.Name = "PlanterTitle" .. tostring(slotIdx)
+    titleLbl.BackgroundTransparency = 1
+    T.ApplyFont(titleLbl, "Heading")
+    titleLbl.Text = "Planter " .. tostring(slotIdx)
+    titleLbl.TextColor3 = T.TextMuted
+    titleLbl.TextSize = 12
+    titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+    titleLbl.TextTruncate = Enum.TextTruncate.AtEnd
+    titleLbl.Position = UDim2.fromOffset(34, 0)
+    titleLbl.Size = UDim2.new(1, -102, 1, 0)
+    titleLbl.Parent = topRow
+
+    local metaLbl = Instance.new("TextLabel")
+    metaLbl.Name = "PlanterMeta" .. tostring(slotIdx)
+    metaLbl.BackgroundTransparency = 1
+    metaLbl.BorderSizePixel = 0
+    metaLbl.LayoutOrder = 2
+    T.ApplyFont(metaLbl, "MonoReg")
+    metaLbl.Text = "No planter active"
+    metaLbl.TextColor3 = T.TextMuted
+    metaLbl.TextSize = 11
+    metaLbl.TextXAlignment = Enum.TextXAlignment.Left
+    metaLbl.TextTruncate = Enum.TextTruncate.AtEnd
+    metaLbl.Size = UDim2.new(1, 0, 0, 14)
+    metaLbl.Parent = card
+
+    -- Backing canonical label preserving exact plantersUI.planter1..3.Text contract
     local textLbl = Instance.new("TextLabel")
     textLbl.Name = "PlanterLabel" .. tostring(slotIdx)
     textLbl.BackgroundTransparency = 1
-    T.ApplyFont(textLbl, "MonoReg")
-    textLbl.Text = "Planter " .. tostring(slotIdx) .. ": --"
-    textLbl.TextColor3 = T.TextSecondary
+    textLbl.Visible = false
     textLbl.TextSize = 11
-    textLbl.TextXAlignment = Enum.TextXAlignment.Left
-    textLbl.TextTruncate = Enum.TextTruncate.AtEnd
-    textLbl.Position = UDim2.fromOffset(34, 0)
-    textLbl.Size = UDim2.new(1, -102, 1, 0)
+    textLbl.Text = "Planter " .. tostring(slotIdx) .. ": --"
+    textLbl.Size = UDim2.fromOffset(0, 0)
     textLbl.Parent = topRow
 
-    local _, barFill = C.CreateProgressBar(card, { Order = 2, Height = 5 })
+    local _, barFill = C.CreateProgressBar(card, { Order = 3, Height = 5 })
 
-    planterSlots[slotIdx] = {
+    local slotRec = {
       card = card,
       artImg = artImg,
       statusPill = statusPill,
       statusStroke = statusStroke,
+      titleLbl = titleLbl,
+      metaLbl = metaLbl,
       textLbl = textLbl,
       barFill = barFill,
+      _syncing = false,
     }
+    planterSlots[slotIdx] = slotRec
+
+    local okSig, sig = pcall(function()
+      if type(textLbl.GetPropertyChangedSignal) == "function" then
+        return textLbl:GetPropertyChangedSignal("Text")
+      end
+      return textLbl.Changed
+    end)
+    if okSig and sig then
+      pcall(function()
+        local conn = sig:Connect(function(prop)
+          if (prop == nil or prop == "Text") and not slotRec._syncing and type(updateSlotVisual) == "function" then
+            local raw = tostring(textLbl.Text or "")
+            local isEmpty = (raw == "" or string.find(raw, ": %-%-$") ~= nil or raw == "--")
+            if isEmpty then
+              updateSlotVisual(slotIdx, nil, raw)
+            else
+              local pName = string.match(raw, "^([^:]+):")
+              updateSlotVisual(slotIdx, { Name = pName, Type = pName }, raw)
+            end
+          end
+        end)
+        if conn and Atlas.ConnectionManager and Atlas.ConnectionManager.Add then
+          Atlas.ConnectionManager:Add("planter_slot_sync_" .. tostring(slotIdx), conn)
+        end
+      end)
+    end
     return textLbl
   end
 
@@ -181,43 +248,81 @@ return function(Atlas)
     local spaced = potType:gsub("(%l)(%u)", "%1 %2")
     if pMap[spaced] then return pMap[spaced] end
     if pMap[spaced .. " Planter"] then return pMap[spaced .. " Planter"] end
-    local lo = string.lower(potType:gsub("[%s%-]", ""))
-    for k, url in pairs(pMap) do
-      if type(k) == "string" and k ~= "None" then
-        local kl = string.lower(k:gsub("Planter", ""):gsub("[%s%-]", ""))
-        if kl == lo or string.find(kl, lo, 1, true) then
-          return url
+    local lo = string.lower(potType:gsub("[Pp]lanter", ""):gsub("[%s%-]", ""))
+    if lo ~= "" then
+      for k, url in pairs(pMap) do
+        if type(k) == "string" and k ~= "None" then
+          local kl = string.lower(k:gsub("[Pp]lanter", ""):gsub("[%s%-]", ""))
+          if kl == lo or string.find(kl, lo, 1, true) then
+            return url
+          end
         end
       end
     end
     return nil
   end
 
-  local function updateSlotVisual(slotIdx, entry, nextText)
+  parsePlanterDisplay = function(slotIdx, entry, nextText, isReady)
+    local raw = tostring(nextText or "")
+    local fallbackTitle = "Planter " .. tostring(slotIdx)
+    if not entry then
+      return fallbackTitle, "No planter active"
+    end
+    local titleStr, rest = string.match(raw, "^%s*([^:]+):%s*(.-)%s*$")
+    if not titleStr or titleStr == "" then
+      titleStr = tostring(entry.Name or entry.Type or fallbackTitle)
+      rest = raw
+    end
+    local fieldStr = string.match(rest, "%(([^%(%)]+)%)%s*$")
+    local core = fieldStr and string.gsub(rest, "%s*%([^%(%)]+%)%s*$", "") or rest
+    local etaPart = string.match(core, "|%s*(.-)%s*$")
+    if not etaPart then
+      local strippedPct = string.gsub(core, "^%s*%d+%%%s*", "")
+      if strippedPct ~= "" then
+        etaPart = strippedPct
+      end
+    end
+    if isReady and (not etaPart or etaPart == "") then
+      etaPart = "Ready to harvest"
+    end
+    local metaStr
+    if fieldStr and etaPart and etaPart ~= "" then
+      metaStr = fieldStr .. " • " .. etaPart
+    elseif fieldStr then
+      metaStr = fieldStr
+    elseif etaPart and etaPart ~= "" then
+      metaStr = etaPart
+    else
+      metaStr = isReady and "Ready to harvest" or "Growing..."
+    end
+    return titleStr, metaStr
+  end
+
+  updateSlotVisual = function(slotIdx, entry, nextText)
     local sc = planterSlots[slotIdx]
     if not sc then return end
+    sc._syncing = true
     if sc.textLbl.Text ~= nextText then
       sc.textLbl.Text = nextText
     end
+    sc._syncing = false
     if not entry then
-      sc.textLbl.TextColor3 = T.TextMuted
+      sc.titleLbl.Text = "Planter " .. tostring(slotIdx)
+      sc.titleLbl.TextColor3 = T.TextMuted
+      sc.metaLbl.Text = "No planter active"
+      sc.metaLbl.TextColor3 = T.TextMuted
       sc.artImg.Image = Icons.Ids.planters
       sc.artImg.ImageColor3 = T.TextMuted
       sc.barFill.Size = UDim2.new(0, 0, 1, 0)
+      setCustomColorAttr(sc.barFill, false)
+      sc.barFill.BackgroundColor3 = T.Accent
+      setCustomColorAttr(sc.statusPill, false)
+      setCustomColorAttr(sc.statusStroke, false)
       sc.statusPill.Text = "EMPTY"
       sc.statusPill.BackgroundColor3 = T.BgSurface
       sc.statusPill.TextColor3 = T.TextSecondary
       if sc.statusStroke then sc.statusStroke.Color = T.Border end
       return
-    end
-    sc.textLbl.TextColor3 = T.TextPrimary
-    local artUrl = resolvePlanterArt(entry.Type or entry.Name)
-    if artUrl then
-      sc.artImg.Image = artUrl
-      sc.artImg.ImageColor3 = Color3.new(1, 1, 1)
-    else
-      sc.artImg.Image = Icons.Ids.planters
-      sc.artImg.ImageColor3 = T.Success
     end
     local pctNum = tonumber(entry.GrowthPercent)
     if not pctNum and type(nextText) == "string" then
@@ -227,14 +332,36 @@ return function(Atlas)
     pctNum = math.clamp(pctNum or 0, 0, 1)
     local isReady = (pctNum >= 0.999) or (type(nextText) == "string" and string.find(string.lower(nextText), "ready", 1, true) ~= nil)
     if isReady then pctNum = 1 end
+
+    local titleStr, metaStr = parsePlanterDisplay(slotIdx, entry, nextText, isReady)
+    sc.titleLbl.Text = titleStr
+    sc.titleLbl.TextColor3 = T.TextPrimary
+    sc.metaLbl.Text = metaStr
+    sc.metaLbl.TextColor3 = isReady and T.Success or T.TextSecondary
+
+    local artUrl = resolvePlanterArt(entry.Type or entry.Name or titleStr)
+    if artUrl then
+      sc.artImg.Image = artUrl
+      sc.artImg.ImageColor3 = Color3.new(1, 1, 1)
+    else
+      sc.artImg.Image = Icons.Ids.planters
+      sc.artImg.ImageColor3 = T.Success
+    end
     sc.barFill.Size = UDim2.new(pctNum, 0, 1, 0)
-    sc.barFill.BackgroundColor3 = isReady and T.Success or T.Accent
     if isReady then
+      setCustomColorAttr(sc.barFill, true)
+      sc.barFill.BackgroundColor3 = T.Success
+      setCustomColorAttr(sc.statusPill, true)
+      setCustomColorAttr(sc.statusStroke, true)
       sc.statusPill.Text = "READY"
       sc.statusPill.BackgroundColor3 = T.SuccessSoft
       sc.statusPill.TextColor3 = T.Success
       if sc.statusStroke then sc.statusStroke.Color = T.Success end
     else
+      setCustomColorAttr(sc.barFill, false)
+      sc.barFill.BackgroundColor3 = T.Accent
+      setCustomColorAttr(sc.statusPill, true)
+      setCustomColorAttr(sc.statusStroke, true)
       sc.statusPill.Text = tostring(math.floor(pctNum * 100 + 0.5)) .. "%"
       sc.statusPill.BackgroundColor3 = T.InfoSoft
       sc.statusPill.TextColor3 = T.Cyan
@@ -416,8 +543,7 @@ return function(Atlas)
     cyclesUI["ignoresmoking" .. cIdx] = Atlas.UI.AddToggle("Don't Harvest Smoking", cSec, onPlantersChanged, cCfg, "ignoresmoking")
     for pIdx = 1, 3 do
       local slotCfg = cCfg["planter" .. pIdx]
-      Atlas.UI.AddDivider(cSec, 5)
-      Atlas.UI.AddLabel("Planter " .. pIdx, cSec)
+      Atlas.UI.AddDivider(cSec, 22, { Title = "Planter " .. pIdx })
       cyclesUI["planter" .. cIdx .. pIdx] = Atlas.UI.AddDropdown("Planter", cSec, CYCLE_PLANTERS, nil, onPlantersChanged, slotCfg, "planter", { Planter = true, Width = 250 })
       cyclesUI["field" .. cIdx .. pIdx] = Atlas.UI.AddDropdown("Field", cSec, Atlas.State.FieldTokens, true, onPlantersChanged, slotCfg, "field", { Field = true, Width = 250 })
     end

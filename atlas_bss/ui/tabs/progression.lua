@@ -168,7 +168,7 @@ return function(Atlas)
       Height = 88,
       BadgeText = "IDLE",
       BadgeVariant = "neutral",
-      BadgeWidth = 98,
+      BadgeWidth = 112,
     })
     progUI.mode_badge = modeBadge
     progUI.stage = C.CreateText(c1, { Order = 2, Text = "Stage: Idle", Size = 14, FontRole = "Heading", Color = T.TextPrimary, Height = 19 })
@@ -187,7 +187,7 @@ return function(Atlas)
     })
     progUI.action_now = C.CreateText(c2, { Order = 2, Text = "Now: Idle", Size = 13, FontRole = "Heading", Color = T.TextPrimary, RichText = true, Height = 18 })
     progUI.action_why = C.CreateText(c2, { Order = 3, Text = "Why: Enable Auto Progression to start", Size = 12, FontRole = "Body", Color = T.TextSecondary, RichText = false, Height = 17 })
-    progUI.action_last = C.CreateText(c2, { Order = 4, Text = "Last: -", Size = 11, FontRole = "MonoReg", Color = T.TextMuted, RichText = false, Height = 16 })
+    progUI.action_last = C.CreateText(c2, { Order = 4, Text = "Last: —", Size = 11, FontRole = "MonoReg", Color = T.TextMuted, RichText = false, Height = 16 })
 
     -- 3. Saving For / Next Goal Card
     local c3, _, gIco, goalBadge = C.CreateCard(statusSec.Box, {
@@ -219,7 +219,7 @@ return function(Atlas)
       IconTint = T.Accent,
       Height = 100,
     })
-    progUI.hive = C.CreateText(c4, { Order = 2, Text = "Hive: ? Bees | Avg Lv ? | Gifted ?", Size = 12, FontRole = "Mono", Color = T.TextPrimary, Height = 17 })
+    progUI.hive = C.CreateText(c4, { Order = 2, Text = "Hive: ? Bees • Avg Lv ? • Gifted ?", Size = 12, FontRole = "Mono", Color = T.TextPrimary, Height = 17 })
 
     local slotRow = Instance.new("Frame")
     slotRow.Name = "SlotRow"
@@ -257,7 +257,7 @@ return function(Atlas)
 
     local _, slotFill = C.CreateProgressBar(c4, { Order = 4, Height = 7 })
     progUI.slot_fill = slotFill
-    progUI.ticket_goal = C.CreateText(c4, { Order = 5, Text = "Tickets: -", Size = 11, FontRole = "MonoReg", Color = T.Cyan, Height = 16 })
+    progUI.ticket_goal = C.CreateText(c4, { Order = 5, Text = "Tickets: —", Size = 11, FontRole = "MonoReg", Color = T.Cyan, Height = 16 })
 
     -- 5. Active Loadout Card (Dynamic Real BSS Field Icon)
     local c5, _, fieldIco = C.CreateCard(statusSec.Box, {
@@ -289,7 +289,7 @@ return function(Atlas)
     progUI.eff_badge = effBadge
     local _, pSegs = C.CreateSegmentedBar(c6, {
       { key = "field",   name = "EffField",   color = T.Success },
-      { key = "travel",  name = "EffTravel",  color = T.Accent },
+      { key = "travel",  name = "EffTravel",  color = T.Accent, useAccent = true },
       { key = "convert", name = "EffConvert", color = T.Cyan },
     }, { Order = 2, Height = 8, ShowLegend = false })
     progUI.eff_field = pSegs.field

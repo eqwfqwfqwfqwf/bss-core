@@ -111,10 +111,10 @@ return function(Atlas)
     end
   end
   rbcUI.boosters = Atlas.UI.AddToggle("Auto Boosters", toysSec, syncRbcBoosters, rbcCfg, "boosters")
-  rbcUI.boostersrbc = Atlas.UI.AddToggle("Only Use Boosters During RBC", toysSec, syncRbcBoosters, rbcCfg, "boostersrbc", { Icon = Icons.Ids.subitem })
+  rbcUI.boostersrbc = Atlas.UI.AddToggle("Boosters Only In RBC", toysSec, syncRbcBoosters, rbcCfg, "boostersrbc", { Icon = Icons.Ids.subitem })
   rbcUI.boostersround = Atlas.UI.AddSlider("Boosters Min Round", toysSec, syncRbcBoosters, 1, 25, rbcCfg, "boostersround", { Left = true })
   rbcUI.stacker = Atlas.UI.AddToggle("Auto Sticker Stacker", toysSec, syncRbcStacker, rbcCfg, "stacker")
-  rbcUI.stackerrbc = Atlas.UI.AddToggle("Only Use Stacker During RBC", toysSec, syncRbcStacker, rbcCfg, "stackerrbc", { Icon = Icons.Ids.subitem })
+  rbcUI.stackerrbc = Atlas.UI.AddToggle("Stacker Only In RBC", toysSec, syncRbcStacker, rbcCfg, "stackerrbc", { Icon = Icons.Ids.subitem })
   rbcUI.stackerround = Atlas.UI.AddSlider("Stacker Min Round", toysSec, syncRbcStacker, 1, 25, rbcCfg, "stackerround", { Left = true })
 
   -- === Left Column: Amulet Settings ===

@@ -97,7 +97,7 @@ local function detectBaseDir()
 end
 
 local DEFAULT_REMOTE_BASE = "https://raw.githubusercontent.com/eqwfqwfqwfqwf/bss-core/main/atlas_bss"
-local BUILD_TAG = "20261210-audit40"
+local BUILD_TAG = "20261210-audit41"
 local prefetchAborted = false
 local BASE_DIR = detectBaseDir()
 local REMOTE_BASE = nil
@@ -226,13 +226,26 @@ local function createBootSplash()
     pcall(function() sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling end)
     pcall(function() sg.ScreenInsets = Enum.ScreenInsets.None end)
 
+    local bootTopY = 22
+    pcall(function()
+      if game and game.GetService then
+        local gs = game:GetService("GuiService")
+        if gs and type(gs.GetGuiInset) == "function" then
+          local topL = gs:GetGuiInset()
+          if topL and type(topL.Y) == "number" and topL.Y > 0 then
+            bootTopY = math.floor(topL.Y) + 14
+          end
+        end
+      end
+    end)
+
     local pill = Instance.new("Frame")
     pill.Name = "BootPill"
     pill.BackgroundColor3 = Color3.fromRGB(10, 13, 20)
     pill.BackgroundTransparency = 0.03
     pill.BorderSizePixel = 0
     pill.AnchorPoint = Vector2.new(0.5, 0)
-    pill.Position = UDim2.new(0.5, 0, 0, 22)
+    pill.Position = UDim2.new(0.5, 0, 0, bootTopY)
     pill.Size = UDim2.fromOffset(292, 50)
     pill.Parent = sg
 
@@ -242,9 +255,10 @@ local function createBootSplash()
 
     local st = Instance.new("UIStroke")
     st.Color = Color3.fromRGB(255, 255, 255)
-    st.Thickness = 1.2
-    st.Transparency = 0.22
+    st.Thickness = 1
+    st.Transparency = 0.20
     pcall(function() st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border end)
+    pcall(function() st.BorderStrokePosition = Enum.BorderStrokePosition.Inner end)
     st.Parent = pill
     pcall(function()
       local sgGrad = Instance.new("UIGradient")
@@ -269,8 +283,9 @@ local function createBootSplash()
     title.TextColor3 = Color3.fromRGB(244, 246, 250)
     title.TextSize = 14
     title.TextXAlignment = Enum.TextXAlignment.Left
+    title.TextTruncate = Enum.TextTruncate.AtEnd
     title.Position = UDim2.fromOffset(14, 8)
-    title.Size = UDim2.fromOffset(166, 20)
+    title.Size = UDim2.fromOffset(160, 20)
     title.Parent = pill
 
     local cnt = Instance.new("TextLabel")
@@ -278,13 +293,14 @@ local function createBootSplash()
     pcall(function() cnt.Font = Enum.Font.RobotoMono end)
     pcall(function()
       if type(Font) == "table" or type(Font) == "userdata" then
-        cnt.FontFace = Font.new("rbxasset://fonts/families/BuilderMono.json", Enum.FontWeight.Medium)
+        cnt.FontFace = Font.new("rbxasset://fonts/families/BuilderMono.json", Enum.FontWeight.Bold)
       end
     end)
     cnt.Text = "Loading 0/" .. tostring(bootTotalCount)
     cnt.TextColor3 = Color3.fromRGB(255, 189, 89)
     cnt.TextSize = 11
     cnt.TextXAlignment = Enum.TextXAlignment.Right
+    cnt.TextTruncate = Enum.TextTruncate.AtEnd
     cnt.Position = UDim2.new(1, -112, 0, 8)
     cnt.Size = UDim2.fromOffset(98, 20)
     cnt.Parent = pill

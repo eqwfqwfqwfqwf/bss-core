@@ -154,7 +154,7 @@ return function(Atlas)
         end
       end
       Atlas.UI.Notify("Gingerbread House", "0")
-    end)
+    end, { Variant = "ghost", Icon = "gift" })
 
     local function onGummyBeaconChanged()
       local active = (beesmasCfg.gummybeacon and Atlas.State.Trackers and Atlas.State.Trackers.gummybeacon) or nil
@@ -333,7 +333,7 @@ return function(Atlas)
     local ok, favor = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get, nil, { "WindShrine", "WindyFavor" })
     local formatted = (ok and type(favor) == "number") and (Atlas.Utils.FormatNumber(favor) or tostring(favor)) or "0"
     Atlas.UI.Notify("Wind Shrine Favour", "Favour: " .. tostring(formatted))
-  end)
+  end, { Variant = "ghost", Icon = "wind" })
 
   -- === Left Column: Materials ===
   local matsSec = Atlas.UI.AddSection("Materials", leftCol, nil, { Icon = "box" })
@@ -737,6 +737,8 @@ return function(Atlas)
               if lbl then lbl.TextColor3 = Color3.new(1, 1, 1) end
             end
             if varSlider.Indicator then
+              local indGrad = varSlider.Indicator:FindFirstChildOfClass("UIGradient")
+              if indGrad then pcall(function() indGrad:Destroy() end) end
               varSlider.Indicator.BackgroundColor3 = Color3.fromRGB(120, 130, 140)
             end
             if varSlider.Value then

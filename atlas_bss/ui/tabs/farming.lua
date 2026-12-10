@@ -163,7 +163,7 @@ return function(Atlas)
   end, autofarmCfg, "scorching")
   farmingUI.scorchingscore = Atlas.UI.AddSlider("Max Scorching Score", farmSettingsSec, nil, 0, 250, autofarmCfg, "scorchingscore", { Left = true })
 
-  farmingUI.xflame = Atlas.UI.AddToggle("X-Flame Lineup (>= 18)", farmSettingsSec, function(enabled)
+  farmingUI.xflame = Atlas.UI.AddToggle("X-Flame Lineup (≥ 18)", farmSettingsSec, function(enabled)
     if Atlas.TaskManager and Atlas.TaskManager.tasks then
       Atlas.TaskManager.tasks.xflamelineup = enabled and true or nil
     end
@@ -366,7 +366,7 @@ return function(Atlas)
     allPriorityTokens[k] = v
   end
 
-  Atlas.UI.AddLabel("Some tokens like inspire are enabled by default", farmSettingsSec)
+  Atlas.UI.AddLabel("Some tokens like inspire are enabled by default", farmSettingsSec, true, { Muted = true })
 
   farmingUI.priority = Atlas.UI.AddDropdown("Priority Tokens", farmSettingsSec, allPriorityTokens, true, function(selected)
     local tbl = type(selected) == "table" and selected or nil
@@ -426,7 +426,7 @@ return function(Atlas)
       Atlas.TaskManager:Cancel("precise", nil, Atlas.TaskManager.task2, "cancelled2", true)
     end
   end, convertCfg, "precisestand")
-  farmingUI.precisestandat = Atlas.UI.AddSlider("Stand In Precise Crosshair At", convertSec, nil, 1, 100, convertCfg, "precisestandat", { Left = true })
+  farmingUI.precisestandat = Atlas.UI.AddSlider("Precise Crosshair At", convertSec, nil, 1, 100, convertCfg, "precisestandat", { Left = true })
   farmingUI.coconut = Atlas.UI.AddToggle("Use Coconut To Convert", convertSec, nil, convertCfg, "coconut")
   farmingUI.coconutat = Atlas.UI.AddSlider("Use Coconut At Percentage", convertSec, nil, 1, 100, convertCfg, "coconutat", { Left = true })
 
@@ -453,7 +453,7 @@ return function(Atlas)
     callTimer("mask")
   end, convertCfg, "honeymask")
   if Atlas.State.IsBeesmas then
-    farmingUI.honeymaskwreath = Atlas.UI.AddToggle("Auto Honey Mask For Honey Wreath", convertSec, function()
+    farmingUI.honeymaskwreath = Atlas.UI.AddToggle("Honey Mask For Wreath", convertSec, function()
       if Atlas.Features and Atlas.Features.ClearGearBackoff then
         Atlas.Features.ClearGearBackoff("Honey Mask")
       end
