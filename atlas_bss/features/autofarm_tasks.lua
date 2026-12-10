@@ -347,42 +347,209 @@ return function(Atlas)
     return okU
   end
 
-  local function readLiveHiveBalloonPollen()
-    local lp = Atlas.Player and Atlas.Player.LocalPlayer
-    local sp = lp and lp:FindFirstChild("SpawnPos")
-    local spVal = sp and sp.Value
-    local balloons = workspace and workspace:FindFirstChild("Balloons")
-    local hiveBalloons = balloons and balloons:FindFirstChild("HiveBalloons")
-    if spVal and hiveBalloons then
-      local spawnX = spVal.Position.X
-      for _, b in ipairs(hiveBalloons:GetChildren()) do
-        local root = b:FindFirstChild("BalloonRoot")
-        if root and root.Position and math.abs(root.Position.X - spawnX) < 2.5 then
-          local body = b:FindFirstChild("BalloonBody")
-          local attach = body and body:FindFirstChild("GuiAttach")
-          local gui = attach and attach:FindFirstChild("Gui")
-          local bar = gui and gui:FindFirstChild("Bar")
-          local lbl = bar and bar:FindFirstChild("TextLabel")
-          if lbl and type(lbl.Text) == "string" then
-            local raw = string.gsub(lbl.Text, "[,%s]", "")
-            local num = tonumber(raw)
-            if not num then
-              local nPart, suf = string.match(raw, "^([%d%.]+)([KkMmBbTt])$")
-              if nPart then
-                local mult = ({ K = 1e3, M = 1e6, B = 1e9, T = 1e12 })[string.upper(suf)]
-                if mult then
-                  num = tonumber(nPart) and (tonumber(nPart) * mult) or nil
+  local function isValidHiveObj(h)
+    if not h then
+      return false
+    end
+    if typeof and typeof(h) == "Instance" then
+      local okP, par = pcall(function() return h.Parent end)
+      return okP and par ~= nil
+    end
+    return type(h) == "table" and (h.Phase ~= nil or h.Platform ~= nil)
+  end
+
+  local function resolvePlayerHive(fallbackHive)
+    local h = Atlas.Player and Atlas.Player.Hive
+    if isValidHiveObj(h) then
+      return h
+    end
+    local lpH = Atlas.Player and Atlas.Player.LocalPlayer
+    local okHc, hcVal = pcall(function()
+      local hcObj = lpH and lpH:FindFirstChild("Honeycomb")
+      return hcObj and hcObj.Value or nil
+    end)
+    if okHc and isValidHiveObj(hcVal) then
+      if Atlas.Player then
+        Atlas.Player.Hive = hcVal
+      end
+      return hcVal
+    end
+    if isValidHiveObj(fallbackHive) then
+      if Atlas.Player then
+        Atlas.Player.Hive = fallbackHive
+      end
+      return fallbackHive
+    end
+    return nil
+  end
+
+  local function getHivePhase(hive)
+    if not hive then
+      return nil
+    end
+    local ok, val = pcall(function()
+      local p = (type(hive.FindFirstChild) == "function" and hive:FindFirstChild("Phase")) or hive.Phase
+      return p and p.Value or nil
+    end)
+    return ok and val or nil
+  end
+
+  local function getHivePlatformObj(hive)
+    if not hive then
+      return nil
+    end
+    local ok, val = pcall(function()
+      local p = (type(hive.FindFirstChild) == "function" and hive:FindFirstChild("Platform")) or hive.Platform
+      return p and p.Value or nil
+    end)
+    return ok and val or nil
+  end
+
+  -- Crash-proof Hive platform position extractor: in live BSS, hive.Platform.Value is a Model
+  -- (workspace.HivePlatforms.Platform, NOT a BasePart), so indexing .Position directly throws!
+  local function getHivePlatformPos(hive, fallbackPos)
+    local platVal = getHivePlatformObj(hive)
+    if platVal then
+      local okP, pos = pcall(function()
+        if typeof and typeof(platVal) == "Instance" then
+          if platVal:IsA("BasePart") then
+            return platVal.Position
+          end
+          for _, childName in ipairs({ "UpButton", "Circle", "Base" }) do
+            local ch = platVal:FindFirstChild(childName)
+            if ch and ch:IsA("BasePart") then
+              return ch.Position
+            end
+          end
+          if platVal:IsA("Model") then
+            if platVal.PrimaryPart then
+              return platVal.PrimaryPart.Position
+            end
+            if type(platVal.GetPivot) == "function" then
+              return platVal:GetPivot().Position
+            end
+          end
+          return nil
+        end
+        if type(platVal) == "table" then
+          if type(platVal.IsA) == "function" then
+            if platVal:IsA("BasePart") then
+              return platVal.Position
+            end
+            if type(platVal.FindFirstChild) == "function" then
+              for _, childName in ipairs({ "UpButton", "Circle", "Base" }) do
+                local ch = platVal:FindFirstChild(childName)
+                if ch and (type(ch.IsA) ~= "function" or ch:IsA("BasePart")) and ch.Position ~= nil then
+                  return ch.Position
                 end
               end
             end
-            if num then
-              return num
+            if platVal:IsA("Model") then
+              if platVal.PrimaryPart and platVal.PrimaryPart.Position ~= nil then
+                return platVal.PrimaryPart.Position
+              end
+              if type(platVal.GetPivot) == "function" then
+                local piv = platVal:GetPivot()
+                if piv and piv.Position ~= nil then
+                  return piv.Position
+                end
+              end
+              return nil
+            end
+          end
+          if rawget(platVal, "Position") ~= nil then
+            return rawget(platVal, "Position")
+          end
+          if type(platVal.FindFirstChild) == "function" then
+            for _, childName in ipairs({ "UpButton", "Circle", "Base" }) do
+              local ch = platVal:FindFirstChild(childName)
+              if ch and ch.Position ~= nil then
+                return ch.Position
+              end
+            end
+          end
+          if platVal.PrimaryPart and platVal.PrimaryPart.Position ~= nil then
+            return platVal.PrimaryPart.Position
+          end
+          if type(platVal.GetPivot) == "function" then
+            local piv = platVal:GetPivot()
+            if piv and piv.Position ~= nil then
+              return piv.Position
+            end
+          end
+          return platVal.Position
+        end
+        return nil
+      end)
+      if okP and pos ~= nil then
+        return pos
+      end
+    end
+    if hive then
+      local okA, aPos = pcall(function()
+        local pa = (type(hive.FindFirstChild) == "function" and hive:FindFirstChild("patharrow")) or hive.patharrow
+        local base = pa and ((type(pa.FindFirstChild) == "function" and pa:FindFirstChild("Base")) or pa.Base)
+        return base and base.Position or nil
+      end)
+      if okA and aPos ~= nil then
+        return aPos
+      end
+    end
+    return fallbackPos
+  end
+
+  local function safeBuffInfo(buffName)
+    local bt = Atlas.GameModules and Atlas.GameModules.BuffTile
+    if not (bt and type(bt.GetBuffInfo) == "function") then
+      return nil
+    end
+    local ok, v1, v2, v3 = pcall(Atlas.ClientStatCache, bt.GetBuffInfo, buffName)
+    if not ok then
+      return nil
+    end
+    return v1, v2, v3
+  end
+
+  local function readLiveHiveBalloonPollen()
+    local ok, result = pcall(function()
+      local lp = Atlas.Player and Atlas.Player.LocalPlayer
+      local sp = lp and lp:FindFirstChild("SpawnPos")
+      local spVal = sp and sp.Value
+      local balloons = workspace and workspace:FindFirstChild("Balloons")
+      local hiveBalloons = balloons and balloons:FindFirstChild("HiveBalloons")
+      if spVal and spVal.Position and hiveBalloons then
+        local spawnX = spVal.Position.X
+        for _, b in ipairs(hiveBalloons:GetChildren()) do
+          local root = b:FindFirstChild("BalloonRoot")
+          local rootPos = root and root.Position
+          if rootPos and math.abs(rootPos.X - spawnX) < 2.5 then
+            local body = b:FindFirstChild("BalloonBody")
+            local attach = body and body:FindFirstChild("GuiAttach")
+            local gui = attach and attach:FindFirstChild("Gui")
+            local bar = gui and gui:FindFirstChild("Bar")
+            local lbl = bar and bar:FindFirstChild("TextLabel")
+            if lbl and type(lbl.Text) == "string" then
+              local raw = string.gsub(lbl.Text, "[,%s]", "")
+              local num = tonumber(raw)
+              if not num then
+                local nPart, suf = string.match(raw, "^([%d%.]+)([KkMmBbTt])$")
+                if nPart then
+                  local mult = ({ K = 1e3, M = 1e6, B = 1e9, T = 1e12 })[string.upper(suf)]
+                  if mult then
+                    num = tonumber(nPart) and (tonumber(nPart) * mult) or nil
+                  end
+                end
+              end
+              if num then
+                return num
+              end
             end
           end
         end
       end
-    end
-    return nil
+      return nil
+    end)
+    return ok and result or nil
   end
 
   local function getHiveBalloonStat()
@@ -495,10 +662,17 @@ return function(Atlas)
     end
 
     local function isBubbleBloatFull()
-      local tile = Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffTile, "Bubble Bloat")
-      local bg = tile and tile.Obj and tile.Obj:FindFirstChild("BG")
-      local bgBar = bg and bg:FindFirstChild("Bar")
-      return bgBar ~= nil and bgBar.Size.Y.Scale > 0.8
+      local bt = Atlas.GameModules and Atlas.GameModules.BuffTile
+      if not (bt and type(bt.GetBuffTile) == "function") then
+        return false
+      end
+      local ok, full = pcall(function()
+        local tile = Atlas.ClientStatCache(bt.GetBuffTile, "Bubble Bloat")
+        local bg = tile and tile.Obj and tile.Obj:FindFirstChild("BG")
+        local bgBar = bg and bg:FindFirstChild("Bar")
+        return bgBar ~= nil and bgBar.Size.Y.Scale > 0.8
+      end)
+      return ok and full == true
     end
 
     Atlas.Features.EnsureHoneyMaskForConvert = function(ctx, allowActions, convertMode)
@@ -639,7 +813,7 @@ return function(Atlas)
           return
         end
 
-        local hasFestiveBlessing = Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Festive Blessing")
+        local hasFestiveBlessing = safeBuffInfo("Festive Blessing")
         if not hasFestiveBlessing then
           local inCurField = Atlas.State.CurrentField and Atlas.Player and Atlas.Player.HRP
             and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) == Atlas.State.CurrentField
@@ -728,7 +902,7 @@ return function(Atlas)
             and pct >= (Atlas.Config.beesmas.snowflakeat or 95)
             and (not activeTimes.Snowflake or (os.time() - activeTimes.Snowflake) > 3)
             and inCurField
-            and not Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Cool Breeze") then
+            and not safeBuffInfo("Cool Breeze") then
             Atlas.Events.PlayerActivesCommand:FireServer({ Name = "Snowflake" })
             activeTimes.Snowflake = os.time()
             return
@@ -745,17 +919,17 @@ return function(Atlas)
         end
 
         local afCfg = Atlas.Config.autofarm
-        if (afCfg.pop and (Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Pop Star Aura")
-          or Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Tidal Surge")))
-          or (afCfg.scorching and Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Scorching Star Aura"))
-          or (afCfg.gummy and Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Gummy Star Aura"))
-          or Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Festive Blessing") then
+        if (afCfg.pop and (safeBuffInfo("Pop Star Aura")
+          or safeBuffInfo("Tidal Surge")))
+          or (afCfg.scorching and safeBuffInfo("Scorching Star Aura"))
+          or (afCfg.gummy and safeBuffInfo("Gummy Star Aura"))
+          or safeBuffInfo("Festive Blessing") then
           return
         end
       end
 
       if isConvertingNow and hiveBalloon and not forceConvert then
-        local blessingStart = Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Balloon Blessing")
+        local blessingStart = safeBuffInfo("Balloon Blessing")
         local needBalloonForBlessing = (not blessingStart) or ((3600 - (os.time() - blessingStart)) <= cCfg.balloonat * 60)
         if allowBalloonContinue or needBalloonForBlessing
           or (cCfg.balloonbag and (not cCfg.balloonbloat or isBubbleBloatFull()))
@@ -775,7 +949,7 @@ return function(Atlas)
       end
 
       if hiveBalloon then
-        local blessingStart = Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Balloon Blessing")
+        local blessingStart = safeBuffInfo("Balloon Blessing")
         if not blessingStart or (3600 - (os.time() - blessingStart)) <= cCfg.balloonat * 60 then
           return prepareBalloonConvert(ctx, activeTimes, allowActions, isConvertingNow)
         end
@@ -816,7 +990,7 @@ return function(Atlas)
         end
       end
 
-      if cCfg.honey and not Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Festive Blessing") then
+      if cCfg.honey and not safeBuffInfo("Festive Blessing") then
         if Atlas.Features.EnsureHoneyMaskForConvert(ctx, allowActions, "honey") then
           return "restart"
         end
@@ -1007,15 +1181,7 @@ return function(Atlas)
   do
     local initialHive = Atlas.Player.Hive
     Atlas.TaskManager:Add("convert", function(ctx, forceConvert)
-      local hive = (Atlas.Player and Atlas.Player.Hive) or initialHive
-      if not hive then
-        local lpH = Atlas.Player and Atlas.Player.LocalPlayer
-        local hcObj = lpH and lpH:FindFirstChild("Honeycomb")
-        hive = hcObj and hcObj.Value or nil
-        if hive and Atlas.Player then
-          Atlas.Player.Hive = hive
-        end
-      end
+      local hive = resolvePlayerHive(initialHive)
       if not hive then
         return
       end
@@ -1025,7 +1191,9 @@ return function(Atlas)
       if not (forceConvert or Atlas.Config.convert.honey or Atlas.Config.convert.balloon) then
         return
       end
-      local mode = Atlas.Features.ConvertPollen(ctx, true, hive.Phase and hive.Phase.Value ~= "Idle", forceConvert, false)
+      local curPhase0 = getHivePhase(hive)
+      local isConvNow0 = (type(curPhase0) == "string" and curPhase0 ~= "" and curPhase0 ~= "Idle")
+      local mode = Atlas.Features.ConvertPollen(ctx, true, isConvNow0, forceConvert, false)
       if not mode then
         if forceConvert then
           if Atlas.Features.EnsureHoneyMaskForConvert and Atlas.Features.EnsureHoneyMaskForConvert(ctx, true, "honey") then
@@ -1079,24 +1247,24 @@ return function(Atlas)
         if not Atlas.Services.RunService.Heartbeat:Wait() then
           break
         end
-        hive = (Atlas.Player and Atlas.Player.Hive) or hive
+        hive = resolvePlayerHive(hive)
         local hiveSpawn = getSpawnPos()
         if not hive or not hiveSpawn or not (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
           local keepActive = Atlas.State and Atlas.State._honeyMaskConvertMode ~= nil
           return finishConvert(keepActive and true or nil)
         end
-        local hiveTargetPos = (hive.Platform and hive.Platform.Value and hive.Platform.Value.Position) or hiveSpawn
-        if not Atlas.Movement.WalkTo(ctx, hiveTargetPos, "Hive", nil, nil, true) then
+        -- Walk to hiveSpawn (proven standing coordinate on nav_graph); NEVER index .Position directly on hive.Platform.Value (Model)!
+        if not Atlas.Movement.WalkTo(ctx, hiveSpawn, "Hive", nil, nil, true) then
           return finishConvert(true)
         end
         reachedHive = true
         -- Precision platform approach (<= 4.5 studs) with arrival braking so high WS never overshoots the hive pad
-        if hive.Platform and hive.Platform.Value and Atlas.Player and Atlas.Player.HRP then
-          local pPos = hive.Platform.Value.Position
+        local pPos = getHivePlatformPos(hive, hiveSpawn)
+        if pPos and Atlas.Player and Atlas.Player.HRP then
           local hpdx = pPos.X - Atlas.Player.HRP.Position.X
           local hpdz = pPos.Z - Atlas.Player.HRP.Position.Z
           if (hpdx * hpdx + hpdz * hpdz) > 20.25 then
-            Atlas.Movement.MoveInField(nil, ctx, pPos, 4.0, nil, nil, nil, nil, nil, nil, { brake = true, earlyBrake = true })
+            Atlas.Movement.MoveInField(nil, ctx, Vector3.new(pPos.X, hiveSpawn.Y, pPos.Z), 4.0, nil, nil, nil, nil, nil, nil, { brake = true, earlyBrake = true })
             Atlas.Movement.SafeMove(0, 0)
           end
         end
@@ -1116,7 +1284,7 @@ return function(Atlas)
           and getHiveBalloonStat() then
           Atlas.Features.UseBuffs({ Skip = true, Enzymes = true })
         end
-        if Atlas.Config.beesmas.coolbreeze and not Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Cool Breeze") then
+        if Atlas.Config.beesmas.coolbreeze and not safeBuffInfo("Cool Breeze") then
           local activeTimes = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, "PlayerActiveTimes")
           if type(activeTimes) ~= "table" then activeTimes = {} end
           local lastSf = activeTimes.Snowflake
@@ -1126,17 +1294,18 @@ return function(Atlas)
           end
         end
 
-        if hive.Phase and hive.Phase.Value == "Idle" then
+        if getHivePhase(hive) == "Idle" then
           lastConvProgressAt = os.clock()
           retriedNudge = false
-          if hive.Platform and hive.Platform.Value then
-            Atlas.ClientStatCache(Atlas.Modules.Hives, Atlas.Player.LocalPlayer, hive.Platform.Value)
+          local platValNow = getHivePlatformObj(hive)
+          if platValNow then
+            pcall(Atlas.ClientStatCache, Atlas.Modules.Hives, Atlas.Player.LocalPlayer, platValNow)
           end
           local pressWait = os.clock()
-          while not (ctx.cancelled or ctx.cancelled2) and hive.Phase and hive.Phase.Value == "Idle" and (os.clock() - pressWait) < 2 do
+          while not (ctx.cancelled or ctx.cancelled2) and getHivePhase(hive) == "Idle" and (os.clock() - pressWait) < 2 do
             Atlas.Services.RunService.Heartbeat:Wait()
           end
-          if hive.Phase and hive.Phase.Value == "Idle" then
+          if getHivePhase(hive) == "Idle" then
             failPresses = failPresses + 1
             if failPresses == 1 or failPresses == 3 then
               refreshStatCacheSafe()
@@ -1148,10 +1317,12 @@ return function(Atlas)
               end
             end
             Atlas.UI.Console.error("Failed to press convert button (" .. tostring(failPresses) .. "/6)")
-            if failPresses == 3 and hive.Platform and hive.Platform.Value and Atlas.Player.HRP then
-              local pPos = hive.Platform.Value.Position
-              Atlas.Movement.MoveInField(nil, ctx, pPos, 3.0, nil, nil, nil, nil, nil, nil, { brake = true, earlyBrake = true })
-              Atlas.Movement.SafeMove(0, 0)
+            if failPresses == 3 and Atlas.Player.HRP then
+              local nudgePos = getHivePlatformPos(hive, hiveSpawn)
+              if nudgePos then
+                Atlas.Movement.MoveInField(nil, ctx, Vector3.new(nudgePos.X, hiveSpawn.Y, nudgePos.Z), 3.0, nil, nil, nil, nil, nil, nil, { brake = true, earlyBrake = true })
+                Atlas.Movement.SafeMove(0, 0)
+              end
             elseif failPresses >= 6 then
               if Atlas.State and Atlas.State.Trackers then
                 Atlas.State.Trackers.convertBackoffUntil = os.clock() + 15
@@ -1184,10 +1355,12 @@ return function(Atlas)
               if stallSec >= 25 and not retriedNudge then
                 retriedNudge = true
                 refreshStatCacheSafe()
-                if hive.Platform and hive.Platform.Value and Atlas.Player.HRP then
-                  local pPos = hive.Platform.Value.Position
-                  Atlas.Movement.MoveInField(nil, ctx, pPos, 3.0, nil, nil, nil, nil, nil, nil, { brake = true, earlyBrake = true })
-                  Atlas.Movement.SafeMove(0, 0)
+                if Atlas.Player.HRP then
+                  local nudgePos = getHivePlatformPos(hive, hiveSpawn)
+                  if nudgePos then
+                    Atlas.Movement.MoveInField(nil, ctx, Vector3.new(nudgePos.X, hiveSpawn.Y, nudgePos.Z), 3.0, nil, nil, nil, nil, nil, nil, { brake = true, earlyBrake = true })
+                    Atlas.Movement.SafeMove(0, 0)
+                  end
                 end
               elseif stallSec >= 38 then
                 if Atlas.State and Atlas.State.Trackers then
@@ -1204,7 +1377,7 @@ return function(Atlas)
         while not (ctx.cancelled or ctx.cancelled2) and (os.clock() - tickWait) < 1 do
           local csFast = Atlas.Player and Atlas.Player.LocalPlayer and Atlas.Player.LocalPlayer:FindFirstChild("CoreStats")
           local polFast = csFast and csFast:FindFirstChild("Pollen") and tonumber(csFast.Pollen.Value) or nil
-          if polFast ~= nil and polFast <= 0 and hive and hive.Phase and hive.Phase.Value == "Idle" then
+          if polFast ~= nil and polFast <= 0 and getHivePhase(hive) == "Idle" then
             if allowBalloonCont and Atlas.Config.convert.balloon and (os.clock() - lastBalloonRefreshAt) >= 1.5 then
               lastBalloonRefreshAt = os.clock()
               refreshStatCacheSafe()
@@ -1220,9 +1393,9 @@ return function(Atlas)
 
       local settleStart = os.clock()
       while not (ctx.cancelled or ctx.cancelled2) and (os.clock() - settleStart) < 1.5 do
-        hive = (Atlas.Player and Atlas.Player.Hive) or hive
+        hive = resolvePlayerHive(hive)
         local elapsed = os.clock() - settleStart
-        if elapsed >= 0.2 and hive and hive.Phase and hive.Phase.Value == "Idle" then
+        if elapsed >= 0.2 and getHivePhase(hive) == "Idle" then
           local pollenVal = Atlas.Player and Atlas.Player.LocalPlayer and Atlas.Player.LocalPlayer.CoreStats
             and Atlas.Player.LocalPlayer.CoreStats.Pollen and Atlas.Player.LocalPlayer.CoreStats.Pollen.Value or 0
           local hasHiveBalloon = allowBalloonCont and Atlas.Config.convert.balloon and getHiveBalloonStat()
@@ -1288,8 +1461,8 @@ return function(Atlas)
         and (os.clock() - Atlas.State._honeyMaskEquippedAt) <= 5
       local wearingHoney = (Atlas.Features.IsGearEquipped and Atlas.Features.IsGearEquipped("Honey Mask")) or inHoneyGrace
       if cCfgM and cCfgM.honeymask and wearingHoney then
-        local hiveNow = Atlas.Player and Atlas.Player.Hive
-        local hivePhase = hiveNow and hiveNow.Phase and hiveNow.Phase.Value
+        local hiveNow = resolvePlayerHive()
+        local hivePhase = getHivePhase(hiveNow)
         if type(hivePhase) == "string" and hivePhase ~= "" and hivePhase ~= "Idle" then
           return
         end

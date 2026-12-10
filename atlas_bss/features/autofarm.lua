@@ -1589,6 +1589,11 @@ function M.initRunner(Atlas)
               return exitCtx(true)
             end
           else
+            if item and item.name == "convert" and Atlas.State then
+              Atlas.State._honeyMaskConvertMode = nil
+              Atlas.State._honeyMaskConvertUntil = nil
+              Atlas.State._honeyMaskEquippedAt = nil
+            end
             if Atlas.UI.Console then
               Atlas.UI.Console.error(res)
               reportTaskError(tostring(callerName) .. "." .. tostring(item and item.name), res)
@@ -2751,7 +2756,12 @@ function M.registerSproutsAndPuffs(Atlas)
         Atlas.Player.Hive = hive
       end
     end
-    local convRes = Atlas.Features.ConvertPollen(ctx, true, hive and hive.Phase and hive.Phase.Value ~= "Idle")
+    local okPh, isHiveConv = pcall(function()
+      local p = hive and ((type(hive.FindFirstChild) == "function" and hive:FindFirstChild("Phase")) or hive.Phase)
+      local v = p and p.Value
+      return type(v) == "string" and v ~= "" and v ~= "Idle"
+    end)
+    local convRes = Atlas.Features.ConvertPollen(ctx, true, okPh and isHiveConv == true)
     if convRes == "restart" then
       return true
     elseif convRes == "balloon" or convRes == "honey" then
