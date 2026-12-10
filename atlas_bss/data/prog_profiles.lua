@@ -87,7 +87,26 @@ return function(Atlas)
     -- Both Clay Planters included in Stage 3 for optimal planter rotation & Swirled Wax drops.
     GetGearLadder = function(color, firstPetal)
       local isRed = (color == "Red")
-      local petalFirst = (firstPetal == "Petal Wand") and { "Petal Wand", "Petal Belt" } or { "Petal Belt", "Petal Wand" }
+      local isBoth = (firstPetal == "Both (Belt -> Wand)" or firstPetal == "Both (Wand -> Belt)")
+      local wandFirst = (firstPetal == "Petal Wand" or firstPetal == "Both (Wand -> Belt)")
+      local petalFirst = wandFirst and { "Petal Wand", "Petal Belt" } or { "Petal Belt", "Petal Wand" }
+      local stage5Items = isBoth and {
+        petalFirst[1],
+        petalFirst[2],
+        "Diamond Drenchers",
+        "PesticidePlanter",
+        "Coconut Canister",
+        "Coconut Clogs",
+        isRed and "Demon Mask" or "Diamond Mask",
+      } or {
+        petalFirst[1],
+        "Diamond Drenchers",
+        "PesticidePlanter",
+        "Coconut Canister",
+        "Coconut Clogs",
+        isRed and "Demon Mask" or "Diamond Mask",
+        petalFirst[2],
+      }
 
       return {
         {
@@ -129,13 +148,13 @@ return function(Atlas)
           items = {
             isRed and "Red Port-O-Hive" or "Blue Port-O-Hive",
             "Silver Soakers",
-            "Honeycomb Belt",
+            "CandyPlanter",
             isRed and "Elite Red Guard" or "Elite Blue Guard",
             isRed and "Elite Blue Guard" or "Elite Red Guard",
             isRed and "Fire Mask" or "Bubble Mask",
-            "CandyPlanter",
             isRed and "Red ClayPlanter" or "Blue ClayPlanter",
             isRed and "Blue ClayPlanter" or "Red ClayPlanter",
+            "Honeycomb Belt",
           },
         },
         {
@@ -159,15 +178,7 @@ return function(Atlas)
           stage = 5,
           minBees = 35,
           craft = true,
-          items = {
-            petalFirst[1],
-            "Diamond Drenchers",
-            "PesticidePlanter",
-            "Coconut Canister",
-            "Coconut Clogs",
-            isRed and "Demon Mask" or "Diamond Mask",
-            petalFirst[2],
-          },
+          items = stage5Items,
         },
       }
     end,
@@ -191,8 +202,8 @@ return function(Atlas)
       BlueSSATicket = { "Tabby", "Photon", "Cobalt", "Festive", "Crimson", "Puppy" },
       RedSSATicket = { "Tabby", "Photon", "Crimson", "Festive", "Cobalt", "Puppy" },
       Resource = { "Vicious", "Gummy" },
-      BlueStarTreat = { "Tabby", "Vicious", "Gummy", "Photon", "Cobalt", "Festive", "Crimson", "Puppy" },
-      RedStarTreat = { "Tabby", "Vicious", "Gummy", "Photon", "Crimson", "Festive", "Cobalt", "Puppy" },
+      BlueStarTreat = { "Tabby", "Vicious", "Gummy", "Photon", "Cobalt", "Festive", "Crimson", "Puppy", "Bear", "Windy", "Digital" },
+      RedStarTreat = { "Tabby", "Vicious", "Gummy", "Photon", "Crimson", "Festive", "Cobalt", "Puppy", "Bear", "Windy", "Digital" },
     },
 
     GetTicketEventOrder = function(color, stage)
@@ -219,7 +230,7 @@ return function(Atlas)
 
     MaskPreference = {
       Blue = { "Diamond Mask", "Bubble Mask", "Honey Mask", "Beekeeper's Mask", "Propeller Hat", "Helmet" },
-      Red = { "Demon Mask", "Fire Mask", "Beekeeper's Mask", "Honey Mask", "Propeller Hat", "Helmet" },
+      Red = { "Demon Mask", "Fire Mask", "Honey Mask", "Beekeeper's Mask", "Propeller Hat", "Helmet" },
     },
 
     PlanterPreference = {

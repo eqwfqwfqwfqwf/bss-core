@@ -1503,6 +1503,195 @@ function M.registerMondoAndVicious(Atlas)
     Atlas.TaskManager.tasks.vicious = nil
   end
   Atlas.TaskManager:Add("vicious", task_Vicious, nil, "vicious")
+
+  -- === Task: windy (Wild Windy Bee hunter for combat.windy & Spirit Bear / QuestDirector needWindy) ===
+  local function findActionableWindy(allowQuestBypass)
+    local trk = Atlas.State and Atlas.State.Trackers
+    local cfg = Atlas.Config and Atlas.Config.combat
+    if not trk then
+      return nil, nil, nil, nil
+    end
+    local aqCfg = Atlas.Config and Atlas.Config.autoquest
+    local qdNeeds = Atlas.State and Atlas.State.QuestDirector and Atlas.State.QuestDirector.needs
+    local needWindyQuest = (aqCfg and aqCfg.enabled and qdNeeds and qdNeeds.needWindy == true) or (allowQuestBypass == true)
+    local wantWindy = (cfg and cfg.windy == true) or needWindyQuest
+    if not wantWindy then
+      return nil, nil, nil, nil
+    end
+    local dayKey = math.floor((getServerNow(Atlas) or os.time()) / 86400)
+    if trk.windyDailyDay ~= dayKey then
+      trk.windyDailyDay = dayKey
+      trk.windyDailyKills = 0
+    end
+    local maxKills = tonumber(cfg and cfg.windymaxkills) or 5
+    if not needWindyQuest and maxKills > 0 and (trk.windyDailyKills or 0) >= maxKills then
+      return nil, nil, nil, nil
+    end
+    local minL = tonumber(cfg and cfg.windymin) or 1
+    local maxL = tonumber(cfg and cfg.windymax) or 25
+    if minL > maxL then minL, maxL = maxL, minL end
+    local fieldTokens = (Atlas.State and Atlas.State.FieldTokens) or {}
+    local isMonsterReady = Atlas.Features and Atlas.Features.IsMonsterReady
+    local function isFieldSafe(fName)
+      if not fName or not fieldTokens[fName] then return false end
+      if fName == "Stump Field" and isMonsterReady and isMonsterReady("StumpSnail") then return false end
+      if fName == "Coconut Field" and isMonsterReady and isMonsterReady("CoconutCrab") then return false end
+      local mObj = trk.mondo
+      if fName == "Mountain Top Field" and mObj ~= nil and (mObj == true or mObj.Parent ~= nil) then return false end
+      return true
+    end
+    trk.windymob = trk.windymob or {}
+    for _, folderName in ipairs({ "Monsters", "NPCBees" }) do
+      local folder = workspace and workspace:FindFirstChild(folderName)
+      if folder then
+        local okCh, ch = pcall(folder.GetChildren, folder)
+        if okCh and type(ch) == "table" then
+          for _, obj in ipairs(ch) do
+            if obj and obj.Parent and type(obj.Name) == "string" and string.find(obj.Name, "Windy Bee", 1, true) then
+              trk.windymob[obj] = true
+            end
+          end
+        end
+      end
+    end
+    local hrpPos = Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position
+    local bestM, bestRoot, bestField, bestLvl, bestDistSq = nil, nil, nil, 1, math.huge
+    for m in pairs(trk.windymob) do
+      if not m or not m.Parent then
+        trk.windymob[m] = nil
+      else
+        local root = m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart or m:FindFirstChildWhichIsA("BasePart", true)
+        if root and root.Parent then
+          local pos = root.Position
+          local fName = Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(pos)
+          local lvl = tonumber(string.match(tostring(m.Name or ""), "%d+")) or 1
+          local lvlOk = needWindyQuest or (lvl >= minL and lvl <= maxL)
+          if lvlOk and isFieldSafe(fName) then
+            local d2 = 0
+            if hrpPos then
+              local dx, dz = pos.X - hrpPos.X, pos.Z - hrpPos.Z
+              d2 = dx * dx + dz * dz
+            end
+            if d2 < bestDistSq then
+              bestM, bestRoot, bestField, bestLvl, bestDistSq = m, root, fName, lvl, d2
+            end
+          end
+        end
+      end
+    end
+    return bestM, bestRoot, bestField, bestLvl
+  end
+
+  local function engageWindy(ctx, model, root, fieldName, lvl)
+    if not (model and model.Parent and fieldName) then
+      return false
+    end
+    local trk = Atlas.State and Atlas.State.Trackers
+    local cfg = Atlas.Config and Atlas.Config.combat
+    Atlas.UI.Console.status(nil, "Killing Lvl", tostring(lvl or 1), "Windy Bee in", fieldName)
+    Atlas.Movement.GetFieldAtPos(fieldName)
+    local fightOpts = {
+      avoid = trk and trk.avoid or nil,
+      ignoremask = true,
+      ignoremats = true,
+      ignoreconvert = true,
+      ignoresprinklers = true,
+      ignoreavoidmobs = true,
+      ignorestatus = true,
+    }
+    local curField = fieldName
+    local lastKnownPos = (root and root.Parent and root.Position) or Atlas.State.CurrentFieldPos
+    local fightT0 = os.clock()
+    local lastFieldMoveAt = fightT0
+    while not (ctx and ctx.cancelled) and model and model.Parent and (os.clock() - fightT0) < 180 and Atlas.Services.RunService.Heartbeat:Wait() do
+      if not (Atlas.Player and Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
+        return true
+      end
+      local curRoot = (root and root.Parent and root) or model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
+      local rPos = (curRoot and curRoot.Position) or lastKnownPos
+      if rPos then
+        lastKnownPos = rPos
+        local liveF = Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(rPos)
+        if liveF and liveF ~= curField and Atlas.State.FieldTokens and Atlas.State.FieldTokens[liveF] then
+          if cfg and cfg.windydegrade and (os.clock() - lastFieldMoveAt) > 3 then
+            -- Windy Bee fled/levelled up; collect burst loot at old field briefly before following or exiting
+            local quickLoot0 = os.clock()
+            local qLootOpts = {
+              loot = true, loot2 = true, ignoreflower = true, ignoremask = true, ignoremats = true,
+              ignoreconvert = true, ignoresprinklers = true, ignoreavoidmobs = true, ignorestatus = true,
+              origin = Atlas.State.CurrentFieldPos or lastKnownPos, range = 38,
+            }
+            while not (ctx and ctx.cancelled) and (os.clock() - quickLoot0) < 3.5 and Atlas.Services.RunService.Heartbeat:Wait() do
+              Atlas.Features.SetTaskContext("windy", qLootOpts)
+            end
+          end
+          curField = liveF
+          lastFieldMoveAt = os.clock()
+          Atlas.UI.Console.status(nil, "Chasing Windy Bee to", curField)
+          Atlas.Movement.GetFieldAtPos(curField)
+        end
+      end
+      fightOpts.avoid = trk and trk.avoid or nil
+      fightOpts.origin = rPos
+      fightOpts.range = 34
+      if Atlas.Movement and Atlas.Movement.EvadeAvoidZones and Atlas.Movement.EvadeAvoidZones(ctx, fightOpts.avoid) then
+        continue
+      end
+      Atlas.Features.SetTaskContext("windy", fightOpts)
+    end
+    if not (ctx and ctx.cancelled) and (not model or not model.Parent) then
+      if trk then
+        trk.windymob[model] = nil
+        trk.windyDailyKills = (trk.windyDailyKills or 0) + 1
+      end
+      if Atlas.State and Atlas.State.Quests then
+        Atlas.State.Quests.lastcheck = 0
+      end
+      local lootOrigin = lastKnownPos or (Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position)
+      local lootStart = os.clock()
+      local lootCtx = {
+        loot = true,
+        loot2 = true,
+        ignoreflower = true,
+        ignoremask = true,
+        ignoremats = true,
+        ignoreconvert = true,
+        ignoresprinklers = true,
+        ignoreavoidmobs = true,
+        ignorestatus = true,
+        avoid = trk and trk.avoid or nil,
+        origin = lootOrigin,
+        range = 42,
+      }
+      while not (ctx and ctx.cancelled) and (os.clock() - lootStart < 4.5) and Atlas.Services.RunService.Heartbeat:Wait() do
+        if Atlas.Movement and Atlas.Movement.EvadeAvoidZones and Atlas.Movement.EvadeAvoidZones(ctx, lootCtx.avoid) then
+          continue
+        end
+        Atlas.Features.SetTaskContext("windy", lootCtx)
+      end
+    end
+    return true
+  end
+
+  local function task_Windy(ctx)
+    local model, root, fieldName, lvl = findActionableWindy(ctx and ctx.forceWindy == true)
+    if model and fieldName then
+      return engageWindy(ctx, model, root, fieldName, lvl)
+    end
+    Atlas.TaskManager.tasks.windy = nil
+  end
+  Atlas.TaskManager:Add("windy", task_Windy, nil, "windy")
+
+  Atlas.State.Timers.windy = function(forceAllow)
+    local model = findActionableWindy(forceAllow == true)
+    local active = (model ~= nil) or nil
+    if Atlas.TaskManager and Atlas.TaskManager.Cancel then
+      Atlas.TaskManager:Cancel("windy", active, Atlas.TaskManager.task1, "cancelled", true)
+    elseif Atlas.TaskManager and Atlas.TaskManager.tasks then
+      Atlas.TaskManager.tasks.windy = active
+    end
+    return active == true
+  end
 end
 
 function M.registerMobs(Atlas)
@@ -1692,10 +1881,11 @@ function M.registerMobs(Atlas)
     return hasAny, minRem, readyByField
   end
 
-  Atlas.Features.KillMob = function(ctx, target, p3, p4)
+  Atlas.Features.KillMob = function(ctx, target, p3, p4, opts)
     if type(target) ~= "table" then
       return
     end
+    local wantCollectRage = (type(opts) == "table" and opts.collectRage == true)
     local pos2, fieldName
     if p3 then
       pos2 = Atlas.State.CurrentFieldPos or target.Position or (Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position)
@@ -1866,10 +2056,53 @@ function M.registerMobs(Atlas)
       end
       return false
     end
+    local function pickupNearbyRageToken()
+      if not wantCollectRage or not fieldName then
+        return false
+      end
+      local fb = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.field and Atlas.State.Trackers.field[fieldName]
+      local tmap = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.tokensmap
+      local hrp = Atlas.Player and Atlas.Player.HRP
+      if not (fb and tmap and hrp) then
+        return false
+      end
+      local bestPos, bestId, bestBucket, bestDistSq = nil, nil, nil, math.huge
+      for _, bName in ipairs({ "bufftoken", "priotoken", "token" }) do
+        local tbl = fb[bName]
+        if type(tbl) == "table" then
+          for tid, tval in pairs(tbl) do
+            local meta = tmap[tid]
+            local iconId = (type(tval) == "table" and tval.Icon) or (type(meta) == "table" and meta[6]) or nil
+            if iconId == "1471849394" and not Atlas.Movement.IsRecentlyReached(tbl, tid) then
+              local tpos = (type(tval) == "table" and tval.Pos) or tval
+              if tpos and tpos.X then
+                local dx, dz = tpos.X - hrp.Position.X, tpos.Z - hrp.Position.Z
+                local d2 = dx * dx + dz * dz
+                if d2 < bestDistSq and d2 <= 1600 then
+                  bestDistSq = d2
+                  bestPos = tpos
+                  bestId = tid
+                  bestBucket = tbl
+                end
+              end
+            end
+          end
+        end
+      end
+      if bestPos and bestId then
+        Atlas.Movement.MoveInField(nil, ctx, bestPos, 3.0, nil, nil, nil, nil, nil, "soft", { brake = true })
+        Atlas.Movement.MarkReached(bestBucket, bestId, 3)
+        return true
+      end
+      return false
+    end
     local function waitResponsive(dur)
       local t0 = os.clock()
       while os.clock() - t0 < dur do
         if ctx.cancelled or (p3 and ctx.cancelled2) or isKillComplete() then
+          return
+        end
+        if wantCollectRage and pickupNearbyRageToken() then
           return
         end
         Atlas.Services.RunService.Heartbeat:Wait()

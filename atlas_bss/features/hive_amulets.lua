@@ -642,7 +642,7 @@ return function(Atlas)
   end
 
   -- === LevelUpHive ===
-  Atlas.Features.LevelUpHive = function(ctx, dryRunOrTargetLvl, overrideBuyTreats, filterBeeType, maxBees)
+  Atlas.Features.LevelUpHive = function(ctx, dryRunOrTargetLvl, overrideBuyTreats, filterBeeType, maxBees, filterBeeColor)
     local isDryRun = (dryRunOrTargetLvl == true)
     local overrideTarget = (type(dryRunOrTargetLvl) == "number") and dryRunOrTargetLvl or nil
     local okUp, stats = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
@@ -671,6 +671,11 @@ return function(Atlas)
     local normFilter = (type(filterBeeType) == "string" and filterBeeType ~= "")
       and string.gsub(string.gsub(filterBeeType, " Bee$", ""), "Bee$", "")
       or nil
+    local normColor = (type(filterBeeColor) == "string" and filterBeeColor ~= "") and string.lower(filterBeeColor) or nil
+    if normColor == "white" or normColor == "colorless" then
+      normColor = "none"
+    end
+    local beeTypesMod = Atlas.Modules and Atlas.Modules.BeeTypes
     local cells = {}
     for xKey, col in pairs(stats.Honeycomb) do
       if type(col) == "table" then
@@ -682,6 +687,13 @@ return function(Atlas)
               or (cell.Type == normFilter)
               or ((cell.Type .. "Bee") == filterBeeType)
               or ((cell.Type .. " Bee") == filterBeeType)
+            if beeMatches and normColor then
+              local bDef = type(beeTypesMod) == "table" and beeTypesMod[cell.Type] or nil
+              local bCol = type(bDef) == "table" and (bDef.ColorType or bDef.Color) or nil
+              local cLow = type(bCol) == "string" and string.lower(bCol) or nil
+              if cLow == "white" or cLow == "colorless" then cLow = "none" end
+              beeMatches = (cLow == normColor)
+            end
             local y = tonumber(string.sub(tostring(yKey), 2))
             if x and y and beeMatches then
               local rarity = getBeeRarity(cell.Type) or "Common"
@@ -826,7 +838,16 @@ return function(Atlas)
         end
         if bought >= missingTreats then
           Atlas.State.Trackers.lvlupnextwake = nil
-          return true, "purchased"
+          if type(stats.Eggs) ~= "table" then
+            stats.Eggs = {}
+          end
+          if (tonumber(stats.Eggs.Treat) or 0) < (ownedTreats + bought) then
+            stats.Eggs.Treat = ownedTreats + bought
+          end
+          -- Fall through directly to feeding at Hive in the same visit (no field bounce!)
+          if not getHivePos() then
+            return true, "purchased"
+          end
         end
       elseif ownedTreats <= 0 then
         Atlas.State.Trackers.lvlupnextwake = os.clock() + 300

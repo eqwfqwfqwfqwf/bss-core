@@ -2759,7 +2759,7 @@ return function(Atlas)
 
   _R[99] = {
     Gumdrops = 2,
-    Stinger = 0.5,
+    Stinger = 30,
     Enzymes = 10,
     Glue = 10,
     Oil = 10,

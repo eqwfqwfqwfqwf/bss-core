@@ -306,6 +306,58 @@ function M.initData(Atlas)
       { Name = "PlentyPlanter", DisplayName = "The Planter Of Plenty" },
       { Name = "PesticidePlanter", DisplayName = "Pesticide Planter" },
     },
+    SoftWax = {
+      { Name = "TackyPlanter", DisplayName = "Tacky Planter" },
+      { Name = "Red ClayPlanter", DisplayName = "Red Clay Planter" },
+      { Name = "Blue ClayPlanter", DisplayName = "Blue Clay Planter" },
+      { Fields = { "Sunflower Field", "Dandelion Field", "Rose Field", "Strawberry Field" } },
+    },
+    HardWax = {
+      { Name = "Red ClayPlanter", DisplayName = "Red Clay Planter" },
+      { Name = "Blue ClayPlanter", DisplayName = "Blue Clay Planter" },
+      { Name = "Heat-TreatedPlanter", DisplayName = "Heat-Treated Planter" },
+      { Name = "HydroponicPlanter", DisplayName = "Hydroponic Planter" },
+      { Fields = { "Rose Field", "Pine Tree Forest", "Pepper Patch", "Mountain Top Field" } },
+    },
+    SwirledWax = {
+      { Name = "PetalPlanter", DisplayName = "Petal Planter" },
+      { Name = "HydroponicPlanter", DisplayName = "Hydroponic Planter" },
+      { Name = "PlentyPlanter", DisplayName = "The Planter Of Plenty" },
+      { Fields = { "Blue Flower Field", "Pumpkin Patch", "Coconut Field" } },
+    },
+    CausticWax = {
+      { Name = "Heat-TreatedPlanter", DisplayName = "Heat-Treated Planter" },
+      { Name = "Red ClayPlanter", DisplayName = "Red Clay Planter" },
+      { Name = "PlentyPlanter", DisplayName = "The Planter Of Plenty" },
+      { Fields = { "Rose Field", "Clover Field", "Pepper Patch", "Mountain Top Field" } },
+    },
+    Glitter = {
+      { Name = "PetalPlanter", DisplayName = "Petal Planter" },
+      { Name = "PlentyPlanter", DisplayName = "The Planter Of Plenty" },
+      { Name = "TackyPlanter", DisplayName = "Tacky Planter" },
+      { Fields = { "Sunflower Field", "Dandelion Field", "Pineapple Patch" } },
+    },
+    MoonCharm = {
+      { Name = "PetalPlanter", DisplayName = "Petal Planter" },
+      { Name = "CandyPlanter", DisplayName = "Candy Planter" },
+      { Fields = { "Pineapple Patch", "Pumpkin Patch", "Dandelion Field" } },
+    },
+    FieldDice = {
+      { Name = "TackyPlanter", DisplayName = "Tacky Planter" },
+      { Name = "PlasticPlanter", DisplayName = "Plastic Planter" },
+      { Fields = { "Clover Field", "Spider Field", "Cactus Field" } },
+    },
+    Bitterberry = {
+      { Name = "PesticidePlanter", DisplayName = "Pesticide Planter" },
+      { Name = "PlentyPlanter", DisplayName = "The Planter Of Plenty" },
+      { Fields = { "Spider Field", "Bamboo Field", "Strawberry Field" } },
+    },
+    TropicalDrink = {
+      { Name = "PetalPlanter", DisplayName = "Petal Planter" },
+      { Name = "HydroponicPlanter", DisplayName = "Hydroponic Planter" },
+      { Name = "PlentyPlanter", DisplayName = "The Planter Of Plenty" },
+      { Fields = { "Coconut Field" } },
+    },
   }
 
   -- Matches both live PlanterTypes names ("Candy", "Blue Clay") and EggTypes keys ("CandyPlanter", "Blue ClayPlanter")
@@ -346,6 +398,26 @@ function M.initData(Atlas)
       return pKey == "Heat-TreatedPlanter" or p2 == "Pineapple Patch"
     elseif p3 == "Neonberry" then
       return pKey == "PlentyPlanter" or pKey == "PesticidePlanter"
+    elseif p3 == "SoftWax" then
+      return pKey == "TackyPlanter" or pKey == "Red ClayPlanter" or pKey == "Blue ClayPlanter" or p2 == "Sunflower Field" or p2 == "Dandelion Field" or p2 == "Rose Field" or p2 == "Strawberry Field"
+    elseif p3 == "HardWax" then
+      return pKey == "Red ClayPlanter" or pKey == "Blue ClayPlanter" or pKey == "Heat-TreatedPlanter" or pKey == "HydroponicPlanter" or p2 == "Rose Field" or p2 == "Pine Tree Forest" or p2 == "Pepper Patch" or p2 == "Mountain Top Field"
+    elseif p3 == "SwirledWax" then
+      return pKey == "PetalPlanter" or pKey == "HydroponicPlanter" or pKey == "PlentyPlanter" or p2 == "Blue Flower Field" or p2 == "Pumpkin Patch" or p2 == "Coconut Field"
+    elseif p3 == "CausticWax" then
+      return pKey == "Heat-TreatedPlanter" or pKey == "Red ClayPlanter" or pKey == "PlentyPlanter" or p2 == "Rose Field" or p2 == "Clover Field" or p2 == "Pepper Patch" or p2 == "Mountain Top Field"
+    elseif p3 == "Glitter" then
+      return pKey == "PetalPlanter" or pKey == "PlentyPlanter" or pKey == "TackyPlanter" or p2 == "Sunflower Field" or p2 == "Dandelion Field" or p2 == "Pineapple Patch"
+    elseif p3 == "MoonCharm" then
+      return pKey == "PetalPlanter" or pKey == "CandyPlanter" or p2 == "Pineapple Patch" or p2 == "Pumpkin Patch" or p2 == "Dandelion Field"
+    elseif p3 == "FieldDice" then
+      return pKey == "TackyPlanter" or pKey == "PlasticPlanter" or p2 == "Clover Field" or p2 == "Spider Field" or p2 == "Cactus Field"
+    elseif p3 == "Bitterberry" then
+      return pKey == "PesticidePlanter" or pKey == "PlentyPlanter" or p2 == "Spider Field" or p2 == "Bamboo Field" or p2 == "Strawberry Field"
+    elseif p3 == "TropicalDrink" then
+      return pKey == "PetalPlanter" or pKey == "HydroponicPlanter" or pKey == "PlentyPlanter" or p2 == "Coconut Field"
+    elseif type(p3) == "string" and p3 ~= "" and Atlas.State.PlanterData.items[p3] == nil then
+      return true
     end
     return false
   end
@@ -766,12 +838,71 @@ function M.registerTasks(Atlas)
   end
 
   local function displayNameToEggKey(displayName)
-    for k, v in pairs(Atlas.State.PlanterData.planters) do
-      if v.DisplayName == displayName then
+    if type(displayName) ~= "string" or displayName == "" then
+      return nil
+    end
+    local plantersMap = Atlas.State and Atlas.State.PlanterData and Atlas.State.PlanterData.planters
+    if type(plantersMap) ~= "table" then
+      return nil
+    end
+    if plantersMap[displayName] ~= nil then
+      return displayName
+    end
+    for k, v in pairs(plantersMap) do
+      if type(v) == "table" and v.DisplayName == displayName then
+        return k
+      end
+    end
+    local norm = normalizePlanterKey(displayName)
+    if norm ~= "" and plantersMap[norm] ~= nil then
+      return norm
+    end
+    local lowTarget = string.lower(string.gsub(displayName, "%s+", ""))
+    for k, v in pairs(plantersMap) do
+      if string.lower(string.gsub(k, "%s+", "")) == lowTarget
+        or (type(v) == "table" and type(v.DisplayName) == "string" and string.lower(string.gsub(v.DisplayName, "%s+", "")) == lowTarget) then
         return k
       end
     end
     return nil
+  end
+  if Atlas.State and Atlas.State.PlanterData then
+    Atlas.State.PlanterData.displayNameToEggKey = displayNameToEggKey
+  end
+
+  local function isPlanterReadyForNectarQuest(pl, q, potName)
+    if type(pl) ~= "table" or type(q) ~= "table" then
+      return false
+    end
+    local growthPct = tonumber(pl.GrowthPercent) or 0
+    if growthPct >= 1 then
+      return true
+    end
+    if potName and CONSUMABLE_DISPLAY[potName] then
+      return false
+    end
+    if growthPct < 0.10 then
+      return false
+    end
+    local remSec = tonumber(q.Remaining)
+    if (not remSec or remSec <= 0) and type(q.Progress) == "table" then
+      local need = tonumber(q.Progress[3]) or 0
+      local cur = tonumber(q.Progress[2]) or 0
+      if need > 0 then
+        remSec = math.max(0, need - cur)
+      end
+    end
+    if not remSec or remSec <= 0 then
+      return false
+    end
+    local maxNectarSec = getPlanterNectarHours(pl.Type, q.NectarType) * 3600
+    if maxNectarSec <= 0 then
+      maxNectarSec = 7200
+    end
+    return (growthPct * maxNectarSec) >= (remSec * 1.15)
+  end
+  if Atlas.State and Atlas.State.PlanterData then
+    Atlas.State.PlanterData.isNectarQuestReady = isPlanterReadyForNectarQuest
   end
 
   local function getOwnedPlanters()
@@ -907,6 +1038,9 @@ function M.registerTasks(Atlas)
       end
 
       _harvestFailCooldown[hKey] = nil
+      if Atlas.State and Atlas.State.Quests then
+        Atlas.State.Quests.lastcheck = 0
+      end
       if Atlas.State and Atlas.State.PlanterData and type(Atlas.State.PlanterData.clearTimerSnap) == "function" then
         Atlas.State.PlanterData.clearTimerSnap(pl)
       end
@@ -1367,7 +1501,7 @@ function M.registerTasks(Atlas)
                   if fName and table.find(nFields, fName) then
                     local potName = getPlanterPotName(pl)
                     if potName then
-                      if pl.GrowthPercent == 1 then
+                      if isPlanterReadyForNectarQuest(pl, q, potName) then
                         if harvestPlanter(ctx, pl, potName, fName) then
                           return true
                         end
@@ -1480,7 +1614,10 @@ function M.registerTasks(Atlas)
                   end
                 end
               end
-              local rules = (not alreadyActive) and Atlas.State.PlanterData.items[q.Item] or nil
+              local rules = (not alreadyActive) and (Atlas.State.PlanterData.items[q.Item] or {
+                { Name = "PlentyPlanter", DisplayName = "The Planter Of Plenty" },
+                {},
+              }) or nil
               if type(rules) == "table" then
                 local chosenPlanter, chosenField = nil, nil
                 for _, rule in ipairs(rules) do
@@ -1513,29 +1650,38 @@ function M.registerTasks(Atlas)
             elseif q.Type == "Planter Tokens" then
               local forcedName = q.Planter
               local forcedKey = forcedName and displayNameToEggKey(forcedName) or nil
-              local okForced = true
-              if forcedName ~= nil then
-                okForced = forcedKey ~= nil and qAllowed[forcedName] and ownedPlanters[forcedKey] and not findActivePlanter(activeList, forcedName)
-              elseif q.Field == nil then
-                if #collectActiveMinePlanters(activeList) > 0 then
-                  okForced = false
+              local maxTokenSlots = (forcedName ~= nil or q.Field ~= nil) and 1 or 3
+              local placedTokenPasses = 0
+              while placedTokenPasses < maxTokenSlots do
+                placedTokenPasses = placedTokenPasses + 1
+                local okForced = true
+                if forcedName ~= nil then
+                  local canonicalDisp = (forcedKey and Atlas.State.PlanterData.planters[forcedKey] and Atlas.State.PlanterData.planters[forcedKey].DisplayName) or forcedName
+                  okForced = forcedKey ~= nil and (qAllowed[forcedName] or qAllowed[canonicalDisp]) and ownedPlanters[forcedKey] and not findActivePlanter(activeList, canonicalDisp)
+                elseif q.Field == nil then
+                  if #collectActiveMinePlanters(activeList) >= 3 then
+                    okForced = false
+                  end
                 end
-              end
-              if okForced then
+                if not okForced then
+                  break
+                end
                 local candFields = q.Field and { q.Field } or nil
                 local pName, fName = pickBestPlanterForFields(activeList, candFields, forcedKey, qAllowed, ownedPlanters)
-                if pName and fName then
-                  local planted = plantPlanter(ctx, pName, fName, tostring(q.Title or "Quest") .. ": Tokens")
-                  if ctx.cancelled then
-                    return true
-                  end
-                  if planted then
-                    activeList = getActiveIfUnder3()
-                    if not activeList then
-                      _nextCheckTime = os.clock() + 5
-                      return
-                    end
-                  end
+                if not (pName and fName) then
+                  break
+                end
+                local planted = plantPlanter(ctx, pName, fName, tostring(q.Title or "Quest") .. ": Tokens")
+                if ctx.cancelled then
+                  return true
+                end
+                if not planted then
+                  break
+                end
+                activeList = getActiveIfUnder3()
+                if not activeList then
+                  _nextCheckTime = os.clock() + 5
+                  return
                 end
               end
             elseif q.Type == "Planter Nectar" and type(q.NectarType) == "string" then
@@ -1844,6 +1990,31 @@ function M.registerTasks(Atlas)
             end
           end
         end
+        if potName and questProtected[potName] and questPlanters then
+          local fN = (pl.Pos and Atlas.Movement and Atlas.Movement.RawHelper) and Atlas.Movement.RawHelper(pl.Pos) or nil
+          for _, q in ipairs(questPlanters) do
+            if type(q) == "table" and q.Type == "Planter Nectar" and type(q.NectarType) == "string" then
+              local nf = Atlas.State.PlanterData[string.lower(q.NectarType)]
+              if type(nf) == "table" and fN and table.find(nf, fN) then
+                local remSec = tonumber(q.Remaining)
+                if (not remSec or remSec <= 0) and type(q.Progress) == "table" then
+                  remSec = math.max(0, (tonumber(q.Progress[3]) or 0) - (tonumber(q.Progress[2]) or 0))
+                end
+                local maxNSec = getPlanterNectarHours(pl.Type, q.NectarType) * 3600
+                if remSec and remSec > 0 and maxNSec > 0 and not CONSUMABLE_DISPLAY[potName] then
+                  local needPct = math.clamp(math.max(0.10, (remSec * 1.15) / maxNSec), 0.10, 1)
+                  local pDef = type(pl.Type) == "string" and Atlas.State.PlanterData.planters[normalizePlanterKey(pl.Type)] or nil
+                  local gM = (pDef and type(pDef.GrowthFields) == "table" and tonumber(pDef.GrowthFields[fN])) or 1
+                  if gM <= 0 then gM = 1 end
+                  local earlyEta = math.max(0, needPct - gPct) * (getPlanterMaxGrowth(Atlas, pl.Type) / gM)
+                  if earlyEta < eta then
+                    eta = earlyEta
+                  end
+                end
+              end
+            end
+          end
+        end
         if not soonestEta or eta < soonestEta then
           soonestEta = eta
         end
@@ -1852,6 +2023,15 @@ function M.registerTasks(Atlas)
     local sleepSec = soonestEta and math.clamp(soonestEta + 1, 5, 300) or 300
     _nextCheckTime = os.clock() + sleepSec
     return
+  end
+
+  Atlas.Features.WakePlanters = function()
+    _nextCheckTime = 0
+  end
+  if Atlas.State and Atlas.State.PlanterData then
+    Atlas.State.PlanterData.getNextCheckTime = function()
+      return _nextCheckTime
+    end
   end
 
   Atlas.State.Timers.planters = function()

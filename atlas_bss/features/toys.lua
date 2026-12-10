@@ -1736,6 +1736,7 @@ function M.registerToysAndShrine(Atlas)
     if taskObj then
       taskObj.priority = 0
     end
+    local donateSucceeded = false
     pcall(function()
       local okDonate, donateRes = pcall(function()
         return Atlas.Events.WindShrineDonation:InvokeServer(donateItem, donateAmt)
@@ -1747,7 +1748,11 @@ function M.registerToysAndShrine(Atlas)
         end
         return
       end
+      donateSucceeded = true
       _nextShrineCheck = os.clock() + 3600
+      if Atlas.State and Atlas.State.Quests then
+        Atlas.State.Quests.lastcheck = 0
+      end
       task.wait(0.5)
       pcall(function()
         Atlas.Events.WindShrineTrigger:FireServer()
@@ -1786,7 +1791,7 @@ function M.registerToysAndShrine(Atlas)
     if taskObj then
       taskObj.priority = savedPriority or (Atlas.TaskManager.priority and Atlas.TaskManager.priority.windshrine) or taskObj.priority
     end
-    return true
+    return donateSucceeded
   end
 
   -- === Task: windshrine ===
@@ -1800,6 +1805,16 @@ function M.registerToysAndShrine(Atlas)
       end
       if _nextShrineCheck and os.clock() < _nextShrineCheck then
         return
+      end
+      -- Yield 1h Wind Shrine cooldown when an active AutoQuest wants a specific Wind Shrine donation!
+      local aqCfg = Atlas.Config and Atlas.Config.autoquest
+      if aqCfg and aqCfg.enabled and aqCfg.windshrine and Atlas.State and Atlas.State.Quests and type(Atlas.State.Quests.priority) == "table" then
+        for _, qIt in ipairs(Atlas.State.Quests.priority) do
+          if type(qIt) == "table" and qIt.Type == "Donate" and (qIt.Item or qIt.Ingredient or qIt.Tag) then
+            _nextShrineCheck = os.clock() + 60
+            return
+          end
+        end
       end
       _nextShrineCheck = nil
       return Atlas.Features.DonateWindShrine(ctx)

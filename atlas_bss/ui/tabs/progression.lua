@@ -101,7 +101,7 @@ return function(Atlas)
   progUI.hive_color = Atlas.UI.AddDropdown("Target Hive Color", coreSec, { "Blue", "Red" }, nil, onOptionChanged, cfg, "hive_color", { Width = 250 })
   progUI.target_bees = Atlas.UI.AddSlider("Target Bees", coreSec, onOptionChanged, 5, 50, cfg, "target_bees", { Left = true })
   progUI.target_level = Atlas.UI.AddSlider("Target Bee Level", coreSec, onOptionChanged, 8, 18, cfg, "target_level", { Left = true })
-  progUI.first_petal = Atlas.UI.AddDropdown("First Spirit Petal", coreSec, { "Petal Belt", "Petal Wand" }, nil, onOptionChanged, cfg, "first_petal", { Width = 250 })
+  progUI.first_petal = Atlas.UI.AddDropdown("First Spirit Petal", coreSec, { "Both (Belt -> Wand)", "Both (Wand -> Belt)", "Petal Belt", "Petal Wand" }, nil, onOptionChanged, cfg, "first_petal", { Width = 250 })
   progUI.after_goal = Atlas.UI.AddDropdown("After Goal Reached", coreSec, { "Farm", "Stop" }, nil, onOptionChanged, cfg, "after_goal", { Width = 250 })
   Atlas.UI.Controls.ToggleFolder(coreSec, true)
 
@@ -139,7 +139,7 @@ return function(Atlas)
       hive_color = "Blue",
       target_bees = 50,
       target_level = 12,
-      first_petal = "Petal Belt",
+      first_petal = "Both (Belt -> Wand)",
       after_goal = "Farm",
       movement_mode = "Hybrid",
       walkspeed = 45,

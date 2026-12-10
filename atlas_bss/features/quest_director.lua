@@ -185,6 +185,13 @@ return function(Atlas)
       needMarks = false,
       needSparkles = false,
       needLeaves = false,
+      needWindy = false,
+      needShareBeans = false,
+      needSprout = false,
+      needMondo = false,
+      needMM = false,
+      needAnt = false,
+      needPuffshrooms = false,
       needMobs = {},
       needMotherLevel = nil,
       motherLevelReqs = {},
@@ -340,15 +347,77 @@ return function(Atlas)
                 local isFlame = (tType == "Spawn Flames" or tType == "Collect Flames" or string.find(desc, "Flame", 1, true) ~= nil)
                 local isMark = (tagStr == "Mark" or string.find(desc, "Mark", 1, true) ~= nil)
                 local isRage = (tagStr == "Rage" or tokenType == "Rage" or string.find(desc, "Rage Token", 1, true) ~= nil)
+                local isDuped = (tType == "Collect Tokens" and (tagStr == "Duped Ability" or string.find(descLow, "duped", 1, true) ~= nil))
+                local isBloom = (tType == "Have Total" and type(tDef.Tag) == "table" and tDef.Tag[1] == "Petals")
+                local isShareBeans = (tType == "Share Jelly Beans")
+                local isPuff = (tType == "Defeat Puffshrooms") or (tType == "Collect Tokens" and string.find(tagLow, "puffshroom", 1, true) ~= nil)
+                local isMM = (tType == "Match Pairs") or (tType == "Collect Tokens" and string.find(tagLow, "memory match", 1, true) ~= nil)
+                local isSprout = (tType == "Collect Tokens" and (string.find(tagLow, "sprout", 1, true) ~= nil or string.find(descLow, "from sprout", 1, true) ~= nil))
+                local isWindy = (isMob and (monster == "Windy Bee" or monster == "Wild Windy Bee"))
+                  or (tType == "Collect Tokens" and (string.find(tagLow, "windy", 1, true) ~= nil or string.find(descLow, "windy bee", 1, true) ~= nil))
+                local isMondo = (isMob and monster == "Mondo Chick")
+                  or (tType == "Collect Tokens" and (string.find(tagLow, "mondo", 1, true) ~= nil or string.find(descLow, "mondo chick", 1, true) ~= nil))
+                local isAnt = (rawZone == "Ant Field")
+                if not isAnt and isMob then
+                  if monster and string.find(monster, "Ant", 1, true) then
+                    isAnt = true
+                  elseif monsters then
+                    for _, mn in ipairs(monsters) do
+                      if string.find(mn, "Ant", 1, true) then isAnt = true break end
+                    end
+                  end
+                end
+                local fruitType = nil
+                if tType == "Collect Tokens" then
+                  if tagLow == "sunflowerseed" or string.find(descLow, "sunflower seed", 1, true) then
+                    fruitType = "SunflowerSeed"
+                  elseif tagLow == "blueberry" or string.find(descLow, "blueberr", 1, true) then
+                    fruitType = "Blueberry"
+                  elseif tagLow == "strawberry" or string.find(descLow, "strawberr", 1, true) then
+                    fruitType = "Strawberry"
+                  elseif tagLow == "pineapple" or string.find(descLow, "pineapple", 1, true) then
+                    fruitType = "Pineapple"
+                  elseif tagLow == "coconut" or string.find(descLow, "coconut", 1, true) then
+                    fruitType = "Coconut"
+                  end
+                end
+                local isAbility = (tType == "Collect Tokens") and (not isHoneyTok and not isSparkle and not isLeaf and not isDuped and not fruitType)
+                  and (string.find(descLow, "inspire", 1, true) ~= nil
+                    or string.find(descLow, "boost", 1, true) ~= nil
+                    or string.find(descLow, "bomb", 1, true) ~= nil
+                    or string.find(descLow, "focus", 1, true) ~= nil
+                    or string.find(descLow, "haste", 1, true) ~= nil
+                    or string.find(descLow, "token link", 1, true) ~= nil
+                    or string.find(descLow, "melody", 1, true) ~= nil
+                    or string.find(descLow, "ability", 1, true) ~= nil)
+                if isDuped and not zone and Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.corruptedfield then
+                  local cf = Atlas.State.Trackers.corruptedfield
+                  if FIELD_META[cf] then zone = cf end
+                end
+                if isBloom and not zone and type(tDef.Tag) == "table" then
+                  local bt3, bt4 = tDef.Tag[3], tDef.Tag[4]
+                  if (bt3 == "In" or bt3 == "InByColor") and type(bt4) == "string" and FIELD_META[bt4] then
+                    zone = bt4
+                  elseif type(bt3) == "string" and not color then
+                    color = normalizeColor(bt3)
+                  end
+                end
 
                 if isGoo then needs.needGoo = true end
                 if isHoneyTok then needs.needHoneyTokens = true end
                 if isSparkle then needs.needSparkles = true end
-                if isLeaf then needs.needLeaves = true end
+                if isLeaf or fruitType ~= nil then needs.needLeaves = true end
                 if isBubble then needs.needBubbles = true end
                 if isFlame then needs.needFlames = true end
                 if isMark then needs.needMarks = true end
                 if isRage then needs.needRageTokens = true end
+                if isWindy then needs.needWindy = true end
+                if isShareBeans then needs.needShareBeans = true end
+                if isSprout then needs.needSprout = true end
+                if isMondo then needs.needMondo = true end
+                if isMM then needs.needMM = true end
+                if isAnt then needs.needAnt = true end
+                if isPuff then needs.needPuffshrooms = true end
                 if isMob then
                   if monsters then
                     for _, mName in ipairs(monsters) do
@@ -402,6 +471,10 @@ return function(Atlas)
                   isBubble = isBubble,
                   isFlame = isFlame,
                   isMark = isMark,
+                  isDuped = isDuped,
+                  isBloom = isBloom,
+                  fruit = fruitType,
+                  isAbility = isAbility,
                 })
               end
             end
@@ -487,10 +560,29 @@ return function(Atlas)
       end
       return 0, false
     end
+    if task.isDuped then
+      if task.field and task.field == fieldName then
+        return 1.0, true
+      end
+      return 0, false
+    end
+    if task.isBloom then
+      if task.field and task.field == fieldName then
+        return 0.95, true
+      end
+    end
+    if task.fruit then
+      if meta.fruit and meta.fruit == task.fruit then
+        return 0.90, true
+      end
+      return 0, false
+    end
     if task.color then
       local cShare = meta.colors and meta.colors[task.color] or 0
       if cShare >= 0.45 then
         return cShare, true
+      elseif cShare >= 0.20 then
+        return cShare * 0.60, false
       end
       return 0, false
     end
@@ -519,7 +611,7 @@ return function(Atlas)
       end
       return 0.35, false
     end
-    if task.isHoneyToken or task.isBubble or task.isFlame or task.isMark then
+    if task.isHoneyToken or task.isBubble or task.isFlame or task.isMark or task.isAbility then
       return 0.35, false
     end
     return 0, false
@@ -596,9 +688,13 @@ return function(Atlas)
             elseif tPct >= 0.50 then
               urgency = 1.25
             end
-            -- Quick-finish nudge for smaller remaining work
+            -- Unit-aware quick-finish nudge (percentage-based + unit-scaled remaining instead of raw <= 25000)
             local quickBonus = 1.0
-            if tRem > 0 and tRem <= 25000 then
+            if tPct >= 0.70 then
+              quickBonus = 1.15
+            elseif (t.isPollen or t.isGoo) and tRem > 0 and tRem <= 50000 then
+              quickBonus = 1.12
+            elseif (not t.isPollen and not t.isGoo) and tRem > 0 and tRem <= 15 then
               quickBonus = 1.15
             end
             rawSum = rawSum + (bW * urgency * quickBonus * matchW)
@@ -799,9 +895,13 @@ return function(Atlas)
     local whiteDef = (bc >= 35 and not crabAlive and "Coconut Field") or (bc >= 15 and "Pumpkin Patch") or (bc >= 10 and "Pineapple Patch") or (bc >= 5 and "Spider Field") or "Dandelion Field"
 
     local bf = snap and snap.bestField
+    local snailAlive = (Atlas.Features and type(Atlas.Features.IsMonsterReady) == "function" and Atlas.Features.IsMonsterReady("StumpSnail") == true) or false
+    if bf == "Stump Field" and snailAlive then
+      bf = nil
+    end
     local meta = bf and FIELD_META[bf]
     if meta and meta.colors then
-      if (meta.colors.Blue or 0) >= 0.45 then blueDef = bf end
+      if (meta.colors.Blue or 0) >= 0.45 and bf ~= "Stump Field" then blueDef = bf end
       if (meta.colors.Red or 0) >= 0.45 then redDef = bf end
       if (meta.colors.White or 0) >= 0.45 then whiteDef = bf end
     end
@@ -810,11 +910,13 @@ return function(Atlas)
 
   -- H4 fix: decide whether autofarm's boostedfield (#31) should yield to quests (#37) / badges (#38)
   function QD.ShouldYieldBoostedField(fieldName, combo)
-    if not (Atlas.Config and Atlas.Config.autoprog and Atlas.Config.autoprog.enabled) then
+    local apOn = (Atlas.Config and Atlas.Config.autoprog and Atlas.Config.autoprog.enabled == true)
+    local aqOn = (Atlas.Config and Atlas.Config.autoquest and Atlas.Config.autoquest.enabled == true)
+    if not apOn and not aqOn then
       return false
     end
     local dir = Atlas.State.ProgDirector
-    if type(dir) == "table" and dir.needGateBadges == true then
+    if apOn and type(dir) == "table" and dir.needGateBadges == true then
       return true
     end
     -- Protect newly entered quest/farm field from low-stack (<3x) random boost hijack
@@ -828,9 +930,9 @@ return function(Atlas)
     if not snap or (snap.stackedCount or 0) == 0 then
       return false
     end
-    local mode = (type(dir) == "table" and dir.mode) or snap.mode or "QUEST_SYNERGY"
+    local mode = (apOn and type(dir) == "table" and dir.mode) or snap.mode or "QUEST_SYNERGY"
     -- In pure honey modes, farm strong boosts freely
-    if mode == "HONEY_SPRINT" or mode == "ZONE_RUSH" or mode == "HIVE_BUILD" or mode == "GOAL_FARM" then
+    if apOn and (mode == "HONEY_SPRINT" or mode == "ZONE_RUSH" or mode == "HIVE_BUILD" or mode == "GOAL_FARM") then
       return false
     end
     -- If the boosted field is the winning quest field OR advances a specific field/color/mob quest, farm it!
@@ -841,15 +943,54 @@ return function(Atlas)
     if fInfo and (fInfo.specificBearCount or 0) > 0 then
       return false
     end
-    -- Otherwise in QUEST_SYNERGY / MAT_HARVEST, do not let a random 1-2x boost on a non-quest field hijack quests
+    -- Otherwise in QUEST_SYNERGY / MAT_HARVEST / standalone AutoQuest, do not let a random 1-2x boost on a non-quest field hijack quests
     if (tonumber(combo) or 0) < 3 then
       return true
     end
     return false
   end
 
-  -- Order quests.lua's v18 farmable task list so tasks aligned with QuestDirector.bestField run first
-  function QD.OrderQuestList(list, cfg)
+  -- Decide whether secondary field modes (fieldwinds / guiding / sparkles) should yield during active quest dwell
+  function QD.ShouldYieldFieldMode(modeName, fieldName, stack)
+    local apOn = (Atlas.Config and Atlas.Config.autoprog and Atlas.Config.autoprog.enabled == true)
+    local aqOn = (Atlas.Config and Atlas.Config.autoquest and Atlas.Config.autoquest.enabled == true)
+    if not apOn and not aqOn then
+      return false
+    end
+    local snap = state.snapshot or Atlas.State.QuestDirector
+    if not snap or (snap.stackedCount or 0) == 0 then
+      return false
+    end
+    if modeName == "sparkles" and snap.needs and snap.needs.needSparkles == true then
+      return false
+    end
+    if fieldName == snap.bestField then
+      return false
+    end
+    local fInfo = snap.fieldScores and snap.fieldScores[fieldName]
+    if fInfo and (fInfo.specificBearCount or 0) > 0 then
+      return false
+    end
+    if Atlas.Features and type(Atlas.Features.GetFieldDwellInfo) == "function" then
+      local okD, onF, dSec, bagPct, mDw, curF = pcall(Atlas.Features.GetFieldDwellInfo)
+      if okD and onF and curF and curF ~= fieldName and (dSec or 0) < (mDw or 45) and (bagPct or 0) < 85 then
+        local curInfo = snap.fieldScores and snap.fieldScores[curF]
+        if curInfo and (curInfo.specificBearCount or 0) > 0 then
+          if modeName == "fieldwinds" and (tonumber(stack) or 0) < 5 then
+            return true
+          elseif modeName == "guiding" then
+            return true
+          elseif modeName == "sparkles" and (tonumber(stack) or 1) <= 1 then
+            return true
+          end
+        end
+      end
+    end
+    return false
+  end
+
+  -- Order quests.lua's farmable task list so tasks aligned with QuestDirector.bestField run first
+  function QD.OrderQuestList(list, cfg, opts)
     if type(list) ~= "table" or #list <= 1 then
       return
     end
@@ -857,7 +998,37 @@ return function(Atlas)
     local bestField = snap and snap.bestField
     local bestMeta = bestField and FIELD_META[bestField]
     local dir = Atlas.State.ProgDirector
-    local weights = QD.GetBearWeights(dir and dir.stage or 1, Atlas.Config and Atlas.Config.autoprog and Atlas.Config.autoprog.hive_color or "Blue", Atlas.Config and Atlas.Config.autoprog)
+    local apOn = (Atlas.Config and Atlas.Config.autoprog and Atlas.Config.autoprog.enabled == true)
+    local weightCtx = {}
+    if type(Atlas.Config and Atlas.Config.autoprog) == "table" then
+      for k, v in pairs(Atlas.Config.autoprog) do weightCtx[k] = v end
+    end
+    if type(opts) == "table" then
+      for k, v in pairs(opts) do weightCtx[k] = v end
+    end
+    local weights = QD.GetBearWeights(dir and dir.stage or 1, (Atlas.Config and Atlas.Config.autoprog and Atlas.Config.autoprog.hive_color) or "Blue", weightCtx)
+
+    local maxBearPrio = 0
+    local useManualBearPrio = (not apOn) and type(cfg) == "table" and cfg.bearpriority == true and type(cfg.bearpriority2) == "table"
+    if useManualBearPrio then
+      for _, bp in pairs(cfg.bearpriority2) do
+        if type(bp) == "table" and bp[1] and type(bp[2]) == "number" and bp[2] > maxBearPrio then
+          maxBearPrio = bp[2]
+        end
+      end
+    end
+    local function lookupManualBearWeight(npcName)
+      if not useManualBearPrio or type(npcName) ~= "string" then return nil end
+      local bpMap = cfg.bearpriority2
+      local entry = bpMap[npcName]
+        or (string.find(npcName, "Bee Bear", 1, true) and bpMap["Bee Bear"])
+        or (string.find(npcName, "Gummy Bear", 1, true) and bpMap["Gummy Bear"])
+        or nil
+      if type(entry) == "table" and entry[1] and type(entry[2]) == "number" then
+        return (maxBearPrio + 1 - entry[2]) * 100
+      end
+      return nil
+    end
 
     local stickField, stickMeta = nil, nil
     if Atlas.Features and type(Atlas.Features.GetFieldDwellInfo) == "function" then
@@ -869,17 +1040,23 @@ return function(Atlas)
     end
 
     local function taskScore(t)
-      local s = resolveBearWeight(weights, t.NPC) * 10
+      local manualW = lookupManualBearWeight(t.NPC)
+      local s = manualW or (resolveBearWeight(weights, t.NPC) * 10)
       local tCol = normalizeColor(t.Color)
+      local isAnyFlowerEvt = (not t.Field and not tCol and (t.NeedSparkles or t.NeedLeaves))
       if t.Type == "Duped" then s = s + 320 end
       if t.Type == "Goo" then s = s + 6 end
+      if type(cfg) == "table" and cfg.xmasprio and t.Theme == "Xmas" then
+        s = s + 10
+      end
       if stickField and stickMeta then
         if t.Field == stickField then
           s = s + 150
         elseif not t.Field and tCol and (stickMeta.colors[tCol] or 0) >= 0.45 then
           s = s + 110
         elseif not t.Field and not tCol and (t.Type == "Farm" or t.Type == "Goo" or t.Type == "Tokens" or t.Type == "Bubbles" or t.Type == "Flames") then
-          s = s + 90
+          -- Never let an Any-field Sparkle/Leaf task break field dwell over Field-specific tasks on stickField
+          s = s + (isAnyFlowerEvt and 30 or 90)
         end
       end
       if bestField and bestMeta then
@@ -888,7 +1065,7 @@ return function(Atlas)
         elseif not t.Field and tCol and (bestMeta.colors[tCol] or 0) >= 0.45 then
           s = s + 80
         elseif not t.Field and not tCol and (t.Type == "Farm" or t.Type == "Goo" or t.Type == "Tokens" or t.Type == "Bubbles" or t.Type == "Flames") then
-          s = s + 60
+          s = s + (isAnyFlowerEvt and 25 or 60)
         end
       end
       if t.Type2 == "Field" then s = s + 2 elseif t.Type2 == "Color" then s = s + 1 elseif t.Type == "Tokens" then s = s - 2 end

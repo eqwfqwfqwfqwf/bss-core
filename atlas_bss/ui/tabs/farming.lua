@@ -101,16 +101,40 @@ return function(Atlas)
         return
       end
       Atlas.ThreadManager:Add("autodig", function()
+        local lastEquipChk = 0
         while Atlas.State and Atlas.State.SyncCounter ~= nil and Atlas.Services.RunService.Heartbeat:Wait() do
-          if Atlas.State.IsRunning and not Atlas.State.DigPaused then
-            local inField = Atlas.Player and Atlas.Player.HRP and Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= nil
-            local tName = Atlas.TaskManager and Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name
+          local isAlive = not (Atlas.Player and Atlas.Player.IsAlive) or Atlas.Player.IsAlive()
+          local tmSt = Atlas.TaskManager and Atlas.TaskManager.status
+          local tName = Atlas.TaskManager and Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name
+          local isConverting = (tmSt == "convert") or (tName == "convert")
+          if Atlas.State.IsRunning and not Atlas.State.DigPaused and isAlive and not isConverting then
+            local hrp = Atlas.Player and Atlas.Player.HRP
+            local hrpPos = hrp and hrp.Position
+            local inField = hrpPos and Atlas.Movement and (
+              (Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(hrpPos) ~= nil)
+              or (Atlas.Movement.IsInAntField and Atlas.Movement.IsInAntField(hrpPos))
+            )
             if inField or (tName and COMBAT_DIG_TASKS[tName]) then
+              -- Auto-equip collector tool from Backpack if unequipped
+              local nowEq = os.clock()
+              if (nowEq - lastEquipChk) >= 1.5 then
+                lastEquipChk = nowEq
+                local char = Atlas.Player and Atlas.Player.Character
+                local hum = Atlas.Player and Atlas.Player.Humanoid
+                local lp = Atlas.Player and Atlas.Player.LocalPlayer
+                if char and hum and lp and type(char.FindFirstChildOfClass) == "function" and not char:FindFirstChildOfClass("Tool") then
+                  local bp = lp:FindFirstChild("Backpack")
+                  local tool = bp and type(bp.FindFirstChildOfClass) == "function" and bp:FindFirstChildOfClass("Tool")
+                  if tool and type(hum.EquipTool) == "function" then
+                    pcall(hum.EquipTool, hum, tool)
+                  end
+                end
+              end
               local collectFn = Atlas.Modules and Atlas.Modules.LocalCollect
               if collectFn then
                 pcall(Atlas.ClientStatCache, collectFn)
               end
-              task.wait(0.1)
+              task.wait(0.06)
             else
               task.wait(0.1)
             end

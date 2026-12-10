@@ -656,7 +656,7 @@ return function(Atlas)
     hive_color = "Blue",
     target_bees = 50,
     target_level = 12,
-    first_petal = "Petal Belt",
+    first_petal = "Both (Belt -> Wand)",
     after_goal = "Farm",
     movement_mode = "Hybrid",
     walkspeed = 45,

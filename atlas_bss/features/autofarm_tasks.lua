@@ -225,64 +225,34 @@ return function(Atlas)
   end
 
   local function walkAndChargeDuped(ctx, trackerMap, targetKey, targetInfo)
-    if not (Atlas.Player and Atlas.Player.HRP) then
+    if not (Atlas.Player and Atlas.Player.HRP and targetInfo and targetInfo.Position) then
       return true
     end
-    local startClock = os.clock()
-    local prevPos = Atlas.Player.HRP.Position
-    local stuckTime = 0
-    while true do
+    if not targetInfo.ChargeStart then
+      local mifRes = Atlas.Movement.MoveInField(nil, ctx, targetInfo.Position, 3.0, trackerMap, targetKey, nil, nil, nil, nil, { brake = true, earlyBrake = true })
       if ctx.cancelled or ctx.cancelled2 or not trackerMap[targetKey] then
         Atlas.Movement.SafeMove(0, 0)
         return true
       end
-      local hrp = Atlas.Player and Atlas.Player.HRP
-      if not hrp then
-        Atlas.Movement.SafeMove(0, 0)
-        return true
-      end
-      local dx = targetInfo.Position.X - hrp.Position.X
-      local dz = targetInfo.Position.Z - hrp.Position.Z
-      if targetInfo.ChargeStart or (dx * dx + dz * dz) < 9 then
-        Atlas.Movement.SafeMove(0, 0)
-        local chargeWaitStart = os.clock()
-        while not ctx.cancelled and not ctx.cancelled2 and trackerMap[targetKey] do
-          if targetInfo.ChargeStart then
-            if (os.clock() - targetInfo.ChargeStart) >= 1 then
-              break
-            end
-          elseif (os.clock() - chargeWaitStart) >= 1.0 then
-            Atlas.Movement.MarkRecentlyReached(trackerMap, targetKey, 4.0)
-            break
-          end
-          Atlas.Services.RunService.Heartbeat:Wait()
-        end
-        return true
-      end
-      if not (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) or (os.clock() - startClock) > 6 then
-        Atlas.Movement.SafeMove(0, 0)
+      if mifRes and Atlas.State and Atlas.State._lastMifAborted then
         Atlas.Movement.MarkRecentlyReached(trackerMap, targetKey, 4.0)
         return true
       end
-      Atlas.Movement.SafeMove(dx, dz)
-      local dt = math.min(Atlas.Services.RunService.PreRender:Wait() or 0.016, 0.1)
-      if (os.clock() - startClock) > 0.2 then
-        if Atlas.Player.HRP and (Atlas.Player.HRP.Position - prevPos).Magnitude < 0.1 then
-          stuckTime = stuckTime + dt
-          if stuckTime > 0.4 or not (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) or (os.clock() - startClock) > 6 then
-            Atlas.Movement.SafeMove(0, 0)
-            Atlas.Movement.MarkRecentlyReached(trackerMap, targetKey, 4.0)
-            return true
-          end
-        else
-          prevPos = Atlas.Player.HRP and Atlas.Player.HRP.Position or prevPos
-          stuckTime = 0
-        end
-      else
-        prevPos = Atlas.Player.HRP and Atlas.Player.HRP.Position or prevPos
-        stuckTime = 0
-      end
     end
+    Atlas.Movement.SafeMove(0, 0)
+    local chargeWaitStart = os.clock()
+    while not ctx.cancelled and not ctx.cancelled2 and trackerMap[targetKey] do
+      if targetInfo.ChargeStart then
+        if (os.clock() - targetInfo.ChargeStart) >= 1 then
+          break
+        end
+      elseif (os.clock() - chargeWaitStart) >= 1.0 then
+        Atlas.Movement.MarkRecentlyReached(trackerMap, targetKey, 4.0)
+        break
+      end
+      Atlas.Services.RunService.Heartbeat:Wait()
+    end
+    return true
   end
 
   -- === Task: setfield ===
@@ -456,6 +426,13 @@ return function(Atlas)
       end
       if Atlas.Features.IsGearOnBackoff and Atlas.Features.IsGearOnBackoff("Honey Mask") then
         return false
+      end
+      if Atlas.State then
+        local okEqH, eqAcc = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get, nil, "EquippedAccessories")
+        local curHat = (okEqH and type(eqAcc) == "table" and type(eqAcc.Hat) == "string") and eqAcc.Hat or nil
+        if curHat and curHat ~= "" and curHat ~= "Honey Mask" then
+          Atlas.State._preConvertMask = curHat
+        end
       end
       if Atlas.TaskManager then Atlas.TaskManager.status = nil end
       setLiveAction("Equipping Honey Mask for Convert", "convert")
@@ -969,8 +946,19 @@ return function(Atlas)
         if not hive or not hiveSpawn or not (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
           return finishConvert(nil)
         end
-        if not Atlas.Movement.WalkTo(ctx, hiveSpawn, "Hive", nil, nil, true) then
+        local hiveTargetPos = (hive.Platform and hive.Platform.Value and hive.Platform.Value.Position) or hiveSpawn
+        if not Atlas.Movement.WalkTo(ctx, hiveTargetPos, "Hive", nil, nil, true) then
           return finishConvert(true)
+        end
+        -- Precision platform approach (<= 4.5 studs) with arrival braking so high WS never overshoots the hive pad
+        if hive.Platform and hive.Platform.Value and Atlas.Player and Atlas.Player.HRP then
+          local pPos = hive.Platform.Value.Position
+          local hpdx = pPos.X - Atlas.Player.HRP.Position.X
+          local hpdz = pPos.Z - Atlas.Player.HRP.Position.Z
+          if (hpdx * hpdx + hpdz * hpdz) > 20.25 then
+            Atlas.Movement.MoveInField(nil, ctx, pPos, 4.0, nil, nil, nil, nil, nil, nil, { brake = true, earlyBrake = true })
+            Atlas.Movement.SafeMove(0, 0)
+          end
         end
         local convPct = math.floor(getPollenPct())
         if allowBalloonCont and convPct <= 0 then
@@ -1013,8 +1001,7 @@ return function(Atlas)
             Atlas.UI.Console.error("Failed to press convert button (" .. tostring(failPresses) .. "/6)")
             if failPresses == 3 and hive.Platform and hive.Platform.Value and Atlas.Player.HRP then
               local pPos = hive.Platform.Value.Position
-              Atlas.Movement.SafeMove(pPos.X - Atlas.Player.HRP.Position.X, pPos.Z - Atlas.Player.HRP.Position.Z)
-              task.wait(0.35)
+              Atlas.Movement.MoveInField(nil, ctx, pPos, 3.0, nil, nil, nil, nil, nil, nil, { brake = true, earlyBrake = true })
               Atlas.Movement.SafeMove(0, 0)
             elseif failPresses >= 6 then
               if Atlas.State and Atlas.State.Trackers then
@@ -1052,8 +1039,7 @@ return function(Atlas)
                 end
                 if hive.Platform and hive.Platform.Value and Atlas.Player.HRP then
                   local pPos = hive.Platform.Value.Position
-                  Atlas.Movement.SafeMove(pPos.X - Atlas.Player.HRP.Position.X, pPos.Z - Atlas.Player.HRP.Position.Z)
-                  task.wait(0.3)
+                  Atlas.Movement.MoveInField(nil, ctx, pPos, 3.0, nil, nil, nil, nil, nil, nil, { brake = true, earlyBrake = true })
                   Atlas.Movement.SafeMove(0, 0)
                 end
               elseif stallSec >= 38 then
@@ -1069,18 +1055,27 @@ return function(Atlas)
 
         local tickWait = os.clock()
         while not (ctx.cancelled or ctx.cancelled2) and (os.clock() - tickWait) < 1 do
+          local csFast = Atlas.Player and Atlas.Player.LocalPlayer and Atlas.Player.LocalPlayer:FindFirstChild("CoreStats")
+          local polFast = csFast and csFast:FindFirstChild("Pollen") and tonumber(csFast.Pollen.Value) or nil
+          if polFast ~= nil and polFast <= 0 and hive and hive.Phase and hive.Phase.Value == "Idle" then
+            local hbFast = allowBalloonCont and Atlas.Config.convert.balloon
+              and Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, "HiveBalloon")
+            if not hbFast then
+              break
+            end
+          end
           Atlas.Services.RunService.Heartbeat:Wait()
         end
       end
 
       local settleStart = os.clock()
-      while not (ctx.cancelled or ctx.cancelled2) and (os.clock() - settleStart) < 5 do
+      while not (ctx.cancelled or ctx.cancelled2) and (os.clock() - settleStart) < 1.5 do
         hive = (Atlas.Player and Atlas.Player.Hive) or hive
         local elapsed = os.clock() - settleStart
-        if elapsed >= 0.5 and hive and hive.Phase and hive.Phase.Value == "Idle" then
+        if elapsed >= 0.2 and hive and hive.Phase and hive.Phase.Value == "Idle" then
           local pollenVal = Atlas.Player and Atlas.Player.LocalPlayer and Atlas.Player.LocalPlayer.CoreStats
             and Atlas.Player.LocalPlayer.CoreStats.Pollen and Atlas.Player.LocalPlayer.CoreStats.Pollen.Value or 0
-          local hasHiveBalloon = Atlas.Config.convert.balloon
+          local hasHiveBalloon = allowBalloonCont and Atlas.Config.convert.balloon
             and Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, "HiveBalloon")
           if pollenVal <= 0 and not hasHiveBalloon then
             break
@@ -1113,7 +1108,18 @@ return function(Atlas)
   -- === Task: mask ===
   Atlas.TaskManager:Add("mask", function(ctx)
     local reqMask = Atlas.State and Atlas.State.RequestedMask
-    local targetMask = (type(reqMask) == "string" and reqMask ~= "") and reqMask or (Atlas.Config and Atlas.Config.convert and Atlas.Config.convert.defaultmask)
+    local defMask = Atlas.Config and Atlas.Config.convert and Atlas.Config.convert.defaultmask
+    local targetMask = nil
+    if type(reqMask) == "string" and reqMask ~= "" then
+      targetMask = reqMask
+    elseif type(defMask) == "string" and defMask ~= "" and (not Atlas.Features.OwnsGear or Atlas.Features.OwnsGear(defMask)) then
+      targetMask = defMask
+    elseif Atlas.State and type(Atlas.State._preConvertMask) == "string" and Atlas.State._preConvertMask ~= ""
+      and (not Atlas.Features.OwnsGear or Atlas.Features.OwnsGear(Atlas.State._preConvertMask)) then
+      targetMask = Atlas.State._preConvertMask
+    else
+      targetMask = defMask
+    end
     if type(targetMask) ~= "string" or targetMask == "" then
       return
     end
@@ -1201,16 +1207,45 @@ return function(Atlas)
       local halfX = (Atlas.State.CurrentFieldSize.X or 60) * 0.5 + 24
       local halfZ = (Atlas.State.CurrentFieldSize.Z or 60) * 0.5 + 24
       if math.abs(hp.X - fieldPos.X) <= halfX and math.abs(hp.Z - fieldPos.Z) <= halfZ and math.abs(hp.Y - fieldPos.Y) <= 12 then
-        Atlas.Movement.MoveInField(nil, ctx, fieldPos, 6)
-        if ctx.cancelled or ctx.cancelled2 then
-          return true
-        end
-        local afterP = Atlas.Player.HRP and Atlas.Player.HRP.Position
-        if afterP and Atlas.Movement.RawHelper(afterP) == Atlas.State.CurrentField then
-          if Atlas.Features and Atlas.Features.MarkFieldEntered then
-            Atlas.Features.MarkFieldEntered(Atlas.State.CurrentField)
+        -- Raycast guard so short-range field re-entry never walks straight into a fence or cliff wall
+        local wallBlocked = false
+        if workspace and type(workspace.Raycast) == "function" and type(RaycastParams) == "table" or type(RaycastParams) == "userdata" then
+          local okRp, rp = pcall(RaycastParams.new)
+          if okRp and rp then
+            rp.FilterType = Enum.RaycastFilterType.Exclude
+            local excl = {}
+            if Atlas.Player.Character then table.insert(excl, Atlas.Player.Character) end
+            for _, fN in ipairs({ "Monsters", "Particles", "Collectibles", "FlowerZones" }) do
+              local fO = workspace:FindFirstChild(fN)
+              if fO then table.insert(excl, fO) end
+            end
+            rp.FilterDescendantsInstances = excl
+            pcall(function() rp.RespectCanCollide = true end)
+            rp.IgnoreWater = true
+            local dirVec = Vector3.new(fieldPos.X - hp.X, 0, fieldPos.Z - hp.Z)
+            if dirVec.Magnitude > 2 then
+              local okHit, hit = pcall(workspace.Raycast, workspace, hp + Vector3.new(0, 1, 0), dirVec, rp)
+              if okHit and hit and hit.Instance then
+                local okC, canC = pcall(function() return hit.Instance.CanCollide end)
+                if okC and canC == true then
+                  wallBlocked = true
+                end
+              end
+            end
           end
-          return
+        end
+        if not wallBlocked then
+          Atlas.Movement.MoveInField(nil, ctx, fieldPos, 6)
+          if ctx.cancelled or ctx.cancelled2 then
+            return true
+          end
+          local afterP = Atlas.Player.HRP and Atlas.Player.HRP.Position
+          if afterP and Atlas.Movement.RawHelper(afterP) == Atlas.State.CurrentField then
+            if Atlas.Features and Atlas.Features.MarkFieldEntered then
+              Atlas.Features.MarkFieldEntered(Atlas.State.CurrentField)
+            end
+            return
+          end
         end
       end
     end
@@ -1391,43 +1426,12 @@ return function(Atlas)
         restoreTask2Prio()
         return true
       end
-      local walkStart = os.clock()
-      local prevPos = Atlas.Player.HRP.Position
-      local stuckTime = 0
-      while true do
-        if ctx.cancelled or ctx.cancelled2 or not combos[chosenPos]
-          or not (Atlas.Player.IsAlive and Atlas.Player.IsAlive())
-          or not (Atlas.Player and Atlas.Player.HRP)
-          or (os.clock() - walkStart) > 6 then
-          Atlas.Movement.SafeMove(0, 0)
-          restoreTask2Prio()
-          return true
-        end
-        local dx = chosenPos.X - Atlas.Player.HRP.Position.X
-        local dz = chosenPos.Z - Atlas.Player.HRP.Position.Z
-        if (dx * dx + dz * dz) < 64 then
-          Atlas.Movement.SafeMove(0, 0)
-          break
-        end
-        applySmartWalkSpeed("smartcombo")
-        Atlas.Movement.SafeMove(dx, dz)
-        local dt = math.min(Atlas.Services.RunService.PreRender:Wait() or 0.016, 0.1)
-        if (os.clock() - walkStart) > 0.2 then
-          if Atlas.Player.HRP and (Atlas.Player.HRP.Position - prevPos).Magnitude < 0.1 then
-            stuckTime = stuckTime + dt
-            if stuckTime > 0.5 then
-              Atlas.Movement.SafeMove(0, 0)
-              restoreTask2Prio()
-              return true
-            end
-          else
-            prevPos = Atlas.Player.HRP and Atlas.Player.HRP.Position or prevPos
-            stuckTime = 0
-          end
-        else
-          prevPos = Atlas.Player.HRP and Atlas.Player.HRP.Position or prevPos
-          stuckTime = 0
-        end
+      applySmartWalkSpeed("smartcombo")
+      Atlas.Movement.MoveInField(nil, ctx, chosenPos, 7.5, combos, chosenPos, nil, nil, nil, nil, { brake = true, earlyBrake = true })
+      Atlas.Movement.SafeMove(0, 0)
+      if ctx.cancelled or ctx.cancelled2 or not combos[chosenPos] or not (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
+        restoreTask2Prio()
+        return true
       end
     end
 
@@ -1561,15 +1565,64 @@ return function(Atlas)
   end))
 
   -- === Task: sprinklers ===
+  local function findLivePlayerSprinklers(fieldName)
+    local live = {}
+    local gadgets = workspace and workspace:FindFirstChild("Gadgets")
+    local lp = Atlas.Player and Atlas.Player.LocalPlayer
+    if not (gadgets and lp) then
+      return live
+    end
+    local okCh, children = pcall(gadgets.GetChildren, gadgets)
+    if not (okCh and type(children) == "table") then
+      return live
+    end
+    for _, g in ipairs(children) do
+      if g and g.Parent then
+        local owner = g:FindFirstChild("Owner") or g:FindFirstChild("Player")
+        local isMine = (owner == nil) or (owner.Value == lp) or (owner.Value == lp.Name)
+        local isSprinkler = (type(g.Name) == "string" and (string.find(g.Name, "Sprinkler", 1, true) ~= nil
+          or string.find(g.Name, "Saturator", 1, true) ~= nil
+          or string.find(g.Name, "Soaker", 1, true) ~= nil
+          or string.find(g.Name, "Gusher", 1, true) ~= nil
+          or string.find(g.Name, "Drencher", 1, true) ~= nil))
+        if isMine and isSprinkler then
+          local pos = nil
+          if g.PrimaryPart and g.PrimaryPart.Position then
+            pos = g.PrimaryPart.Position
+          else
+            local okP, gp = pcall(function() return g.Position end)
+            if okP and gp then pos = gp end
+          end
+          if pos and (not fieldName or not Atlas.Movement.RawHelper or Atlas.Movement.RawHelper(pos) == fieldName) then
+            table.insert(live, pos)
+          end
+        end
+      end
+    end
+    return live
+  end
+
   local function placeSprinklersAt(ctx, positions)
     local isAntFast = (ctx and ctx.onesprinkler == true and Atlas.State and Atlas.State.CurrentField == "Ant Field")
+    local existingSprinklers = (not isAntFast) and findLivePlayerSprinklers(Atlas.State and Atlas.State.CurrentField) or {}
     for idx, spot in ipairs(positions) do
       if ctx.cancelled or (not isAntFast and ctx.cancelled2) then
         return true
       end
+      local alreadyPlaced = false
+      for _, exPos in ipairs(existingSprinklers) do
+        local exDx, exDz = exPos.X - spot.X, exPos.Z - spot.Z
+        if (exDx * exDx + exDz * exDz) <= 64 then
+          alreadyPlaced = true
+          break
+        end
+      end
+      if alreadyPlaced then
+        continue
+      end
       local hrpPos = Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position
       local alreadyNear = hrpPos and spot and (((hrpPos.X - spot.X) ^ 2 + (hrpPos.Z - spot.Z) ^ 2) <= 20.25)
-      if not alreadyNear and Atlas.Movement.MoveInField(nil, ctx, spot, 4) then
+      if not alreadyNear and Atlas.Movement.MoveInField(nil, ctx, spot, 4, nil, nil, nil, nil, nil, nil, { brake = true, earlyBrake = true }) then
         local nowPos = Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position
         local inAnt = nowPos and ((Atlas.Movement.IsInAntField and Atlas.Movement.IsInAntField(nowPos)) or (Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(nowPos) == "Ant Field"))
         if not (isAntFast and inAnt) then
@@ -1673,25 +1726,32 @@ return function(Atlas)
       return
     end
 
+    local fSize = Atlas.State.CurrentFieldSize
+    local limX = fSize and math.max(4, fSize.X * 0.5 - 3) or 16
+    local limZ = fSize and math.max(4, fSize.Z * 0.5 - 3) or 16
+    local function clampedSpot(ox, oz)
+      return fieldPos + Vector3.new(math.clamp(ox, -limX, limX), 0, math.clamp(oz, -limZ, limZ))
+    end
+
     if sprinklerType == "The Supreme Saturator" or sprinklerType == "Basic Sprinkler" then
-      local fSizeZ = (Atlas.State.CurrentFieldSize and Atlas.State.CurrentFieldSize.Z) or 0
-      local pos = fieldPos
+      local fSizeZ = (fSize and fSize.Z) or 0
+      local oz = 0
       if Atlas.Config.autofarm.sprinklerpos == "Top" then
-        pos = fieldPos + Vector3.new(0, 0, -fSizeZ / 4)
+        oz = -fSizeZ / 4
       elseif Atlas.Config.autofarm.sprinklerpos == "Bottom" then
-        pos = fieldPos + Vector3.new(0, 0, fSizeZ / 4)
+        oz = fSizeZ / 4
       end
-      spots = { pos }
+      spots = { clampedSpot(0, oz) }
     elseif sprinklerType == "Silver Soakers" then
-      spots = { fieldPos + Vector3.new(-12, 0, -12), fieldPos + Vector3.new(12, 0, 12) }
+      spots = { clampedSpot(-12, -12), clampedSpot(12, 12) }
     elseif sprinklerType == "Golden Gushers" then
-      spots = { fieldPos + Vector3.new(12, 0, -12), fieldPos + Vector3.new(-16, 0, -12), fieldPos + Vector3.new(0, 0, 12) }
+      spots = { clampedSpot(12, -12), clampedSpot(-16, -12), clampedSpot(0, 12) }
     elseif sprinklerType == "Diamond Drenchers" then
       spots = {
-        fieldPos + Vector3.new(-16, 0, 0),
-        fieldPos + Vector3.new(16, 0, 0),
-        fieldPos + Vector3.new(0, 0, 16),
-        fieldPos + Vector3.new(0, 0, -16),
+        clampedSpot(-16, 0),
+        clampedSpot(16, 0),
+        clampedSpot(0, 16),
+        clampedSpot(0, -16),
       }
     end
 
@@ -1779,11 +1839,7 @@ return function(Atlas)
         end
         if info.Field == Atlas.State.CurrentField and not isOutsideCtxRange(ctx, fPos) then
           local fx, fz = fPos.X, fPos.Z
-          activeFlames[#activeFlames + 1] = { x = fx, z = fz }
-          if fx < minFX then minFX = fx end
-          if fx > maxFX then maxFX = fx end
-          if fz < minFZ then minFZ = fz end
-          if fz > maxFZ then maxFZ = fz end
+          activeFlames[#activeFlames + 1] = { x = fx, z = fz, dark = info.Dark == true }
         end
       end
     end
@@ -1795,40 +1851,48 @@ return function(Atlas)
       return
     end
 
-    local halfX = Atlas.State.CurrentFieldSize.X * 0.5
-    local halfZ = Atlas.State.CurrentFieldSize.Z * 0.5
-    local fieldPos = Atlas.State.CurrentFieldPos
-    local hrpY = (Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position.Y) or fieldPos.Y
-    local startX = math.max(fieldPos.X - halfX, minFX - 15)
-    local endX = math.min(fieldPos.X + halfX, maxFX + 15)
-    local startZ = math.max(fieldPos.Z - halfZ, minFZ - 15)
-    local endZ = math.min(fieldPos.Z + halfZ, maxFZ + 15)
-    local bestCount, bestSumSq, bestSpot = 0, nil, nil
-    for gx = startX, endX, 3 do
-      for gz = startZ, endZ, 3 do
-        if ctx.cancelled or ctx.cancelled2 then
-          return true
+    -- O(nFlames^2) Dark-weighted cluster centroid (replaces dense 900-cell grid scan; ~20x faster on Mobile)
+    local hrp = Atlas.Player and Atlas.Player.HRP
+    local hrpY = (hrp and hrp.Position.Y) or Atlas.State.CurrentFieldPos.Y
+    local bestWeight, bestSumSq, bestSpot = 0, math.huge, nil
+    for i = 1, nFlames do
+      if ctx.cancelled or ctx.cancelled2 then
+        return true
+      end
+      local seed = activeFlames[i]
+      local wSum, cx, cz, sumSq = 0, 0, 0, 0
+      for j = 1, nFlames do
+        local fl = activeFlames[j]
+        local dx = fl.x - seed.x
+        local dz = fl.z - seed.z
+        local dSq = dx * dx + dz * dz
+        if dSq <= 225 then
+          local w = fl.dark and 1.5 or 1.0
+          wSum = wSum + w
+          cx = cx + fl.x * w
+          cz = cz + fl.z * w
+          sumSq = sumSq + dSq
         end
-        local cnt, sumSq = 0, 0
-        for i = 1, nFlames do
-          local fl = activeFlames[i]
-          local dx = fl.x - gx
-          local dz = fl.z - gz
-          local dSq = dx * dx + dz * dz
-          if dSq <= 225 then
-            cnt = cnt + 1
-            sumSq = sumSq + dSq
-          end
-        end
-        if (cnt > bestCount or (cnt == bestCount and cnt > 0 and sumSq < bestSumSq))
-          and (not ctx.avoid or not Atlas.Movement.MathHelper(Vector3.new(gx, hrpY, gz), ctx.avoid)) then
-          bestSpot = Vector3.new(gx, 0, gz)
-          bestCount = cnt
+      end
+      if wSum > 0 then
+        local spotX, spotZ = cx / wSum, cz / wSum
+        if (wSum > bestWeight or (wSum == bestWeight and sumSq < bestSumSq))
+          and (not ctx.avoid or not Atlas.Movement.MathHelper(Vector3.new(spotX, hrpY, spotZ), ctx.avoid)) then
+          bestSpot = Vector3.new(spotX, 0, spotZ)
+          bestWeight = wSum
           bestSumSq = sumSq
         end
       end
     end
     if bestSpot then
+      -- Yield to tokens/Precise/bubbles when already within 5 studs of bestSpot (eliminates task starvation!)
+      if hrp then
+        local hdx = bestSpot.X - hrp.Position.X
+        local hdz = bestSpot.Z - hrp.Position.Z
+        if (hdx * hdx + hdz * hdz) <= 25 then
+          return nil
+        end
+      end
       setLiveAction("Farming X-Flame" .. fieldTag(), "farm")
       return Atlas.Movement.MoveInField(true, ctx, bestSpot, 5)
     end
@@ -1917,15 +1981,17 @@ return function(Atlas)
     local ws = math.max(1, (Atlas.Player and Atlas.Player.Humanoid and Atlas.Player.Humanoid.WalkSpeed) or 16)
     local totalSeen = 0
     local bestPos, bestDistSq, bestMode, bestKey = nil, nil, nil, nil
+    local candidates = {}
 
+    -- Pass 1: build complete ctx.avoid map across ALL marks BEFORE choosing Purple/Collect targets
     for key, info in pairs(preciseMap) do
       if ctx.cancelled or ctx.cancelled2 then
         return true
       end
       totalSeen = totalSeen + 1
       if not info.Touched and info.Field == Atlas.State.CurrentField and not Atlas.State.Trackers.collected[key] then
-        local mode = "Collect"
-        if checkGroups then
+        local mode = info.Purple and "Purple" or "Collect"
+        if checkGroups and not info.Purple then
           local myGroup = groupMap[key]
           local groupCount = 0
           mode = nil
@@ -1950,22 +2016,28 @@ return function(Atlas)
             end
           end
         end
-
         if mode then
-          local pos = info.Position
-          local dx = pos.X - hrp.Position.X
-          local dz = pos.Z - hrp.Position.Z
-          local distSq = dx * dx + dz * dz
-          if (info.End - os.clock() - 0.5) >= math.sqrt(distSq) / ws
-            and (not bestPos or distSq < bestDistSq)
-            and not (ctx.xflame and isOutsideCtxRange(ctx, pos))
-            and not isAvoided(ctx, pos) then
-            bestPos = pos
-            bestDistSq = distSq
-            bestMode = mode
-            bestKey = key
-          end
+          candidates[#candidates + 1] = { key = key, info = info, mode = mode }
         end
+      end
+    end
+
+    -- Pass 2: select best reachable target using the completed ctx.avoid map
+    for _, cand in ipairs(candidates) do
+      local info = cand.info
+      local pos = info.Position
+      local dx = pos.X - hrp.Position.X
+      local dz = pos.Z - hrp.Position.Z
+      local distSq = dx * dx + dz * dz
+      local endpointAvoided = (cand.mode ~= "Purple") and isAvoided(ctx, pos)
+      if (info.End - os.clock() - 0.5) >= math.sqrt(distSq) / ws
+        and (not bestPos or distSq < bestDistSq)
+        and not (ctx.xflame and isOutsideCtxRange(ctx, pos))
+        and not endpointAvoided then
+        bestPos = pos
+        bestDistSq = distSq
+        bestMode = cand.mode
+        bestKey = cand.key
       end
     end
 
@@ -2107,43 +2179,12 @@ return function(Atlas)
         tw.Completed:Wait()
       end
     else
-      local walkStart = os.clock()
-      local prevPos = Atlas.Player.HRP.Position
-      local stuckTime = 0
-      while true do
-        if ctx.cancelled or ctx.cancelled2 or not showers[chosenPos]
-          or not (Atlas.Player.IsAlive and Atlas.Player.IsAlive())
-          or not (Atlas.Player and Atlas.Player.HRP)
-          or (os.clock() - walkStart) > 6 then
-          Atlas.Movement.SafeMove(0, 0)
-          restoreTask2Prio()
-          return true
-        end
-        local dx = chosenPos.X - Atlas.Player.HRP.Position.X
-        local dz = chosenPos.Z - Atlas.Player.HRP.Position.Z
-        if (dx * dx + dz * dz) < 25 then
-          Atlas.Movement.SafeMove(0, 0)
-          break
-        end
-        applySmartWalkSpeed("smartshower")
-        Atlas.Movement.SafeMove(dx, dz)
-        local dt = math.min(Atlas.Services.RunService.PreRender:Wait() or 0.016, 0.1)
-        if (os.clock() - walkStart) > 0.2 then
-          if Atlas.Player.HRP and (Atlas.Player.HRP.Position - prevPos).Magnitude < 0.1 then
-            stuckTime = stuckTime + dt
-            if stuckTime > 0.4 or not (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) or (os.clock() - walkStart) > 6 then
-              Atlas.Movement.SafeMove(0, 0)
-              restoreTask2Prio()
-              return true
-            end
-          else
-            prevPos = Atlas.Player.HRP and Atlas.Player.HRP.Position or prevPos
-            stuckTime = 0
-          end
-        else
-          prevPos = Atlas.Player.HRP and Atlas.Player.HRP.Position or prevPos
-          stuckTime = 0
-        end
+      applySmartWalkSpeed("smartshower")
+      Atlas.Movement.MoveInField(nil, ctx, chosenPos, 4.5, showers, chosenPos, nil, nil, nil, nil, { brake = true, earlyBrake = true })
+      Atlas.Movement.SafeMove(0, 0)
+      if ctx.cancelled or ctx.cancelled2 or not showers[chosenPos] or not (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
+        restoreTask2Prio()
+        return true
       end
     end
 
@@ -2203,13 +2244,15 @@ return function(Atlas)
 
     if mode ~= "Purple" then
       if not standActive then
-        if Atlas.Movement.MoveInField(true, ctx, targetPos, 6, preciseMap, targetKey, nil, Atlas.State.Trackers.collected) then
+        if Atlas.Movement.MoveInField(true, ctx, targetPos, 6, preciseMap, targetKey, nil, Atlas.State.Trackers.collected, nil, nil, { brake = true, earlyBrake = true }) then
           return true
         end
         return
       end
 
       local standStart = os.clock()
+      local groupMap = Atlas.State.Trackers.precisegroup or {}
+      local targetGroup = targetKey and groupMap[targetKey] or nil
       while targetPos and not ctx.cancelled and not ctx.cancelled2
         and (Atlas.Player.IsAlive and Atlas.Player.IsAlive())
         and (os.clock() - standStart) < 2.5
@@ -2217,7 +2260,7 @@ return function(Atlas)
         if ctx.cancelled or ctx.cancelled2 then
           return true
         end
-        if Atlas.Movement.MoveInField(nil, ctx, targetPos, 6, preciseMap, targetKey, nil, Atlas.State.Trackers.collected) then
+        if Atlas.Movement.MoveInField(nil, ctx, targetPos, 6, preciseMap, targetKey, nil, Atlas.State.Trackers.collected, nil, nil, { brake = true, earlyBrake = true }) then
           if ctx.cancelled or ctx.cancelled2 then
             return true
           end
@@ -2231,19 +2274,22 @@ return function(Atlas)
           if ctx.cancelled or ctx.cancelled2 then
             return true
           end
-          totalMarks = totalMarks + 1
-          if not info.Touched and info.Field == Atlas.State.CurrentField
-            and not Atlas.State.Trackers.collected[key]
-            and not isAvoided(ctx, info.Position) and hrp then
-            local dx = info.Position.X - hrp.Position.X
-            local dz = info.Position.Z - hrp.Position.Z
-            local distSq = dx * dx + dz * dz
-            if (info.End - os.clock() - 0.5) >= math.sqrt(distSq) / ws then
-              untouchedCount = untouchedCount + 1
-              if not nextPos or distSq < nextDistSq then
-                nextPos = info.Position
-                nextDistSq = distSq
-                nextKey = key
+          local sameGroup = (targetGroup == nil) or (groupMap[key] == targetGroup)
+          if sameGroup and info.Field == Atlas.State.CurrentField then
+            totalMarks = totalMarks + 1
+            if not info.Touched
+              and not Atlas.State.Trackers.collected[key]
+              and not isAvoided(ctx, info.Position) and hrp then
+              local dx = info.Position.X - hrp.Position.X
+              local dz = info.Position.Z - hrp.Position.Z
+              local distSq = dx * dx + dz * dz
+              if (info.End - os.clock() - 0.5) >= math.sqrt(distSq) / ws then
+                untouchedCount = untouchedCount + 1
+                if not nextPos or distSq < nextDistSq then
+                  nextPos = info.Position
+                  nextDistSq = distSq
+                  nextKey = key
+                end
               end
             end
           end
@@ -2646,43 +2692,12 @@ return function(Atlas)
         tw.Completed:Wait()
       end
     else
-      local walkStart = os.clock()
-      local prevPos = Atlas.Player.HRP.Position
-      local stuckTime = 0
-      while true do
-        if ctx.cancelled or ctx.cancelled2 or not coconuts[chosenPos]
-          or not (Atlas.Player.IsAlive and Atlas.Player.IsAlive())
-          or not (Atlas.Player and Atlas.Player.HRP)
-          or (os.clock() - walkStart) > 6 then
-          Atlas.Movement.SafeMove(0, 0)
-          restoreTask2Prio()
-          return true
-        end
-        local dx = chosenPos.X - Atlas.Player.HRP.Position.X
-        local dz = chosenPos.Z - Atlas.Player.HRP.Position.Z
-        if (dx * dx + dz * dz) < 64 then
-          Atlas.Movement.SafeMove(0, 0)
-          break
-        end
-        applySmartWalkSpeed("smartcoconut")
-        Atlas.Movement.SafeMove(dx, dz)
-        local dt = math.min(Atlas.Services.RunService.PreRender:Wait() or 0.016, 0.1)
-        if (os.clock() - walkStart) > 0.2 then
-          if Atlas.Player.HRP and (Atlas.Player.HRP.Position - prevPos).Magnitude < 0.1 then
-            stuckTime = stuckTime + dt
-            if stuckTime > 0.4 then
-              Atlas.Movement.SafeMove(0, 0)
-              restoreTask2Prio()
-              return true
-            end
-          else
-            prevPos = Atlas.Player.HRP and Atlas.Player.HRP.Position or prevPos
-            stuckTime = 0
-          end
-        else
-          prevPos = Atlas.Player.HRP and Atlas.Player.HRP.Position or prevPos
-          stuckTime = 0
-        end
+      applySmartWalkSpeed("smartcoconut")
+      Atlas.Movement.MoveInField(nil, ctx, chosenPos, 7.5, coconuts, chosenPos, nil, nil, nil, nil, { brake = true, earlyBrake = true })
+      Atlas.Movement.SafeMove(0, 0)
+      if ctx.cancelled or ctx.cancelled2 or not coconuts[chosenPos] or not (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
+        restoreTask2Prio()
+        return true
       end
     end
 
@@ -2703,6 +2718,32 @@ return function(Atlas)
     return true
   end, true, "coconuts", { "loot", "nowait" })
 
+  local function getCruiseWalkSpeed()
+    local humWs = (Atlas.Player and Atlas.Player.Humanoid and tonumber(Atlas.Player.Humanoid.WalkSpeed)) or 30
+    local tgtWs = (Atlas.State and tonumber(Atlas.State._targetWalkSpeed)) or 0
+    local cfgWs = (Atlas.Config and Atlas.Config.vars and Atlas.Config.vars.wsenabled and tonumber(Atlas.Config.vars.walkspeed)) or 0
+    return math.max(24, humWs, tgtWs, cfgWs)
+  end
+
+  local function getQuestTokenIcons()
+    if Atlas.Config and Atlas.Config.autoquest and Atlas.Config.autoquest.enabled
+      and Atlas.State and Atlas.State.Quests and Atlas.State.Quests.tasks
+      and type(Atlas.State.Quests.tasks.tokenIcons) == "table" then
+      return Atlas.State.Quests.tasks.tokenIcons
+    end
+    return nil
+  end
+
+  local function getServerTimeSafe()
+    if workspace and type(workspace.GetServerTimeNow) == "function" then
+      local okS, st = pcall(workspace.GetServerTimeNow, workspace)
+      if okS and type(st) == "number" and st > 0 then
+        return st
+      end
+    end
+    return os.time()
+  end
+
   -- === Task: tokenlink ===
   Atlas.TaskManager:Add("tokenlink", function(ctx)
     local fBucket = Atlas.State.Trackers and Atlas.State.Trackers.field and Atlas.State.Trackers.field[Atlas.State.CurrentField]
@@ -2713,6 +2754,25 @@ return function(Atlas)
     local tbl = fBucket.tokenlink
     local tokensMap = Atlas.State.Trackers and Atlas.State.Trackers.tokensmap
     local nowClock = os.clock()
+    local cruiseWs = getCruiseWalkSpeed()
+    local qIcons = getQuestTokenIcons()
+    local wantQuestLink = (qIcons and qIcons["1629547638"] == true)
+
+    -- Count other live tokens in this field so we never sprint 80 studs across the field for an empty Token Link
+    local otherLiveCount = 0
+    for _, bNm in ipairs({ "token", "priotoken", "priotokenloot", "bufftoken", "treattoken" }) do
+      local bt = fBucket[bNm]
+      if type(bt) == "table" then
+        for oid, oVal in pairs(bt) do
+          if oVal and not pruneIfTokenExpired(tokensMap, bt, oid, nowClock) and not Atlas.Movement.IsRecentlyReached(bt, oid) then
+            otherLiveCount = otherLiveCount + 1
+            if otherLiveCount >= 2 then break end
+          end
+        end
+        if otherLiveCount >= 2 then break end
+      end
+    end
+
     local bestPos, bestScore, bestKey = nil, nil, nil
     for key, pos in pairs(tbl) do
       if ctx.cancelled or ctx.cancelled2 then
@@ -2723,20 +2783,23 @@ return function(Atlas)
         and isTokenHeightReachable(ctx, pos, hrp.Position) then
         local dx = pos.X - hrp.Position.X
         local dz = pos.Z - hrp.Position.Z
-        local score = dx * dx + dz * dz
+        local dist = math.sqrt(dx * dx + dz * dz)
         local tm = tokensMap and tokensMap[key]
-        if tm and tm[5] then
-          local rem = tm[5] - nowClock
-          if rem > 0 and rem < 3.0 then
-            score = score - (3.0 - rem) * 220
+        local rem = (tm and tm[5]) and (tm[5] - nowClock) or nil
+        local reachable = (rem == nil) or ((math.max(0, dist - 4.0) / cruiseWs) <= (rem - 0.08))
+        local worthwhile = wantQuestLink or (otherLiveCount >= 2) or (dist <= 22)
+        if reachable and worthwhile then
+          local score = dist
+          if rem and rem > 0 and rem < 3.5 then
+            score = score - (3.5 - rem) * 18
           end
-        end
-        if (not bestPos or score < bestScore)
-          and not (ctx.xflame and isOutsideCtxRange(ctx, pos))
-          and not isAvoided(ctx, pos) then
-          bestPos = pos
-          bestScore = score
-          bestKey = key
+          if (not bestPos or score < bestScore)
+            and not (ctx.xflame and isOutsideCtxRange(ctx, pos))
+            and not isAvoided(ctx, pos) then
+            bestPos = pos
+            bestScore = score
+            bestKey = key
+          end
         end
       end
     end
@@ -2755,9 +2818,15 @@ return function(Atlas)
     end
     local tokensMap = Atlas.State.Trackers and Atlas.State.Trackers.tokensmap
     local nowClock = os.clock()
+    local srvNow = getServerTimeSafe()
+    local cruiseWs = getCruiseWalkSpeed()
+    local qIcons = getQuestTokenIcons()
+    local aqOn = (Atlas.Config and Atlas.Config.autoquest and Atlas.Config.autoquest.enabled) == true
+    local qTasks = aqOn and Atlas.State and Atlas.State.Quests and Atlas.State.Quests.tasks or nil
+    local wantQuestHoney = (qTasks and (qTasks.honeytokens or qTasks.sparkles or qTasks.leaves or qTasks.generictokens)) == true
 
     local bestPrioPos, bestPrioScore, bestPrioBucket, bestPrioKey = nil, nil, nil, nil
-    local bestBuffPos, bestBuffDistSq, bestBuffRatio, bestBuffKey = nil, nil, nil, nil
+    local bestBuffPos, bestBuffScore, bestBuffRatio, bestBuffKey = nil, nil, nil, nil
 
     if not lootOnly and fBucket.bufftoken then
       local buffTile = Atlas.GameModules and Atlas.GameModules.BuffTile
@@ -2772,16 +2841,19 @@ return function(Atlas)
         elseif not Atlas.Movement.IsRecentlyReached(fBucket.bufftoken, key)
           and isTokenHeightReachable(ctx, pos, hrp.Position) then
           local buffName = entry.Buff
+          local iconId = entry.Icon or (tokensMap and tokensMap[key] and tokensMap[key][6])
+          local isTargetPractice = (iconId == "8173559749")
+          local isQuestIcon = (iconId and qIcons and qIcons[iconId] == true) == true
           local eval = buffEvalCache[buffName]
           if eval == nil then
             local okT, tile = false, nil
             if buffTile and buffTile.GetBuffTile then
               okT, tile = pcall(Atlas.ClientStatCache, buffTile.GetBuffTile, buffName)
             end
-            local rem = (okT and type(tile) == "table" and type(tile.TimerDur) == "number" and type(tile.TimerStart) == "number")
-              and (tile.TimerDur - (os.time() - tile.TimerStart)) or 0
+            local remB = (okT and type(tile) == "table" and type(tile.TimerDur) == "number" and type(tile.TimerStart) == "number")
+              and (tile.TimerDur - (srvNow - tile.TimerStart)) or 0
             local ratio = (okT and type(tile) == "table" and type(tile.TimerDur) == "number" and tile.TimerDur > 0)
-              and (rem / tile.TimerDur) or 0
+              and (remB / tile.TimerDur) or 0
             local maxS = MAX_BUFF_STACKS[buffName] or 1
             local okI, _, curS = false, nil, 0
             if buffTile and buffTile.GetBuffInfo then
@@ -2789,27 +2861,39 @@ return function(Atlas)
             end
             local curStacks = okI and (tonumber(curS) or 0) or 0
             local needS = curStacks < maxS
-            if rem <= 4 or needS then
+            if remB <= 4 or needS then
               if needS then
                 ratio = math.min(ratio, curStacks / math.max(maxS, 1) * 0.5)
               end
-              eval = { urgent = true, critical = (rem <= 2.5 or curStacks == 0), ratio = ratio }
+              eval = { urgent = true, critical = (remB <= 2.5 or curStacks == 0), ratio = math.clamp(ratio, 0, 1) }
             else
               eval = { urgent = false, critical = false, ratio = 1 }
             end
             buffEvalCache[buffName] = eval
           end
-          if eval.urgent then
+          if eval.urgent or isQuestIcon or isTargetPractice then
             local dx = pos.X - hrp.Position.X
             local dz = pos.Z - hrp.Position.Z
-            local distSq = dx * dx + dz * dz
-            if (not bestBuffPos or eval.ratio < bestBuffRatio or (eval.ratio == bestBuffRatio and distSq < bestBuffDistSq))
-              and not (ctx.xflame and isOutsideCtxRange(ctx, pos))
-              and not isAvoided(ctx, pos) then
-              bestBuffPos = pos
-              bestBuffDistSq = distSq
-              bestBuffRatio = eval.ratio
-              bestBuffKey = key
+            local dist = math.sqrt(dx * dx + dz * dz)
+            local tm = tokensMap and tokensMap[key]
+            local tokRem = (tm and tm[5]) and (tm[5] - nowClock) or nil
+            local reachable = (tokRem == nil) or ((math.max(0, dist - 4.0) / cruiseWs) <= (tokRem - 0.08))
+            if reachable then
+              -- Combine urgency with distance in studs (never sprint 90 studs past a 5-stud buff token!)
+              local effRatio = (isQuestIcon or isTargetPractice) and math.min(eval.ratio, 0.15) or eval.ratio
+              local urgencyBonus = (1 - effRatio) * 32 + (eval.critical and 15 or 0) + (isQuestIcon and 22 or 0) + (isTargetPractice and 20 or 0)
+              local bScore = dist - urgencyBonus
+              if tokRem and tokRem > 0 and tokRem < 3.0 then
+                bScore = bScore - (3.0 - tokRem) * 16
+              end
+              if (not bestBuffPos or bScore < bestBuffScore)
+                and not (ctx.xflame and isOutsideCtxRange(ctx, pos))
+                and not isAvoided(ctx, pos) then
+                bestBuffPos = pos
+                bestBuffScore = bScore
+                bestBuffRatio = effRatio
+                bestBuffKey = key
+              end
             end
           end
         end
@@ -2833,21 +2917,26 @@ return function(Atlas)
           and isTokenHeightReachable(ctx, pos, hrp.Position) then
           local dx = pos.X - hrp.Position.X
           local dz = pos.Z - hrp.Position.Z
-          local score = dx * dx + dz * dz
+          local dist = math.sqrt(dx * dx + dz * dz)
           local tm = tokensMap and tokensMap[key]
-          if tm and tm[5] then
-            local rem = tm[5] - nowClock
-            if rem > 0 and rem < 3.0 then
-              score = score - (3.0 - rem) * 220
+          local rem = (tm and tm[5]) and (tm[5] - nowClock) or nil
+          local reachable = (rem == nil) or ((math.max(0, dist - 4.0) / cruiseWs) <= (rem - 0.08))
+          if reachable then
+            local score = dist
+            if rem and rem > 0 and rem < 3.5 then
+              score = score - (3.5 - rem) * 18
             end
-          end
-          if (not bestPrioPos or score < bestPrioScore)
-            and not (ctx.xflame and isOutsideCtxRange(ctx, pos))
-            and not isAvoided(ctx, pos) then
-            bestPrioBucket = bucketName
-            bestPrioPos = pos
-            bestPrioScore = score
-            bestPrioKey = key
+            if qIcons and tm and tm[6] and qIcons[tm[6]] then
+              score = score - 25
+            end
+            if (not bestPrioPos or score < bestPrioScore)
+              and not (ctx.xflame and isOutsideCtxRange(ctx, pos))
+              and not isAvoided(ctx, pos) then
+              bestPrioBucket = bucketName
+              bestPrioPos = pos
+              bestPrioScore = score
+              bestPrioKey = key
+            end
           end
         end
       end
@@ -2863,15 +2952,7 @@ return function(Atlas)
 
     local bestPos, bestBucketName, bestKey = bestPrioPos, bestPrioBucket, bestPrioKey
     if bestBuffPos then
-      local buffScore = bestBuffDistSq
-      local tmB = tokensMap and tokensMap[bestBuffKey]
-      if tmB and tmB[5] then
-        local remB = tmB[5] - nowClock
-        if remB > 0 and remB < 3.0 then
-          buffScore = buffScore - (3.0 - remB) * 180
-        end
-      end
-      if not bestPos or (bestBuffRatio <= 0.15 and buffScore < bestPrioScore) then
+      if not bestPos or (bestBuffRatio <= 0.15 and bestBuffScore < bestPrioScore) then
         bestPos = bestBuffPos
         bestBucketName = "bufftoken"
         bestKey = bestBuffKey
@@ -2879,9 +2960,8 @@ return function(Atlas)
     end
 
     if not bestPos and not lootOnly and not hasLiveQuestFlowerTarget() then
-      -- Rescue expiring regular tokens (<= 3.0s remaining, reachable by ETA) before yielding to clouds/bubbles/flames/blooms
+      -- Rescue expiring regular tokens (<= 3.0s remaining, reachable by cruise ETA) before yielding to clouds/bubbles/flames/blooms
       local afCfgP = Atlas.Config and Atlas.Config.autofarm
-      local curWsP = math.max(24, (Atlas.Player and Atlas.Player.Humanoid and tonumber(Atlas.Player.Humanoid.WalkSpeed)) or 30)
       local rescueRem, rescueDistSq, rescuePos, rescueTbl, rescueKey = 3.01, math.huge, nil, nil, nil
       local function scanExpiringBucket(tbl)
         if type(tbl) ~= "table" then
@@ -2903,8 +2983,8 @@ return function(Atlas)
               local dx = pos.X - hrp.Position.X
               local dz = pos.Z - hrp.Position.Z
               local dSq = dx * dx + dz * dz
-              local eta = math.sqrt(dSq) / curWsP
-              if eta <= rem - 0.1 and (rem < rescueRem - 0.15 or (math.abs(rem - rescueRem) <= 0.15 and dSq < rescueDistSq)) then
+              local eta = math.max(0, math.sqrt(dSq) - 4.0) / cruiseWs
+              if eta <= rem - 0.08 and (rem < rescueRem - 0.15 or (math.abs(rem - rescueRem) <= 0.15 and dSq < rescueDistSq)) then
                 rescueRem = rem
                 rescueDistSq = dSq
                 rescuePos = pos
@@ -2919,12 +2999,13 @@ return function(Atlas)
       if scanExpiringBucket(fBucket.token) then
         return true
       end
-      if not (afCfgP and afCfgP.ignorehoney) and scanExpiringBucket(fBucket.treattoken) then
+      if (wantQuestHoney or not (afCfgP and afCfgP.ignorehoney)) and scanExpiringBucket(fBucket.treattoken) then
         return true
       end
       if rescuePos then
         setLiveAction("Rescuing Expiring Token" .. fieldTag(), "farm")
-        return Atlas.Movement.MoveInField(true, ctx, rescuePos, 3.5, rescueTbl, rescueKey, "soft")
+        local rTok = (Atlas.Config and Atlas.Config.vars and Atlas.Config.vars.antiglide) and 2.2 or 3.5
+        return Atlas.Movement.MoveInField(true, ctx, rescuePos, rTok, rescueTbl, rescueKey, "soft")
       end
     end
 
@@ -2936,7 +3017,8 @@ return function(Atlas)
       else
         setLiveAction("Collecting Priority Token" .. fieldTag(), "farm")
       end
-      local moveRes = Atlas.Movement.MoveInField(true, ctx, bestPos, 3.5, fBucket[bestBucketName], bestKey, "soft")
+      local rTok = (Atlas.Config and Atlas.Config.vars and Atlas.Config.vars.antiglide) and 2.2 or 3.5
+      local moveRes = Atlas.Movement.MoveInField(true, ctx, bestPos, rTok, fBucket[bestBucketName], bestKey, "soft")
       if bestBucketName == "priotokenloot" and fBucket.priotoken and fBucket.priotoken[bestKey] ~= nil and Atlas.Movement.IsRecentlyReached(fBucket.priotokenloot, bestKey) then
         Atlas.Movement.MarkRecentlyReached(fBucket.priotoken, bestKey, 1.5)
       elseif bestBucketName == "priotoken" and fBucket.priotokenloot and fBucket.priotokenloot[bestKey] ~= nil and Atlas.Movement.IsRecentlyReached(fBucket.priotoken, bestKey) then
@@ -2953,9 +3035,10 @@ return function(Atlas)
     end
     local buffTile = Atlas.GameModules and Atlas.GameModules.BuffTile
     if buffTile and buffTile.GetBuffInfo then
+      local srvNow = getServerTimeSafe()
       for _, buffName in ipairs({ "Cloud Boost", "Cloud Boost+" }) do
         local okC, startTime = pcall(Atlas.ClientStatCache, buffTile.GetBuffInfo, buffName)
-        if okC and startTime and (os.time() - startTime) < 6 then
+        if okC and startTime and (srvNow - startTime) < 6 then
           return
         end
       end
@@ -2993,7 +3076,7 @@ return function(Atlas)
     end
     if bestPlane then
       setLiveAction("Catching Cloud Boost" .. fieldTag(), "farm")
-      return Atlas.Movement.MoveInField(true, ctx, bestPlane, 8, clouds, bestKey, nil, nil, true, true)
+      return Atlas.Movement.MoveInField(true, ctx, bestPlane, 4.5, clouds, bestKey, nil, nil, true, true, { brake = true, earlyBrake = true })
     end
     if not anySeen then
       Atlas.TaskManager.tasks.clouds = nil
@@ -3119,7 +3202,7 @@ return function(Atlas)
     end
     local bubbles = Atlas.State.Trackers.bubble
     local nowClock = os.clock()
-    local bestPos, bestDistSq, bestKey = nil, nil, nil
+    local bestPos, bestScore, bestKey = nil, nil, nil
     for key, info in pairs(bubbles) do
       if ctx.cancelled or ctx.cancelled2 then
         return true
@@ -3137,12 +3220,31 @@ return function(Atlas)
         if info.Field == Atlas.State.CurrentField then
           local dx = pos.X - hrp.Position.X
           local dz = pos.Z - hrp.Position.Z
-          local distSq = dx * dx + dz * dz
-          if (not bestPos or distSq < bestDistSq)
+          local dist = math.sqrt(dx * dx + dz * dz)
+          -- Prioritize Gold Bubbles (-25 studs), bubble clusters, and expiring bubbles
+          local score = dist - (info.Gold and 25 or 0)
+          if info.AddedAt then
+            local age = nowClock - info.AddedAt
+            if age > 5 then
+              score = score - math.min(12, (age - 5) * 2.5)
+            end
+          end
+          local nearB = 0
+          for oKey, oInfo in pairs(bubbles) do
+            if oKey ~= key and type(oInfo) == "table" and oInfo.Position and oInfo.Field == Atlas.State.CurrentField then
+              local bdx, bdz = oInfo.Position.X - pos.X, oInfo.Position.Z - pos.Z
+              if (bdx * bdx + bdz * bdz) <= 100 then
+                nearB = nearB + 1
+                if nearB >= 3 then break end
+              end
+            end
+          end
+          score = score - nearB * 4
+          if (not bestPos or score < bestScore)
             and not isOutsideCtxRange(ctx, pos)
             and not isAvoided(ctx, pos) then
             bestPos = pos
-            bestDistSq = distSq
+            bestScore = score
             bestKey = key
           end
         end
@@ -3150,7 +3252,7 @@ return function(Atlas)
     end
     if bestPos then
       setLiveAction("Popping Bubble" .. fieldTag(), "farm")
-      return Atlas.Movement.MoveInField(true, ctx, bestPos, 5, bubbles, bestKey, "soft")
+      return Atlas.Movement.MoveInField(true, ctx, bestPos, 5, bubbles, bestKey, "soft", nil, nil, nil, { brake = true, earlyBrake = true })
     end
     if next(bubbles) == nil and Atlas.TaskManager and Atlas.TaskManager.tasks then
       Atlas.TaskManager.tasks.bubbles = nil
@@ -3201,11 +3303,7 @@ return function(Atlas)
         end
         if info.Field == Atlas.State.CurrentField and not isOutsideCtxRange(ctx, fPos) then
           local fx, fz = fPos.X, fPos.Z
-          activeFlames[#activeFlames + 1] = { x = fx, z = fz }
-          if fx < minFX then minFX = fx end
-          if fx > maxFX then maxFX = fx end
-          if fz < minFZ then minFZ = fz end
-          if fz > maxFZ then maxFZ = fz end
+          activeFlames[#activeFlames + 1] = { x = fx, z = fz, dark = info.Dark == true }
         end
       end
     end
@@ -3217,40 +3315,48 @@ return function(Atlas)
       return
     end
 
-    local fieldPos = Atlas.State.CurrentFieldPos
-    local halfX = Atlas.State.CurrentFieldSize.X * 0.5
-    local halfZ = Atlas.State.CurrentFieldSize.Z * 0.5
-    local hrpY = (Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position.Y) or fieldPos.Y
-    local startX = math.max(fieldPos.X - halfX, minFX - 15)
-    local endX = math.min(fieldPos.X + halfX, maxFX + 15)
-    local startZ = math.max(fieldPos.Z - halfZ, minFZ - 15)
-    local endZ = math.min(fieldPos.Z + halfZ, maxFZ + 15)
-    local bestCount, bestSumSq, bestSpot = 0, nil, nil
-    for gx = startX, endX, 3 do
-      for gz = startZ, endZ, 3 do
-        if ctx.cancelled or ctx.cancelled2 then
-          return true
+    -- O(nFlames^2) Dark-weighted cluster centroid (replaces dense 900-cell grid scan)
+    local hrp = Atlas.Player and Atlas.Player.HRP
+    local hrpY = (hrp and hrp.Position.Y) or Atlas.State.CurrentFieldPos.Y
+    local bestWeight, bestSumSq, bestSpot = 0, math.huge, nil
+    for i = 1, nFlames do
+      if ctx.cancelled or ctx.cancelled2 then
+        return true
+      end
+      local seed = activeFlames[i]
+      local wSum, cx, cz, sumSq = 0, 0, 0, 0
+      for j = 1, nFlames do
+        local fl = activeFlames[j]
+        local dx = fl.x - seed.x
+        local dz = fl.z - seed.z
+        local dSq = dx * dx + dz * dz
+        if dSq <= 225 then
+          local w = fl.dark and 1.5 or 1.0
+          wSum = wSum + w
+          cx = cx + fl.x * w
+          cz = cz + fl.z * w
+          sumSq = sumSq + dSq
         end
-        local cnt, sumSq = 0, 0
-        for i = 1, nFlames do
-          local fl = activeFlames[i]
-          local dx = fl.x - gx
-          local dz = fl.z - gz
-          local dSq = dx * dx + dz * dz
-          if dSq <= 225 then
-            cnt = cnt + 1
-            sumSq = sumSq + dSq
-          end
-        end
-        if (cnt > bestCount or (cnt == bestCount and cnt > 0 and sumSq < bestSumSq))
-          and (not ctx.avoid or not Atlas.Movement.MathHelper(Vector3.new(gx, hrpY, gz), ctx.avoid)) then
-          bestSpot = Vector3.new(gx, 0, gz)
-          bestCount = cnt
+      end
+      if wSum > 0 then
+        local spotX, spotZ = cx / wSum, cz / wSum
+        if (wSum > bestWeight or (wSum == bestWeight and sumSq < bestSumSq))
+          and (not ctx.avoid or not Atlas.Movement.MathHelper(Vector3.new(spotX, hrpY, spotZ), ctx.avoid)) then
+          bestSpot = Vector3.new(spotX, 0, spotZ)
+          bestWeight = wSum
           bestSumSq = sumSq
         end
       end
     end
     if bestSpot then
+      -- Yield to tokens/Precise/bubbles when already standing inside flame cluster (<= 5 studs)
+      if hrp then
+        local hdx = bestSpot.X - hrp.Position.X
+        local hdz = bestSpot.Z - hrp.Position.Z
+        if (hdx * hdx + hdz * hdz) <= 25 then
+          return nil
+        end
+      end
       setLiveAction("Farming Flames" .. fieldTag(), "farm")
       return Atlas.Movement.MoveInField(true, ctx, bestSpot, 5)
     end
@@ -3436,11 +3542,6 @@ return function(Atlas)
 
   -- === Task: token ===
   Atlas.TaskManager:Add("token", function(ctx)
-    local hrpPos = Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position
-    if not hrpPos then
-      return
-    end
-    local nowClock = os.clock()
     local trackers = Atlas.State and Atlas.State.Trackers
     local fieldMap = trackers and trackers.field
     if not fieldMap then
@@ -3450,221 +3551,298 @@ return function(Atlas)
     local afCfg = Atlas.Config.autofarm
     local aqOn = (Atlas.Config and Atlas.Config.autoquest and Atlas.Config.autoquest.enabled) == true
     local qTasks = aqOn and Atlas.State and Atlas.State.Quests and Atlas.State.Quests.tasks or nil
+    local qIcons = getQuestTokenIcons()
     local wantQuestMarks = (qTasks and qTasks.marks) == true
-    local wantQuestSparkles = (qTasks and qTasks.sparkles) == true
-    local wantQuestLeaves = (qTasks and qTasks.leaves) == true
     local wantQuestHoney = (qTasks and (qTasks.honeytokens or qTasks.sparkles or qTasks.leaves or qTasks.generictokens)) == true
     local useAreaFilter = (not ctx.avoid) and (not ctx.loot) and (afCfg.marks or afCfg.balloons or wantQuestMarks)
       and overlapTracker and type(overlapTracker.check) == "function"
-    local sparkleLootPos = (Atlas.State and Atlas.State._sparkleLootUntil and Atlas.State._sparkleLootUntil >= nowClock) and Atlas.State._sparkleLootPos or nil
-    local includeTreat = ctx.loot2 or (not afCfg.ignorehoney) or wantQuestHoney or (sparkleLootPos ~= nil)
     local rangeSq = (ctx.range and ctx.origin) and (ctx.range * ctx.range) or nil
     local bloomOrigin = ctx.bloomOrigin
     local bloomRangeSq = (bloomOrigin and ctx.bloomRange) and (ctx.bloomRange * ctx.bloomRange) or nil
-    local curWsT = math.max(24, (Atlas.Player and Atlas.Player.Humanoid and tonumber(Atlas.Player.Humanoid.WalkSpeed)) or 30)
-
-    -- Avoid starving Sparkles/Leaves quests when bees spawn filler tokens across the whole field:
-    -- still grab nearby tokens (<= 16 studs, e.g. tokens popped from a Sparkle!), while yielding faraway filler tokens to task_leaves.
     local maxDistSqForQuestFlower = ((not ctx.loot) and hasLiveQuestFlowerTarget()) and 256 or nil
+    local antiGlideOn = (Atlas.Config and Atlas.Config.vars and Atlas.Config.vars.antiglide == true)
+    local tokStopR = antiGlideOn and 2.2 or 3.5
 
-    local bestAreaScore, bestAreaPos, bestAreaTbl, bestAreaId, bestAreaBucket
-    local bestFallScore, bestFallPos, bestFallTbl, bestFallId, bestFallBucket
+    local function pickNextToken(curOriginPos, headingX, headingZ, excludeId, maxChainDistSq)
+      local nowClock = os.clock()
+      local cruiseWs = getCruiseWalkSpeed()
+      local sparkleLootPos = (Atlas.State and Atlas.State._sparkleLootUntil and Atlas.State._sparkleLootUntil >= nowClock) and Atlas.State._sparkleLootPos or nil
+      local includeTreat = ctx.loot2 or (not afCfg.ignorehoney) or wantQuestHoney or (sparkleLootPos ~= nil)
 
-    local function scoreAndConsider(pos, tbl, id, tokenBucket, applyAreaFilter, bucketName)
-      if ctx.cancelled or ctx.cancelled2 then
-        return true
-      end
-      if not pos or pruneIfTokenExpired(tokensMap, tbl, id, nowClock) then
-        if not pos and tbl then tbl[id] = nil end
-        return false
-      end
-      if Atlas.Movement.IsRecentlyReached(tbl, id) then
-        return false
-      end
-      if ctx.ignoreprio and fieldMap and Atlas.State.CurrentField then
-        local curB = fieldMap[Atlas.State.CurrentField]
-        if curB then
-          if bucketName == "priotoken" and curB.priotokenloot and Atlas.Movement.IsRecentlyReached(curB.priotokenloot, id) then
-            return false
-          elseif bucketName == "priotokenloot" and curB.priotoken and Atlas.Movement.IsRecentlyReached(curB.priotoken, id) then
-            return false
-          end
-        end
-      end
-      if not isTokenHeightReachable(ctx, pos, hrpPos) then
-        return false
-      end
-      if rangeSq then
-        local rx = pos.X - ctx.origin.X
-        local rz = pos.Z - ctx.origin.Z
-        if (rx * rx + rz * rz) > rangeSq then
-          return false
-        end
-      end
-      if ctx.avoid and Atlas.Movement.MathHelper(pos, ctx.avoid) then
-        return false
-      end
+      local bestAreaScore, bestAreaPos, bestAreaTbl, bestAreaId, bestAreaBucket
+      local bestFallScore, bestFallPos, bestFallTbl, bestFallId, bestFallBucket
+      local cancelledHit = false
 
-      local dx = pos.X - hrpPos.X
-      local dz = pos.Z - hrpPos.Z
-      local distSq = dx * dx + dz * dz
-      if maxDistSqForQuestFlower and distSq > maxDistSqForQuestFlower then
-        return false
-      end
-      local dist = math.sqrt(distSq)
-      local score = dist
-
-      local tm = tokensMap and tokensMap[id]
-      local rem = (tm and tm[5]) and (tm[5] - nowClock) or nil
-      local eta = dist / curWsT
-      local reachable = (rem == nil) or (eta <= rem + 0.15)
-      if rem and rem > 0 then
-        if not reachable then
-          score = score + 250
-        else
-          local isHighVal = (tm[2] == "tokenlink" or tm[2] == "priotoken" or tm[2] == "priotokenloot" or tm[4] == "rare")
-          if isHighVal and rem < 4.5 then
-            score = score - (4.5 - rem) * 20
-          elseif rem < 4.0 then
-            score = score - (4.0 - rem) * 14
-          end
-        end
-      end
-
-      local nearCount = 0
-      if tokenBucket then
-        for oid, opos in pairs(tokenBucket) do
-          if oid ~= id and opos then
-            local ox = opos.X - pos.X
-            local oz = opos.Z - pos.Z
-            if (ox * ox + oz * oz) <= 100 then
-              nearCount = nearCount + 1
-              if nearCount >= 4 then
-                break
+      local function countNearAllBuckets(fTbl, pos, selfId)
+        if not fTbl then return 0 end
+        local near = 0
+        for _, bNm in ipairs({ "token", "priotoken", "priotokenloot", "treattoken" }) do
+          local bt = fTbl[bNm]
+          if bt then
+            for oid, opos in pairs(bt) do
+              if oid ~= selfId and opos and opos.X then
+                local ox, oz = opos.X - pos.X, opos.Z - pos.Z
+                if (ox * ox + oz * oz) <= 100 then
+                  near = near + 1
+                  if near >= 4 then return near end
+                end
               end
             end
           end
         end
-        score = score - nearCount * 5
-      end
-
-      if bloomRangeSq then
-        local bx = pos.X - bloomOrigin.X
-        local bz = pos.Z - bloomOrigin.Z
-        if (bx * bx + bz * bz) <= bloomRangeSq then
-          score = score - 10
+        if fTbl.bufftoken then
+          for oid, oent in pairs(fTbl.bufftoken) do
+            local opos = oent and oent.Position
+            if oid ~= selfId and opos and opos.X then
+              local ox, oz = opos.X - pos.X, opos.Z - pos.Z
+              if (ox * ox + oz * oz) <= 100 then
+                near = near + 1
+                if near >= 4 then return near end
+              end
+            end
+          end
         end
+        return near
       end
 
-      if applyAreaFilter and useAreaFilter then
-        if overlapTracker:check(pos) then
+      local function scoreAndConsider(pos, tbl, id, parentFieldTbl, applyAreaFilter, bucketName)
+        if ctx.cancelled or ctx.cancelled2 then
+          cancelledHit = true
+          return true
+        end
+        if id == excludeId then
+          return false
+        end
+        if not pos or pruneIfTokenExpired(tokensMap, tbl, id, nowClock) then
+          if not pos and tbl then tbl[id] = nil end
+          return false
+        end
+        if Atlas.Movement.IsRecentlyReached(tbl, id) then
+          return false
+        end
+        if ctx.ignoreprio and fieldMap and Atlas.State.CurrentField then
+          local curB = fieldMap[Atlas.State.CurrentField]
+          if curB then
+            if bucketName == "priotoken" and curB.priotokenloot and Atlas.Movement.IsRecentlyReached(curB.priotokenloot, id) then
+              return false
+            elseif bucketName == "priotokenloot" and curB.priotoken and Atlas.Movement.IsRecentlyReached(curB.priotoken, id) then
+              return false
+            end
+          end
+        end
+        if not isTokenHeightReachable(ctx, pos, curOriginPos) then
+          return false
+        end
+        if rangeSq then
+          local rx = pos.X - ctx.origin.X
+          local rz = pos.Z - ctx.origin.Z
+          if (rx * rx + rz * rz) > rangeSq then
+            return false
+          end
+        end
+        if ctx.avoid and Atlas.Movement.MathHelper(pos, ctx.avoid) then
+          return false
+        end
+
+        local dx = pos.X - curOriginPos.X
+        local dz = pos.Z - curOriginPos.Z
+        local distSq = dx * dx + dz * dz
+        if maxDistSqForQuestFlower and distSq > maxDistSqForQuestFlower then
+          return false
+        end
+        if maxChainDistSq and distSq > maxChainDistSq then
+          return false
+        end
+        local dist = math.sqrt(distSq)
+        local score = dist
+
+        -- Heading momentum bonus (reduces back-and-forth zigzags)
+        if headingX and headingZ and dist > 1.0 then
+          local dot = (dx * headingX + dz * headingZ) / dist
+          if maxChainDistSq and dot < 0.35 then
+            return false
+          end
+          if dot > 0.3 then
+            score = score - dot * 4.5
+          end
+        end
+
+        local tm = tokensMap and tokensMap[id]
+        local rem = (tm and tm[5]) and (tm[5] - nowClock) or nil
+        local eta = math.max(0, dist - 4.0) / cruiseWs
+        local reachable = (rem == nil) or (eta <= rem - 0.08)
+        if rem and rem > 0 then
+          if not reachable then
+            return false
+          else
+            local isHighVal = (tm[2] == "tokenlink" or tm[2] == "priotoken" or tm[2] == "priotokenloot" or tm[4] == "rare")
+            if isHighVal and rem < 4.5 then
+              score = score - (4.5 - rem) * 20
+            elseif rem < 4.0 then
+              score = score - (4.0 - rem) * 14
+            end
+          end
+        end
+
+        if qIcons and tm and tm[6] and qIcons[tm[6]] then
+          score = score - 28
+        end
+
+        local nearCount = countNearAllBuckets(parentFieldTbl, pos, id)
+        score = score - nearCount * 5
+
+        if bloomRangeSq then
+          local bx = pos.X - bloomOrigin.X
+          local bz = pos.Z - bloomOrigin.Z
+          if (bx * bx + bz * bz) <= bloomRangeSq then
+            score = score - 10
+          end
+        end
+
+        if applyAreaFilter and useAreaFilter then
+          if overlapTracker:check(pos) then
+            if not bestAreaPos or score < bestAreaScore then
+              bestAreaScore, bestAreaPos, bestAreaTbl, bestAreaId, bestAreaBucket = score, pos, tbl, id, bucketName
+            end
+          else
+            local urgentBypass = reachable and (
+              (rem ~= nil and rem > 0 and rem <= 3.5)
+              or (nearCount >= 2 and (rem == nil or rem <= 6.0))
+              or (qIcons and tm and tm[6] and qIcons[tm[6]])
+            )
+            if urgentBypass then
+              local bypassScore = score + 8
+              if not bestAreaPos or bypassScore < bestAreaScore then
+                bestAreaScore, bestAreaPos, bestAreaTbl, bestAreaId, bestAreaBucket = bypassScore, pos, tbl, id, bucketName
+              end
+            elseif not bestFallPos or score < bestFallScore then
+              bestFallScore, bestFallPos, bestFallTbl, bestFallId, bestFallBucket = score, pos, tbl, id, bucketName
+            end
+          end
+        else
           if not bestAreaPos or score < bestAreaScore then
             bestAreaScore, bestAreaPos, bestAreaTbl, bestAreaId, bestAreaBucket = score, pos, tbl, id, bucketName
           end
-        else
-          local urgentBypass = reachable and (
-            (rem ~= nil and rem > 0 and rem <= 3.5)
-            or (nearCount >= 2 and (rem == nil or rem <= 6.0))
-          )
-          if urgentBypass then
-            local bypassScore = score + 8
-            if not bestAreaPos or bypassScore < bestAreaScore then
-              bestAreaScore, bestAreaPos, bestAreaTbl, bestAreaId, bestAreaBucket = bypassScore, pos, tbl, id, bucketName
-            end
-          elseif not bestFallPos or score < bestFallScore then
-            bestFallScore, bestFallPos, bestFallTbl, bestFallId, bestFallBucket = score, pos, tbl, id, bucketName
-          end
         end
-      else
-        if not bestAreaPos or score < bestAreaScore then
-          bestAreaScore, bestAreaPos, bestAreaTbl, bestAreaId, bestAreaBucket = score, pos, tbl, id, bucketName
-        end
-      end
-      return false
-    end
-
-    local function scanField(fieldTbl)
-      if type(fieldTbl) ~= "table" then
         return false
       end
-      if ctx.ignoreprio then
-        for _, bucketName in ipairs({ "priotoken", "priotokenloot", "tokenlink" }) do
-          local tbl = fieldTbl[bucketName]
-          if tbl then
-            for id, pos in pairs(tbl) do
-              if scoreAndConsider(pos, tbl, id, nil, false, bucketName) then
-                return true
+
+      local function scanField(fieldTbl)
+        if type(fieldTbl) ~= "table" then
+          return false
+        end
+        if ctx.ignoreprio then
+          for _, bucketName in ipairs({ "priotoken", "priotokenloot", "tokenlink" }) do
+            local tbl = fieldTbl[bucketName]
+            if tbl then
+              for id, pos in pairs(tbl) do
+                if scoreAndConsider(pos, tbl, id, fieldTbl, false, bucketName) then
+                  return true
+                end
               end
             end
           end
         end
-      end
-      if includeTreat and fieldTbl.treattoken then
-        local onlyNearSparkle = sparkleLootPos ~= nil and (not (ctx.loot2 or (not afCfg.ignorehoney) or wantQuestHoney))
-        for id, pos in pairs(fieldTbl.treattoken) do
-          local allowThisTreat = true
-          if onlyNearSparkle and pos then
-            local sdx, sdz = pos.X - sparkleLootPos.X, pos.Z - sparkleLootPos.Z
-            allowThisTreat = (sdx * sdx + sdz * sdz) <= 196
-          end
-          if allowThisTreat and scoreAndConsider(pos, fieldTbl.treattoken, id, fieldTbl.token, true, "treattoken") then
-            return true
-          end
-        end
-      end
-      if fieldTbl.token then
-        for id, pos in pairs(fieldTbl.token) do
-          if scoreAndConsider(pos, fieldTbl.token, id, fieldTbl.token, true, "token") then
-            return true
+        if includeTreat and fieldTbl.treattoken then
+          local onlyNearSparkle = sparkleLootPos ~= nil and (not (ctx.loot2 or (not afCfg.ignorehoney) or wantQuestHoney))
+          for id, pos in pairs(fieldTbl.treattoken) do
+            local allowThisTreat = true
+            if onlyNearSparkle and pos then
+              local sdx, sdz = pos.X - sparkleLootPos.X, pos.Z - sparkleLootPos.Z
+              allowThisTreat = (sdx * sdx + sdz * sdz) <= 196
+            end
+            if allowThisTreat and scoreAndConsider(pos, fieldTbl.treattoken, id, fieldTbl, true, "treattoken") then
+              return true
+            end
           end
         end
-      end
-      if fieldTbl.bufftoken then
-        for id, entry in pairs(fieldTbl.bufftoken) do
-          local pos = entry and entry.Position
-          if scoreAndConsider(pos, fieldTbl.bufftoken, id, fieldTbl.token, true, "bufftoken") then
-            return true
+        if fieldTbl.token then
+          for id, pos in pairs(fieldTbl.token) do
+            if scoreAndConsider(pos, fieldTbl.token, id, fieldTbl, true, "token") then
+              return true
+            end
           end
         end
+        if fieldTbl.bufftoken then
+          for id, entry in pairs(fieldTbl.bufftoken) do
+            local pos = entry and entry.Position
+            if scoreAndConsider(pos, fieldTbl.bufftoken, id, fieldTbl, true, "bufftoken") then
+              return true
+            end
+          end
+        end
+        return false
       end
-      return false
+
+      if ctx.ignorefield then
+        for _, fieldTbl in pairs(fieldMap) do
+          if scanField(fieldTbl) then
+            break
+          end
+        end
+      else
+        local curTbl = fieldMap[Atlas.State.CurrentField]
+        if curTbl then
+          scanField(curTbl)
+        end
+      end
+
+      if cancelledHit then
+        return "cancelled"
+      end
+      local allowFall = (maxChainDistSq == nil)
+      local chosenPos = bestAreaPos or (allowFall and bestFallPos) or nil
+      local chosenTbl = bestAreaPos and bestAreaTbl or (allowFall and bestFallTbl) or nil
+      local chosenId = bestAreaPos and bestAreaId or (allowFall and bestFallId) or nil
+      local chosenBucket = bestAreaPos and bestAreaBucket or (allowFall and bestFallBucket) or nil
+      return chosenPos, chosenTbl, chosenId, chosenBucket
     end
 
-    if ctx.ignorefield then
-      for _, fieldTbl in pairs(fieldMap) do
-        if scanField(fieldTbl) then
-          return true
-        end
-      end
-    else
-      local curTbl = fieldMap[Atlas.State.CurrentField]
-      if not curTbl then
-        return
-      end
-      if scanField(curTbl) then
-        return true
-      end
+    local hrpPos = Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position
+    if not hrpPos then
+      return
+    end
+    local hDir = (Atlas.State and Atlas.State._desiredMoveDir)
+      or (Atlas.Player and Atlas.Player.Humanoid and Atlas.Player.Humanoid.MoveDirection)
+    local hx, hz = nil, nil
+    if hDir and type(hDir.X) == "number" and type(hDir.Z) == "number" and (hDir.X * hDir.X + hDir.Z * hDir.Z) > 0.01 then
+      local hm = math.sqrt(hDir.X * hDir.X + hDir.Z * hDir.Z)
+      hx, hz = hDir.X / hm, hDir.Z / hm
     end
 
-    local chosenPos = bestAreaPos or bestFallPos
-    local chosenTbl = bestAreaPos and bestAreaTbl or bestFallTbl
-    local chosenId = bestAreaPos and bestAreaId or bestFallId
-    local chosenBucket = bestAreaPos and bestAreaBucket or bestFallBucket
-    if chosenPos then
-      setLiveAction("Collecting Tokens" .. fieldTag(), "farm")
-      local moveRes = Atlas.Movement.MoveInField(true, ctx, chosenPos, 3.5, chosenTbl, chosenId, "soft")
-      if ctx.ignoreprio and (chosenBucket == "priotoken" or chosenBucket == "priotokenloot") and Atlas.State.CurrentField then
-        local curB = fieldMap[Atlas.State.CurrentField]
-        if curB then
-          if chosenBucket == "priotokenloot" and curB.priotoken and curB.priotoken[chosenId] ~= nil and Atlas.Movement.IsRecentlyReached(chosenTbl, chosenId) then
-            Atlas.Movement.MarkRecentlyReached(curB.priotoken, chosenId, 1.5)
-          elseif chosenBucket == "priotoken" and curB.priotokenloot and curB.priotokenloot[chosenId] ~= nil and Atlas.Movement.IsRecentlyReached(chosenTbl, chosenId) then
-            Atlas.Movement.MarkRecentlyReached(curB.priotokenloot, chosenId, 1.5)
-          end
+    local chosenPos, chosenTbl, chosenId, chosenBucket = pickNextToken(hrpPos, hx, hz, nil, nil)
+    if chosenPos == "cancelled" then
+      return true
+    end
+    if not chosenPos then
+      return
+    end
+
+    setLiveAction("Collecting Tokens" .. fieldTag(), "farm")
+    local curP = Atlas.Player.HRP.Position
+    local segDx, segDz = chosenPos.X - curP.X, chosenPos.Z - curP.Z
+    local segDist = math.sqrt(segDx * segDx + segDz * segDz)
+    local nextPos = nil
+    if segDist > 0.5 then
+      local ndx, ndz = segDx / segDist, segDz / segDist
+      local pPos = pickNextToken(chosenPos, ndx, ndz, chosenId, 784)
+      if pPos and pPos ~= "cancelled" then
+        nextPos = pPos
+      end
+    end
+    local chainOpts = nextPos and { chainKeepMoving = true } or nil
+    local moveRes = Atlas.Movement.MoveInField(true, ctx, chosenPos, tokStopR, chosenTbl, chosenId, "soft", nil, nil, nil, chainOpts)
+    if ctx.ignoreprio and (chosenBucket == "priotoken" or chosenBucket == "priotokenloot") and Atlas.State.CurrentField then
+      local curB = fieldMap[Atlas.State.CurrentField]
+      if curB then
+        if chosenBucket == "priotokenloot" and curB.priotoken and curB.priotoken[chosenId] ~= nil and Atlas.Movement.IsRecentlyReached(chosenTbl, chosenId) then
+          Atlas.Movement.MarkRecentlyReached(curB.priotoken, chosenId, 1.5)
+        elseif chosenBucket == "priotoken" and curB.priotokenloot and curB.priotokenloot[chosenId] ~= nil and Atlas.Movement.IsRecentlyReached(chosenTbl, chosenId) then
+          Atlas.Movement.MarkRecentlyReached(curB.priotokenloot, chosenId, 1.5)
         end
       end
-      return moveRes
     end
+    return moveRes
   end, true)
 
   -- === Task: leaves ===
@@ -3784,7 +3962,8 @@ return function(Atlas)
           Atlas.Movement.SafeMove(0, 0)
         end
       end
-      if not Atlas.State.DigPaused and (nowH - lastDigAt) >= 0.15 then
+      -- Always dig Sparkles even if Face/Refresh temporarily paused regular dig
+      if (isSparkle or not Atlas.State.DigPaused) and (nowH - lastDigAt) >= 0.15 then
         local collectFn = Atlas.Modules and Atlas.Modules.LocalCollect
         if collectFn then
           lastDigAt = nowH
@@ -3810,13 +3989,15 @@ return function(Atlas)
           Atlas.State._sparkleLootField = Atlas.State.CurrentField
           Atlas.State._sparkleLootUntil = os.clock() + 2.5
         end
-        -- Wait briefly (up to 0.45s) for the server's CollectibleEvent token drop so token/prioritytoken grabs it immediately!
-        local lootWaitStart = os.clock()
-        while not ctx.cancelled and not ctx.cancelled2 and (os.clock() - lootWaitStart) < 0.45 do
-          if hasNearbyFieldToken(bestPos, 14) then
-            break
+        -- Wait briefly only for Sparkles drops (avoids 0.45s stall on empty LeafBurst!)
+        if isSparkle then
+          local lootWaitStart = os.clock()
+          while not ctx.cancelled and not ctx.cancelled2 and (os.clock() - lootWaitStart) < 0.45 do
+            if hasNearbyFieldToken(bestPos, 14) then
+              break
+            end
+            Atlas.Services.RunService.Heartbeat:Wait()
           end
-          Atlas.Services.RunService.Heartbeat:Wait()
         end
       end
     end
@@ -3863,16 +4044,8 @@ return function(Atlas)
 
     local function shortIdleWait(ctx)
       local waitStart = os.clock()
-      local boostedTask2 = Atlas.TaskManager and Atlas.TaskManager.task2
-      local prevPrio = boostedTask2 and boostedTask2.priority
-      if boostedTask2 then
-        boostedTask2.priority = Atlas.TaskManager.priority.preciseavoid
-      end
-      while not ctx.cancelled and not ctx.cancelled2 and (os.clock() - waitStart) < 0.1 do
+      while not ctx.cancelled and not ctx.cancelled2 and (os.clock() - waitStart) < 0.08 do
         Atlas.Services.RunService.Heartbeat:Wait()
-      end
-      if boostedTask2 then
-        boostedTask2.priority = prevPrio
       end
       return true
     end
@@ -3993,10 +4166,14 @@ return function(Atlas)
         local hz = math.min(math.max(sizeZ / 2 - 2, 4), 20)
         local cx, cz = fieldPos.X, fieldPos.Z
         if Atlas.Config.autofarm.sprinklers then
-          if Atlas.Config.autofarm.sprinklerpos == "Top" then
-            cz = cz - sizeZ / 4
-          elseif Atlas.Config.autofarm.sprinklerpos == "Bottom" then
-            cz = cz + sizeZ / 4
+          local sprType = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.sprinklerType
+          local isSingleSpr = (sprType == nil or sprType == "Basic Sprinkler" or sprType == "The Supreme Saturator")
+          if isSingleSpr then
+            if Atlas.Config.autofarm.sprinklerpos == "Top" then
+              cz = cz - sizeZ / 4
+            elseif Atlas.Config.autofarm.sprinklerpos == "Bottom" then
+              cz = cz + sizeZ / 4
+            end
           end
         end
 

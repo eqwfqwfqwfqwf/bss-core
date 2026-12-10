@@ -694,6 +694,12 @@ function M.initCore(Atlas)
       local closedDialog = Atlas.State.Quests.Dialog(ctx, curDialogGui)
       task.wait(0.25)
       safeStatCall(Atlas, Atlas.GameModules.ClientStatCache.Update)
+      if Atlas.State.Quests and type(Atlas.State.Quests.ResetNpcBackoff) == "function" then
+        pcall(Atlas.State.Quests.ResetNpcBackoff)
+      end
+      if Atlas.Features and type(Atlas.Features.WakePlanters) == "function" then
+        pcall(Atlas.Features.WakePlanters)
+      end
       if Atlas.Features and Atlas.Features.AutoProg and Atlas.Features.AutoProg.OnQuestStateChanged then
         pcall(Atlas.Features.AutoProg.OnQuestStateChanged)
       end

@@ -311,6 +311,7 @@ return function(Atlas)
                   end
                 end
               end
+              Atlas.State._targetWalkSpeed = targetWs
               local brakeCap = Atlas.State and Atlas.State._tokenBrakeSpeed
               local isBraked = (type(brakeCap) == "number" and brakeCap > 0 and brakeCap < targetWs)
               local desiredWs = isBraked and brakeCap or targetWs

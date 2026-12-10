@@ -127,9 +127,15 @@ local function extractPuffInfo(model)
       local numLabel = bar:WaitForChild("NumberLabel", 2)
       if not numLabel then return nil end
       local fillBar = bar:FindFirstChild("FillBar")
-      if fillBar and fillBar.BackgroundColor3 == PUFF_TIME_FILL_COLOR then
-        timeLabel = numLabel
-        break
+      if fillBar and fillBar.BackgroundColor3 then
+        local c = fillBar.BackgroundColor3
+        local dr = (c.R or 0) - PUFF_TIME_FILL_COLOR.R
+        local dg = (c.G or 0) - PUFF_TIME_FILL_COLOR.G
+        local db = (c.B or 0) - PUFF_TIME_FILL_COLOR.B
+        if (dr * dr + dg * dg + db * db) <= 0.02 then
+          timeLabel = numLabel
+          break
+        end
       end
     end
   end
@@ -150,13 +156,71 @@ function M.initBuffs(Atlas)
     return isFieldBlockedByBoss(Atlas, fieldName)
   end
 
-  local function shouldUseBuff(itemName, activeTimes, isSeconds, intervalVal, useOnTimer, usePop, useScorch, useGummy)
+  local function getServerNow()
+    if workspace and type(workspace.GetServerTimeNow) == "function" then
+      local okS, st = pcall(workspace.GetServerTimeNow, workspace)
+      if okS and type(st) == "number" and st > 0 then
+        return st
+      end
+    end
+    return os.time()
+  end
+
+  local POTION_COVERS = {
+    ["Red Extract"] = { "Purple Potion", "Super Smoothie" },
+    ["Blue Extract"] = { "Purple Potion", "Super Smoothie" },
+    ["Glue"] = { "Purple Potion", "Super Smoothie" },
+    ["Enzymes"] = { "Super Smoothie" },
+    ["Oil"] = { "Super Smoothie" },
+    ["Tropical Drink"] = { "Super Smoothie" },
+    ["Purple Potion"] = { "Super Smoothie" },
+  }
+
+  local function isMaterialBuffActive(itemName)
+    local getBuff = Atlas.GameModules and Atlas.GameModules.BuffTile and Atlas.GameModules.BuffTile.GetBuffInfo
+    if type(getBuff) ~= "function" then
+      return false
+    end
+    if itemName == "Cloud Vial" then
+      return (Atlas.ClientStatCache(getBuff, "Cloud Boost") or Atlas.ClientStatCache(getBuff, "Cloud Boost+")) ~= nil
+    end
+    local buffName = (itemName == "Snowflake") and "Cool Breeze" or itemName
+    if Atlas.ClientStatCache(getBuff, buffName) then
+      return true
+    end
+    local covers = POTION_COVERS[itemName]
+    if covers then
+      for _, cov in ipairs(covers) do
+        if Atlas.ClientStatCache(getBuff, cov) then
+          return true
+        end
+      end
+    end
+    return false
+  end
+
+  local function isMaterialCooldownReady(itemName, activeTimes, intervalSec, srvNow, nowClock)
+    local localCds = Atlas.State and Atlas.State._localMaterialCooldowns
+    local localAt = localCds and localCds[itemName]
+    if localAt and (nowClock - localAt) <= intervalSec then
+      return false
+    end
+    local lastUsed = activeTimes[itemName]
+    if lastUsed and (srvNow - lastUsed) <= intervalSec then
+      return false
+    end
+    return true
+  end
+
+  local function shouldUseBuff(itemName, activeTimes, isSeconds, intervalVal, useOnTimer, usePop, useScorch, useGummy, srvNow, nowClock)
     local unit = isSeconds and 1 or 60
     local interval = (intervalVal or 15) * unit
-    local lastUsed = activeTimes[itemName]
-    local cooldownReady = (not lastUsed) or ((os.time() - lastUsed) > interval)
+    local cooldownReady = isMaterialCooldownReady(itemName, activeTimes, interval, srvNow, nowClock)
 
     if useOnTimer and cooldownReady then
+      if itemName ~= "Gumdrops" and itemName ~= "Stinger" and itemName ~= "Jelly Beans" and isMaterialBuffActive(itemName) then
+        return nil
+      end
       return true
     end
     if itemName == "Stinger" or not (usePop or useScorch or useGummy) then
@@ -165,15 +229,7 @@ function M.initBuffs(Atlas)
     if not cooldownReady then
       return nil
     end
-    if itemName == "Cloud Vial" then
-      if not (Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Cloud Boost")
-        or Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Cloud Boost+")) then
-        return true
-      end
-      return nil
-    end
-    local buffName = (itemName == "Snowflake") and "Cool Breeze" or itemName
-    if not Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, buffName) then
+    if not isMaterialBuffActive(itemName) then
       return true
     end
     return nil
@@ -219,13 +275,25 @@ function M.initBuffs(Atlas)
     return nil
   end
 
+  local _lastUseBuffsAt = 0
+
   Atlas.Features.UseBuffs = function(ctx, stats, isPostRound)
     ctx = ctx or {}
+    local nowClock = os.clock()
+    local urgentCtx = (ctx.Gumdrops == true or ctx.Stingers == true or ctx.StarSaw == true or ctx.Enzymes == true or ctx.Oil == true or ctx.RBC == true or isPostRound == true)
+    if not urgentCtx and (nowClock - _lastUseBuffsAt) < 0.25 then
+      return
+    end
+    _lastUseBuffsAt = nowClock
     if not stats then
       stats = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get)
     end
     if type(stats) ~= "table" then
       return
+    end
+    local srvNow = getServerNow()
+    if Atlas.State and not Atlas.State._localMaterialCooldowns then
+      Atlas.State._localMaterialCooldowns = {}
     end
     local activeTimes = stats.PlayerActiveTimes or {}
     local popStar = Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Pop Star Aura")
@@ -241,7 +309,10 @@ function M.initBuffs(Atlas)
     local function fireMaterial(itemName)
       Atlas.UI.Console.log("Using material:", itemName)
       Atlas.Events.PlayerActivesCommand:FireServer({ Name = itemName })
-      activeTimes[itemName] = os.time()
+      activeTimes[itemName] = srvNow
+      if Atlas.State and Atlas.State._localMaterialCooldowns then
+        Atlas.State._localMaterialCooldowns[itemName] = os.clock()
+      end
     end
 
     for _, list in ipairs(lists) do
@@ -252,7 +323,7 @@ function M.initBuffs(Atlas)
           local isSeconds = (itemName == "Gumdrops" or itemName == "Snowflake" or itemName == "Stinger")
           local useGumdrops = false
           if itemName == "Gumdrops" and (ctx.Gumdrops or Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Unlimited Gumdrops")) then
-            useGumdrops = (not activeTimes[itemName]) or ((os.time() - activeTimes[itemName]) > 2.5)
+            useGumdrops = isMaterialCooldownReady(itemName, activeTimes, 2.5, srvNow, nowClock)
           end
 
           if ctx.RBC then
@@ -311,11 +382,11 @@ function M.initBuffs(Atlas)
                   and rbcEntry and rbcEntry[1] and rbcEntry[4]
                   and hasAnyStarAura
                   and stats.Abilities and stats.Abilities["Star Saw"]
-                  and (not activeTimes[itemName] or (os.time() - activeTimes[itemName]) > 10) then
+                  and isMaterialCooldownReady(itemName, activeTimes, 10, srvNow, nowClock) then
                   fireMaterial(itemName)
                 elseif rbcEntry and rbcEntry[1] then
                   if itemName == "Stinger" then
-                    if shouldUseBuff(itemName, activeTimes, isSeconds, 29, rbcEntry[3]) then
+                    if shouldUseBuff(itemName, activeTimes, isSeconds, 29, rbcEntry[3], nil, nil, nil, srvNow, nowClock) then
                       fireMaterial(itemName)
                     end
                   else
@@ -327,7 +398,9 @@ function M.initBuffs(Atlas)
                       rbcEntry[4],
                       rbcEntry[5] and popStar,
                       rbcEntry[6] and scorchStar,
-                      rbcEntry[7] and gummyStar
+                      rbcEntry[7] and gummyStar,
+                      srvNow,
+                      nowClock
                     ) then
                       fireMaterial(itemName)
                     end
@@ -341,22 +414,23 @@ function M.initBuffs(Atlas)
               fireMaterial(itemName)
             else
               local fired = false
-              local toysMatOn = Atlas.Config.toys and Atlas.Config.toys.enabled and Atlas.Config.toys.materials
+              -- Decouple toys.materials from toys.enabled so material buffs work even when toys tab is off
+              local toysMatOn = Atlas.Config.toys and Atlas.Config.toys.materials
               if itemName == "Stinger" then
                 local wantStarSaw = ctx.StarSaw
                   or (toysMatOn and matEntry and matEntry[1] and matEntry[4] and hasAnyStarAura)
                 if wantStarSaw and stats.Abilities and stats.Abilities["Star Saw"]
-                  and (not activeTimes[itemName] or (os.time() - activeTimes[itemName]) > 10) then
+                  and isMaterialCooldownReady(itemName, activeTimes, 10, srvNow, nowClock) then
                   fireMaterial(itemName)
                   fired = true
-                elseif ctx.Stingers and (not activeTimes[itemName] or (os.time() - activeTimes[itemName]) > 29) then
+                elseif ctx.Stingers and isMaterialCooldownReady(itemName, activeTimes, 29, srvNow, nowClock) then
                   fireMaterial(itemName)
                   fired = true
                 end
-              elseif itemName == "Enzymes" and ctx.Enzymes and (not activeTimes[itemName] or (os.time() - activeTimes[itemName]) > 600) then
+              elseif itemName == "Enzymes" and ctx.Enzymes and isMaterialCooldownReady(itemName, activeTimes, 600, srvNow, nowClock) then
                 fireMaterial(itemName)
                 fired = true
-              elseif itemName == "Oil" and ctx.Oil and (not activeTimes[itemName] or (os.time() - activeTimes[itemName]) > 600) then
+              elseif itemName == "Oil" and ctx.Oil and isMaterialCooldownReady(itemName, activeTimes, 600, srvNow, nowClock) then
                 fireMaterial(itemName)
                 fired = true
               end
@@ -370,7 +444,9 @@ function M.initBuffs(Atlas)
                   matEntry[3],
                   matEntry[4] and popStar,
                   matEntry[5] and scorchStar,
-                  matEntry[6] and gummyStar
+                  matEntry[6] and gummyStar,
+                  srvNow,
+                  nowClock
                 ) then
                   fireMaterial(itemName)
                 end
@@ -1069,13 +1145,13 @@ function M.initRunner(Atlas)
           return Atlas.Events.ItemPackageEvent:InvokeServer("Equip", { Type = itemName, Category = category })
         end)
         if okEq and eqRes then
-          task.wait(0.25)
+          task.wait(0.12)
           if Atlas.GameModules and Atlas.GameModules.ClientStatCache and Atlas.GameModules.ClientStatCache.Update then
             pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
           end
           return true
         end
-        task.wait(0.2)
+        task.wait(0.12)
         if Atlas.GameModules and Atlas.GameModules.ClientStatCache and Atlas.GameModules.ClientStatCache.Update then
           pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
         end
@@ -1085,10 +1161,10 @@ function M.initRunner(Atlas)
         return false
       end
 
-      task.wait(0.25)
+      task.wait(0.10)
       local equippedOk = invokeEquipOnce()
       if not equippedOk and not (ctx and ctx.cancelled) then
-        task.wait(0.25)
+        task.wait(0.15)
         equippedOk = invokeEquipOnce()
       end
       if equippedOk then
@@ -1662,6 +1738,7 @@ function M.initRunner(Atlas)
         gummybeacon = true,
         follow = true,
         sparkles = true,
+        badges = true,
         combococonutfield = true,
         interrupt = true,
         graphstatus1 = true,
@@ -1695,9 +1772,6 @@ function M.initRunner(Atlas)
             tm.task2 = nil
             local origPrio1 = taskItem.priority
             local origName1 = taskItem.name
-            if not FIELD_SELECTOR_TASKS[origName1] then
-              tm.status = nil
-            end
             local t1Pos = Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position
             tm.task1 = taskItem
             local taskStartedAt = os.clock()
@@ -1706,6 +1780,9 @@ function M.initRunner(Atlas)
             taskItem.priority = origPrio1
             taskItem.name = origName1
             tm.task1 = nil
+            if ok and res ~= nil and res ~= "farm" and not FIELD_SELECTOR_TASKS[origName1] and tm.status == "farm" then
+              tm.status = nil
+            end
 
             local taskDt = os.clock() - taskStartedAt
             if ranName1 == "convert" then
@@ -1792,6 +1869,11 @@ function M.initRunner(Atlas)
         if farmTaskName ~= "quests" and Atlas.State and Atlas.State.Quests and type(Atlas.State.Quests.tasks) == "table" then
           local savedPuff = Atlas.State.Quests.tasks.puffshrooms
           Atlas.State.Quests.tasks = savedPuff and { puffshrooms = savedPuff } or {}
+          if Atlas.Config and Atlas.Config.autoquest and Atlas.Config.autoquest.enabled
+            and Atlas.State.CurrentField
+            and Atlas.Features and type(Atlas.Features.ApplyCoProgressQuestHelpers) == "function" then
+            pcall(Atlas.Features.ApplyCoProgressQuestHelpers, tm.context, Atlas.State.CurrentField)
+          end
         end
         local savedPrio = farmTaskItem and farmTaskItem.priority
         local savedName = farmTaskItem and farmTaskItem.name
@@ -2169,6 +2251,9 @@ function M.registerSproutsAndPuffs(Atlas)
           if lastTokenAt and (os.clock() - lastTokenAt) > 1 then
             return
           end
+          if not lastTokenAt and not plantedAnother and (os.clock() - lootStart) > 4.5 then
+            return
+          end
         end
 
         if plantedAnother then
@@ -2196,23 +2281,31 @@ function M.registerSproutsAndPuffs(Atlas)
               local beans = stats.Eggs and stats.Eggs.MagicBean
               if beans and beans > 0 and (not lastBean or (os.time() - lastBean) > 5) then
                 local spCfg = Atlas.Config.sprouts
-                spCfg.amount = math.max(0, (spCfg.amount or 0) - 1)
-                spCfg.left = math.max(0, (spCfg.left or 0) - 1)
-                Atlas.Utils.SaveConfig()
-                if Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.farming and Atlas.UI.Elements.farming.sproutsleft then
-                  Atlas.UI.Elements.farming.sproutsleft.Text = "Amount Left: " .. tostring(spCfg.left)
-                end
+                local prevSpCnt = countSprouts()
                 Atlas.Events.PlayerActivesCommand:FireServer({ Name = "Magic Bean" })
                 if type(stats.PlayerActiveTimes) == "table" then
                   stats.PlayerActiveTimes["Magic Bean"] = os.time()
                 end
-                if Atlas.Webhooks and Atlas.Webhooks.stats then
-                  Atlas.Webhooks.stats["Total Sprouts"] = (Atlas.Webhooks.stats["Total Sprouts"] or 0) + 1
+                local spWait = os.clock()
+                while not ctx.cancelled and countSprouts() <= prevSpCnt and (os.clock() - spWait) < 2 do
+                  Atlas.Services.RunService.Heartbeat:Wait()
                 end
-                Atlas.UI.Console.log("Planting sprout in", target.Field)
-                lootStart = os.clock()
-                lastTokenAt = nil
-                plantedAnother = true
+                if countSprouts() > prevSpCnt then
+                  spCfg.left = math.max(0, (spCfg.left or 0) - 1)
+                  Atlas.Utils.SaveConfig()
+                  if Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.farming and Atlas.UI.Elements.farming.sproutsleft then
+                    Atlas.UI.Elements.farming.sproutsleft.Text = "Amount Left: " .. tostring(spCfg.left)
+                  end
+                  if Atlas.Webhooks and Atlas.Webhooks.stats then
+                    Atlas.Webhooks.stats["Total Sprouts"] = (Atlas.Webhooks.stats["Total Sprouts"] or 0) + 1
+                  end
+                  Atlas.UI.Console.log("Planting sprout in", target.Field)
+                  lootStart = os.clock()
+                  lastTokenAt = nil
+                  plantedAnother = true
+                elseif not wantCollect then
+                  return
+                end
               elseif not wantCollect then
                 return
               end
@@ -2279,16 +2372,6 @@ function M.registerSproutsAndPuffs(Atlas)
     end
 
     local spCfg = Atlas.Config.sprouts
-    if type(spCfg.amount) == "number" then
-      spCfg.amount = math.max(0, spCfg.amount - 1)
-    end
-    if type(spCfg.left) == "number" then
-      spCfg.left = math.max(0, spCfg.left - 1)
-    end
-    Atlas.Utils.SaveConfig()
-    if Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.farming and Atlas.UI.Elements.farming.sproutsleft then
-      Atlas.UI.Elements.farming.sproutsleft.Text = "Amount Left: " .. tostring(spCfg.left or 0)
-    end
     Atlas.Events.PlayerActivesCommand:FireServer({ Name = "Magic Bean" })
     if type(stats.PlayerActiveTimes) == "table" then
       stats.PlayerActiveTimes["Magic Bean"] = os.time()
@@ -2297,7 +2380,17 @@ function M.registerSproutsAndPuffs(Atlas)
     while not ctx.cancelled and countSprouts() <= prevCount and (os.clock() - spawnWait) < 2 do
       Atlas.Services.RunService.Heartbeat:Wait()
     end
-    if ctx.cancelled or countSprouts() > prevCount then
+    if countSprouts() > prevCount then
+      if type(spCfg.left) == "number" then
+        spCfg.left = math.max(0, spCfg.left - 1)
+      end
+      Atlas.Utils.SaveConfig()
+      if Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.farming and Atlas.UI.Elements.farming.sproutsleft then
+        Atlas.UI.Elements.farming.sproutsleft.Text = "Amount Left: " .. tostring(spCfg.left or 0)
+      end
+      return true
+    end
+    if ctx.cancelled then
       return true
     end
     return nil
@@ -2644,9 +2737,12 @@ function M.registerSproutsAndPuffs(Atlas)
         Atlas.Player.Hive = hive
       end
     end
-    local convertedOrInField = Atlas.Features.ConvertPollen(ctx, true, hive and hive.Phase and hive.Phase.Value ~= "Idle")
-      or (Atlas.Player and Atlas.Player.HRP and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) == target.Field)
-    if not convertedOrInField then
+    local convRes = Atlas.Features.ConvertPollen(ctx, true, hive and hive.Phase and hive.Phase.Value ~= "Idle")
+    if convRes == "restart" then
+      return true
+    end
+    local inTargetField = (Atlas.Player and Atlas.Player.HRP and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) == target.Field)
+    if not inTargetField then
       local arrived = (Atlas.Config.vars.movement == "Tween" and Atlas.Movement.TweenTo(ctx, target.Position - Vector3.new(0, 4, 0)))
         or (Atlas.Config.vars.movement ~= "Tween" and Atlas.Movement.FindPath(ctx, target.Position, target.Field))
       if not arrived then
@@ -2967,6 +3063,12 @@ function M.registerFieldModes(Atlas)
       end
     end
 
+    if chosenField and Atlas.Features and Atlas.Features.QuestDirector
+      and type(Atlas.Features.QuestDirector.ShouldYieldFieldMode) == "function"
+      and Atlas.Features.QuestDirector.ShouldYieldFieldMode("sparkles", chosenField, counts[chosenField] or 1) then
+      chosenField = nil
+    end
+
     if chosenField then
       if chosenField ~= curField then
         Atlas.Movement.GetFieldAtPos(chosenField, true)
@@ -3107,6 +3209,11 @@ function M.registerFieldModes(Atlas)
     end
     table.sort(candidates, Atlas.Features.PickBestField)
     local best = candidates[1]
+    if best and Atlas.Features and Atlas.Features.QuestDirector
+      and type(Atlas.Features.QuestDirector.ShouldYieldFieldMode) == "function"
+      and Atlas.Features.QuestDirector.ShouldYieldFieldMode("fieldwinds", best.field, best.combo) then
+      best = nil
+    end
     if not best then
       return
     end
@@ -3152,6 +3259,11 @@ function M.registerFieldModes(Atlas)
       end
     end
 
+    if bestField and Atlas.Features and Atlas.Features.QuestDirector
+      and type(Atlas.Features.QuestDirector.ShouldYieldFieldMode) == "function"
+      and Atlas.Features.QuestDirector.ShouldYieldFieldMode("guiding", bestField, 1) then
+      bestField = nil
+    end
     if not bestField then
       return
     end

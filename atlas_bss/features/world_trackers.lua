@@ -1796,7 +1796,11 @@ return function(Atlas)
             end
           end
           local tStart = os.clock()
-          while not ctx.cancelled and (os.clock() - tStart < 0.35) do
+          while not ctx.cancelled and (os.clock() - tStart < 0.9) do
+            local imgNow = readTile(slotObj)
+            if imgNow and imgNow ~= "3690982763" then
+              break
+            end
             Atlas.Services.RunService.Heartbeat:Wait()
           end
         end
@@ -1808,7 +1812,25 @@ return function(Atlas)
       end
 
       local matched = {}
-      local bl = (type(p1) == "table" and type(p1.blacklist) == "table") and p1.blacklist or {}
+      local hasMatchQuest = false
+      if Atlas.Config and Atlas.Config.autoquest and Atlas.Config.autoquest.enabled then
+        local qPrio = Atlas.State and Atlas.State.Quests and Atlas.State.Quests.priority
+        if type(qPrio) == "table" then
+          for _, qi in ipairs(qPrio) do
+            if type(qi) == "table" and qi.Type == "Match" then
+              hasMatchQuest = true
+              break
+            end
+          end
+        end
+        if not hasMatchQuest and Atlas.State and Atlas.State.Quests and Atlas.State.Quests.specialNeeds and Atlas.State.Quests.specialNeeds.needMM then
+          hasMatchQuest = true
+        end
+        if not hasMatchQuest and Atlas.State and Atlas.State.QuestDirector and Atlas.State.QuestDirector.needs and Atlas.State.QuestDirector.needs.needMM then
+          hasMatchQuest = true
+        end
+      end
+      local bl = (not hasMatchQuest and type(p1) == "table" and type(p1.blacklist) == "table") and p1.blacklist or {}
 
       -- Initial scan of currently visible cards.
       for idx, slotObj in ipairs(slots) do
@@ -1824,12 +1846,23 @@ return function(Atlas)
         end
       end
 
+      local function finishMemoryMatch()
+        if Atlas.GameModules and Atlas.GameModules.ClientStatCache and type(Atlas.GameModules.ClientStatCache.Update) == "function" then
+          pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
+        end
+        if Atlas.State and Atlas.State.Quests then
+          Atlas.State.Quests.lastcheck = 0
+        end
+      end
+
       local step = 0
       while not ctx.cancelled and step < 60 do
         if countLbl and tostring(countLbl.Text) == "0" then
+          finishMemoryMatch()
           return
         end
         if #slots == 0 then
+          finishMemoryMatch()
           return
         end
         step += 1
@@ -1943,6 +1976,7 @@ return function(Atlas)
             end
           end
           if not pickIdx then
+            finishMemoryMatch()
             return
           end
           if clickTile(pickIdx, slots[pickIdx]) then
@@ -1977,6 +2011,7 @@ return function(Atlas)
           end
         end
       end
+      finishMemoryMatch()
       return
     end,
   }
@@ -2505,12 +2540,20 @@ return function(Atlas)
       end
       trk[colorName .. "fields"] = asc
       local topName = list[1] and list[1].name
+      if colorName == "blue" and topName == "Stump Field" then
+        for _, cand in ipairs(list) do
+          if cand.name ~= "Stump Field" then
+            topName = cand.name
+            break
+          end
+        end
+      end
       if topName then
         local qKey = "best" .. colorName .. "field"
-        if v33 and (not v33[qKey] or not Atlas.State.FieldTokens[v33[qKey]]) then
+        if v33 and (not v33[qKey] or not Atlas.State.FieldTokens[v33[qKey]] or (colorName == "blue" and v33[qKey] == "Stump Field" and topName ~= "Stump Field")) then
           v33[qKey] = topName
         end
-        if v34 and (not v34[qKey] or not Atlas.State.FieldTokens[v34[qKey]]) then
+        if v34 and (not v34[qKey] or not Atlas.State.FieldTokens[v34[qKey]] or (colorName == "blue" and v34[qKey] == "Stump Field" and topName ~= "Stump Field")) then
           v34[qKey] = topName
         end
       end
@@ -2899,7 +2942,7 @@ return function(Atlas)
             local okSt, st = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get)
             local ams = (okSt and type(st) == "table" and type(st.Amulets) == "table") and st.Amulets or {}
             local want = false
-            local prof = Atlas.Data and Atlas.Data.ProgProfiles
+            local prof = Atlas.Data and Atlas.Data.AutoProgProfiles
             local descTxt = ""
             if Atlas.Modules and type(Atlas.Modules.Amulets) == "function" then
               local okD, d = pcall(Atlas.ClientStatCache, Atlas.Modules.Amulets, amEntry)
@@ -3339,6 +3382,22 @@ return function(Atlas)
       end
     end
   end
+  local _preemptTokenTasks = { token = true, prioritytoken = true, tokenlink = true, leaves = true }
+  local function shouldPreemptTask2Early(prioKey)
+    local tm = Atlas.TaskManager
+    if not (tm and tm.task2 and tm.context and not tm.context.avoid) then
+      return false
+    end
+    local pNew = tm.priority and tm.priority[prioKey]
+    if not (pNew and pNew < tm.task2.priority) then
+      return false
+    end
+    if _preemptTokenTasks[tm.task2.name] then
+      return false
+    end
+    return true
+  end
+
   v6 = function(D)
     local Q, E, U = D
     if not Q or not Q.Parent then
@@ -3351,10 +3410,8 @@ return function(Atlas)
         U = (E.Position and Atlas.Movement and Atlas.Movement.RawHelper) and Atlas.Movement.RawHelper(E.Position) or nil
         Atlas.State.Trackers.cloud[Q] = { Plane = E, Field = U, AddedAt = os.clock() }
         Atlas.TaskManager.tasks.clouds = true
-        if U and Atlas.TaskManager.task2 and Atlas.TaskManager.context and not Atlas.TaskManager.context.avoid then
-          if U == Atlas.State.CurrentField and Atlas.TaskManager.priority.clouds < Atlas.TaskManager.task2.priority then
-            Atlas.TaskManager.context.cancelled2 = true
-          end
+        if U and U == Atlas.State.CurrentField and shouldPreemptTask2Early("clouds") then
+          Atlas.TaskManager.context.cancelled2 = true
         end
       end
     end
@@ -3784,7 +3841,17 @@ return function(Atlas)
         end
         for k, v4 in pairs(_c1_2) do
           if k ~= "Vicious" and k ~= "Gifted Vicious" and string.find(name, k, 1, true) then
-            if k ~= "Aphid" then
+            if k == "Windy Bee" then
+              v4[p1] = true
+              local wantW = (Atlas.Config and Atlas.Config.combat and Atlas.Config.combat.windy == true)
+                or (Atlas.Config and Atlas.Config.autoquest and Atlas.Config.autoquest.enabled
+                  and Atlas.State and Atlas.State.QuestDirector and Atlas.State.QuestDirector.needs
+                  and Atlas.State.QuestDirector.needs.needWindy == true)
+              if wantW and Atlas.TaskManager and Atlas.TaskManager.Cancel then
+                Atlas.TaskManager:Cancel("windy", true, Atlas.TaskManager.task1, "cancelled", true)
+              end
+              return
+            elseif k ~= "Aphid" then
               v4[p1] = true
               return
             elseif Atlas.Config and Atlas.Config.combat and Atlas.Config.combat.aphid then
@@ -4167,6 +4234,15 @@ return function(Atlas)
             Atlas.TaskManager.context.cancelled2 = true
           end
         end
+      elseif p1.Action == "TurnPurple" and p1.ID ~= nil then
+        local v2 = Atlas.State.Trackers.precise[p1.ID]
+        if v2 then
+          v2.Mark = true
+          v2.Purple = true
+          if v2.Field == Atlas.State.CurrentField and Atlas.TaskManager.task2 and Atlas.TaskManager.context and Atlas.TaskManager.priority.preciseavoid < Atlas.TaskManager.task2.priority then
+            Atlas.TaskManager.context.cancelled2 = true
+          end
+        end
       end
     end
   end)(v14)
@@ -4508,7 +4584,7 @@ return function(Atlas)
           Atlas.State.Trackers.fuzzbomb[part] = { Plane = plane, Field = fName, AddedAt = os.clock() }
           if Atlas.TaskManager then
             Atlas.TaskManager.tasks.fuzzbombs = true
-            if fName and fName == Atlas.State.CurrentField and Atlas.TaskManager.task2 and Atlas.TaskManager.context and not Atlas.TaskManager.context.avoid and Atlas.TaskManager.priority.fuzzbombs < Atlas.TaskManager.task2.priority then
+            if fName and fName == Atlas.State.CurrentField and shouldPreemptTask2Routine("fuzzbombs") then
               Atlas.TaskManager.context.cancelled2 = true
             end
           end
@@ -5266,7 +5342,7 @@ return function(Atlas)
                 v4 = nil
                 v5 = nil
               elseif _c1_1[v1] then
-                now.bufftoken[p2.ID] = { Position = v6, Buff = _c1_1[v1] }
+                now.bufftoken[p2.ID] = { Position = v6, Buff = _c1_1[v1], Icon = v1 }
                 v3 = "bufftoken"
                 v4 = nil
                 v5 = nil
@@ -5296,7 +5372,7 @@ return function(Atlas)
           v8 = Atlas.State.Trackers.tokensmap
           if v8 then
             v10 = p2.ID
-            v8[v10] = { v7, v3, v4, v5, os.clock() + p2.Dur }
+            v8[v10] = { v7, v3, v4, v5, os.clock() + p2.Dur, v1 }
           end
         end
       end
@@ -5529,7 +5605,7 @@ return function(Atlas)
               end
               if Atlas.TaskManager then
                 Atlas.TaskManager.tasks[bucket] = true
-                if dField == Atlas.State.CurrentField and Atlas.TaskManager.task2 and Atlas.TaskManager.context and not Atlas.TaskManager.context.avoid and Atlas.TaskManager.priority[bucket] < Atlas.TaskManager.task2.priority then
+                if dField == Atlas.State.CurrentField and shouldPreemptTask2Routine(bucket) then
                   Atlas.TaskManager.context.cancelled2 = true
                 end
               end
@@ -5608,7 +5684,7 @@ return function(Atlas)
           end
           if Atlas.TaskManager then
             Atlas.TaskManager.tasks[bucket] = true
-            if dField == Atlas.State.CurrentField and Atlas.TaskManager.task2 and Atlas.TaskManager.context and not Atlas.TaskManager.context.avoid and Atlas.TaskManager.priority[bucket] < Atlas.TaskManager.task2.priority then
+            if dField == Atlas.State.CurrentField and shouldPreemptTask2Routine(bucket) then
               Atlas.TaskManager.context.cancelled2 = true
             end
           end
