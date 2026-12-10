@@ -335,6 +335,94 @@ return function(Atlas)
     return ok and pos or nil
   end
 
+  local function refreshStatCacheSafe()
+    local csc = Atlas.GameModules and Atlas.GameModules.ClientStatCache
+    if not (csc and type(csc.Update) == "function") then
+      return false
+    end
+    local okU = pcall(Atlas.ClientStatCache, csc.Update, csc)
+    if not okU then
+      okU = pcall(Atlas.ClientStatCache, csc.Update)
+    end
+    return okU
+  end
+
+  local function readLiveHiveBalloonPollen()
+    local lp = Atlas.Player and Atlas.Player.LocalPlayer
+    local sp = lp and lp:FindFirstChild("SpawnPos")
+    local spVal = sp and sp.Value
+    local balloons = workspace and workspace:FindFirstChild("Balloons")
+    local hiveBalloons = balloons and balloons:FindFirstChild("HiveBalloons")
+    if spVal and hiveBalloons then
+      local spawnX = spVal.Position.X
+      for _, b in ipairs(hiveBalloons:GetChildren()) do
+        local root = b:FindFirstChild("BalloonRoot")
+        if root and root.Position and math.abs(root.Position.X - spawnX) < 2.5 then
+          local body = b:FindFirstChild("BalloonBody")
+          local attach = body and body:FindFirstChild("GuiAttach")
+          local gui = attach and attach:FindFirstChild("Gui")
+          local bar = gui and gui:FindFirstChild("Bar")
+          local lbl = bar and bar:FindFirstChild("TextLabel")
+          if lbl and type(lbl.Text) == "string" then
+            local raw = string.gsub(lbl.Text, "[,%s]", "")
+            local num = tonumber(raw)
+            if not num then
+              local nPart, suf = string.match(raw, "^([%d%.]+)([KkMmBbTt])$")
+              if nPart then
+                local mult = ({ K = 1e3, M = 1e6, B = 1e9, T = 1e12 })[string.upper(suf)]
+                if mult then
+                  num = tonumber(nPart) and (tonumber(nPart) * mult) or nil
+                end
+              end
+            end
+            if num then
+              return num
+            end
+          end
+        end
+      end
+    end
+    return nil
+  end
+
+  local function getHiveBalloonStat()
+    local csc = Atlas.GameModules and Atlas.GameModules.ClientStatCache
+    local hb = nil
+    if csc and type(csc.Get) == "function" then
+      local ok1, v1 = pcall(Atlas.ClientStatCache, csc.Get, csc, "HiveBalloon")
+      if ok1 and v1 ~= nil and v1 ~= false then
+        hb = v1
+      else
+        local ok2, v2 = pcall(Atlas.ClientStatCache, csc.Get, nil, "HiveBalloon")
+        if ok2 and v2 ~= nil and v2 ~= false then
+          hb = v2
+        end
+      end
+    end
+    if hb ~= nil and hb ~= false then
+      if type(hb) == "table" and hb.Pollen ~= nil and (tonumber(hb.Pollen) or 0) <= 0 then
+        local livePol = readLiveHiveBalloonPollen()
+        if not (livePol and livePol > 0) then
+          return nil
+        end
+      end
+      return hb
+    end
+    local livePol = readLiveHiveBalloonPollen()
+    if livePol and livePol > 0 then
+      return { Pollen = livePol }
+    end
+    return nil
+  end
+
+  local function clearHoneyMaskConvertLock()
+    if Atlas.State then
+      Atlas.State._honeyMaskConvertMode = nil
+      Atlas.State._honeyMaskConvertUntil = nil
+      Atlas.State._honeyMaskEquippedAt = nil
+    end
+  end
+
   -- === ConvertPollen helper ===
   do
     local convertWaitStart = nil
@@ -413,12 +501,17 @@ return function(Atlas)
       return bgBar ~= nil and bgBar.Size.Y.Scale > 0.8
     end
 
-    Atlas.Features.EnsureHoneyMaskForConvert = function(ctx, allowActions)
+    Atlas.Features.EnsureHoneyMaskForConvert = function(ctx, allowActions, convertMode)
       local cCfg = Atlas.Config and Atlas.Config.convert
       if not (allowActions and cCfg and cCfg.honeymask) then
         return false
       end
       if Atlas.Features.IsGearEquipped and Atlas.Features.IsGearEquipped("Honey Mask") then
+        if Atlas.State then
+          Atlas.State._honeyMaskConvertMode = convertMode or Atlas.State._honeyMaskConvertMode or "honey"
+          Atlas.State._honeyMaskConvertUntil = os.clock() + 90
+          Atlas.State._honeyMaskEquippedAt = os.clock()
+        end
         return false
       end
       if Atlas.Features.OwnsGear and not Atlas.Features.OwnsGear("Honey Mask") then
@@ -441,12 +534,23 @@ return function(Atlas)
       if failed and ctx and (ctx.cancelled or ctx.cancelled2) then
         return true
       end
+      if not failed then
+        if Atlas.State then
+          Atlas.State._honeyMaskConvertMode = convertMode or Atlas.State._honeyMaskConvertMode or "honey"
+          Atlas.State._honeyMaskConvertUntil = os.clock() + 90
+          Atlas.State._honeyMaskEquippedAt = os.clock()
+        end
+        -- Clear transient task2 cancellations raised while walking to MasterRoomShop so convert proceeds directly to Hive
+        if ctx and not ctx.cancelled and ctx.cancelled2 then
+          ctx.cancelled2 = nil
+        end
+      end
       return false
     end
 
     local function prepareBalloonConvert(ctx, activeTimes, allowActions, isConvertingNow)
       local cCfg = Atlas.Config.convert
-      if Atlas.Features.EnsureHoneyMaskForConvert(ctx, allowActions) then
+      if Atlas.Features.EnsureHoneyMaskForConvert(ctx, allowActions, "balloon") then
         return "restart"
       end
       if allowActions and cCfg.instant and cCfg.instants and cCfg.instants.Whirligig and not tryWhirligig(ctx, activeTimes) then
@@ -465,6 +569,63 @@ return function(Atlas)
       local pct = checkPollenPctAndWaitTimer()
       local cCfg = Atlas.Config.convert
       local activeTimes = nil
+      local hiveBalloon = cCfg.balloon and getHiveBalloonStat() or nil
+
+      -- Committed Honey Mask convert lock: once Honey Mask is equipped for a balloon/honey convert,
+      -- NEVER drop the convert due to transient capacity spike (Micro-Converter/Coconut cooldown),
+      -- Pop Star/Tidal Surge/Festive Blessing, convertfield, wait timer, or Bubble Bloat decay —
+      -- otherwise Task:mask immediately sprints back to Diamond Mask causing an infinite ping-pong loop!
+      local pendingMode = Atlas.State and Atlas.State._honeyMaskConvertMode
+      local pendingUntil = Atlas.State and Atlas.State._honeyMaskConvertUntil or 0
+      if pendingMode then
+        local inHoneyGrace = Atlas.State and Atlas.State._honeyMaskEquippedAt
+          and (os.clock() - Atlas.State._honeyMaskEquippedAt) <= 5
+        local wearingHoney = (Atlas.Features.IsGearEquipped and Atlas.Features.IsGearEquipped("Honey Mask")) or inHoneyGrace
+        if pendingUntil <= os.clock() or not (cCfg and cCfg.honeymask) or not wearingHoney then
+          clearHoneyMaskConvertLock()
+          pendingMode = nil
+        elseif pendingMode == "balloon" then
+          if hiveBalloon then
+            if allowActions and not isConvertingNow then
+              activeTimes = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, "PlayerActiveTimes")
+              if type(activeTimes) ~= "table" then activeTimes = {} end
+              if cCfg.instant and cCfg.instants and cCfg.instants.Whirligig and not tryWhirligig(ctx, activeTimes) then
+                return "restart"
+              end
+              if (cCfg.resetconvert or cCfg.reset) and resetIfFarFromHive() then
+                return "balloon"
+              end
+            end
+            return "balloon"
+          elseif cCfg.honey and pct > 0 then
+            Atlas.State._honeyMaskConvertMode = "honey"
+            return "honey"
+          else
+            clearHoneyMaskConvertLock()
+            pendingMode = nil
+          end
+        elseif pendingMode == "honey" then
+          if pct > 0 then
+            if allowActions and not isConvertingNow then
+              activeTimes = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, "PlayerActiveTimes")
+              if type(activeTimes) ~= "table" then activeTimes = {} end
+              if cCfg.instant and cCfg.instants and cCfg.instants.Whirligig and not tryWhirligig(ctx, activeTimes) then
+                return "restart"
+              end
+              if (cCfg.resetconvert or cCfg.reset) then
+                resetIfFarFromHive()
+              end
+            end
+            return "honey"
+          elseif hiveBalloon and allowBalloonContinue then
+            Atlas.State._honeyMaskConvertMode = "balloon"
+            return "balloon"
+          else
+            clearHoneyMaskConvertLock()
+            pendingMode = nil
+          end
+        end
+      end
 
       if allowActions then
         activeTimes = Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, "PlayerActiveTimes")
@@ -593,14 +754,13 @@ return function(Atlas)
         end
       end
 
-      local hiveBalloon = cCfg.balloon and Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, "HiveBalloon") or nil
       if isConvertingNow and hiveBalloon and not forceConvert then
         local blessingStart = Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Balloon Blessing")
         local needBalloonForBlessing = (not blessingStart) or ((3600 - (os.time() - blessingStart)) <= cCfg.balloonat * 60)
         if allowBalloonContinue or needBalloonForBlessing
           or (cCfg.balloonbag and (not cCfg.balloonbloat or isBubbleBloatFull()))
           or (not cCfg.balloonbag and cCfg.balloonbloat and isBubbleBloatFull()) then
-          if Atlas.Features.EnsureHoneyMaskForConvert(ctx, allowActions) then
+          if Atlas.Features.EnsureHoneyMaskForConvert(ctx, allowActions, "balloon") then
             return "restart"
           end
           return "balloon"
@@ -608,7 +768,7 @@ return function(Atlas)
       end
 
       if isConvertingNow and (forceConvert or cCfg.honey or cCfg.balloon) and pct > 0 then
-        if Atlas.Features.EnsureHoneyMaskForConvert(ctx, allowActions) then
+        if Atlas.Features.EnsureHoneyMaskForConvert(ctx, allowActions, "honey") then
           return "restart"
         end
         return "honey"
@@ -657,7 +817,7 @@ return function(Atlas)
       end
 
       if cCfg.honey and not Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Festive Blessing") then
-        if Atlas.Features.EnsureHoneyMaskForConvert(ctx, allowActions) then
+        if Atlas.Features.EnsureHoneyMaskForConvert(ctx, allowActions, "honey") then
           return "restart"
         end
         if allowActions and cCfg.instant and cCfg.instants and cCfg.instants.Whirligig and not tryWhirligig(ctx, activeTimes) then
@@ -868,7 +1028,7 @@ return function(Atlas)
       local mode = Atlas.Features.ConvertPollen(ctx, true, hive.Phase and hive.Phase.Value ~= "Idle", forceConvert, false)
       if not mode then
         if forceConvert then
-          if Atlas.Features.EnsureHoneyMaskForConvert and Atlas.Features.EnsureHoneyMaskForConvert(ctx, true) then
+          if Atlas.Features.EnsureHoneyMaskForConvert and Atlas.Features.EnsureHoneyMaskForConvert(ctx, true, "honey") then
             return true
           end
           mode = "honey"
@@ -886,7 +1046,10 @@ return function(Atlas)
       if Atlas.TaskManager then
         Atlas.TaskManager.status = "convert"
       end
-      local function finishConvert(ret)
+      local function finishConvert(ret, clearLock)
+        if clearLock then
+          clearHoneyMaskConvertLock()
+        end
         if Atlas.TaskManager and Atlas.TaskManager.status == "convert" then
           Atlas.TaskManager.status = nil
         end
@@ -896,39 +1059,14 @@ return function(Atlas)
         clearLiveAction()
         return ret
       end
-      local function readLiveHiveBalloonPollen()
-        local lp = Atlas.Player and Atlas.Player.LocalPlayer
-        local sp = lp and lp:FindFirstChild("SpawnPos")
-        local spVal = sp and sp.Value
-        local balloons = workspace and workspace:FindFirstChild("Balloons")
-        local hiveBalloons = balloons and balloons:FindFirstChild("HiveBalloons")
-        if spVal and hiveBalloons then
-          local spawnX = spVal.Position.X
-          for _, b in ipairs(hiveBalloons:GetChildren()) do
-            local root = b:FindFirstChild("BalloonRoot")
-            if root and root.Position and math.abs(root.Position.X - spawnX) < 0.5 then
-              local body = b:FindFirstChild("BalloonBody")
-              local attach = body and body:FindFirstChild("GuiAttach")
-              local gui = attach and attach:FindFirstChild("Gui")
-              local bar = gui and gui:FindFirstChild("Bar")
-              local lbl = bar and bar:FindFirstChild("TextLabel")
-              if lbl and type(lbl.Text) == "string" then
-                local num = tonumber((string.gsub(lbl.Text, ",", "")))
-                if num then
-                  return num
-                end
-              end
-            end
-          end
-        end
-        return nil
-      end
       Atlas.UI.Console.status(true, "Converting", mode)
       setLiveAction("Walking to Hive (" .. tostring(math.floor(getPollenPct())) .. "% bag)", "convert")
       local failPresses = 0
       local lastConvPollen = nil
       local lastConvProgressAt = os.clock()
+      local lastBalloonRefreshAt = 0
       local retriedNudge = false
+      local reachedHive = false
       local allowBalloonCont = (mode == "balloon")
       while not (ctx.cancelled or ctx.cancelled2) do
         local contMode = Atlas.Features.ConvertPollen(ctx, nil, true, forceConvert, allowBalloonCont)
@@ -944,12 +1082,14 @@ return function(Atlas)
         hive = (Atlas.Player and Atlas.Player.Hive) or hive
         local hiveSpawn = getSpawnPos()
         if not hive or not hiveSpawn or not (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
-          return finishConvert(nil)
+          local keepActive = Atlas.State and Atlas.State._honeyMaskConvertMode ~= nil
+          return finishConvert(keepActive and true or nil)
         end
         local hiveTargetPos = (hive.Platform and hive.Platform.Value and hive.Platform.Value.Position) or hiveSpawn
         if not Atlas.Movement.WalkTo(ctx, hiveTargetPos, "Hive", nil, nil, true) then
           return finishConvert(true)
         end
+        reachedHive = true
         -- Precision platform approach (<= 4.5 studs) with arrival braking so high WS never overshoots the hive pad
         if hive.Platform and hive.Platform.Value and Atlas.Player and Atlas.Player.HRP then
           local pPos = hive.Platform.Value.Position
@@ -973,7 +1113,7 @@ return function(Atlas)
           Atlas.Webhooks.laststatus = 2
         end
         if Atlas.Config.convert.balloon and Atlas.Config.convert.enzymes
-          and Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, "HiveBalloon") then
+          and getHiveBalloonStat() then
           Atlas.Features.UseBuffs({ Skip = true, Enzymes = true })
         end
         if Atlas.Config.beesmas.coolbreeze and not Atlas.ClientStatCache(Atlas.GameModules.BuffTile.GetBuffInfo, "Cool Breeze") then
@@ -998,6 +1138,15 @@ return function(Atlas)
           end
           if hive.Phase and hive.Phase.Value == "Idle" then
             failPresses = failPresses + 1
+            if failPresses == 1 or failPresses == 3 then
+              refreshStatCacheSafe()
+              -- If HiveBalloon was stale/gone and bag is empty, finish immediately instead of stalling 6 attempts
+              local polChk = getPollenPct()
+              local hbChk = allowBalloonCont and Atlas.Config.convert.balloon and getHiveBalloonStat()
+              if polChk <= 0 and not hbChk then
+                break
+              end
+            end
             Atlas.UI.Console.error("Failed to press convert button (" .. tostring(failPresses) .. "/6)")
             if failPresses == 3 and hive.Platform and hive.Platform.Value and Atlas.Player.HRP then
               local pPos = hive.Platform.Value.Position
@@ -1008,7 +1157,7 @@ return function(Atlas)
                 Atlas.State.Trackers.convertBackoffUntil = os.clock() + 15
               end
               Atlas.UI.Console.warn("[Convert]", "Hive stuck Idle after 6 attempts; backing off 15s")
-              return finishConvert(true)
+              return finishConvert(true, true)
             end
           else
             failPresses = 0
@@ -1018,7 +1167,7 @@ return function(Atlas)
           local csNow = Atlas.Player and Atlas.Player.LocalPlayer and Atlas.Player.LocalPlayer:FindFirstChild("CoreStats")
           local polNowObj = csNow and csNow:FindFirstChild("Pollen")
           local polNow = polNowObj and tonumber(polNowObj.Value) or 0
-          local hbNow = allowBalloonCont and Atlas.Config.convert.balloon and Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, "HiveBalloon") or nil
+          local hbNow = allowBalloonCont and Atlas.Config.convert.balloon and getHiveBalloonStat() or nil
           local liveHbPol = hbNow and readLiveHiveBalloonPollen() or nil
           local hbPol = liveHbPol or (type(hbNow) == "table" and tonumber(hbNow.Pollen)) or nil
           if polNow <= 0 and hbNow and hbPol == nil then
@@ -1034,9 +1183,7 @@ return function(Atlas)
               local stallSec = os.clock() - lastConvProgressAt
               if stallSec >= 25 and not retriedNudge then
                 retriedNudge = true
-                if Atlas.GameModules and Atlas.GameModules.ClientStatCache and Atlas.GameModules.ClientStatCache.Update then
-                  pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
-                end
+                refreshStatCacheSafe()
                 if hive.Platform and hive.Platform.Value and Atlas.Player.HRP then
                   local pPos = hive.Platform.Value.Position
                   Atlas.Movement.MoveInField(nil, ctx, pPos, 3.0, nil, nil, nil, nil, nil, nil, { brake = true, earlyBrake = true })
@@ -1047,7 +1194,7 @@ return function(Atlas)
                   Atlas.State.Trackers.convertBackoffUntil = os.clock() + 15
                 end
                 Atlas.UI.Console.warn("[Convert]", "Hive conversion stalled >38s with zero progress; backing off 15s")
-                return finishConvert(true)
+                return finishConvert(true, true)
               end
             end
           end
@@ -1058,8 +1205,11 @@ return function(Atlas)
           local csFast = Atlas.Player and Atlas.Player.LocalPlayer and Atlas.Player.LocalPlayer:FindFirstChild("CoreStats")
           local polFast = csFast and csFast:FindFirstChild("Pollen") and tonumber(csFast.Pollen.Value) or nil
           if polFast ~= nil and polFast <= 0 and hive and hive.Phase and hive.Phase.Value == "Idle" then
-            local hbFast = allowBalloonCont and Atlas.Config.convert.balloon
-              and Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, "HiveBalloon")
+            if allowBalloonCont and Atlas.Config.convert.balloon and (os.clock() - lastBalloonRefreshAt) >= 1.5 then
+              lastBalloonRefreshAt = os.clock()
+              refreshStatCacheSafe()
+            end
+            local hbFast = allowBalloonCont and Atlas.Config.convert.balloon and getHiveBalloonStat()
             if not hbFast then
               break
             end
@@ -1075,8 +1225,7 @@ return function(Atlas)
         if elapsed >= 0.2 and hive and hive.Phase and hive.Phase.Value == "Idle" then
           local pollenVal = Atlas.Player and Atlas.Player.LocalPlayer and Atlas.Player.LocalPlayer.CoreStats
             and Atlas.Player.LocalPlayer.CoreStats.Pollen and Atlas.Player.LocalPlayer.CoreStats.Pollen.Value or 0
-          local hasHiveBalloon = allowBalloonCont and Atlas.Config.convert.balloon
-            and Atlas.ClientStatCache(Atlas.GameModules.ClientStatCache.Get, nil, "HiveBalloon")
+          local hasHiveBalloon = allowBalloonCont and Atlas.Config.convert.balloon and getHiveBalloonStat()
           if pollenVal <= 0 and not hasHiveBalloon then
             break
           end
@@ -1084,17 +1233,19 @@ return function(Atlas)
         Atlas.Services.RunService.Heartbeat:Wait()
       end
 
-      if not ctx.cancelled then
-        pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
+      local finishedCleanly = (not ctx.cancelled and not ctx.cancelled2)
+      if finishedCleanly and reachedHive then
+        refreshStatCacheSafe()
         if Atlas.Features and Atlas.Features.AutoProg and Atlas.Features.AutoProg.OnHiveVisit then
           pcall(Atlas.Features.AutoProg.OnHiveVisit)
         end
       end
-      return finishConvert(true)
+      return finishConvert(true, finishedCleanly)
     end, true, nil, { "combofield", "ignorefield", "ignoreconvert" })
   end
 
   Atlas.State.Timers.mask = function()
+    clearHoneyMaskConvertLock()
     local cCfg = Atlas.Config and Atlas.Config.convert or {}
     local bCfg = Atlas.Config and Atlas.Config.beesmas or {}
     local needHoney = cCfg.honeymask or bCfg.honeymaskwreath
@@ -1129,6 +1280,30 @@ return function(Atlas)
         Atlas.State._requestedMaskOneShot = nil
       end
       return
+    end
+    -- Protect active/committed Honey Mask convert from being preempted back to Default Mask (Diamond Mask)
+    if (not reqMask or reqMask == "") and targetMask ~= "Honey Mask" then
+      local cCfgM = Atlas.Config and Atlas.Config.convert
+      local inHoneyGrace = Atlas.State and Atlas.State._honeyMaskEquippedAt
+        and (os.clock() - Atlas.State._honeyMaskEquippedAt) <= 5
+      local wearingHoney = (Atlas.Features.IsGearEquipped and Atlas.Features.IsGearEquipped("Honey Mask")) or inHoneyGrace
+      if cCfgM and cCfgM.honeymask and wearingHoney then
+        local hiveNow = Atlas.Player and Atlas.Player.Hive
+        local hivePhase = hiveNow and hiveNow.Phase and hiveNow.Phase.Value
+        if type(hivePhase) == "string" and hivePhase ~= "" and hivePhase ~= "Idle" then
+          return
+        end
+        local pMode = Atlas.State and Atlas.State._honeyMaskConvertMode
+        local pUntil = Atlas.State and Atlas.State._honeyMaskConvertUntil or 0
+        if pMode and pUntil > os.clock() then
+          if pMode == "balloon" and cCfgM.balloon and getHiveBalloonStat() then
+            return
+          elseif pMode == "honey" and getPollenPct() > 0 then
+            return
+          end
+          clearHoneyMaskConvertLock()
+        end
+      end
     end
     if Atlas.Features.OwnsGear and not Atlas.Features.OwnsGear(targetMask) then
       return

@@ -1144,17 +1144,26 @@ function M.initRunner(Atlas)
         local okEq, eqRes = pcall(function()
           return Atlas.Events.ItemPackageEvent:InvokeServer("Equip", { Type = itemName, Category = category })
         end)
+        local csc = Atlas.GameModules and Atlas.GameModules.ClientStatCache
+        local function syncCache()
+          if csc and type(csc.Update) == "function" then
+            if not pcall(Atlas.ClientStatCache, csc.Update, csc) then
+              pcall(Atlas.ClientStatCache, csc.Update)
+            end
+          end
+        end
         if okEq and eqRes then
-          task.wait(0.12)
-          if Atlas.GameModules and Atlas.GameModules.ClientStatCache and Atlas.GameModules.ClientStatCache.Update then
-            pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
+          for _ = 1, 4 do
+            task.wait(0.08)
+            syncCache()
+            if Atlas.Features.IsGearEquipped(itemName) then
+              break
+            end
           end
           return true
         end
         task.wait(0.12)
-        if Atlas.GameModules and Atlas.GameModules.ClientStatCache and Atlas.GameModules.ClientStatCache.Update then
-          pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
-        end
+        syncCache()
         if Atlas.Features.IsGearEquipped(itemName) then
           return true
         end
@@ -1169,6 +1178,11 @@ function M.initRunner(Atlas)
       end
       if equippedOk then
         _gearEquipBackoff[itemName] = nil
+        if isAccessory and itemName ~= "Honey Mask" and Atlas.State then
+          Atlas.State._honeyMaskConvertMode = nil
+          Atlas.State._honeyMaskConvertUntil = nil
+          Atlas.State._honeyMaskEquippedAt = nil
+        end
         return nil
       else
         _gearEquipBackoff[itemName] = os.clock() + 30
@@ -2740,6 +2754,19 @@ function M.registerSproutsAndPuffs(Atlas)
     local convRes = Atlas.Features.ConvertPollen(ctx, true, hive and hive.Phase and hive.Phase.Value ~= "Idle")
     if convRes == "restart" then
       return true
+    elseif convRes == "balloon" or convRes == "honey" then
+      for _, fbTask in ipairs((Atlas.TaskManager and Atlas.TaskManager.fallback) or {}) do
+        if fbTask and fbTask.name == "convert" and type(fbTask.fn) == "function" then
+          local prevT2 = Atlas.TaskManager.task2
+          Atlas.TaskManager.task2 = fbTask
+          pcall(fbTask.fn, ctx)
+          Atlas.TaskManager.task2 = prevT2
+          break
+        end
+      end
+      if ctx.cancelled then
+        return true
+      end
     end
     local inTargetField = (Atlas.Player and Atlas.Player.HRP and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) == target.Field)
     if not inTargetField then

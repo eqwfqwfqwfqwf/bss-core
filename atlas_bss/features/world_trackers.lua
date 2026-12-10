@@ -3926,7 +3926,7 @@ return function(Atlas)
           and Atlas.TaskManager.task1.name ~= "antchallenge"
           and (not Atlas.TaskManager.priority or not Atlas.TaskManager.priority.mondo or not Atlas.TaskManager.task1.priority or Atlas.TaskManager.priority.mondo < Atlas.TaskManager.task1.priority) then
           Atlas.TaskManager.context.cancelled = true
-        elseif Atlas.TaskManager.task2 and Atlas.TaskManager.tasks.avoidmondo and Atlas.State.CurrentField == "Mountain Top Field" then
+        elseif Atlas.TaskManager.task2 and Atlas.TaskManager.task2.name ~= "convert" and Atlas.TaskManager.tasks.avoidmondo and Atlas.State.CurrentField == "Mountain Top Field" then
           Atlas.TaskManager.context.cancelled2 = true
         end
         return
@@ -4623,12 +4623,13 @@ return function(Atlas)
         directDanger = (dx * dx + dz * dz) <= ((avoidR + 3.0) * (avoidR + 3.0))
       end
       local inActiveTask = Atlas.TaskManager and (Atlas.TaskManager.status == "farm" or Atlas.TaskManager.task2 ~= nil)
+      local t2NameNow = Atlas.TaskManager and Atlas.TaskManager.task2 and Atlas.TaskManager.task2.name
       if inActiveTask and Atlas.TaskManager.context then
         if directDanger then
           -- ZERO throttle when a spike spawns directly under/next to the player!
           lastSpikeCancel = os.clock()
           Atlas.TaskManager.context.cancelled2 = true
-        elseif wdField == Atlas.State.CurrentField and 0.25 < os.clock() - lastSpikeCancel then
+        elseif t2NameNow ~= "convert" and wdField == Atlas.State.CurrentField and 0.25 < os.clock() - lastSpikeCancel then
           lastSpikeCancel = os.clock()
           Atlas.TaskManager.context.cancelled2 = true
         end
