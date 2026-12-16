@@ -1016,6 +1016,9 @@ function M.registerClaimQuests(Atlas)
         return true
       end
       npcFailUntil[npcName] = os.clock() + 30
+      if Atlas.Telemetry and type(Atlas.Telemetry.Emit) == "function" then
+        pcall(Atlas.Telemetry.Emit, "quest_claim_fail", "warn", { npc = tostring(npcName), reason = "path_failed" }, "qclaim:" .. tostring(npcName))
+      end
       return nil
     end
     pcall(Atlas.ClientStatCache, Atlas.Modules.NPCsButton, Atlas.Player.LocalPlayer, model)
@@ -1050,6 +1053,9 @@ function M.registerClaimQuests(Atlas)
     end
     npcFailUntil[npcName] = os.clock() + 30
     Atlas.UI.Console.error("Failed to open", npcName, "dialog")
+    if Atlas.Telemetry and type(Atlas.Telemetry.Emit) == "function" then
+      pcall(Atlas.Telemetry.Emit, "quest_dialog_fail", "warn", { npc = tostring(npcName), reason = "dialog_not_visible" }, "qdlg:" .. tostring(npcName))
+    end
     return nil
   end
 
@@ -1552,7 +1558,7 @@ function M.registerQuestPriority(Atlas)
           local bossSpecs = {
             { match = { "King Beetle" }, task = "kingbeetle", spawner = "King Beetle Cave", reqBees = 0 },
             { match = { "Tunnel Bear" }, task = "tunnelbear", spawner = "TunnelBear", reqBees = 10 },
-            { match = { "Coconut Crab" }, task = "cococrab", spawner = "CoconutCrab", reqBees = 35 },
+            { match = { "Coconut Crab" }, task = "crab", spawner = "CoconutCrab", reqBees = 35 },
             { match = { "Stump Snail" }, task = "stumpsnail", spawner = "StumpSnail", reqBees = 10 },
             { match = { "Mondo Chick" }, task = "mondo", liveKey = "mondo", reqBees = 25 },
             { match = { "Vicious Bee", "Rogue Vicious Bee", "Gifted Vicious Bee" }, task = "vicious", isVicious = true, reqBees = 0 },
@@ -1569,15 +1575,27 @@ function M.registerQuestPriority(Atlas)
             end
             if matchedBoss and beeCount >= bs.reqBees then
               local readyBoss = false
+              local viciousMode = nil
               if bs.spawner then
-                readyBoss = (isMonsterReady and isMonsterReady(bs.spawner) == true)
+                local bossReadyFn = (Atlas.Features and Atlas.Features.IsSpawnerReadyForHunt) or isMonsterReady
+                readyBoss = (bossReadyFn and bossReadyFn(bs.spawner) == true)
               elseif bs.liveKey then
                 local mObj = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers[bs.liveKey]
                 readyBoss = (mObj ~= nil and (mObj == true or mObj.Parent ~= nil))
               elseif bs.isVicious then
                 local vu = Atlas.Features and Atlas.Features.ViciousUtils
-                readyBoss = (vu and vu.HasActionableTarget and vu.HasActionableTarget() == true)
-                  or (Atlas.State.Trackers and (next(Atlas.State.Trackers.vicious or {}) ~= nil or next(Atlas.State.Trackers.viciousgifted or {}) ~= nil))
+                viciousMode = (monsterMatchesQuest(item, "Gifted Vicious Bee")
+                  and not monsterMatchesQuest(item, "Vicious Bee")
+                  and not monsterMatchesQuest(item, "Rogue Vicious Bee")) and "gifted" or true
+                if vu and vu.HasActionableTarget then
+                  readyBoss = (vu.HasActionableTarget(viciousMode) == true)
+                elseif Atlas.State.Trackers then
+                  if viciousMode == "gifted" then
+                    readyBoss = (next(Atlas.State.Trackers.viciousgifted or {}) ~= nil)
+                  else
+                    readyBoss = (next(Atlas.State.Trackers.vicious or {}) ~= nil or next(Atlas.State.Trackers.viciousgifted or {}) ~= nil)
+                  end
+                end
               elseif bs.isWindy then
                 readyBoss = (Atlas.State and Atlas.State.Timers and type(Atlas.State.Timers.windy) == "function" and Atlas.State.Timers.windy(true) == true)
               end
@@ -1585,9 +1603,13 @@ function M.registerQuestPriority(Atlas)
                 local bFn = findNamedTaskFn(bs.task)
                 if bFn then
                   if bs.isWindy then ctx.forceWindy = true end
+                  if bs.isVicious then ctx.forceVicious = viciousMode end
                   local bRes = bFn(ctx)
                   if bs.isWindy then ctx.forceWindy = nil end
-                  if bRes then
+                  if bs.isVicious then ctx.forceVicious = nil end
+                  if bRes == "farm" then
+                    return "farm"
+                  elseif bRes then
                     Atlas.State.Quests.lastcheck = 0
                     handledBoss = true
                     return true
@@ -1606,8 +1628,9 @@ function M.registerQuestPriority(Atlas)
         local myHrpM = Atlas.Player and Atlas.Player.HRP
         local curFieldM = Atlas.State and Atlas.State.CurrentField
         local fzM = workspace and workspace:FindFirstChild("FlowerZones")
+        local isHuntReady = (Atlas.Features and Atlas.Features.IsSpawnerReadyForHunt) or isMonsterReady
         for _, sp in ipairs(MOB_SPAWNERS) do
-          if beeCount >= sp.reqBees and (isRage or monsterMatchesQuest(item, sp.monster)) and isMonsterReady and isMonsterReady(sp.spawner) then
+          if beeCount >= sp.reqBees and (isRage or monsterMatchesQuest(item, sp.monster)) and isHuntReady and isHuntReady(sp.spawner) then
             local d2 = math.huge
             if sp.field == curFieldM then
               d2 = 0
@@ -1627,18 +1650,54 @@ function M.registerQuestPriority(Atlas)
         if chosen then
           local deferred = (chosen.field ~= Atlas.State.CurrentField) and shouldDefer and shouldDefer(25)
           if not deferred then
-            if not isSamePriorityQuest(Atlas.State.Quests.Current, item) then
-              local prefix = isRage and "Auto Quest: Collecting rage tokens from" or "Auto Quest: Defeating"
-              Atlas.UI.Console.status(true, prefix, chosen.monster, "(" .. titleStr .. ")")
-              Atlas.State.Quests.Current = item
+            if chosen.field ~= Atlas.State.CurrentField and Atlas.Features and type(Atlas.Features.RefreshClientStatCache) == "function" then
+              pcall(Atlas.Features.RefreshClientStatCache, 15)
             end
-            Atlas.Movement.GetFieldAtPos(chosen.field)
-            local mobRes = Atlas.Features.KillMob(ctx, { [chosen.spawner] = chosen.monster }, true, true, isRage and { collectRage = true } or nil)
-            if mobRes == "killed" or mobRes == true or mobRes == "cancelled" then
-              if mobRes == "killed" then
-                Atlas.State.Quests.lastcheck = 0
+            local fieldMobs = {}
+            local spList = {}
+            for _, sp in ipairs(MOB_SPAWNERS) do
+              if sp.field == chosen.field and beeCount >= sp.reqBees and (isRage or monsterMatchesQuest(item, sp.monster)) and isHuntReady and isHuntReady(sp.spawner) then
+                fieldMobs[sp.spawner] = sp.monster
+                table.insert(spList, sp.spawner)
               end
-              return true
+            end
+            if next(fieldMobs) ~= nil then
+              if not isSamePriorityQuest(Atlas.State.Quests.Current, item) then
+                local prefix = isRage and "Auto Quest: Collecting rage tokens from" or "Auto Quest: Defeating"
+                Atlas.UI.Console.status(true, prefix, chosen.monster, "(" .. titleStr .. ")")
+                Atlas.State.Quests.Current = item
+              end
+              local zPart = fzM and fzM:FindFirstChild(chosen.field)
+              local mobTarget = {
+                Field = chosen.field,
+                Position = zPart and zPart.Position or nil,
+                Mobs = fieldMobs,
+              }
+              if Atlas.Telemetry and type(Atlas.Telemetry.Emit) == "function" then
+                pcall(Atlas.Telemetry.Emit, "quest_mob_trip", "info", {
+                  quest = titleStr,
+                  field = chosen.field,
+                  spawners = spList,
+                  isRage = isRage,
+                })
+              end
+              local mobRes = Atlas.Features.KillMob(ctx, mobTarget, false, true, {
+                collectRage = isRage,
+                isQuestTrip = true,
+              })
+              if mobRes == "killed" or mobRes == true or mobRes == "cancelled" then
+                if mobRes == "killed" then
+                  Atlas.State.Quests.lastcheck = 0
+                end
+                return true
+              end
+            elseif Atlas.Telemetry and type(Atlas.Telemetry.Emit) == "function" then
+              pcall(Atlas.Telemetry.Emit, "quest_mob_skip", "info", {
+                quest = titleStr,
+                field = chosen.field,
+                spawner = chosen.spawner,
+                reason = "stale_cache_cleared_on_refresh",
+              }, "qmob_skip:" .. tostring(chosen.spawner))
             end
           end
         end

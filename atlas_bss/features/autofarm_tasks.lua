@@ -1214,6 +1214,9 @@ return function(Atlas)
       if Atlas.TaskManager then
         Atlas.TaskManager.status = "convert"
       end
+      local convStartAt = os.clock()
+      local convStartPct = getPollenPct()
+      local reachedHive = false
       local function finishConvert(ret, clearLock)
         if clearLock then
           clearHoneyMaskConvertLock()
@@ -1223,6 +1226,21 @@ return function(Atlas)
         end
         if Atlas.State then
           Atlas.State._statusNeedsFarmRefresh = true
+        end
+        if Atlas.Telemetry and type(Atlas.Telemetry.Emit) == "function" then
+          local convEndPct = getPollenPct()
+          local convDur = os.clock() - convStartAt
+          local droppedPct = convStartPct - convEndPct
+          local isNoop = reachedHive and (convDur >= 5) and (convStartPct >= 25) and (droppedPct < 5) and (mode == "honey")
+          pcall(Atlas.Telemetry.Emit, isNoop and "anomaly" or "convert_result", isNoop and "warn" or "info", {
+            type = isNoop and "convert_noop" or nil,
+            mode = tostring(mode),
+            dur = math.floor(convDur * 10) / 10,
+            startPct = math.floor(convStartPct * 10) / 10,
+            endPct = math.floor(convEndPct * 10) / 10,
+            reachedHive = reachedHive,
+            cancelled = (ctx and (ctx.cancelled or ctx.cancelled2)) == true,
+          }, isNoop and "convert_noop" or nil)
         end
         clearLiveAction()
         return ret
@@ -1234,7 +1252,6 @@ return function(Atlas)
       local lastConvProgressAt = os.clock()
       local lastBalloonRefreshAt = 0
       local retriedNudge = false
-      local reachedHive = false
       local allowBalloonCont = (mode == "balloon")
       while not (ctx.cancelled or ctx.cancelled2) do
         local contMode = Atlas.Features.ConvertPollen(ctx, nil, true, forceConvert, allowBalloonCont)
@@ -4753,6 +4770,9 @@ return function(Atlas)
         sg.Enabled = true
       end
     end)
+    if Atlas.Telemetry and type(Atlas.Telemetry.Shutdown) == "function" then
+      pcall(Atlas.Telemetry.Shutdown)
+    end
     if Atlas.UI and type(Atlas.UI._cleanupWaxPredictor) == "function" then
       pcall(Atlas.UI._cleanupWaxPredictor)
     end

@@ -3614,6 +3614,17 @@ return function(Atlas)
               else
                 Atlas.UI.Console.error("[AutoProg] Failed to equip", bestName, "(retry in " .. backoff .. "s)")
               end
+              session.lastFailReason = "equip:" .. tostring(bestName) .. ":" .. tostring(equipRes)
+              if Atlas.Telemetry and type(Atlas.Telemetry.Emit) == "function" then
+                pcall(Atlas.Telemetry.Emit, "autoprog_fail", "warn", {
+                  action = "equip",
+                  item = tostring(bestName),
+                  shop = tostring(shopName),
+                  reason = tostring(equipRes),
+                  backoffSec = backoff,
+                  failCount = cnt,
+                }, "ap_equip:" .. tostring(bestName))
+              end
               session.equipCooldowns[bestName] = os.clock() + backoff
             end
           end
@@ -3652,6 +3663,16 @@ return function(Atlas)
         return "restart"
       else
         Atlas.UI.Console.error("[AutoProg] Purchase failed for", ng.itemName, "at", ng.shopName)
+        session.lastFailReason = "buy:" .. tostring(ng.itemName) .. "@" .. tostring(ng.shopName)
+        if Atlas.Telemetry and type(Atlas.Telemetry.Emit) == "function" then
+          pcall(Atlas.Telemetry.Emit, "autoprog_fail", "warn", {
+            action = "purchase",
+            item = tostring(ng.itemName),
+            shop = tostring(ng.shopName),
+            okBuy = okBuy == true,
+            buyRes = tostring(buyRes),
+          }, "ap_buy:" .. tostring(ng.itemName))
+        end
         return "buy_fail"
       end
     end, ng.shopName == "LavaShop")
@@ -8080,6 +8101,19 @@ return function(Atlas)
 
       local d = desired or AutoProg.BuildDesiredConfig(tel, st, stats or {}, cfg)
       desired = d
+      if Atlas.State then
+        Atlas.State.AutoProgDiag = {
+          tier = tonumber(st.stage) or 0,
+          stageName = tostring(st.stageName or ""),
+          directorMode = tostring(st.directorMode or ""),
+          nextGoal = (st.nextGear and st.nextGear.itemName) or cachedStatus.itemText,
+          canAfford = (st.nextGear and st.nextGear.canAfford == true) or false,
+          shopBlocked = (st.nextGear and st.nextGear.shopBlocked == true) or false,
+          tickets = tonumber(tel.tickets) or 0,
+          honey = tonumber(tel.honey) or 0,
+          lastFail = session.lastFailReason,
+        }
+      end
       local qdNow = Atlas.State and Atlas.State.QuestDirector
       local dirNow = Atlas.State and Atlas.State.ProgDirector
       fieldName = (qdNow and qdNow.bestField) or (d and d.autofarm and d.autofarm.field1)
@@ -8548,14 +8582,22 @@ return function(Atlas)
                   and Atlas.Player.LocalPlayer.PlayerGui:FindFirstChild("ScreenGui")
                   and Atlas.Player.LocalPlayer.PlayerGui.ScreenGui:FindFirstChild("NPC"))
             end
-            if dlgRef and dlgRef.Visible and Atlas.State and Atlas.State.Quests and type(Atlas.State.Quests.Dialog) == "function" then
-              pcall(Atlas.State.Quests.Dialog, ctx, dlgRef, { allowGiveTranslator = true })
-            elseif Atlas.State and Atlas.State.Quests and type(Atlas.State.Quests.Dialog) == "function" then
+            local prevTrans = tonumber(stats.Eggs.Translator) or 0
+            local dlgOpened = (dlgRef ~= nil and dlgRef.Visible == true)
+            if dlgOpened and Atlas.State and Atlas.State.Quests and type(Atlas.State.Quests.Dialog) == "function" then
               pcall(Atlas.State.Quests.Dialog, ctx, dlgRef, { allowGiveTranslator = true })
             end
             pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Update)
-            logMsg("AutoProg", "Delivered Translator to " .. targetNpc)
-            session.translatorNextWake = os.clock() + 30
+            local okPost, postStats = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get)
+            local postTrans = (okPost and type(postStats) == "table" and type(postStats.Eggs) == "table" and tonumber(postStats.Eggs.Translator)) or prevTrans
+            local npcUnlocked = (okPost and type(postStats) == "table" and type(postStats.NPCs) == "table" and postStats.NPCs[targetNpc] ~= nil)
+            if dlgOpened and (postTrans < prevTrans or npcUnlocked) then
+              logMsg("AutoProg", "Delivered Translator to " .. targetNpc)
+              session.translatorNextWake = os.clock() + 30
+            else
+              logMsg("AutoProg", "Translator dialog did not complete for " .. targetNpc .. "; retrying in 60s")
+              session.translatorNextWake = os.clock() + 60
+            end
             session.pitStopClean = false
             return true
           elseif ctx and ctx.cancelled then

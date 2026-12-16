@@ -917,6 +917,44 @@ return function(Atlas)
     ["Commando Chick"] = "Commando Chick",
   }
 
+  local MOB_MONSTER_TYPES = {
+    MushroomBush = "Ladybug",
+    ["Ladybug Bush"] = "Ladybug",
+    ["Ladybug Bush 2"] = "Ladybug",
+    ["Ladybug Bush 3"] = "Ladybug",
+    ["Rhino Bush"] = "Rhino Beetle",
+    ["Rhino Cave 1"] = "Rhino Beetle",
+    ["Rhino Cave 2"] = "Rhino Beetle",
+    ["Rhino Cave 3"] = "Rhino Beetle",
+    PineappleBeetle = "Rhino Beetle",
+    ["Spider Cave"] = "Spider",
+    PineappleMantis1 = "Mantis",
+    ForestMantis1 = "Mantis",
+    ForestMantis2 = "Mantis",
+    RoseBush = "Scorpion",
+    RoseBush2 = "Scorpion",
+    WerewolfCave = "Werewolf",
+  }
+
+  local MOB_HUNT_BUFFERS = {
+    MushroomBush = 8,
+    ["Ladybug Bush"] = 8,
+    ["Ladybug Bush 2"] = 8,
+    ["Ladybug Bush 3"] = 8,
+    ["Rhino Bush"] = 8,
+    ["Rhino Cave 1"] = 8,
+    ["Rhino Cave 2"] = 8,
+    ["Rhino Cave 3"] = 8,
+    PineappleBeetle = 8,
+    ["Spider Cave"] = 20,
+    PineappleMantis1 = 20,
+    ForestMantis1 = 20,
+    ForestMantis2 = 20,
+    RoseBush = 20,
+    RoseBush2 = 20,
+    WerewolfCave = 30,
+  }
+
   local function normalizeBossKey(s)
     if type(s) ~= "string" then
       return ""
@@ -957,20 +995,23 @@ return function(Atlas)
       end
     end
     addKey(spawnerName)
+    local canon = getCanonicalBossKey(spawnerName)
     if spInstance then
       local okN, spN = pcall(function() return spInstance.Name end)
       if okN and type(spN) == "string" then
         addKey(spN)
       end
-      local okMt, mtObj = pcall(function() return spInstance:FindFirstChild("MonsterType") end)
-      if okMt and mtObj then
-        local okV, mtV = pcall(function() return mtObj.Value end)
-        if okV and type(mtV) == "string" then
-          addKey(mtV)
+      -- Only alias MonsterType for unique boss spawners; regular mobs share MonsterType across multiple spawners
+      if canon then
+        local okMt, mtObj = pcall(function() return spInstance:FindFirstChild("MonsterType") end)
+        if okMt and mtObj then
+          local okV, mtV = pcall(function() return mtObj.Value end)
+          if okV and type(mtV) == "string" then
+            addKey(mtV)
+          end
         end
       end
     end
-    local canon = getCanonicalBossKey(spawnerName)
     if canon then
       addKey(canon)
       local aliases = BOSS_ALIASES[canon]
@@ -1493,6 +1534,14 @@ return function(Atlas)
           return baseCd * (1 - cdr)
         end
       end
+      local mobType = MOB_MONSTER_TYPES[spawnerName]
+      if mobType and mTypes[mobType] then
+        local mInfo = mTypes[mobType]
+        local baseCd = mInfo and mInfo.Stats and mInfo.Stats.RespawnCooldown or nil
+        if type(baseCd) == "number" and baseCd == baseCd and baseCd > 0 then
+          return baseCd * (1 - cdr)
+        end
+      end
     end
 
     if type(canonBase) == "number" then
@@ -1501,32 +1550,57 @@ return function(Atlas)
     return nil
   end
 
-  Atlas.Features.GetBossCooldownRemaining = function(spawnerName, statsOverride)
+  local function getSpawnerHuntBuffer(spawnerName)
+    if type(spawnerName) ~= "string" then
+      return 0
+    end
+    return MOB_HUNT_BUFFERS[spawnerName] or 0
+  end
+  Atlas.Features.GetSpawnerHuntBuffer = getSpawnerHuntBuffer
+
+  Atlas.Features.GetSpawnerCooldownRemaining = function(spawnerName, statsOverride, opts)
     if type(spawnerName) ~= "string" or spawnerName == "" then
-      return nil
+      return nil, nil
+    end
+    local readyBufferSec = (type(opts) == "table" and tonumber(opts.readyBufferSec)) or 0
+    if readyBufferSec < 0 or readyBufferSec ~= readyBufferSec then
+      readyBufferSec = 0
     end
     local sp = resolveLiveBossSpawner(spawnerName)
     local guiRem = parseSpawnerTimerLabelSec(spawnerName, sp)
-    if guiRem and guiRem > 0 then
-      return guiRem
-    end
     local lastKill = readMonsterTimeSafe(spawnerName, statsOverride, sp)
-    if type(lastKill) ~= "number" or lastKill ~= lastKill or lastKill <= 0 then
-      return nil
-    end
     local cd = resolveSpawnerEffectiveCooldown(spawnerName, sp)
-    if type(cd) ~= "number" or cd ~= cd or cd <= 0 then
-      return nil
+    local statRem = nil
+    if type(lastKill) == "number" and lastKill == lastKill and lastKill > 0
+      and type(cd) == "number" and cd == cd and cd > 0 then
+      local nowTs = getServerTimeNowSafe()
+      if lastKill > nowTs + 60 and (lastKill - nowTs) <= (cd * 1.25) then
+        statRem = math.max(1, (lastKill - nowTs) + readyBufferSec)
+      else
+        local elapsed = nowTs - lastKill
+        local effTarget = cd + readyBufferSec
+        if elapsed < effTarget then
+          statRem = math.min(effTarget, math.max(1, effTarget - elapsed))
+        end
+      end
     end
-    local nowTs = getServerTimeNowSafe()
-    if lastKill > nowTs + 60 and (lastKill - nowTs) <= (cd * 1.25) then
-      return math.max(1, lastKill - nowTs)
+    if guiRem and guiRem > 0 then
+      -- "< 1m" parses as a coarse 30s estimate; prefer statRem when it gives a tighter sub-75s reading
+      if guiRem == 30 and statRem and statRem > 0 and statRem <= 75 then
+        return statRem, "gui+stats"
+      end
+      local guiPad = (readyBufferSec > 0) and math.min(readyBufferSec, 5) or 0
+      return guiRem + guiPad, "gui"
     end
-    local elapsed = nowTs - lastKill
-    if elapsed < cd then
-      return math.min(cd, math.max(1, cd - elapsed))
+    if statRem and statRem > 0 then
+      return statRem, "stats"
     end
-    return nil
+    return nil, nil
+  end
+
+  Atlas.Features.GetBossCooldownRemaining = function(spawnerName, statsOverride)
+    local rem = Atlas.Features.GetSpawnerCooldownRemaining(spawnerName, statsOverride, nil)
+    return rem
   end
 
   Atlas.Features.DebugBossCooldown = function(spawnerName)
@@ -1556,25 +1630,107 @@ return function(Atlas)
       end
     end
     local rawCmtCd = "nil"
+    local rawCdr = "nil"
     local cmt = Atlas.GameModules and Atlas.GameModules.ClientMonsterTools
     if cmt and type(cmt.GetSpawnerCooldown) == "function" then
       local okC, vC = pcall(Atlas.ClientStatCache, cmt.GetSpawnerCooldown, spawnerName)
+      if not (okC and type(vC) == "number") then
+        okC, vC = pcall(Atlas.ClientStatCache, cmt.GetSpawnerCooldown, cmt, spawnerName)
+      end
       rawCmtCd = okC and tostring(vC) or "err"
     end
+    if cmt and type(cmt.GetMonsterCooldownReduction) == "function" then
+      local okR, vR = pcall(Atlas.ClientStatCache, cmt.GetMonsterCooldownReduction)
+      if not (okR and type(vR) == "number") then
+        okR, vR = pcall(Atlas.ClientStatCache, cmt.GetMonsterCooldownReduction, cmt)
+      end
+      rawCdr = okR and tostring(vR) or "err"
+    end
+    local ktVal = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.killtimes and Atlas.State.Trackers.killtimes[spawnerName] or nil
+    local noAggroUntil = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.mobNoAggroUntil and Atlas.State.Trackers.mobNoAggroUntil[spawnerName] or nil
+    local noAggroRem = (type(noAggroUntil) == "number" and noAggroUntil > os.clock()) and math.floor(noAggroUntil - os.clock()) or 0
     return string.format(
-      "%s sp=%s guiRem=%s gui=[%s] lk=%s(%s) cd=%s(raw=%s) srv=%d os=%d mtKeys=[%s]",
+      "%s sp=%s guiRem=%s gui=[%s] lk=%s(%s) kt=%s cd=%s(raw=%s,cdr=%s) noAggro=%ds srv=%d os=%d mtKeys=[%s]",
       tostring(spawnerName),
       spNameStr,
       tostring(guiRem),
       table.concat(guiDiag, ";"),
       tostring(lastKill),
       tostring(matchedKey),
+      tostring(ktVal),
       tostring(cd),
       rawCmtCd,
+      rawCdr,
+      noAggroRem,
       math.floor(srvNow),
       math.floor(os.time()),
       table.concat(mtKeys, ",")
     )
+  end
+  Atlas.Features.DebugSpawnerCooldown = Atlas.Features.DebugBossCooldown
+
+  Atlas.Features.GetSpawnerHuntDelay = function(spawnerName, statsOverride, opts)
+    if type(spawnerName) ~= "string" or spawnerName == "" then
+      return false, 60, "invalid"
+    end
+    local canon = getCanonicalBossKey(spawnerName)
+    local nowClk = os.clock()
+    if Atlas.State and Atlas.State.Trackers and type(Atlas.State.Trackers.bossMissingUntil) == "table" then
+      local bmu = Atlas.State.Trackers.bossMissingUntil
+      local fromCd = Atlas.State.Trackers.bossMissingFromServerCd
+      local missKey = (type(bmu[spawnerName]) == "number" and spawnerName) or (canon and type(bmu[canon]) == "number" and canon) or nil
+      if missKey then
+        local missUntil = bmu[missKey]
+        if nowClk < missUntil then
+          if type(fromCd) == "table" and fromCd[missKey] then
+            local dynRem = Atlas.Features.GetSpawnerCooldownRemaining(spawnerName, statsOverride, nil)
+            if type(dynRem) == "number" and dynRem > 0 then
+              local newUntil = nowClk + dynRem
+              if newUntil < missUntil then
+                bmu[missKey] = newUntil
+              end
+              return false, math.max(1, math.min(missUntil, newUntil) - nowClk), "boss_cd"
+            else
+              bmu[missKey] = nil
+              fromCd[missKey] = nil
+            end
+          else
+            return false, math.max(1, missUntil - nowClk), "boss_missing"
+          end
+        else
+          bmu[missKey] = nil
+          if type(fromCd) == "table" then
+            fromCd[missKey] = nil
+          end
+        end
+      end
+    end
+    if not canon and Atlas.State and Atlas.State.Trackers and type(Atlas.State.Trackers.mobNoAggroUntil) == "table" then
+      local untilT = Atlas.State.Trackers.mobNoAggroUntil[spawnerName]
+      if type(untilT) == "number" then
+        if nowClk < untilT then
+          return false, math.max(1, untilT - nowClk), "noaggro"
+        else
+          Atlas.State.Trackers.mobNoAggroUntil[spawnerName] = nil
+        end
+      end
+    end
+    local readyBuf = (type(opts) == "table" and opts.readyBufferSec ~= nil) and (tonumber(opts.readyBufferSec) or 0) or getSpawnerHuntBuffer(spawnerName)
+    local rem, remSrc = Atlas.Features.GetSpawnerCooldownRemaining(spawnerName, statsOverride, { readyBufferSec = readyBuf })
+    if type(rem) == "number" and rem > 0 then
+      return false, rem, remSrc or "cooldown"
+    end
+    local sp = resolveLiveBossSpawner(spawnerName)
+    local effCd = resolveSpawnerEffectiveCooldown(spawnerName, sp)
+    if type(effCd) ~= "number" or effCd ~= effCd or effCd <= 0 then
+      return false, 60, "no_cd_meta"
+    end
+    return true, 0, "ready"
+  end
+
+  Atlas.Features.IsSpawnerReadyForHunt = function(spawnerName, statsOverride, opts)
+    local okReady = Atlas.Features.GetSpawnerHuntDelay(spawnerName, statsOverride, opts)
+    return okReady == true
   end
 
   Atlas.Features.IsMonsterReady = function(p1)
@@ -2057,6 +2213,8 @@ return function(Atlas)
     partymegamech = {},
     mob = {},
     killtimes = {},
+    mobNoAggroUntil = {},
+    mobNoAggroStreak = {},
     cococrab = {},
     kingbeetle = {},
     stumpsnail = {},
@@ -2335,6 +2493,13 @@ return function(Atlas)
         for spk, untilT in pairs(trk.mobNoAggroUntil) do
           if type(untilT) ~= "number" or untilT <= now then
             trk.mobNoAggroUntil[spk] = nil
+          end
+        end
+      end
+      if type(trk.mobNoAggroStreak) == "table" then
+        for spk, entry in pairs(trk.mobNoAggroStreak) do
+          if type(entry) ~= "table" or type(entry.at) ~= "number" or (now - entry.at) > 900 then
+            trk.mobNoAggroStreak[spk] = nil
           end
         end
       end
@@ -3685,9 +3850,10 @@ return function(Atlas)
     return false
   end
 
-  function ViciousUtils.MatchesLiveTarget(model, info)
+  function ViciousUtils.MatchesLiveTarget(model, info, allowQuestBypass)
     local cfg = Atlas.Config and Atlas.Config.combat
-    if not cfg or not cfg.vicious or type(info) ~= "table" then
+    local bypass = (allowQuestBypass == true or allowQuestBypass == "gifted")
+    if (not bypass and (not cfg or not cfg.vicious)) or type(info) ~= "table" then
       return false
     end
     if not model or not model.Parent or not info.root then
@@ -3698,6 +3864,12 @@ return function(Atlas)
     end
     if not ViciousUtils.IsFieldUnlocked(info.field) then
       return false
+    end
+    if allowQuestBypass == "gifted" then
+      return info.gifted == true
+    end
+    if bypass then
+      return true
     end
     local minL = tonumber(cfg.viciousmin) or 1
     local maxL = tonumber(cfg.viciousmax) or 12
@@ -3712,9 +3884,10 @@ return function(Atlas)
     return ViciousUtils.CheckDailyAllow(info.gifted == true, false)
   end
 
-  function ViciousUtils.MatchesThornTarget(thModel, info)
+  function ViciousUtils.MatchesThornTarget(thModel, info, allowQuestBypass)
     local cfg = Atlas.Config and Atlas.Config.combat
-    if not cfg or not cfg.vicious or type(info) ~= "table" then
+    local bypass = (allowQuestBypass == true or allowQuestBypass == "gifted")
+    if (not bypass and (not cfg or not cfg.vicious)) or type(info) ~= "table" then
       return false
     end
     local part = info.part
@@ -3738,6 +3911,9 @@ return function(Atlas)
     if not ViciousUtils.IsFieldUnlocked(field) then
       return false
     end
+    if bypass then
+      return true
+    end
     local minL = tonumber(cfg.viciousmin) or 1
     local maxL = tonumber(cfg.viciousmax) or 12
     if minL > maxL then minL, maxL = maxL, minL end
@@ -3748,10 +3924,11 @@ return function(Atlas)
     return ViciousUtils.CheckDailyAllow(false, true)
   end
 
-  function ViciousUtils.HasActionableTarget()
+  function ViciousUtils.HasActionableTarget(allowQuestBypass)
     local cfg = Atlas.Config and Atlas.Config.combat
     local trk = Atlas.State and Atlas.State.Trackers
-    if not cfg or not cfg.vicious or not trk then
+    local bypass = (allowQuestBypass == true or allowQuestBypass == "gifted")
+    if (not bypass and (not cfg or not cfg.vicious)) or not trk then
       return false
     end
     for _, tbl in ipairs({ trk.viciousgifted, trk.vicious }) do
@@ -3759,7 +3936,7 @@ return function(Atlas)
         for m, info in pairs(tbl) do
           if not m or not m.Parent then
             tbl[m] = nil
-          elseif ViciousUtils.MatchesLiveTarget(m, info) then
+          elseif ViciousUtils.MatchesLiveTarget(m, info, allowQuestBypass) then
             return true
           end
         end
@@ -3769,7 +3946,7 @@ return function(Atlas)
       for th, info in pairs(trk.viciousSpikes) do
         if not th or not th.Parent then
           trk.viciousSpikes[th] = nil
-        elseif ViciousUtils.MatchesThornTarget(th, info) then
+        elseif ViciousUtils.MatchesThornTarget(th, info, allowQuestBypass) then
           return true
         end
       end
@@ -6057,7 +6234,13 @@ return function(Atlas)
   v144 = Atlas.ConnectionManager.Add
   v6 = Atlas.Services.GetService("LogService").MessageOut
   v149 = function(p1, p2)
-    if p2 ~= Enum.MessageType.MessageError or type(p1) ~= "string" or not (Atlas.Net and Atlas.Net.MainSocket) or not string.find(p1, "Luraph Script:", 1, true) then
+    if p2 ~= Enum.MessageType.MessageError or type(p1) ~= "string" then
+      return
+    end
+    if Atlas.Telemetry and type(Atlas.Telemetry.RecordError) == "function" then
+      pcall(Atlas.Telemetry.RecordError, "LogService", p1)
+    end
+    if not (Atlas.Net and Atlas.Net.MainSocket) or not string.find(p1, "Luraph Script:", 1, true) then
       return
     end
     pcall(function()

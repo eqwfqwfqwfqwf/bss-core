@@ -904,6 +904,9 @@ return function(Atlas)
   end
 
   Atlas.ConfigApply(Atlas.UI.Elements, true)
+  if Atlas.Telemetry and type(Atlas.Telemetry.Start) == "function" then
+    pcall(Atlas.Telemetry.Start)
+  end
   if Atlas.UI and Atlas.UI.MainFrame then
     Atlas.UI.MainFrame.Visible = true
   end

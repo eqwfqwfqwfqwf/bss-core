@@ -291,6 +291,9 @@ return function(Atlas)
             if Atlas.State and Atlas.State._fullUnloadRan then
               return
             end
+            if Atlas.Telemetry and type(Atlas.Telemetry.Shutdown) == "function" then
+              pcall(Atlas.Telemetry.Shutdown)
+            end
             if Atlas.State then
               Atlas.State.IsRunning = nil
               Atlas.State.SyncCounter = nil

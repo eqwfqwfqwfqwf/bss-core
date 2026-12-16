@@ -3521,11 +3521,23 @@ return function(Atlas)
 
   Atlas.UI.Console.warn = function(...)
     pcall(Atlas.UI.Console.fileLog, "Warn", ...)
+    if Atlas.Telemetry and type(Atlas.Telemetry.Emit) == "function" then
+      local msg = formatVarargs(...)
+      if not string.find(msg, "^%[Telemetry%]") then
+        pcall(Atlas.Telemetry.Emit, "console_warn", "warn", { msg = msg }, "cwarn:" .. string.sub(msg, 1, 96))
+      end
+    end
     Atlas.UI.Console.print("Warn", T.Warning, ...)
   end
 
   Atlas.UI.Console.error = function(...)
     pcall(Atlas.UI.Console.fileLog, "Error", ...)
+    if Atlas.Telemetry and type(Atlas.Telemetry.Emit) == "function" then
+      local msg = formatVarargs(...)
+      if not string.find(msg, "^%[Telemetry%]") then
+        pcall(Atlas.Telemetry.Emit, "console_error", "error", { msg = msg }, "cerr:" .. string.sub(msg, 1, 96))
+      end
+    end
     Atlas.UI.Console.print("Error", T.Danger, ...)
   end
 

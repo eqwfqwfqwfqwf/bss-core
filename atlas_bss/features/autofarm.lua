@@ -1253,6 +1253,18 @@ function M.initRunner(Atlas)
         pcall(Atlas.UI.Console.fileLog, "StallDiag", msg)
       end
     end
+    if Atlas.Telemetry and type(Atlas.Telemetry.Emit) == "function" then
+      pcall(Atlas.Telemetry.Emit, "stall_diag", "warn", {
+        dur = math.floor(dur * 10) / 10,
+        field = tostring(curField or "nil"),
+        t1 = tostring(t1Name or "none"),
+        t2 = tostring(t2Name or "none"),
+        frozen = frozen,
+        inField = inField,
+        pos = hrp and hrp.Position or nil,
+        moved = movedOverride and (math.floor(movedOverride * 100) / 100) or nil,
+      }, "stall:" .. tostring(t1Name) .. ":" .. tostring(t2Name))
+    end
     return true
   end
 
@@ -1439,6 +1451,15 @@ function M.initRunner(Atlas)
             pcall(Atlas.UI.Console.fileLog, "AntiBounce", msg)
           end
         end
+        if Atlas.Telemetry and type(Atlas.Telemetry.Emit) == "function" then
+          pcall(Atlas.Telemetry.Emit, "anti_bounce", "warn", {
+            field = tostring(prevField),
+            dwellSec = math.floor(dwellSec * 10) / 10,
+            interrupter = tName ~= "" and tName or "unknown",
+            recentCount = #kept,
+            totalBounces = fs.bounceCount,
+          }, "bounce:" .. tostring(prevField) .. ":" .. tostring(tName))
+        end
       end
       if #kept >= 3 and now >= (fs.elevatedDwellUntil or 0) then
         fs.elevatedDwellUntil = now + 180
@@ -1498,7 +1519,27 @@ function M.initRunner(Atlas)
   Atlas.Features.ShouldDeferRoutineFieldInterrupt = shouldDeferRoutineFieldInterrupt
   ensureFieldSession()
 
-  local function reportTaskError(taskLabel, errMsg)
+  local function callWithTrace(fn, ...)
+    if type(xpcall) ~= "function" then
+      return pcall(fn, ...)
+    end
+    local args = table.pack(...)
+    local tbOut = nil
+    local ok, res = xpcall(function()
+      return fn(table.unpack(args, 1, args.n))
+    end, function(err)
+      if type(debug) == "table" and type(debug.traceback) == "function" then
+        tbOut = debug.traceback(tostring(err), 2)
+      end
+      return err
+    end)
+    return ok, res, tbOut
+  end
+
+  local function reportTaskError(taskLabel, errMsg, traceback)
+    if Atlas.Telemetry and type(Atlas.Telemetry.RecordError) == "function" then
+      pcall(Atlas.Telemetry.RecordError, taskLabel, errMsg, traceback)
+    end
     if Atlas.Net and Atlas.Net.MainSocket then
       Atlas.State.SyncCounter = Atlas.State.SyncCounter + 1
       Atlas.ThreadManager:Add(Atlas.State.SyncCounter, function()
@@ -1575,7 +1616,7 @@ function M.initRunner(Atlas)
           local t2Start = os.clock()
           local t2Pos = Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position
           Atlas.TaskManager.task2 = item
-          local ok, res = pcall(item.fn, ctxTbl)
+          local ok, res, tb2 = callWithTrace(item.fn, ctxTbl)
           item.priority = origPrio2
           local t2Dur = os.clock() - t2Start
           local t2Moved = (t2Pos and Atlas.Player and Atlas.Player.HRP) and (Atlas.Player.HRP.Position - t2Pos).Magnitude or nil
@@ -1596,7 +1637,9 @@ function M.initRunner(Atlas)
             end
             if Atlas.UI.Console then
               Atlas.UI.Console.error(res)
-              reportTaskError(tostring(callerName) .. "." .. tostring(item and item.name), res)
+              reportTaskError(tostring(callerName) .. "." .. tostring(item and item.name), res, tb2)
+            else
+              reportTaskError(tostring(callerName) .. "." .. tostring(item and item.name), res, tb2)
             end
           end
         end
@@ -1673,6 +1716,13 @@ function M.initRunner(Atlas)
             pcall(function() camTools.PlayerFrozen = false end)
             if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.warn then
               pcall(Atlas.UI.Console.warn, "[Farm]", "Cleared stuck PlayerFrozen after " .. string.format("%.1fs", fDur))
+            end
+            if Atlas.Telemetry and type(Atlas.Telemetry.Emit) == "function" then
+              pcall(Atlas.Telemetry.Emit, "player_frozen_cleared", "warn", {
+                dur = math.floor(fDur * 10) / 10,
+                hasMenu = hasMenu,
+                field = Atlas.State and Atlas.State.CurrentField or nil,
+              })
             end
             _frozenSince = nil
           end
@@ -1794,7 +1844,7 @@ function M.initRunner(Atlas)
             local t1Pos = Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position
             tm.task1 = taskItem
             local taskStartedAt = os.clock()
-            local ok, res = pcall(taskItem.fn, tm.context)
+            local ok, res, tb1 = callWithTrace(taskItem.fn, tm.context)
             local ranName1 = (taskItem and taskItem.name) or origName1
             taskItem.priority = origPrio1
             taskItem.name = origName1
@@ -1804,15 +1854,26 @@ function M.initRunner(Atlas)
             end
 
             local taskDt = os.clock() - taskStartedAt
+            local taskMoved = (t1Pos and Atlas.Player and Atlas.Player.HRP) and (Atlas.Player.HRP.Position - t1Pos).Magnitude or nil
             if ranName1 == "convert" then
               resetStallDiag()
             elseif ranName1 ~= "antchallenge" and taskDt >= 1.8 and t1Pos and Atlas.Player and Atlas.Player.HRP
               and Atlas.State.CurrentField and Atlas.Movement and Atlas.Movement.RawHelper
               and Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) == Atlas.State.CurrentField then
-              checkStallDiag(ranName1, nil, taskDt, (Atlas.Player.HRP.Position - t1Pos).Magnitude)
+              checkStallDiag(ranName1, nil, taskDt, taskMoved)
             end
             if taskDt > 1.5 and Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.fileLog then
               Atlas.UI.Console.fileLog("TaskSlow", tostring(ranName1) .. " took " .. string.format("%.2fs", taskDt))
+            end
+            if ok and (res ~= nil or tm.context.cancelled or taskDt >= 1.5) and Atlas.Telemetry and type(Atlas.Telemetry.RecordTaskTransition) == "function" then
+              pcall(Atlas.Telemetry.RecordTaskTransition, {
+                name = ranName1,
+                res = res,
+                dur = taskDt,
+                moved = taskMoved,
+                cancelled = tm.context.cancelled == true,
+                field = Atlas.State and Atlas.State.CurrentField or nil,
+              })
             end
             if ok and res ~= nil and (taskItem and taskItem.name) ~= _lastActiveTask then
               _lastActiveTask = taskItem and taskItem.name
@@ -1861,8 +1922,8 @@ function M.initRunner(Atlas)
               end
               if Atlas.UI.Console then
                 Atlas.UI.Console.error("[Task:" .. tostring(taskItem and taskItem.name) .. "]", res)
-                reportTaskError(tostring(taskItem and taskItem.name), res)
               end
+              reportTaskError(tostring(taskItem and taskItem.name), res, tb1)
             end
           end
         end
@@ -1897,15 +1958,17 @@ function M.initRunner(Atlas)
         local savedPrio = farmTaskItem and farmTaskItem.priority
         local savedName = farmTaskItem and farmTaskItem.name
         tm.task1 = farmTaskItem
-        local okFarm, farmErr = pcall(Atlas.Features.SetTaskContext, farmTaskName)
+        local okFarm, farmErr, tbFarm = callWithTrace(Atlas.Features.SetTaskContext, farmTaskName)
         if farmTaskItem then
           farmTaskItem.priority = savedPrio
           farmTaskItem.name = savedName
         end
         tm.task1 = nil
-        if not okFarm and Atlas.UI and Atlas.UI.Console then
-          Atlas.UI.Console.error("[Farm:" .. tostring(farmTaskName) .. "]", farmErr)
-          reportTaskError(tostring(farmTaskName), farmErr)
+        if not okFarm then
+          if Atlas.UI and Atlas.UI.Console then
+            Atlas.UI.Console.error("[Farm:" .. tostring(farmTaskName) .. "]", farmErr)
+          end
+          reportTaskError(tostring(farmTaskName), farmErr, tbFarm)
         end
       else
         tm.status = nil

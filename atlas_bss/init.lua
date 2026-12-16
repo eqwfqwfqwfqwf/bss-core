@@ -97,7 +97,7 @@ local function detectBaseDir()
 end
 
 local DEFAULT_REMOTE_BASE = "https://raw.githubusercontent.com/eqwfqwfqwfqwf/bss-core/main/atlas_bss"
-local BUILD_TAG = "20261210-audit45"
+local BUILD_TAG = "20261216-audit47"
 local prefetchAborted = false
 local BASE_DIR = detectBaseDir()
 local REMOTE_BASE = nil
@@ -118,6 +118,7 @@ local PREFETCH_MODULES = {
   "data/nav_graph.lua",
   "core/bss_modules.lua",
   "core/config.lua",
+  "core/telemetry.lua",
   "core/movement.lua",
   "data/prog_profiles.lua",
   "features/world_trackers.lua",
@@ -633,6 +634,8 @@ local function bootAtlas()
   mod_core_bss_modules(Atlas)
   local mod_core_config = loadModule("core/config.lua")
   mod_core_config(Atlas)
+  local mod_core_telemetry = loadModule("core/telemetry.lua")
+  mod_core_telemetry(Atlas)
   local mod_core_movement = loadModule("core/movement.lua")
   mod_core_movement(Atlas)
   local mod_data_nav_graph = loadModule("data/nav_graph.lua")

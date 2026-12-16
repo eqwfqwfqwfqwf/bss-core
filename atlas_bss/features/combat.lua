@@ -147,6 +147,7 @@ local function handleBossNotFound(Atlas, bossKey, spawnerName, displayName)
   local rem = Atlas.Features and Atlas.Features.GetBossCooldownRemaining and Atlas.Features.GetBossCooldownRemaining(spawnerName) or nil
   local delay
   local fromServerCd = false
+  local diagStr = nil
   if type(rem) == "number" and rem > 0 then
     delay = rem
     fromServerCd = true
@@ -161,12 +162,28 @@ local function handleBossNotFound(Atlas, bossKey, spawnerName, displayName)
       local nowClk = os.clock()
       if Atlas.Features and type(Atlas.Features.DebugBossCooldown) == "function" and (not bossDiagLastLog[spawnerName] or (nowClk - bossDiagLastLog[spawnerName]) >= 120) then
         bossDiagLastLog[spawnerName] = nowClk
-        local okD, diagStr = pcall(Atlas.Features.DebugBossCooldown, spawnerName)
-        if okD and type(diagStr) == "string" then
+        local okD, dStr = pcall(Atlas.Features.DebugBossCooldown, spawnerName)
+        if okD and type(dStr) == "string" then
+          diagStr = dStr
           Atlas.UI.Console.log("[BossDiag]", diagStr)
         end
       end
     end
+  end
+  if not diagStr and Atlas.Features and type(Atlas.Features.DebugBossCooldown) == "function" then
+    local okD, dStr = pcall(Atlas.Features.DebugBossCooldown, spawnerName)
+    if okD and type(dStr) == "string" then
+      diagStr = dStr
+    end
+  end
+  if Atlas.Telemetry and type(Atlas.Telemetry.Emit) == "function" then
+    pcall(Atlas.Telemetry.Emit, "boss_missing", fromServerCd and "info" or "warn", {
+      boss = tostring(displayName),
+      spawner = tostring(spawnerName),
+      fromServerCd = fromServerCd,
+      delaySec = math.floor(delay),
+      diag = diagStr,
+    }, "boss_missing:" .. tostring(spawnerName))
   end
   local wakeAt = os.clock() + delay
   if Atlas.State and Atlas.State.Trackers then
@@ -198,6 +215,13 @@ local function computePostKillWake(Atlas, bossKey, spawnerName)
   refreshStatsForBoss(Atlas, 0)
   local rem = Atlas.Features and Atlas.Features.GetBossCooldownRemaining and Atlas.Features.GetBossCooldownRemaining(spawnerName) or nil
   local delay = (type(rem) == "number" and rem > 60) and rem or 300
+  if Atlas.Telemetry and type(Atlas.Telemetry.Emit) == "function" then
+    pcall(Atlas.Telemetry.Emit, "boss_kill", "info", {
+      boss = tostring(bossKey),
+      spawner = tostring(spawnerName),
+      nextWakeSec = math.floor(delay),
+    })
+  end
   return os.clock() + delay
 end
 
@@ -595,8 +619,10 @@ function M.registerBosses(Atlas)
     end
     table.clear(ctx)
     local lootStart = os.clock()
-    if Atlas.TaskManager and Atlas.TaskManager.task1 then
-      Atlas.TaskManager.task1.priority = 0
+    local prevTask1 = Atlas.TaskManager and Atlas.TaskManager.task1
+    local prevTask1Prio = prevTask1 and prevTask1.priority
+    if prevTask1 then
+      prevTask1.priority = 0
     end
     Atlas.UI.Console.status(nil, "Looting Coconut Crab")
     if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.setLiveAction then
@@ -651,8 +677,8 @@ function M.registerBosses(Atlas)
         ctx.cancelled = nil
       end
     end
-    if Atlas.TaskManager and Atlas.TaskManager.task1 then
-      Atlas.TaskManager.task1.priority = Atlas.TaskManager.priority.crab
+    if prevTask1 and prevTask1Prio ~= nil then
+      prevTask1.priority = prevTask1Prio
     end
     crabWake = computePostKillWake(Atlas, "crab", "CoconutCrab")
     return true
@@ -679,12 +705,14 @@ function M.registerBosses(Atlas)
       crabWake = os.clock() + math.min(crabRem, 300)
       return
     end
+    local savedT1 = Atlas.TaskManager and Atlas.TaskManager.task1
+    local savedT1Prio = savedT1 and savedT1.priority
     local okBoss, resBoss = pcall(killCrab, ctx)
     if Atlas.ConnectionManager then
       Atlas.ConnectionManager:Cancel("crab")
     end
-    if Atlas.TaskManager and Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name == "crab" then
-      Atlas.TaskManager.task1.priority = Atlas.TaskManager.priority.crab
+    if savedT1 and savedT1Prio ~= nil then
+      savedT1.priority = savedT1Prio
     end
     if Atlas.State then
       if Atlas.State._crabPart then
@@ -872,8 +900,10 @@ function M.registerBosses(Atlas)
     tbWake = computePostKillWake(Atlas, "tb", "TunnelBear")
     table.clear(ctx)
     local lootStart = os.clock()
-    if Atlas.TaskManager and Atlas.TaskManager.task1 then
-      Atlas.TaskManager.task1.priority = 0
+    local prevTask1 = Atlas.TaskManager and Atlas.TaskManager.task1
+    local prevTask1Prio = prevTask1 and prevTask1.priority
+    if prevTask1 then
+      prevTask1.priority = 0
     end
     local tbOrigin = lastTbPos or (Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position) or Vector3.new(478, 6, -42)
     local lootOpts = {
@@ -899,8 +929,8 @@ function M.registerBosses(Atlas)
         break
       end
     end
-    if Atlas.TaskManager and Atlas.TaskManager.task1 then
-      Atlas.TaskManager.task1.priority = Atlas.TaskManager.priority.tunnelbear
+    if prevTask1 and prevTask1Prio ~= nil then
+      prevTask1.priority = prevTask1Prio
     end
     tbWake = computePostKillWake(Atlas, "tb", "TunnelBear")
     return true
@@ -943,9 +973,11 @@ function M.registerBosses(Atlas)
         end
       end
     end
+    local savedT1 = Atlas.TaskManager and Atlas.TaskManager.task1
+    local savedT1Prio = savedT1 and savedT1.priority
     local okBoss, resBoss = pcall(killTunnelBear, ctx)
-    if Atlas.TaskManager and Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name == "tunnelbear" then
-      Atlas.TaskManager.task1.priority = Atlas.TaskManager.priority.tunnelbear
+    if savedT1 and savedT1Prio ~= nil then
+      savedT1.priority = savedT1Prio
     end
     if Atlas.State then
       if Atlas.State._crabPart then
@@ -1049,8 +1081,10 @@ function M.registerBosses(Atlas)
     kbWake = computePostKillWake(Atlas, "kb", "King Beetle Cave")
     table.clear(ctx)
     local lootStart = os.clock()
-    if Atlas.TaskManager and Atlas.TaskManager.task1 then
-      Atlas.TaskManager.task1.priority = 0
+    local prevTask1 = Atlas.TaskManager and Atlas.TaskManager.task1
+    local prevTask1Prio = prevTask1 and prevTask1.priority
+    if prevTask1 then
+      prevTask1.priority = 0
     end
     local lootOpts = {
       origin = Vector3.new(178, 5, 188),
@@ -1075,8 +1109,8 @@ function M.registerBosses(Atlas)
         break
       end
     end
-    if Atlas.TaskManager and Atlas.TaskManager.task1 then
-      Atlas.TaskManager.task1.priority = Atlas.TaskManager.priority.kingbeetle
+    if prevTask1 and prevTask1Prio ~= nil then
+      prevTask1.priority = prevTask1Prio
     end
     kbWake = computePostKillWake(Atlas, "kb", "King Beetle Cave")
     return true
@@ -1116,9 +1150,11 @@ function M.registerBosses(Atlas)
         end
       end
     end
+    local savedT1 = Atlas.TaskManager and Atlas.TaskManager.task1
+    local savedT1Prio = savedT1 and savedT1.priority
     local okBoss, resBoss = pcall(killKingBeetle, ctx)
-    if Atlas.TaskManager and Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name == "kingbeetle" then
-      Atlas.TaskManager.task1.priority = Atlas.TaskManager.priority.kingbeetle
+    if savedT1 and savedT1Prio ~= nil then
+      savedT1.priority = savedT1Prio
     end
     if Atlas.State then
       if Atlas.State._crabPart then
@@ -1411,8 +1447,11 @@ function M.registerMondoAndVicious(Atlas)
     local vu = Atlas.Features and Atlas.Features.ViciousUtils
     local trk = Atlas.State and Atlas.State.Trackers
     local cfg = Atlas.Config and Atlas.Config.combat
+    local forceVicious = ctx and ctx.forceVicious or nil
     if not trk then
-      Atlas.TaskManager.tasks.vicious = nil
+      if not forceVicious then
+        Atlas.TaskManager.tasks.vicious = nil
+      end
       return
     end
 
@@ -1420,14 +1459,14 @@ function M.registerMondoAndVicious(Atlas)
     local cached = trk.viciousold
     if cached then
       if cached[1] and cached[1].Parent and cached[2] then
-        if (cfg and cfg.vicious) and (not vu or vu.MatchesLiveTarget(cached[1], cached[2])) then
+        if (forceVicious or (cfg and cfg.vicious)) and (not vu or vu.MatchesLiveTarget(cached[1], cached[2], forceVicious)) then
           return engageVicious(ctx, cached)
         end
       end
       trk.viciousold = nil
     end
 
-    if not (cfg and cfg.vicious) then
+    if not forceVicious and not (cfg and cfg.vicious) then
       Atlas.TaskManager.tasks.vicious = nil
       return
     end
@@ -1444,12 +1483,18 @@ function M.registerMondoAndVicious(Atlas)
             if not model or not model.Parent then
               tbl[model] = nil
             else
-              local okMatch = vu and vu.MatchesLiveTarget(model, info)
+              local okMatch = vu and vu.MatchesLiveTarget(model, info, forceVicious)
               if not vu then
-                local minL = tonumber(cfg.viciousmin) or 1
-                local maxL = tonumber(cfg.viciousmax) or 12
-                local lvl = tonumber(info.lvl) or 1
-                okMatch = (lvl >= minL and lvl <= maxL) and (not cfg.viciousgifted or info.gifted)
+                if forceVicious == "gifted" then
+                  okMatch = (info.gifted == true)
+                elseif forceVicious then
+                  okMatch = true
+                else
+                  local minL = tonumber(cfg.viciousmin) or 1
+                  local maxL = tonumber(cfg.viciousmax) or 12
+                  local lvl = tonumber(info.lvl) or 1
+                  okMatch = (lvl >= minL and lvl <= maxL) and (not cfg.viciousgifted or info.gifted)
+                end
               end
               if okMatch then
                 local pos = info.root and info.root.Position
@@ -1481,7 +1526,7 @@ function M.registerMondoAndVicious(Atlas)
           end
           if not th or not th.Parent then
             trk.viciousSpikes[th] = nil
-          elseif vu and vu.MatchesThornTarget(th, info) then
+          elseif vu and vu.MatchesThornTarget(th, info, forceVicious) then
             local pos = info.pos or (info.part and info.part.Position)
             local d2 = 0
             if pos and hrpPos then
@@ -1587,7 +1632,9 @@ function M.registerMondoAndVicious(Atlas)
       end
     end
 
-    Atlas.TaskManager.tasks.vicious = nil
+    if not forceVicious then
+      Atlas.TaskManager.tasks.vicious = nil
+    end
   end
   Atlas.TaskManager:Add("vicious", task_Vicious, nil, "vicious")
 
@@ -1816,23 +1863,181 @@ function M.registerMobs(Atlas)
     },
   }
   local spawnerExtraCd = {
-    MushroomBush = 5,
-    ["Ladybug Bush"] = 5,
-    ["Ladybug Bush 2"] = 5,
-    ["Ladybug Bush 3"] = 5,
-    ["Rhino Bush"] = 5,
-    ["Rhino Cave 1"] = 5,
-    ["Rhino Cave 2"] = 5,
-    ["Rhino Cave 3"] = 5,
-    PineappleBeetle = 5,
-    ["Spider Cave"] = 30,
-    PineappleMantis1 = 30,
-    ForestMantis1 = 30,
-    ForestMantis2 = 30,
-    RoseBush = 30,
-    RoseBush2 = 30,
-    WerewolfCave = 60,
+    MushroomBush = 8,
+    ["Ladybug Bush"] = 8,
+    ["Ladybug Bush 2"] = 8,
+    ["Ladybug Bush 3"] = 8,
+    ["Rhino Bush"] = 8,
+    ["Rhino Cave 1"] = 8,
+    ["Rhino Cave 2"] = 8,
+    ["Rhino Cave 3"] = 8,
+    PineappleBeetle = 8,
+    ["Spider Cave"] = 20,
+    PineappleMantis1 = 20,
+    ForestMantis1 = 20,
+    ForestMantis2 = 20,
+    RoseBush = 20,
+    RoseBush2 = 20,
+    WerewolfCave = 30,
   }
+  local mobDiagLastLog = {}
+
+  local function clampApproachPosToField(spPos, fieldName, fallbackPos)
+    if not spPos then
+      return fallbackPos
+    end
+    if Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(spPos) == fieldName then
+      return spPos
+    end
+    local fz = workspace and workspace:FindFirstChild("FlowerZones")
+    local zone = fz and fieldName and fz:FindFirstChild(fieldName)
+    if zone and zone.Position and zone.Size then
+      local halfX = math.max(1, zone.Size.X * 0.5 - 2.5)
+      local halfZ = math.max(1, zone.Size.Z * 0.5 - 2.5)
+      local cx = math.clamp(spPos.X, zone.Position.X - halfX, zone.Position.X + halfX)
+      local cz = math.clamp(spPos.Z, zone.Position.Z - halfZ, zone.Position.Z + halfZ)
+      local cy = (fallbackPos and fallbackPos.Y) or zone.Position.Y
+      local clamped = Vector3.new(cx, cy, cz)
+      if not (Atlas.Movement and Atlas.Movement.RawHelper) or Atlas.Movement.RawHelper(clamped) == fieldName then
+        return clamped
+      end
+      if fallbackPos then
+        local mid = clamped:Lerp(fallbackPos, 0.5)
+        if Atlas.Movement.RawHelper(mid) == fieldName then
+          return mid
+        end
+      end
+    end
+    return fallbackPos or spPos
+  end
+
+  local function collectApproachPoints(targetMap, fieldName, fallbackPos)
+    local pts = {}
+    local spFolder = workspace and workspace:FindFirstChild("MonsterSpawners")
+    if spFolder and type(targetMap) == "table" then
+      for spName in pairs(targetMap) do
+        local spObj = spFolder:FindFirstChild(spName)
+        local spPos = spObj and spObj.Position
+        if spPos then
+          table.insert(pts, {
+            spawner = spName,
+            rawPos = spPos,
+            pos = clampApproachPosToField(spPos, fieldName, fallbackPos),
+          })
+        end
+      end
+    end
+    if #pts == 0 and fallbackPos then
+      table.insert(pts, { spawner = nil, rawPos = fallbackPos, pos = fallbackPos })
+    end
+    return pts
+  end
+
+  local function applyMobNoAggroBackoff(targetMap, fieldName, callerTag, distToSpawner, aggroWaitSec)
+    if Atlas.Features and type(Atlas.Features.RefreshClientStatCache) == "function" then
+      pcall(Atlas.Features.RefreshClientStatCache, 0)
+    end
+    local freshStats = readStatsForBoss(Atlas)
+    local nowClk = os.clock()
+    if not (Atlas.State and Atlas.State.Trackers and type(targetMap) == "table") then
+      return
+    end
+    Atlas.State.Trackers.mobNoAggroUntil = Atlas.State.Trackers.mobNoAggroUntil or {}
+    Atlas.State.Trackers.mobNoAggroStreak = Atlas.State.Trackers.mobNoAggroStreak or {}
+    local getRem = Atlas.Features and Atlas.Features.GetSpawnerCooldownRemaining
+    local getBuf = Atlas.Features and Atlas.Features.GetSpawnerHuntBuffer
+    local getDiag = Atlas.Features and (Atlas.Features.DebugSpawnerCooldown or Atlas.Features.DebugBossCooldown)
+    for spName in pairs(targetMap) do
+      local realRem, remSrc = nil, nil
+      if type(getRem) == "function" then
+        local okR, rVal, rSrc = pcall(getRem, spName, freshStats, nil)
+        if okR and type(rVal) == "number" and rVal > 0 then
+          realRem = rVal
+          remSrc = rSrc
+        end
+      end
+      local buf = (type(getBuf) == "function" and getBuf(spName)) or (spawnerExtraCd[spName] or 8)
+      local delaySec
+      local streakCount = 0
+      if realRem and realRem > 0 then
+        delaySec = math.max(realRem + buf, 60)
+        Atlas.State.Trackers.mobNoAggroStreak[spName] = nil
+      else
+        local prevEntry = Atlas.State.Trackers.mobNoAggroStreak[spName]
+        local prevCount = (type(prevEntry) == "table" and type(prevEntry.count) == "number" and (nowClk - (prevEntry.at or 0)) <= 900) and prevEntry.count or 0
+        streakCount = prevCount + 1
+        Atlas.State.Trackers.mobNoAggroStreak[spName] = { count = streakCount, at = nowClk }
+        delaySec = (streakCount <= 1) and 60 or ((streakCount == 2) and 180 or 300)
+      end
+      Atlas.State.Trackers.mobNoAggroUntil[spName] = nowClk + delaySec
+      local diagStr = nil
+      if type(getDiag) == "function" then
+        local okD, dStr = pcall(getDiag, spName)
+        if okD and type(dStr) == "string" then
+          diagStr = dStr
+        end
+      end
+      if diagStr and Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.log
+        and (not mobDiagLastLog[spName] or (nowClk - mobDiagLastLog[spName]) >= 60) then
+        mobDiagLastLog[spName] = nowClk
+        pcall(Atlas.UI.Console.log, "[MobDiag]", string.format("caller=%s field=%s wait=%.1fs dist=%.0f backoff=%ds src=%s | %s",
+          tostring(callerTag), tostring(fieldName), tonumber(aggroWaitSec) or 0, tonumber(distToSpawner) or -1, math.floor(delaySec), tostring(remSrc or ("miss#" .. tostring(streakCount))), diagStr))
+      end
+      if Atlas.Telemetry and type(Atlas.Telemetry.Emit) == "function" then
+        pcall(Atlas.Telemetry.Emit, "mob_no_aggro", (realRem and realRem > 0) and "info" or "warn", {
+          spawner = tostring(spName),
+          field = tostring(fieldName),
+          caller = tostring(callerTag),
+          realRem = realRem and math.floor(realRem) or nil,
+          remSrc = remSrc,
+          streak = streakCount,
+          backoffSec = math.floor(delaySec),
+          dist = distToSpawner and math.floor(distToSpawner) or nil,
+          waitSec = aggroWaitSec and math.floor(aggroWaitSec * 10) / 10 or nil,
+          diag = diagStr,
+        }, "mob_no_aggro:" .. tostring(spName))
+      end
+    end
+  end
+
+  local function recordMobKillTimes(targetMap, seenMap, killedMap, callerTag, fieldName)
+    if not (Atlas.State and Atlas.State.Trackers and type(targetMap) == "table") then
+      return
+    end
+    Atlas.State.Trackers.killtimes = Atlas.State.Trackers.killtimes or {}
+    local srvNow = getServerNow(Atlas)
+    local recorded = {}
+    for spName in pairs(targetMap) do
+      local shouldMark = (type(killedMap) == "table" and killedMap[spName] == true)
+        or (type(seenMap) == "table" and seenMap[spName] ~= nil)
+        or (killedMap == nil and seenMap == nil)
+      if shouldMark then
+        local prevKt = tonumber(Atlas.State.Trackers.killtimes[spName]) or 0
+        Atlas.State.Trackers.killtimes[spName] = math.max(prevKt, srvNow)
+        if type(Atlas.State.Trackers.mobNoAggroUntil) == "table" then
+          Atlas.State.Trackers.mobNoAggroUntil[spName] = nil
+        end
+        if type(Atlas.State.Trackers.mobNoAggroStreak) == "table" then
+          Atlas.State.Trackers.mobNoAggroStreak[spName] = nil
+        end
+        table.insert(recorded, spName)
+      end
+    end
+    if #recorded > 0 then
+      if Atlas.Telemetry and type(Atlas.Telemetry.Emit) == "function" then
+        pcall(Atlas.Telemetry.Emit, "mob_kill", "info", {
+          field = tostring(fieldName),
+          caller = tostring(callerTag),
+          spawners = recorded,
+        })
+      end
+      if Atlas.Features and type(Atlas.Features.RefreshClientStatCache) == "function" and type(task) == "table" and type(task.spawn) == "function" then
+        task.spawn(function()
+          pcall(Atlas.Features.RefreshClientStatCache, 0)
+        end)
+      end
+    end
+  end
 
   local function pickNearestMobField(ctx, fromPos, candidates, distMatrix, fromKey)
     local bestKey, bestPos, bestMobs, bestPath, bestDist = nil, nil, nil, nil, nil
@@ -1925,6 +2130,7 @@ function M.registerMobs(Atlas)
     local minRem = nil
     local hasAny = nil
     local beeCount = tonumber(Atlas.Player and Atlas.Player.BeeCount) or 0
+    local getHuntDelay = Atlas.Features and Atlas.Features.GetSpawnerHuntDelay
     local mTimes = type(stats) == "table" and type(stats.MonsterTimes) == "table" and stats.MonsterTimes or {}
     local killTimes = Atlas.State and Atlas.State.Trackers and type(Atlas.State.Trackers.killtimes) == "table" and Atlas.State.Trackers.killtimes or nil
     local noAggro = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.mobNoAggroUntil
@@ -1934,22 +2140,32 @@ function M.registerMobs(Atlas)
     for spName, meta in pairs(activeSpawners) do
       if not (beeCount < meta[3]) then
         local ready = true
-        if noAggro and type(noAggro[spName]) == "number" and nowClk < noAggro[spName] then
-          local rem = noAggro[spName] - nowClk
-          minRem = minRem and math.min(minRem, rem) or rem
-          ready = false
-        end
-        local mtVal = ready and tonumber(mTimes[spName]) or 0
-        local ktVal = ready and tonumber(killTimes and killTimes[spName]) or 0
-        local lastKill = math.max(mtVal, ktVal)
-        if lastKill > 0 then
-          local effCd = (cdr and (meta[2] * (1 - cdr))) or meta[2]
-          effCd = effCd + (spawnerExtraCd[spName] or 0)
-          local elapsed = srvNow - lastKill
-          if elapsed < effCd then
-            local rem = effCd - elapsed
+        if type(getHuntDelay) == "function" then
+          local isReady, remSec = getHuntDelay(spName, stats, { readyBufferSec = spawnerExtraCd[spName] or 8 })
+          if not isReady then
+            ready = false
+            if type(remSec) == "number" and remSec > 0 then
+              minRem = minRem and math.min(minRem, remSec) or remSec
+            end
+          end
+        else
+          if noAggro and type(noAggro[spName]) == "number" and nowClk < noAggro[spName] then
+            local rem = noAggro[spName] - nowClk
             minRem = minRem and math.min(minRem, rem) or rem
             ready = false
+          end
+          local mtVal = ready and tonumber(mTimes[spName]) or 0
+          local ktVal = ready and tonumber(killTimes and killTimes[spName]) or 0
+          local lastKill = math.max(mtVal, ktVal)
+          if lastKill > 0 then
+            local effCd = (cdr and (meta[2] * (1 - cdr))) or meta[2]
+            effCd = effCd + (spawnerExtraCd[spName] or 0)
+            local elapsed = srvNow - lastKill
+            if elapsed < effCd then
+              local rem = effCd - elapsed
+              minRem = minRem and math.min(minRem, rem) or rem
+              ready = false
+            end
           end
         end
         if ready then
@@ -1973,10 +2189,13 @@ function M.registerMobs(Atlas)
       return
     end
     local wantCollectRage = (type(opts) == "table" and opts.collectRage == true)
+    local isQuestTrip = (type(opts) == "table" and opts.isQuestTrip == true)
+    local inFieldAvoid = (p3 == true) and (not isQuestTrip)
+    local callerTag = isQuestTrip and "questspriority" or (inFieldAvoid and "avoidmobs" or "mobs")
     local pos2, fieldName
     if p3 then
-      pos2 = Atlas.State.CurrentFieldPos or target.Position or (Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position)
-      fieldName = Atlas.State.CurrentField or target.Field
+      pos2 = (type(opts) == "table" and opts.position) or Atlas.State.CurrentFieldPos or target.Position or (Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position)
+      fieldName = (type(opts) == "table" and opts.field) or Atlas.State.CurrentField or target.Field
     else
       pos2 = target.Position
       fieldName = target.Field
@@ -1985,12 +2204,18 @@ function M.registerMobs(Atlas)
     if type(target) ~= "table" then
       return
     end
+    if not pos2 and fieldName then
+      local fzInit = workspace and workspace:FindFirstChild("FlowerZones")
+      local zInit = fzInit and fzInit:FindFirstChild(fieldName)
+      pos2 = zInit and zInit.Position or pos2
+    end
     local expectedCount = 0
     for _ in pairs(target) do
       expectedCount = expectedCount + 1
     end
-    if p4 or not p3 then
-      if not p3 and fieldName and Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.status then
+    local approachPoints = {}
+    if p4 or not inFieldAvoid then
+      if not p3 and not isQuestTrip and fieldName and Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.status then
         Atlas.UI.Console.status(nil, "Killing mobs in", fieldName)
       end
       if not (Atlas.Player and Atlas.Player.HRP) then
@@ -1998,9 +2223,11 @@ function M.registerMobs(Atlas)
       end
       if ((Atlas.Player.HRP.Position - Atlas.Data.Shops.GummyBearShop)).magnitude < 500 and not Atlas.Movement.TalkToNPC(ctx) then
         return true
-      elseif not (Atlas.Player and Atlas.Player.HRP) then
+      end
+      if not (Atlas.Player and Atlas.Player.HRP) then
         return true
-      elseif Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= fieldName then
+      end
+      if Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= fieldName then
         local arrivedMob = false
         if pos2 then
           if (Atlas.Config.vars.movement ~= "Tween" or Atlas.Movement.TweenTo(ctx, pos2))
@@ -2021,33 +2248,27 @@ function M.registerMobs(Atlas)
           end
           return nil
         end
-      elseif (p4 or not p3) and pos2 and Atlas.Player and Atlas.Player.HRP then
-        local approachPos = pos2
-        local spFolder = workspace and workspace:FindFirstChild("MonsterSpawners")
-        if spFolder and type(target) == "table" then
-          for spName in pairs(target) do
-            local spObj = spFolder:FindFirstChild(spName)
-            local spPos = spObj and spObj.Position
-            if spPos and Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(spPos) == fieldName then
-              approachPos = spPos
-              break
+      end
+      -- Always approach the actual spawner inside field bounds after arrival (was previously skipped by elseif on cross-field trips)
+      if Atlas.Player and Atlas.Player.HRP then
+        approachPoints = collectApproachPoints(target, fieldName, pos2)
+        local primaryApproach = approachPoints[1] and approachPoints[1].pos or pos2
+        if primaryApproach then
+          local dxM = primaryApproach.X - Atlas.Player.HRP.Position.X
+          local dzM = primaryApproach.Z - Atlas.Player.HRP.Position.Z
+          if (dxM * dxM + dzM * dzM) > 100 then
+            Atlas.Movement.MoveInField(nil, ctx, primaryApproach, 8)
+            if ctx.cancelled or (inFieldAvoid and ctx.cancelled2) then
+              return true
             end
-          end
-        end
-        local dxM = approachPos.X - Atlas.Player.HRP.Position.X
-        local dzM = approachPos.Z - Atlas.Player.HRP.Position.Z
-        if (dxM * dxM + dzM * dzM) > 144 then
-          Atlas.Movement.MoveInField(nil, ctx, approachPos, 8)
-          if ctx.cancelled or (p3 and ctx.cancelled2) then
-            return true
           end
         end
       end
     end
     local initialMonsterTimes = {}
     do
-      local okInit, initStats = pcall(Atlas.ClientStatCache, Atlas.GameModules and Atlas.GameModules.ClientStatCache and Atlas.GameModules.ClientStatCache.Get)
-      if okInit and type(initStats) == "table" and type(initStats.MonsterTimes) == "table" then
+      local initStats = readStatsForBoss(Atlas)
+      if type(initStats) == "table" and type(initStats.MonsterTimes) == "table" then
         for spName in pairs(target) do
           initialMonsterTimes[spName] = initStats.MonsterTimes[spName]
         end
@@ -2098,6 +2319,7 @@ function M.registerMobs(Atlas)
       return false
     end
     local confirmedKill = false
+    local killedSpawners = {}
     local aggroSeen = nil
     local fightStartEpoch = getServerNow(Atlas)
     local lastStatsCheckAt = 0
@@ -2110,8 +2332,8 @@ function M.registerMobs(Atlas)
       end
       if (nowClock - lastStatsCheckAt) >= 0.2 then
         lastStatsCheckAt = nowClock
-        local okStats, curStats = pcall(Atlas.ClientStatCache, Atlas.GameModules and Atlas.GameModules.ClientStatCache and Atlas.GameModules.ClientStatCache.Get)
-        if okStats and type(curStats) == "table" and type(curStats.MonsterTimes) == "table" then
+        local curStats = readStatsForBoss(Atlas)
+        if type(curStats) == "table" and type(curStats.MonsterTimes) == "table" then
           cachedMonsterTimes = curStats.MonsterTimes
         end
       end
@@ -2125,11 +2347,14 @@ function M.registerMobs(Atlas)
         local curMt = curMonsterTimes and curMonsterTimes[spName]
         local initMt = initialMonsterTimes[spName]
         local killedByCache = type(curMt) == "number" and (initMt == nil or curMt > initMt) and not mobStillAlive
-        if killedByCache and Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.killtimes then
-          Atlas.State.Trackers.killtimes[spName] = getServerNow(Atlas)
-        end
         local killedByGone = seenMob ~= nil and seenMob.Parent == nil and not aliveNow
-        if killedByEvent or killedByCache or killedByGone then
+        if killedByEvent or killedByCache or killedByGone or killedSpawners[spName] then
+          killedSpawners[spName] = true
+          if (killedByCache or killedByGone) and Atlas.State and Atlas.State.Trackers then
+            Atlas.State.Trackers.killtimes = Atlas.State.Trackers.killtimes or {}
+            local prevKt = tonumber(Atlas.State.Trackers.killtimes[spName]) or 0
+            Atlas.State.Trackers.killtimes[spName] = math.max(prevKt, getServerNow(Atlas))
+          end
           killedCount = killedCount + 1
           confirmedKill = true
         end
@@ -2137,8 +2362,12 @@ function M.registerMobs(Atlas)
       if expectedCount <= killedCount then
         return true
       end
-      local goneGrace = p3 and 0.9 or 2.0
+      local goneGrace = inFieldAvoid and 0.9 or 2.0
       if aggroSeen and not aliveNow and lastAliveMobAt and (os.clock() - lastAliveMobAt >= goneGrace) then
+        for spName in pairs(seenSpawners) do
+          killedSpawners[spName] = true
+        end
+        confirmedKill = true
         return true
       end
       return false
@@ -2178,7 +2407,9 @@ function M.registerMobs(Atlas)
       end
       if bestPos and bestId then
         Atlas.Movement.MoveInField(nil, ctx, bestPos, 3.0, nil, nil, nil, nil, nil, "soft", { brake = true })
-        Atlas.Movement.MarkReached(bestBucket, bestId, 3)
+        if Atlas.Movement and type(Atlas.Movement.MarkRecentlyReached) == "function" then
+          Atlas.Movement.MarkRecentlyReached(bestBucket, bestId, 3)
+        end
         return true
       end
       return false
@@ -2186,7 +2417,7 @@ function M.registerMobs(Atlas)
     local function waitResponsive(dur)
       local t0 = os.clock()
       while os.clock() - t0 < dur do
-        if ctx.cancelled or (p3 and ctx.cancelled2) or isKillComplete() then
+        if ctx.cancelled or (inFieldAvoid and ctx.cancelled2) or isKillComplete() then
           return
         end
         if wantCollectRage and pickupNearbyRageToken() then
@@ -2201,7 +2432,7 @@ function M.registerMobs(Atlas)
         if not (Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.mob) then
           break
         end
-        if p3 and ctx.cancelled2 then
+        if inFieldAvoid and ctx.cancelled2 then
           break
         end
         for mob in pairs(Atlas.State.Trackers.mob) do
@@ -2242,25 +2473,34 @@ function M.registerMobs(Atlas)
       end
     end)
     local fightStart = os.clock()
-    local preAggroCap = p3 and 1.5 or 2.5
-    while not aggroSeen and not ctx.cancelled and not (p3 and ctx.cancelled2) and os.clock() - fightStart < preAggroCap do
+    local preAggroCap = inFieldAvoid and 1.5 or 4.0
+    local nextApproachIdx = 2
+    local nextApproachAt = fightStart + 1.5
+    while not aggroSeen and not ctx.cancelled and not (inFieldAvoid and ctx.cancelled2) and os.clock() - fightStart < preAggroCap do
+      if not inFieldAvoid and approachPoints[nextApproachIdx] and os.clock() >= nextApproachAt and Atlas.Player and Atlas.Player.HRP then
+        local ap = approachPoints[nextApproachIdx]
+        nextApproachIdx = nextApproachIdx + 1
+        nextApproachAt = os.clock() + 1.4
+        if ap and ap.pos then
+          local dxN = ap.pos.X - Atlas.Player.HRP.Position.X
+          local dzN = ap.pos.Z - Atlas.Player.HRP.Position.Z
+          if (dxN * dxN + dzN * dzN) > 100 then
+            Atlas.Movement.MoveInField(nil, ctx, ap.pos, 8)
+          end
+        end
+      end
       Atlas.Services.RunService.Heartbeat:Wait()
     end
-    if ctx.cancelled or (p3 and ctx.cancelled2) then
+    if ctx.cancelled or (inFieldAvoid and ctx.cancelled2) then
       Atlas.ThreadManager:Cancel("mobs")
       return true
     end
     if not aggroSeen then
-      -- Per-spawner no-aggro backoff so task_Questspriority (IsMonsterReady) NEVER infinite-loops on an empty spawner,
-      -- while letting task_Mobs continue to the remaining fields in the current mob route.
-      if Atlas.State and Atlas.State.Trackers and type(target) == "table" then
-        Atlas.State.Trackers.mobNoAggroUntil = Atlas.State.Trackers.mobNoAggroUntil or {}
-        local untilT = os.clock() + 60
-        for spName in pairs(target) do
-          Atlas.State.Trackers.mobNoAggroUntil[spName] = untilT
-        end
+      local distToSpawner = nil
+      if Atlas.Player and Atlas.Player.HRP and approachPoints[1] and approachPoints[1].rawPos then
+        distToSpawner = (Atlas.Player.HRP.Position - approachPoints[1].rawPos).Magnitude
       end
-      pcall(Atlas.ClientStatCache, Atlas.GameModules and Atlas.GameModules.ClientStatCache and Atlas.GameModules.ClientStatCache.Update)
+      applyMobNoAggroBackoff(target, fieldName, callerTag, distToSpawner, os.clock() - fightStart)
       Atlas.ThreadManager:Cancel("mobs")
       return nil
     end
@@ -2269,7 +2509,7 @@ function M.registerMobs(Atlas)
     local stepSig = Atlas.Services.RunService.PreRender or Atlas.Services.RunService.Heartbeat
     local okFight, fightAborted = pcall(function()
       while Atlas.Services.RunService.Heartbeat:Wait() do
-        if ctx.cancelled or (p3 and ctx.cancelled2) or 60 < os.clock() - fightStart or not (Atlas.Player and Atlas.Player.HRP) or Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= fieldName then
+        if ctx.cancelled or (inFieldAvoid and ctx.cancelled2) or 60 < os.clock() - fightStart or not (Atlas.Player and Atlas.Player.HRP) or Atlas.Movement.RawHelper(Atlas.Player.HRP.Position) ~= fieldName then
           return true
         end
         if isKillComplete() then
@@ -2301,7 +2541,7 @@ function M.registerMobs(Atlas)
           while true do
             if ctx.cancelled or not (Atlas.Player and Atlas.Player.HRP and Atlas.Player.IsAlive and Atlas.Player.IsAlive()) or (os.clock() - moveStart) > 6 then
               return true
-            elseif p3 and ctx.cancelled2 then
+            elseif inFieldAvoid and ctx.cancelled2 then
               return true
             elseif isKillComplete() then
               break
@@ -2334,7 +2574,7 @@ function M.registerMobs(Atlas)
           return false
         end
         waitResponsive(0.35)
-        if ctx.cancelled or (p3 and ctx.cancelled2) then
+        if ctx.cancelled or (inFieldAvoid and ctx.cancelled2) then
           return true
         end
         if isKillComplete() then
@@ -2344,7 +2584,7 @@ function M.registerMobs(Atlas)
           Atlas.Movement.JumpHelper()
         end
         waitResponsive(0.55)
-        if ctx.cancelled or (p3 and ctx.cancelled2) then
+        if ctx.cancelled or (inFieldAvoid and ctx.cancelled2) then
           return true
         end
         if isKillComplete() then
@@ -2359,18 +2599,24 @@ function M.registerMobs(Atlas)
       error(fightAborted)
     end
     if fightAborted then
-      if not ctx.cancelled and not (p3 and ctx.cancelled2) and Atlas.State and Atlas.State.Trackers and type(target) == "table" then
+      if next(killedSpawners) ~= nil then
+        recordMobKillTimes(target, seenSpawners, killedSpawners, callerTag, fieldName)
+      end
+      if not ctx.cancelled and not (inFieldAvoid and ctx.cancelled2) and Atlas.State and Atlas.State.Trackers and type(target) == "table" then
         Atlas.State.Trackers.mobNoAggroUntil = Atlas.State.Trackers.mobNoAggroUntil or {}
         local untilT = os.clock() + 30
         for spName in pairs(target) do
-          Atlas.State.Trackers.mobNoAggroUntil[spName] = untilT
+          if not killedSpawners[spName] then
+            Atlas.State.Trackers.mobNoAggroUntil[spName] = untilT
+          end
         end
       end
       return true
     end
-    if p3 and not confirmedKill then
+    if inFieldAvoid and not confirmedKill then
       return
     end
+    recordMobKillTimes(target, seenSpawners, next(killedSpawners) ~= nil and killedSpawners or nil, callerTag, fieldName)
     local lootPoints = {}
     for _, pt in pairs(mobLastPositions) do
       table.insert(lootPoints, pt)
@@ -2395,7 +2641,7 @@ function M.registerMobs(Atlas)
         prevTask1.priority = prevTask1Prio
       end
     end
-    if p3 then
+    if inFieldAvoid then
       Atlas.TaskManager.task1 = { name = "mobs", priority = 0 }
     end
     if Atlas.TaskManager.task1 then
@@ -2469,13 +2715,21 @@ function M.registerMobs(Atlas)
       local mTimes = type(stats) == "table" and type(stats.MonsterTimes) == "table" and stats.MonsterTimes or {}
       local killTimes = Atlas.State and Atlas.State.Trackers and type(Atlas.State.Trackers.killtimes) == "table" and Atlas.State.Trackers.killtimes or nil
       local srvNow = getServerNow(Atlas)
+      local spFolder = workspace and workspace:FindFirstChild("MonsterSpawners")
+      local isReadyHunt = Atlas.Features and Atlas.Features.IsSpawnerReadyForHunt
       for k, v in pairs(spawners) do
         local sp = nil
         if cmt and type(cmt.GetSpawner) == "function" then
           local okSp, spObj = pcall(Atlas.ClientStatCache, cmt.GetSpawner, k)
+          if not (okSp and spObj) then
+            okSp, spObj = pcall(Atlas.ClientStatCache, cmt.GetSpawner, cmt, k)
+          end
           if okSp and spObj then
             sp = spObj
           end
+        end
+        if not sp and spFolder then
+          sp = spFolder:FindFirstChild(k)
         end
         if sp and sp.MonsterType then
           local val = sp.MonsterType.Value
@@ -2485,10 +2739,16 @@ function M.registerMobs(Atlas)
             activeSpawners[k] = { val, cd, v[1], v[2] }
             Atlas.TaskManager.tasks.mobs = true
             if v[1] <= beeCount then
-              local effCd = (cdr and (cd * (1 - cdr))) or cd
-              effCd = effCd + (spawnerExtraCd[k] or 0)
-              local lastKill = math.max(tonumber(mTimes[k]) or 0, tonumber(killTimes and killTimes[k]) or 0)
-              if lastKill <= 0 or (effCd < srvNow - lastKill) then
+              local readyNow
+              if type(isReadyHunt) == "function" then
+                readyNow = isReadyHunt(k, stats, { readyBufferSec = spawnerExtraCd[k] or 8 })
+              else
+                local effCd = (cdr and (cd * (1 - cdr))) or cd
+                effCd = effCd + (spawnerExtraCd[k] or 0)
+                local lastKill = math.max(tonumber(mTimes[k]) or 0, tonumber(killTimes and killTimes[k]) or 0)
+                readyNow = (lastKill <= 0 or (effCd < srvNow - lastKill))
+              end
+              if readyNow then
                 mobWake = nil
                 if Atlas.TaskManager.task1 and Atlas.TaskManager.priority.mobs <= Atlas.TaskManager.task1.priority then
                   Atlas.TaskManager.context.cancelled = true
@@ -2537,6 +2797,16 @@ function M.registerMobs(Atlas)
       end
     end
     local hasReady, nextCd, readyFields = collectReadySpawners(stats, cdr)
+    if hasReady and Atlas.Features and type(Atlas.Features.RefreshClientStatCache) == "function" then
+      local refreshed = Atlas.Features.RefreshClientStatCache(15)
+      if refreshed then
+        local freshStats = readStatsForBoss(Atlas)
+        if freshStats then
+          stats = freshStats
+          hasReady, nextCd, readyFields = collectReadySpawners(stats, cdr)
+        end
+      end
+    end
     if hasReady then
       -- Smart AutoProg mob gating & bug-run batching:
       -- 1. Never defer mobs on the current field.

@@ -2,3 +2,8 @@
 *.bak
 .DS_Store
 Thumbs.db
+.telemetry_cache/
+atlas1/
+*.jsonl
+*telemetry_github*.json
+

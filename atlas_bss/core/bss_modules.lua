@@ -165,6 +165,37 @@ return function(Atlas)
       pcall(Atlas.UI.Console.error, ...)
     end
   end
+  Atlas.Utils.HttpRequestRaw = function(p1)
+    if type(p1) ~= "table" or type(p1.Url) ~= "string" then
+      return { ok = false, status = 0, body = nil, headers = nil, err = "Invalid request payload" }
+    end
+    local url = p1.Url
+    if string.find(url, "[%c]") or not (string.sub(url, 1, 8) == "https://" or string.sub(url, 1, 7) == "http://") then
+      return { ok = false, status = 0, body = nil, headers = nil, err = "Blocked invalid URL scheme" }
+    end
+    local reqFn = request or http_request or (type(syn) == "table" and syn.request) or (type(http) == "table" and http.request)
+    if type(reqFn) ~= "function" then
+      return { ok = false, status = 0, body = nil, headers = nil, err = "No HTTP request function available" }
+    end
+    local ok, resp = pcall(reqFn, p1)
+    if not ok then
+      return { ok = false, status = 0, body = nil, headers = nil, err = tostring(resp) }
+    end
+    if type(resp) ~= "table" then
+      return { ok = false, status = 0, body = nil, headers = nil, err = "Non-table HTTP response" }
+    end
+    local status = tonumber(resp.StatusCode) or 0
+    local isSuccess = (resp.Success == true and status >= 200 and status < 300)
+      or (resp.Success == nil and status >= 200 and status < 300)
+    return {
+      ok = isSuccess,
+      status = status,
+      body = resp.Body,
+      headers = resp.Headers,
+      err = isSuccess and nil or tostring(resp.StatusMessage or resp.Body or ("HTTP " .. tostring(status))),
+    }
+  end
+
   Atlas.Utils.HttpRequest = function(p1, p2)
     if type(p1) ~= "table" or type(p1.Url) ~= "string" then
       logConsoleError(p2 or "[HttpRequest]", "Invalid request payload")
@@ -528,6 +559,9 @@ return function(Atlas)
           local fnDesc, callerDesc = describeClientStatCaller(p1)
           local msg = "[Atlas.ClientStatCache] timeout (>15s) calling " .. fnDesc .. " from " .. callerDesc
           warn(msg)
+          if Atlas.Telemetry and type(Atlas.Telemetry.Emit) == "function" then
+            pcall(Atlas.Telemetry.Emit, "csc_timeout", "error", { fn = fnDesc, caller = callerDesc }, "csc:" .. tostring(fnDesc))
+          end
           if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.warn then
             pcall(Atlas.UI.Console.warn, msg)
           end

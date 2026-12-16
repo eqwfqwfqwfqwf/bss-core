@@ -847,5 +847,127 @@ return function(Atlas)
   debugUI.combococonuts = Atlas.UI.AddToggle("Farm Combo Coconuts", boostSec, nil, assistCfg, "combococonuts")
   debugUI.showers = Atlas.UI.AddToggle("Farm Showers", boostSec, nil, assistCfg, "showers")
 
+  -- === Right/Left Column: Flight Recorder & GitHub Telemetry ===
+  if Atlas.Telemetry then
+    local telSec = Atlas.UI.AddSection("Flight Recorder & GitHub Logs", leftCol, rightCol, { Icon = "debug" })
+    local telCfg = Atlas.Telemetry.GetConfig and Atlas.Telemetry.GetConfig() or {}
+    local telStatusLbl = Atlas.UI.AddLabel("Flight Recorder initializing...", telSec, true, { Muted = true, Size = 12 })
+
+    local function refreshTelStatus(extraNote)
+      if not (telStatusLbl and Atlas.Telemetry and type(Atlas.Telemetry.GetStatus) == "function") then
+        return
+      end
+      local st = Atlas.Telemetry.GetStatus()
+      local ghState = st.githubEnabled
+        and (st.hasToken and ("GH ON (" .. tostring(st.repo) .. ")") or "GH ON (no PAT)")
+        or "GH OFF (local only)"
+      local lastTxt = (st.lastUploadOk == true and "Last: OK")
+        or (st.lastUploadErr and ("Last: " .. tostring(st.lastUploadErr)) or "Last: idle")
+      local line = string.format(
+        "Session: %s | Events: %d | Chunks: %d (pending %d)\n%s | %s",
+        tostring(st.sessionId),
+        tonumber(st.totalEvents) or 0,
+        tonumber(st.uploadedChunks) or 0,
+        tonumber(st.pendingRemote) or 0,
+        ghState,
+        lastTxt
+      )
+      if extraNote and extraNote ~= "" then
+        line = line .. "\n" .. tostring(extraNote)
+      end
+      pcall(function() telStatusLbl.Text = line end)
+    end
+
+    local telEnabledToggle = Atlas.UI.AddToggle("Local Flight Recorder (.jsonl)", telSec, function(enabled)
+      Atlas.Telemetry.SaveConfig({ enabled = enabled == true })
+      refreshTelStatus()
+    end, nil, nil, { Tooltip = "Writes structured NDJSON diagnostics to atlas1/telemetry/" })
+    if telEnabledToggle and Atlas.UI.Controls and Atlas.UI.Controls.ToggleSwitch then
+      pcall(Atlas.UI.Controls.ToggleSwitch, telEnabledToggle, telCfg.enabled ~= false, true)
+    end
+
+    local telGhToggle = Atlas.UI.AddToggle("Upload to Private GitHub Repo", telSec, function(enabled)
+      Atlas.Telemetry.SaveConfig({ githubEnabled = enabled == true })
+      refreshTelStatus()
+    end, nil, nil, { Tooltip = "Uploads immutable JSONL chunks to your private bss-logs repo.\nSettings are stored locally in atlas1/telemetry_github.json (never in presets)." })
+    if telGhToggle and Atlas.UI.Controls and Atlas.UI.Controls.ToggleSwitch then
+      pcall(Atlas.UI.Controls.ToggleSwitch, telGhToggle, telCfg.githubEnabled == true, true)
+    end
+
+    local telAnonToggle = Atlas.UI.AddToggle("Anonymize Player Name", telSec, function(enabled)
+      Atlas.Telemetry.SaveConfig({ anonymizeUser = enabled == true })
+      refreshTelStatus()
+    end, nil, nil, { Tooltip = "Replaces your Roblox username with <PLAYER> and hashes UserId in logs." })
+    if telAnonToggle and Atlas.UI.Controls and Atlas.UI.Controls.ToggleSwitch then
+      pcall(Atlas.UI.Controls.ToggleSwitch, telAnonToggle, telCfg.anonymizeUser ~= false, true)
+    end
+
+    local repoBox = Atlas.UI.AddTextBox("owner/repo (e.g. eqwfqwfqwfqwf/bss-logs)", 0, telSec, function(raw)
+      local s = type(raw) == "string" and (string.match(raw, "^%s*(.-)%s*$") or "") or ""
+      local ow, rp = string.match(s, "^([%w%-%._]+)/([%w%-%._]+)$")
+      if ow and rp then
+        Atlas.Telemetry.SaveConfig({ owner = ow, repo = rp })
+        refreshTelStatus("Saved repo: " .. ow .. "/" .. rp)
+      elseif s ~= "" then
+        refreshTelStatus("Invalid repo format; expected owner/repo")
+      end
+    end, nil, nil, { Caption = "REPO" })
+    if repoBox and repoBox.Instance and type(telCfg.owner) == "string" and type(telCfg.repo) == "string" and telCfg.owner ~= "" and telCfg.repo ~= "" then
+      pcall(function() repoBox.Instance.Text = telCfg.owner .. "/" .. telCfg.repo end)
+    end
+
+    local patBox = Atlas.UI.AddTextBox("Fine-Grained PAT (scoped ONLY to bss-logs)", 0, telSec, function(raw)
+      local s = type(raw) == "string" and (string.match(raw, "^%s*(.-)%s*$") or "") or ""
+      if s == "" or string.sub(s, 1, 7) == "<saved:" then
+        return
+      end
+      Atlas.Telemetry.SaveConfig({ token = s })
+      if patBox and patBox.Instance then
+        pcall(function() patBox.Instance.Text = "<saved: " .. string.sub(s, 1, 6) .. "...>" end)
+      end
+      refreshTelStatus("PAT saved locally to atlas1/telemetry_github.json")
+    end, nil, nil, { Caption = "PAT" })
+    if patBox and patBox.Instance and type(telCfg.token) == "string" and #telCfg.token > 0 then
+      pcall(function() patBox.Instance.Text = "<saved: " .. string.sub(telCfg.token, 1, 6) .. "...>" end)
+    end
+
+    Atlas.UI.AddButton("Mark Bug Moment (Snapshot + Upload)", telSec, function()
+      Atlas.Telemetry.MarkBugMoment("Manual Debug UI marker")
+      refreshTelStatus("Marked bug moment & queued upload!")
+      if Atlas.UI and Atlas.UI.Notify then
+        Atlas.UI.Notify("Flight Recorder", "Bug moment marked with full state snapshot.")
+      end
+    end, { Variant = "primary" })
+
+    Atlas.UI.AddButton("Upload Logs Now", telSec, function()
+      refreshTelStatus("Uploading...")
+      task.spawn(function()
+        local okU, errU = Atlas.Telemetry.FlushNow("manual_ui")
+        refreshTelStatus(okU and "Upload complete!" or ("Upload error: " .. tostring(errU)))
+      end)
+    end)
+
+    Atlas.UI.AddButton("Test GitHub Connection", telSec, function()
+      refreshTelStatus("Testing GitHub API...")
+      task.spawn(function()
+        local okT, msgT = Atlas.Telemetry.TestConnection()
+        refreshTelStatus(tostring(msgT))
+        if Atlas.UI and Atlas.UI.Notify then
+          Atlas.UI.Notify("GitHub Telemetry", tostring(msgT))
+        end
+      end)
+    end)
+
+    refreshTelStatus()
+    if Atlas.ThreadManager and Atlas.ThreadManager.Add then
+      Atlas.ThreadManager:Add("telemetry_ui_status", function()
+        while Atlas.State and Atlas.State.SyncCounter ~= nil do
+          task.wait(10)
+          refreshTelStatus()
+        end
+      end)
+    end
+  end
+
   _G.loading = nil
 end
