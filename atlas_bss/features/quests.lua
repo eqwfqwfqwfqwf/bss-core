@@ -1454,6 +1454,56 @@ function M.registerQuestPriority(Atlas)
     "Gumdrops", "RedExtract", "BlueExtract", "Enzymes", "Oil", "Glue", "Glitter", "TropicalDrink",
   }
   local questActionBackoff = {}
+  local sharePlayerMotion = setmetatable({}, { __mode = "k" })
+
+  local function getServerNowSafe()
+    if Atlas.Features and type(Atlas.Features.GetServerTimeNow) == "function" then
+      local okT, t = pcall(Atlas.Features.GetServerTimeNow)
+      if okT and type(t) == "number" and t == t and t > 1000000000 then
+        return t
+      end
+    end
+    if workspace and type(workspace.GetServerTimeNow) == "function" then
+      local okT, t = pcall(workspace.GetServerTimeNow, workspace)
+      if okT and type(t) == "number" and t == t and t > 1000000000 then
+        return t
+      end
+    end
+    return os.time()
+  end
+
+  local function getOtherPlayerRootAndAlive(other)
+    if not other then
+      return nil, false
+    end
+    local okCh, ch = pcall(function() return other.Character end)
+    if not okCh or not ch then
+      return nil, false
+    end
+    local oHum = ch:FindFirstChildOfClass("Humanoid")
+    local oHrp = (oHum and oHum.RootPart) or ch:FindFirstChild("HumanoidRootPart")
+    if not oHrp then
+      return nil, false
+    end
+    local alive = (not oHum) or (tonumber(oHum.Health) or 0) > 0
+    return oHrp, alive
+  end
+
+  local function clampPointToField(pt, fieldName)
+    if not pt or not fieldName then
+      return pt
+    end
+    local fz = workspace and workspace:FindFirstChild("FlowerZones")
+    local zone = fz and fz:FindFirstChild(fieldName)
+    if zone and zone.Position and zone.Size then
+      local hx = math.max(1, zone.Size.X * 0.5 - 3)
+      local hz = math.max(1, zone.Size.Z * 0.5 - 3)
+      local cx = math.clamp(pt.X, zone.Position.X - hx, zone.Position.X + hx)
+      local cz = math.clamp(pt.Z, zone.Position.Z - hz, zone.Position.Z + hz)
+      return Vector3.new(cx, pt.Y, cz)
+    end
+    return pt
+  end
 
   local function checkToyGateOk(toyName, gates, stats)
     if toyName == "Mega Memory Match" or toyName == "Blender" then
@@ -2046,34 +2096,85 @@ function M.registerQuestPriority(Atlas)
           local okS, stats = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get)
           local jbCount = okS and type(stats) == "table" and stats.Eggs and tonumber(stats.Eggs.JellyBeans) or 0
           local lastJb = okS and type(stats) == "table" and stats.PlayerActiveTimes and tonumber(stats.PlayerActiveTimes["Jelly Beans"]) or 0
-          if jbCount > 0 and (os.time() - lastJb) >= 35 then
-            -- BSS "Share Jelly Beans" ONLY counts tokens picked up by OTHER players: find a field with another alive player!
+          local srvNow = getServerNowSafe()
+          if jbCount > 0 and (srvNow - lastJb) >= 35 then
+            -- BSS "Share Jelly Beans" ONLY counts tokens picked up by OTHER players:
+            -- Only throw when another alive player is genuinely inside a field; prefer current field if populated,
+            -- otherwise go to the accessible field with the MOST players (tie-break: active/moving players, then nearest).
             local lp = Atlas.Player and Atlas.Player.LocalPlayer
             local playersSvc = Atlas.Services and Atlas.Services.Players
             local fieldTokens = (Atlas.State and Atlas.State.FieldTokens) or {}
-            local bestField, bestPos, bestDist, bestPlayer = nil, nil, math.huge, nil
             local myHrp = Atlas.Player and Atlas.Player.HRP
-            if playersSvc and type(playersSvc.GetPlayers) == "function" then
-              local okPl, plList = pcall(playersSvc.GetPlayers, playersSvc)
-              if okPl and type(plList) == "table" then
-                for _, other in ipairs(plList) do
-                  if other and other ~= lp then
-                    local ch = other.Character
-                    local oHrp = ch and ch:FindFirstChild("HumanoidRootPart")
-                    local oHum = ch and ch:FindFirstChildOfClass("Humanoid")
-                    if oHrp and (not oHum or oHum.Health > 0) then
-                      local oField = Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(oHrp.Position)
-                      if oField and fieldTokens[oField] then
-                        local bossBlocked = (oField == "Stump Field" and isMonsterReady and isMonsterReady("StumpSnail"))
-                          or (oField == "Coconut Field" and isMonsterReady and isMonsterReady("CoconutCrab"))
-                          or (oField == "Mountain Top Field" and isMondoAliveNow())
-                        if not bossBlocked then
-                          local d = myHrp and (myHrp.Position - oHrp.Position).Magnitude or 0
-                          if d < bestDist then
-                            bestDist = d
-                            bestField = oField
-                            bestPos = oHrp.Position
-                            bestPlayer = other
+            local curF = myHrp and Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(myHrp.Position)
+
+            local function scanFieldPlayers(onlyField)
+              local byField = {}
+              local totalFields = 0
+              local scanClk = os.clock()
+              local hrpRef = Atlas.Player and Atlas.Player.HRP
+              if playersSvc and type(playersSvc.GetPlayers) == "function" then
+                local okPl, plList = pcall(playersSvc.GetPlayers, playersSvc)
+                if okPl and type(plList) == "table" then
+                  for _, other in ipairs(plList) do
+                    if other and other ~= lp then
+                      local oHrp, oAlive = getOtherPlayerRootAndAlive(other)
+                      if oHrp and oAlive then
+                        local oPos = oHrp.Position
+                        local oField = Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(oPos)
+                        if oField and fieldTokens[oField] and (not onlyField or oField == onlyField) then
+                          local bossBlocked = (oField == "Stump Field" and isMonsterReady and isMonsterReady("StumpSnail"))
+                            or (oField == "Coconut Field" and isMonsterReady and isMonsterReady("CoconutCrab"))
+                            or (oField == "Mountain Top Field" and isMondoAliveNow())
+                          if not bossBlocked then
+                            local rec = sharePlayerMotion[other]
+                            local isActive = false
+                            if type(rec) == "table" and rec.pos then
+                              if (oPos - rec.pos).Magnitude > 2 then
+                                rec.pos = oPos
+                                rec.movedAt = scanClk
+                              end
+                              isActive = (scanClk - (rec.movedAt or 0)) <= 90
+                            else
+                              sharePlayerMotion[other] = { pos = oPos, movedAt = scanClk }
+                              isActive = true
+                            end
+                            local d = hrpRef and (hrpRef.Position - oPos).Magnitude or 0
+                            local grp = byField[oField]
+                            if not grp then
+                              grp = {
+                                field = oField,
+                                count = 0,
+                                activeCount = 0,
+                                players = {},
+                                nearestPlayer = nil,
+                                nearestPos = nil,
+                                nearestDist = math.huge,
+                                sumX = 0,
+                                sumZ = 0,
+                                sumY = 0,
+                                activeSumX = 0,
+                                activeSumZ = 0,
+                                activeSumY = 0,
+                              }
+                              byField[oField] = grp
+                              totalFields = totalFields + 1
+                            end
+                            grp.count = grp.count + 1
+                            grp.sumX = grp.sumX + oPos.X
+                            grp.sumY = grp.sumY + oPos.Y
+                            grp.sumZ = grp.sumZ + oPos.Z
+                            if isActive then
+                              grp.activeCount = grp.activeCount + 1
+                              grp.activeSumX = grp.activeSumX + oPos.X
+                              grp.activeSumY = grp.activeSumY + oPos.Y
+                              grp.activeSumZ = grp.activeSumZ + oPos.Z
+                            end
+                            table.insert(grp.players, { player = other, pos = oPos, dist = d, active = isActive })
+                            if d < grp.nearestDist then
+                              grp.nearestDist = d
+                              grp.nearestPlayer = other
+                              grp.nearestPos = oPos
+                            end
                           end
                         end
                       end
@@ -2081,53 +2182,147 @@ function M.registerQuestPriority(Atlas)
                   end
                 end
               end
+              for fName, grp in pairs(byField) do
+                if grp.activeCount > 0 then
+                  grp.centroid = clampPointToField(Vector3.new(grp.activeSumX / grp.activeCount, grp.activeSumY / grp.activeCount, grp.activeSumZ / grp.activeCount), fName)
+                elseif grp.count > 0 then
+                  grp.centroid = clampPointToField(Vector3.new(grp.sumX / grp.count, grp.sumY / grp.count, grp.sumZ / grp.count), fName)
+                end
+              end
+              return byField, totalFields
             end
-            if bestField and bestPos then
-              local curF = myHrp and Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(myHrp.Position)
-              local readyToThrow = (curF == bestField and bestDist <= 28)
-              if not readyToThrow then
-                -- Do NOT call GetFieldAtPos(bestField, true) here so we don't clobber Atlas.State.CurrentField!
-                readyToThrow = Atlas.Movement.WalkTo(ctx, bestPos, bestField) == true
-              end
-              if readyToThrow and bestPlayer then
-                local oCh = bestPlayer.Character
-                local oHrpNow = oCh and oCh:FindFirstChild("HumanoidRootPart")
-                local oHumNow = oCh and oCh:FindFirstChildOfClass("Humanoid")
-                local myHrpNow = Atlas.Player and Atlas.Player.HRP
-                if not oHrpNow or (oHumNow and oHumNow.Health <= 0) or (myHrpNow and (myHrpNow.Position - oHrpNow.Position).Magnitude > 28) then
-                  readyToThrow = false
-                end
-              end
-              if readyToThrow then
-                Atlas.Events.PlayerActivesCommand:FireServer({ Name = "Jelly Beans" })
-                if type(stats.PlayerActiveTimes) == "table" then
-                  stats.PlayerActiveTimes["Jelly Beans"] = os.time()
-                end
-                questActionBackoff[bKey] = os.clock() + 36
-                Atlas.State.Quests.lastcheck = 0
-                Atlas.UI.Console.status(nil, "Auto Quest: Sharing Jelly Beans in", bestField, "(" .. titleStr .. ")")
-                -- Step ~20 studs away so we don't immediately steal our own shared Jelly Bean tokens
-                local myHrpAfter = Atlas.Player and Atlas.Player.HRP
-                if myHrpAfter and Atlas.Movement and Atlas.Movement.MoveInField then
-                  local fPart = workspace and workspace:FindFirstChild("FlowerZones") and workspace.FlowerZones:FindFirstChild(bestField)
-                  local stepVec = Vector3.new(20, 0, 0)
-                  if fPart and fPart.Position then
-                    local away = myHrpAfter.Position - fPart.Position
-                    if away.Magnitude < 2 then away = Vector3.new(1, 0, 0) end
-                    stepVec = Vector3.new(away.X, 0, away.Z).Unit * 20
+
+            local byField, totalFields = scanFieldPlayers(nil)
+            local chosenGrp = nil
+            if totalFields > 0 then
+              local curGrp = curF and byField[curF] or nil
+              local bestOther = nil
+              for fName, grp in pairs(byField) do
+                if fName ~= curF then
+                  if not bestOther
+                    or grp.count > bestOther.count
+                    or (grp.count == bestOther.count and grp.activeCount > bestOther.activeCount)
+                    or (grp.count == bestOther.count and grp.activeCount == bestOther.activeCount and grp.nearestDist < bestOther.nearestDist) then
+                    bestOther = grp
                   end
-                  local stepTarget = myHrpAfter.Position + stepVec
-                  pcall(Atlas.Movement.MoveInField, nil, ctx, stepTarget, 4)
                 end
-                return true
+              end
+              local deferOffField = (shouldDefer and shouldDefer(25)) == true
+              if curGrp and curGrp.count >= 1 then
+                if not bestOther or deferOffField or bestOther.count < (curGrp.count + 2) then
+                  chosenGrp = curGrp
+                else
+                  chosenGrp = bestOther
+                end
+              elseif bestOther then
+                if not deferOffField or bestOther.count >= 2 then
+                  chosenGrp = bestOther
+                end
+              end
+            end
+
+            if chosenGrp then
+              local bestField = chosenGrp.field
+              local sameField = (curF == bestField)
+              local initialTargetPos = chosenGrp.nearestPos or chosenGrp.centroid
+              local arrivedOk = sameField
+              if not arrivedOk and initialTargetPos then
+                -- Do NOT call GetFieldAtPos(bestField, true) so we don't clobber Atlas.State.CurrentField
+                arrivedOk = Atlas.Movement.WalkTo(ctx, initialTargetPos, bestField) == true
+              end
+              if arrivedOk and not (ctx and ctx.cancelled) then
+                -- Live re-scan after arrival to chase any movement and guarantee a real player is right beside us
+                local liveByField = scanFieldPlayers(bestField)
+                local liveGrp = liveByField[bestField]
+                if liveGrp and liveGrp.count > 0 then
+                  local throwTargetPos = liveGrp.nearestPos
+                  if liveGrp.count >= 2 and liveGrp.centroid and liveGrp.nearestPos and (liveGrp.centroid - liveGrp.nearestPos).Magnitude <= 20 then
+                    throwTargetPos = liveGrp.centroid
+                  end
+                  local myHrpNow = Atlas.Player and Atlas.Player.HRP
+                  if myHrpNow and throwTargetPos and (myHrpNow.Position - throwTargetPos).Magnitude > 16 and Atlas.Movement and Atlas.Movement.MoveInField then
+                    pcall(Atlas.Movement.MoveInField, nil, ctx, throwTargetPos, 10)
+                  end
+                  if ctx and ctx.cancelled then
+                    return true
+                  end
+                  -- Final strict guard right before consuming a Jelly Bean
+                  local finalByField = scanFieldPlayers(bestField)
+                  local finalGrp = finalByField[bestField]
+                  local finalHrp = Atlas.Player and Atlas.Player.HRP
+                  if finalGrp and finalGrp.count > 0 and finalHrp and finalGrp.nearestPos and (finalHrp.Position - finalGrp.nearestPos).Magnitude <= 24 then
+                    local throwDist = (finalHrp.Position - finalGrp.nearestPos).Magnitude
+                    Atlas.Events.PlayerActivesCommand:FireServer({ Name = "Jelly Beans" })
+                    local postNow = getServerNowSafe()
+                    if type(stats.PlayerActiveTimes) == "table" then
+                      stats.PlayerActiveTimes["Jelly Beans"] = postNow
+                    end
+                    questActionBackoff[bKey] = os.clock() + 36
+                    Atlas.State.Quests.lastcheck = 0
+                    Atlas.UI.Console.status(nil, "Auto Quest: Sharing Jelly Beans in", bestField, "(" .. tostring(finalGrp.count) .. "p, " .. titleStr .. ")")
+                    if Atlas.Telemetry and type(Atlas.Telemetry.Emit) == "function" then
+                      pcall(Atlas.Telemetry.Emit, "share_beans_throw", "info", {
+                        quest = titleStr,
+                        field = bestField,
+                        playerCount = finalGrp.count,
+                        activeCount = finalGrp.activeCount,
+                        sameField = sameField,
+                        dist = math.floor(throwDist),
+                        jbLeft = math.max(0, jbCount - 1),
+                      })
+                    end
+                    -- Step ~22 studs AWAY from the nearest player (clamped inside FlowerZones) so they grab the shared tokens
+                    local myHrpAfter = Atlas.Player and Atlas.Player.HRP
+                    if myHrpAfter and Atlas.Movement and Atlas.Movement.MoveInField then
+                      local away = myHrpAfter.Position - finalGrp.nearestPos
+                      local flat = Vector3.new(away.X, 0, away.Z)
+                      if flat.Magnitude < 1.5 then
+                        local fPart = workspace and workspace:FindFirstChild("FlowerZones") and workspace.FlowerZones:FindFirstChild(bestField)
+                        if fPart and fPart.Position then
+                          flat = Vector3.new(fPart.Position.X - myHrpAfter.Position.X, 0, fPart.Position.Z - myHrpAfter.Position.Z)
+                        end
+                        if flat.Magnitude < 1.5 then
+                          flat = Vector3.new(1, 0, 0)
+                        end
+                      end
+                      local stepTarget = clampPointToField(myHrpAfter.Position + flat.Unit * 22, bestField)
+                      pcall(Atlas.Movement.MoveInField, nil, ctx, stepTarget, 4)
+                    end
+                    return true
+                  else
+                    if Atlas.Telemetry and type(Atlas.Telemetry.Emit) == "function" then
+                      pcall(Atlas.Telemetry.Emit, "share_beans_skip", "info", {
+                        quest = titleStr,
+                        field = bestField,
+                        reason = (not finalGrp or finalGrp.count == 0) and "left_field_before_throw" or "too_far_after_chase",
+                        dist = (finalGrp and finalHrp and finalGrp.nearestPos) and math.floor((finalHrp.Position - finalGrp.nearestPos).Magnitude) or nil,
+                      }, "share_skip:" .. tostring(bestField))
+                    end
+                  end
+                else
+                  if Atlas.Telemetry and type(Atlas.Telemetry.Emit) == "function" then
+                    pcall(Atlas.Telemetry.Emit, "share_beans_skip", "info", {
+                      quest = titleStr,
+                      field = bestField,
+                      reason = "left_field_before_throw",
+                    }, "share_skip:" .. tostring(bestField))
+                  end
+                end
               end
               if ctx and ctx.cancelled then return true end
               questActionBackoff[bKey] = os.clock() + 20
             else
-              questActionBackoff[bKey] = os.clock() + 30
+              if totalFields == 0 and Atlas.Telemetry and type(Atlas.Telemetry.Emit) == "function" then
+                pcall(Atlas.Telemetry.Emit, "share_beans_skip", "info", {
+                  quest = titleStr,
+                  reason = "no_players_in_fields",
+                  jbHave = jbCount,
+                }, "share_skip:empty")
+              end
+              questActionBackoff[bKey] = os.clock() + (totalFields == 0 and 30 or 10)
             end
           else
-            questActionBackoff[bKey] = os.clock() + 30
+            questActionBackoff[bKey] = os.clock() + 15
           end
         end
       elseif tType == "RJ" and helpers and helpers.applyHiveEgg then

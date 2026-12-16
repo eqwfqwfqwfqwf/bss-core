@@ -937,22 +937,22 @@ return function(Atlas)
   }
 
   local MOB_HUNT_BUFFERS = {
-    MushroomBush = 8,
-    ["Ladybug Bush"] = 8,
-    ["Ladybug Bush 2"] = 8,
-    ["Ladybug Bush 3"] = 8,
-    ["Rhino Bush"] = 8,
-    ["Rhino Cave 1"] = 8,
-    ["Rhino Cave 2"] = 8,
-    ["Rhino Cave 3"] = 8,
-    PineappleBeetle = 8,
-    ["Spider Cave"] = 20,
-    PineappleMantis1 = 20,
-    ForestMantis1 = 20,
-    ForestMantis2 = 20,
-    RoseBush = 20,
-    RoseBush2 = 20,
-    WerewolfCave = 30,
+    MushroomBush = 15,
+    ["Ladybug Bush"] = 15,
+    ["Ladybug Bush 2"] = 15,
+    ["Ladybug Bush 3"] = 15,
+    ["Rhino Bush"] = 15,
+    ["Rhino Cave 1"] = 15,
+    ["Rhino Cave 2"] = 15,
+    ["Rhino Cave 3"] = 15,
+    PineappleBeetle = 15,
+    ["Spider Cave"] = 50,
+    PineappleMantis1 = 50,
+    ForestMantis1 = 50,
+    ForestMantis2 = 50,
+    RoseBush = 50,
+    RoseBush2 = 50,
+    WerewolfCave = 65,
   }
 
   local function normalizeBossKey(s)
@@ -1649,8 +1649,28 @@ return function(Atlas)
     local ktVal = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.killtimes and Atlas.State.Trackers.killtimes[spawnerName] or nil
     local noAggroUntil = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.mobNoAggroUntil and Atlas.State.Trackers.mobNoAggroUntil[spawnerName] or nil
     local noAggroRem = (type(noAggroUntil) == "number" and noAggroUntil > os.clock()) and math.floor(noAggroUntil - os.clock()) or 0
+    local wsMobs = {}
+    local mFolder = workspace and workspace:FindFirstChild("Monsters")
+    if mFolder then
+      local okMc, mCh = pcall(mFolder.GetChildren, mFolder)
+      if okMc and type(mCh) == "table" then
+        for i, m in ipairs(mCh) do
+          if i <= 4 then
+            local okMn, mn = pcall(function() return m.Name end)
+            local okHm, hm = pcall(function()
+              local h = m:FindFirstChild("Home")
+              return h and h.Value and h.Value.Name or nil
+            end)
+            table.insert(wsMobs, tostring(okMn and mn or "?") .. (okHm and hm and ("@" .. tostring(hm)) or ""))
+          elseif i == 5 then
+            table.insert(wsMobs, "+" .. tostring(#mCh - 4))
+            break
+          end
+        end
+      end
+    end
     return string.format(
-      "%s sp=%s guiRem=%s gui=[%s] lk=%s(%s) kt=%s cd=%s(raw=%s,cdr=%s) noAggro=%ds srv=%d os=%d mtKeys=[%s]",
+      "%s sp=%s guiRem=%s gui=[%s] lk=%s(%s) kt=%s cd=%s(raw=%s,cdr=%s) noAggro=%ds wsMobs=[%s] srv=%d os=%d mtKeys=[%s]",
       tostring(spawnerName),
       spNameStr,
       tostring(guiRem),
@@ -1662,6 +1682,7 @@ return function(Atlas)
       rawCmtCd,
       rawCdr,
       noAggroRem,
+      table.concat(wsMobs, ","),
       math.floor(srvNow),
       math.floor(os.time()),
       table.concat(mtKeys, ",")

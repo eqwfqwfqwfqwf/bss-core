@@ -778,7 +778,7 @@ return function(Atlas)
                 sumPct = sumPct + pct
                 cnt = cnt + 1
                 local tDef = qDef.Tasks[taskIdx]
-                if pct < 1 and #unfin < 4 and type(tDef) == "table" then
+                if pct < 1 and #unfin < 8 and type(tDef) == "table" then
                   local detail = tDef.Zone or tDef.MonsterType or tDef.Toy or tDef.Tag or tDef.Item or tDef.Color
                   local detStr = (type(detail) == "string" and #detail > 0) and ("(" .. detail .. ")") or ""
                   table.insert(unfin, tostring(tDef.Type or "?") .. detStr .. ":" .. tostring(math.floor(pct * 100)) .. "%")
@@ -1012,7 +1012,8 @@ return function(Atlas)
     if entry.dur >= 1.5 or entry.cancelled or (entry.res ~= "farm" and entry.res ~= "nil") then
       emitEvent("task", entry.dur >= 10 and "warn" or "info", entry)
     end
-    -- Ping-pong detector: >= 5 non-steady task switches within 25 seconds
+    -- Ping-pong detector: >= 6 switches among competing non-dialog/non-rare tasks within 25 seconds
+    local PING_PONG_IGNORED = { menus = true, rare = true }
     local swCount = 0
     local prevName = nil
     for i = #recentTransitions, 1, -1 do
@@ -1020,12 +1021,12 @@ return function(Atlas)
       if (nowClk - it.t) > 25 then
         break
       end
-      if it.name ~= prevName then
+      if not PING_PONG_IGNORED[it.name] and it.name ~= prevName then
         swCount = swCount + 1
         prevName = it.name
       end
     end
-    if swCount >= 5 and (nowClk - lastPingPongEmitAt) >= 45 then
+    if swCount >= 6 and (nowClk - lastPingPongEmitAt) >= 45 then
       lastPingPongEmitAt = nowClk
       local slice = {}
       local startIdx = math.max(1, #recentTransitions - 14)

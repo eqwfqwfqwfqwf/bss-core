@@ -298,9 +298,25 @@ def analyze(meta: dict[str, Any], events: list[dict[str, Any]], malformed: int) 
     q_fails = [e for e in events if e.get("kind") in ("quest_dialog_fail", "quest_claim_fail", "quest_dialog_stalled")]
     ap_fails = [e for e in events if e.get("kind") == "autoprog_fail"]
     c_warns = [e for e in events if e.get("kind") == "console_warn"]
+    jb_throws = [e for e in events if e.get("kind") == "share_beans_throw"]
+    jb_skips = [e for e in events if e.get("kind") == "share_beans_skip"]
 
     lines.append("## 6. Silent Feature Failures (Quests, AutoProg, Convert, Console Warnings)")
     any_silent = False
+    if jb_throws or jb_skips:
+        any_silent = True
+        if jb_throws:
+            by_jb = collections.Counter(f"{(e.get('data') or {}).get('field')}({(e.get('data') or {}).get('playerCount', '?')}p)" for e in jb_throws)
+            lines.append(
+                f"- **Share Jelly Beans Throws ({len(jb_throws)}):** "
+                + ", ".join(f"`{k}` ({v}x)" for k, v in by_jb.most_common(6))
+            )
+        if jb_skips:
+            by_jbs = collections.Counter(f"{(e.get('data') or {}).get('reason')}" for e in jb_skips)
+            lines.append(
+                f"- **Share Jelly Beans Skips ({len(jb_skips)}):** "
+                + ", ".join(f"`{k}` ({v}x)" for k, v in by_jbs.most_common(6))
+            )
     if q_stalls:
         any_silent = True
         for qs in q_stalls:

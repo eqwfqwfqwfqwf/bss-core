@@ -1074,7 +1074,7 @@ function M.initRunner(Atlas)
     local prevMove = varsCfg and varsCfg.movement or nil
     local usedTempTween = false
     if varsCfg and prevMove ~= "Tween" and not apWalkLock
-      and (itemName == "Demon Mask" or (itemName == "Diamond Mask" and not hasGlider)) then
+      and (itemName == "Demon Mask" or itemName == "Diamond Mask") then
       varsCfg.movement = "Tween"
       usedTempTween = true
       if Atlas.Movement and type(Atlas.Movement.SetHazardCanTouch) == "function" then

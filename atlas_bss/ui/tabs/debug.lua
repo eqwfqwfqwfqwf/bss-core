@@ -539,40 +539,148 @@ return function(Atlas)
   end, antilagCfg, "norender")
 
   local hidePlayerConns = {}
+  local hidePlayerDescConns = {}
+  local savedVisualProps = setmetatable({}, { __mode = "k" })
+
+  local HIDE_ENABLE_CLASSES = {
+    BillboardGui = true,
+    SurfaceGui = true,
+    ParticleEmitter = true,
+    Trail = true,
+    Beam = true,
+    Sparkles = true,
+    Fire = true,
+    Smoke = true,
+    Highlight = true,
+  }
+
+  local function applyHiddenVisualToObj(obj, hide)
+    if not obj then
+      return
+    end
+    local okCls, cls = pcall(function() return obj.ClassName end)
+    if not okCls then
+      return
+    end
+    if obj:IsA("BasePart") then
+      pcall(function()
+        obj.LocalTransparencyModifier = hide and 1 or 0
+        if hide then
+          if savedVisualProps[obj] == nil then
+            savedVisualProps[obj] = obj.CastShadow
+          end
+          obj.CastShadow = false
+        elseif savedVisualProps[obj] ~= nil then
+          obj.CastShadow = savedVisualProps[obj]
+          savedVisualProps[obj] = nil
+        end
+      end)
+    elseif cls == "Decal" or cls == "Texture" then
+      pcall(function()
+        if hide then
+          if savedVisualProps[obj] == nil then
+            savedVisualProps[obj] = obj.Transparency
+          end
+          obj.Transparency = 1
+        elseif savedVisualProps[obj] ~= nil then
+          obj.Transparency = savedVisualProps[obj]
+          savedVisualProps[obj] = nil
+        end
+      end)
+    elseif HIDE_ENABLE_CLASSES[cls] then
+      pcall(function()
+        if hide then
+          if savedVisualProps[obj] == nil then
+            savedVisualProps[obj] = obj.Enabled
+          end
+          obj.Enabled = false
+        elseif savedVisualProps[obj] ~= nil then
+          obj.Enabled = savedVisualProps[obj]
+          savedVisualProps[obj] = nil
+        end
+      end)
+    end
+  end
+
+  local function setCharacterHiddenVisuals(ch, hide)
+    if not ch then
+      return
+    end
+    local okDesc, desc = pcall(ch.GetDescendants, ch)
+    if okDesc and type(desc) == "table" then
+      for _, d in ipairs(desc) do
+        applyHiddenVisualToObj(d, hide)
+      end
+    end
+  end
+
   debugUI.players = Atlas.UI.AddToggle("Hide Other Players", antilagSec, function(enabled)
+    local function unhookOtherPlayer(plr, restoreVis)
+      local key = hidePlayerConns[plr]
+      if key then
+        Atlas.ConnectionManager:Cancel(key)
+        hidePlayerConns[plr] = nil
+      end
+      local dKey = hidePlayerDescConns[plr]
+      if dKey then
+        Atlas.ConnectionManager:Cancel(dKey)
+        hidePlayerDescConns[plr] = nil
+      end
+      if restoreVis and plr and plr.Character then
+        setCharacterHiddenVisuals(plr.Character, false)
+      end
+    end
+
     if not enabled then
       Atlas.ConnectionManager:Cancel("antilagplayers")
       Atlas.ConnectionManager:Cancel("antilagplayers_rem")
-      for plr, key in pairs(hidePlayerConns) do
-        Atlas.ConnectionManager:Cancel(key)
-        hidePlayerConns[plr] = nil
+      for plr in pairs(hidePlayerConns) do
+        unhookOtherPlayer(plr, true)
+      end
+      for _, plr in ipairs(Atlas.Services.Players:GetPlayers()) do
+        if plr and plr ~= Atlas.Player.LocalPlayer and plr.Character then
+          setCharacterHiddenVisuals(plr.Character, false)
+        end
       end
       return
     end
     if Atlas.ConnectionManager:Get("antilagplayers") then
       return
     end
-    local function unhookOtherPlayer(plr)
-      local key = hidePlayerConns[plr]
-      if key then
-        Atlas.ConnectionManager:Cancel(key)
-        hidePlayerConns[plr] = nil
+    local function attachCharHide(plr, ch)
+      if not ch then
+        return
       end
+      local oldD = hidePlayerDescConns[plr]
+      if oldD then
+        Atlas.ConnectionManager:Cancel(oldD)
+        hidePlayerDescConns[plr] = nil
+      end
+      -- Non-destructive hiding via LocalTransparencyModifier keeps HumanoidRootPart intact for Share Jelly Beans!
+      setCharacterHiddenVisuals(ch, true)
+      Atlas.State.SyncCounter = (Atlas.State.SyncCounter or 0) + 1
+      local dKey = "hideplr_desc_" .. tostring(Atlas.State.SyncCounter)
+      hidePlayerDescConns[plr] = dKey
+      Atlas.ConnectionManager:Add(dKey, ch.DescendantAdded:Connect(function(desc)
+        if antilagCfg.players then
+          applyHiddenVisualToObj(desc, true)
+        end
+      end))
     end
     local function hookOtherPlayer(plr)
       if not plr or plr == Atlas.Player.LocalPlayer then
         return
       end
-      unhookOtherPlayer(plr)
+      unhookOtherPlayer(plr, false)
       if plr.Character then
-        pcall(function() plr.Character:Destroy() end)
+        attachCharHide(plr, plr.Character)
       end
       Atlas.State.SyncCounter = (Atlas.State.SyncCounter or 0) + 1
       local cKey = "hideplr_" .. tostring(Atlas.State.SyncCounter)
       hidePlayerConns[plr] = cKey
       Atlas.ConnectionManager:Add(cKey, plr.CharacterAdded:Connect(function(ch)
-        if ch then
-          pcall(function() ch:Destroy() end)
+        if antilagCfg.players and ch then
+          attachCharHide(plr, ch)
         end
       end))
     end
@@ -581,7 +689,9 @@ return function(Atlas)
     end
     Atlas.ConnectionManager:Add("antilagplayers", Atlas.Services.Players.PlayerAdded:Connect(hookOtherPlayer))
     if Atlas.Services.Players.PlayerRemoving then
-      Atlas.ConnectionManager:Add("antilagplayers_rem", Atlas.Services.Players.PlayerRemoving:Connect(unhookOtherPlayer))
+      Atlas.ConnectionManager:Add("antilagplayers_rem", Atlas.Services.Players.PlayerRemoving:Connect(function(plr)
+        unhookOtherPlayer(plr, false)
+      end))
     end
   end, antilagCfg, "players")
 
