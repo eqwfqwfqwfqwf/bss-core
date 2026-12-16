@@ -405,6 +405,33 @@ function M.initCore(Atlas)
       end
       return icons
     end
+    local function resolveItemTokenIcon(rawTag)
+      if type(rawTag) ~= "string" or #rawTag == 0 then
+        return nil
+      end
+      local eggTypes = Atlas.Modules and Atlas.Modules.EggTypes
+      if type(eggTypes) ~= "table" then
+        return nil
+      end
+      local direct = eggTypes[rawTag]
+      if type(direct) == "table" and type(direct.Icon) == "string" then
+        return extractIconDigits(direct.Icon)
+      end
+      local normTag = string.lower((string.gsub(rawTag, "[^%w]", "")))
+      if #normTag == 0 then
+        return nil
+      end
+      for ek, def in pairs(eggTypes) do
+        if type(ek) == "string" and type(def) == "table" and type(def.Icon) == "string" then
+          local normKey = string.lower((string.gsub(ek, "[^%w]", "")))
+          local normName = type(def.Name) == "string" and string.lower((string.gsub(def.Name, "[^%w]", ""))) or ""
+          if normKey == normTag or normName == normTag then
+            return extractIconDigits(def.Icon)
+          end
+        end
+      end
+      return nil
+    end
 
     local qTypes = Atlas.Modules and Atlas.Modules.QuestTypes
     local qMod = Atlas.Modules and Atlas.Modules.Quests
@@ -593,6 +620,14 @@ function M.initCore(Atlas)
                             entry.TokenIcons = entry.TokenIcons or {}
                             for aid in pairs(abIcons) do
                               entry.TokenIcons[aid] = true
+                            end
+                          end
+                          if not fKey and entry.TokenTag then
+                            local itemIconId = resolveItemTokenIcon(entry.TokenTag)
+                            if itemIconId then
+                              entry.TokenIcons = entry.TokenIcons or {}
+                              entry.TokenIcons[itemIconId] = true
+                              entry.NeedLeaves = true
                             end
                           end
                           if not entry.TokenTag and not entry.NeedMarks and not entry.TokenIcons then

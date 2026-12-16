@@ -1244,6 +1244,18 @@ function M.registerToysAndShrine(Atlas)
       return
     end
     local hasReady, minWait, readyMap = collectReadyToys(stats)
+    if Atlas.State then
+      local enCnt = 0
+      for _ in pairs(_enabledToys) do enCnt = enCnt + 1 end
+      local nowClkT = os.clock()
+      Atlas.State.ToysDiag = {
+        enabledCount = enCnt,
+        hasReady = hasReady == true,
+        minWaitSec = minWait and math.floor(minWait) or nil,
+        nextWcSec = (_nextWealthClockCheck and _nextWealthClockCheck > nowClkT) and math.floor(_nextWealthClockCheck - nowClkT) or 0,
+        lastCheckAt = math.floor(nowClkT),
+      }
+    end
     if hasReady then
       local route = buildToyRoute(ctx, readyMap)
       if route then

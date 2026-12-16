@@ -1927,13 +1927,53 @@ function M.registerMobs(Atlas)
         end
       end
     end
+    if #pts > 1 and Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position then
+      local hp = Atlas.Player.HRP.Position
+      table.sort(pts, function(a, b)
+        local dax, daz = a.pos.X - hp.X, a.pos.Z - hp.Z
+        local dbx, dbz = b.pos.X - hp.X, b.pos.Z - hp.Z
+        return (dax * dax + daz * daz) < (dbx * dbx + dbz * dbz)
+      end)
+    end
     if #pts == 0 and fallbackPos then
       table.insert(pts, { spawner = nil, rawPos = fallbackPos, pos = fallbackPos })
     end
     return pts
   end
 
-  local function applyMobNoAggroBackoff(targetMap, fieldName, callerTag, distToSpawner, aggroWaitSec)
+  local function moveToApproachPoint(ctx, ap, fallbackPos, inFieldAvoid)
+    if not (ap and ap.pos and Atlas.Player and Atlas.Player.HRP) then
+      return false
+    end
+    local hrp = Atlas.Player.HRP
+    local dx = ap.pos.X - hrp.Position.X
+    local dz = ap.pos.Z - hrp.Position.Z
+    local wasAborted = false
+    if (dx * dx + dz * dz) > 100 then
+      Atlas.Movement.MoveInField(nil, ctx, ap.pos, 8)
+      if ctx.cancelled or (inFieldAvoid and ctx.cancelled2) then
+        return false
+      end
+      wasAborted = (Atlas.State and Atlas.State._lastMifAborted == true) or false
+      if Atlas.Player and Atlas.Player.HRP then
+        local rx = ap.pos.X - Atlas.Player.HRP.Position.X
+        local rz = ap.pos.Z - Atlas.Player.HRP.Position.Z
+        if wasAborted or (rx * rx + rz * rz) > 324 then
+          if Atlas.Movement and type(Atlas.Movement.JumpHelper) == "function" then
+            pcall(Atlas.Movement.JumpHelper)
+          end
+          local retryPos = fallbackPos and ap.pos:Lerp(fallbackPos, 0.25) or ap.pos
+          Atlas.Movement.MoveInField(nil, ctx, retryPos, 8)
+          if Atlas.State and Atlas.State._lastMifAborted == true then
+            wasAborted = true
+          end
+        end
+      end
+    end
+    return wasAborted
+  end
+
+  local function applyMobNoAggroBackoff(targetMap, fieldName, callerTag, approachPoints, aggroWaitSec, mifAborted)
     if Atlas.Features and type(Atlas.Features.RefreshClientStatCache) == "function" then
       pcall(Atlas.Features.RefreshClientStatCache, 0)
     end
@@ -1947,7 +1987,24 @@ function M.registerMobs(Atlas)
     local getRem = Atlas.Features and Atlas.Features.GetSpawnerCooldownRemaining
     local getBuf = Atlas.Features and Atlas.Features.GetSpawnerHuntBuffer
     local getDiag = Atlas.Features and (Atlas.Features.DebugSpawnerCooldown or Atlas.Features.DebugBossCooldown)
+    local apBySpawner = {}
+    if type(approachPoints) == "table" then
+      for _, ap in ipairs(approachPoints) do
+        if ap and ap.spawner then
+          apBySpawner[ap.spawner] = ap
+        end
+      end
+    end
+    local spFolder = workspace and workspace:FindFirstChild("MonsterSpawners")
+    local hrpPos = Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position or nil
     for spName in pairs(targetMap) do
+      local ap = apBySpawner[spName]
+      local spPos = (ap and ap.rawPos) or nil
+      if not spPos and spFolder then
+        local spObj = spFolder:FindFirstChild(spName)
+        spPos = spObj and spObj.Position or nil
+      end
+      local spDist = (hrpPos and spPos) and (hrpPos - spPos).Magnitude or nil
       local realRem, remSrc = nil, nil
       if type(getRem) == "function" then
         local okR, rVal, rSrc = pcall(getRem, spName, freshStats, nil)
@@ -1980,8 +2037,8 @@ function M.registerMobs(Atlas)
       if diagStr and Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.log
         and (not mobDiagLastLog[spName] or (nowClk - mobDiagLastLog[spName]) >= 60) then
         mobDiagLastLog[spName] = nowClk
-        pcall(Atlas.UI.Console.log, "[MobDiag]", string.format("caller=%s field=%s wait=%.1fs dist=%.0f backoff=%ds src=%s | %s",
-          tostring(callerTag), tostring(fieldName), tonumber(aggroWaitSec) or 0, tonumber(distToSpawner) or -1, math.floor(delaySec), tostring(remSrc or ("miss#" .. tostring(streakCount))), diagStr))
+        pcall(Atlas.UI.Console.log, "[MobDiag]", string.format("caller=%s field=%s wait=%.1fs dist=%.0f mifAbort=%s backoff=%ds src=%s | %s",
+          tostring(callerTag), tostring(fieldName), tonumber(aggroWaitSec) or 0, tonumber(spDist) or -1, tostring(mifAborted == true), math.floor(delaySec), tostring(remSrc or ("miss#" .. tostring(streakCount))), diagStr))
       end
       if Atlas.Telemetry and type(Atlas.Telemetry.Emit) == "function" then
         pcall(Atlas.Telemetry.Emit, "mob_no_aggro", (realRem and realRem > 0) and "info" or "warn", {
@@ -1992,7 +2049,11 @@ function M.registerMobs(Atlas)
           remSrc = remSrc,
           streak = streakCount,
           backoffSec = math.floor(delaySec),
-          dist = distToSpawner and math.floor(distToSpawner) or nil,
+          dist = spDist and math.floor(spDist) or nil,
+          hrpPos = hrpPos,
+          spPos = spPos,
+          approachPos = ap and ap.pos or nil,
+          mifAborted = mifAborted == true,
           waitSec = aggroWaitSec and math.floor(aggroWaitSec * 10) / 10 or nil,
           diag = diagStr,
         }, "mob_no_aggro:" .. tostring(spName))
@@ -2214,6 +2275,8 @@ function M.registerMobs(Atlas)
       expectedCount = expectedCount + 1
     end
     local approachPoints = {}
+    local visitedSpawners = {}
+    local approachMifAborted = false
     if p4 or not inFieldAvoid then
       if not p3 and not isQuestTrip and fieldName and Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.status then
         Atlas.UI.Console.status(nil, "Killing mobs in", fieldName)
@@ -2260,18 +2323,19 @@ function M.registerMobs(Atlas)
           return nil
         end
       end
-      -- Always approach the actual spawner inside field bounds after arrival (was previously skipped by elseif on cross-field trips)
+      -- Always approach the actual nearest spawner inside field bounds after arrival
       if Atlas.Player and Atlas.Player.HRP then
         approachPoints = collectApproachPoints(target, fieldName, pos2)
-        local primaryApproach = approachPoints[1] and approachPoints[1].pos or pos2
-        if primaryApproach then
-          local dxM = primaryApproach.X - Atlas.Player.HRP.Position.X
-          local dzM = primaryApproach.Z - Atlas.Player.HRP.Position.Z
-          if (dxM * dxM + dzM * dzM) > 100 then
-            Atlas.Movement.MoveInField(nil, ctx, primaryApproach, 8)
-            if ctx.cancelled or (inFieldAvoid and ctx.cancelled2) then
-              return true
-            end
+        local primaryAp = approachPoints[1]
+        if primaryAp then
+          if moveToApproachPoint(ctx, primaryAp, pos2, inFieldAvoid) then
+            approachMifAborted = true
+          end
+          if ctx.cancelled or (inFieldAvoid and ctx.cancelled2) then
+            return true
+          end
+          if primaryAp.spawner then
+            visitedSpawners[primaryAp.spawner] = true
           end
         end
       end
@@ -2357,7 +2421,7 @@ function M.registerMobs(Atlas)
         local killedByEvent = type(kt) == "number" and kt >= (fightStartEpoch - 1) and not mobStillAlive
         local curMt = curMonsterTimes and curMonsterTimes[spName]
         local initMt = initialMonsterTimes[spName]
-        local killedByCache = type(curMt) == "number" and (initMt == nil or curMt > initMt) and not mobStillAlive
+        local killedByCache = type(curMt) == "number" and curMt >= (fightStartEpoch - 1) and (initMt == nil or curMt > initMt) and not mobStillAlive
         local killedByGone = seenMob ~= nil and seenMob.Parent == nil and not aliveNow
         if killedByEvent or killedByCache or killedByGone or killedSpawners[spName] then
           killedSpawners[spName] = true
@@ -2373,8 +2437,17 @@ function M.registerMobs(Atlas)
       if expectedCount <= killedCount then
         return true
       end
+      local hasUnvisitedSpawner = false
+      if not inFieldAvoid and expectedCount > 1 then
+        for _, ap in ipairs(approachPoints) do
+          if ap and ap.spawner and not killedSpawners[ap.spawner] and not seenSpawners[ap.spawner] and not visitedSpawners[ap.spawner] then
+            hasUnvisitedSpawner = true
+            break
+          end
+        end
+      end
       local goneGrace = inFieldAvoid and 0.9 or 2.0
-      if aggroSeen and not aliveNow and lastAliveMobAt and (os.clock() - lastAliveMobAt >= goneGrace) then
+      if not hasUnvisitedSpawner and aggroSeen and not aliveNow and lastAliveMobAt and (os.clock() - lastAliveMobAt >= goneGrace) then
         for spName in pairs(seenSpawners) do
           killedSpawners[spName] = true
         end
@@ -2493,10 +2566,11 @@ function M.registerMobs(Atlas)
         nextApproachIdx = nextApproachIdx + 1
         nextApproachAt = os.clock() + 1.4
         if ap and ap.pos then
-          local dxN = ap.pos.X - Atlas.Player.HRP.Position.X
-          local dzN = ap.pos.Z - Atlas.Player.HRP.Position.Z
-          if (dxN * dxN + dzN * dzN) > 100 then
-            Atlas.Movement.MoveInField(nil, ctx, ap.pos, 8)
+          if moveToApproachPoint(ctx, ap, pos2, inFieldAvoid) then
+            approachMifAborted = true
+          end
+          if ap.spawner then
+            visitedSpawners[ap.spawner] = true
           end
         end
       end
@@ -2507,11 +2581,7 @@ function M.registerMobs(Atlas)
       return true
     end
     if not aggroSeen then
-      local distToSpawner = nil
-      if Atlas.Player and Atlas.Player.HRP and approachPoints[1] and approachPoints[1].rawPos then
-        distToSpawner = (Atlas.Player.HRP.Position - approachPoints[1].rawPos).Magnitude
-      end
-      applyMobNoAggroBackoff(target, fieldName, callerTag, distToSpawner, os.clock() - fightStart)
+      applyMobNoAggroBackoff(target, fieldName, callerTag, approachPoints, os.clock() - fightStart, approachMifAborted)
       Atlas.ThreadManager:Cancel("mobs")
       return nil
     end
@@ -2525,6 +2595,26 @@ function M.registerMobs(Atlas)
         end
         if isKillComplete() then
           return false
+        end
+        -- On multi-spawner fields (e.g. Rose Field), after mob #1 dies, walk over to aggro remaining unvisited spawner(s)
+        if not inFieldAvoid and expectedCount > 1 and not hasAliveTargetMob() then
+          for _, ap in ipairs(approachPoints) do
+            if ap and ap.spawner and not killedSpawners[ap.spawner] and not seenSpawners[ap.spawner] and not visitedSpawners[ap.spawner] then
+              visitedSpawners[ap.spawner] = true
+              moveToApproachPoint(ctx, ap, pos2, inFieldAvoid)
+              local sweepT0 = os.clock()
+              while (os.clock() - sweepT0) < 2.5 and not ctx.cancelled and not hasAliveTargetMob() and not isKillComplete() do
+                Atlas.Services.RunService.Heartbeat:Wait()
+              end
+              if hasAliveTargetMob() then
+                lastAliveMobAt = os.clock()
+              end
+              break
+            end
+          end
+          if isKillComplete() then
+            return false
+          end
         end
         local basePos = pos2 or Atlas.Player.HRP.Position
         local kiteZ = 15

@@ -2076,6 +2076,19 @@ function M.registerTasks(Atlas)
     end
     _nextCheckTime = nil
     local activePlanters = Atlas.Features.GetActivePlanters()
+    if Atlas.State then
+      local hasUpv = (Atlas.Runtime and Atlas.Runtime.hasGetUpvalue and Atlas.Runtime.hasGetUpvalue()) == true
+      local pCnt = 0
+      if type(activePlanters) == "table" then
+        for _ in pairs(activePlanters) do pCnt = pCnt + 1 end
+      end
+      Atlas.State.PlantersDiag = {
+        activeCount = pCnt,
+        hasUpv = hasUpv,
+        tableOk = type(activePlanters) == "table",
+        lastCheckAt = math.floor(os.clock()),
+      }
+    end
     if type(activePlanters) ~= "table" then
       if Atlas.Runtime and Atlas.Runtime.hasGetUpvalue and not Atlas.Runtime.hasGetUpvalue() then
         if not _noUpvalNotified then

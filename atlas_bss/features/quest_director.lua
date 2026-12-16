@@ -1039,13 +1039,35 @@ return function(Atlas)
       end
     end
 
+    local hasLiveSparkles = false
+    do
+      local leavesTrk = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.leaves
+      if type(leavesTrk) == "table" then
+        local nowClk = os.clock()
+        local isRec = Atlas.Movement and Atlas.Movement.IsRecentlyReached
+        for k, info in pairs(leavesTrk) do
+          if k and k.Parent and type(info) == "table" and info.Kind == "Sparkles" then
+            local pAlive = (not info.Particle) or (info.Particle.Parent and info.Particle.Enabled ~= false)
+            local fresh = (not info.AddedAt) or ((nowClk - info.AddedAt) <= 60)
+            if pAlive and fresh and not (isRec and isRec(leavesTrk, k)) then
+              hasLiveSparkles = true
+              break
+            end
+          end
+        end
+      end
+    end
+
     local function taskScore(t)
       local manualW = lookupManualBearWeight(t.NPC)
       local s = manualW or (resolveBearWeight(weights, t.NPC) * 10)
       local tCol = normalizeColor(t.Color)
       local isAnyFlowerEvt = (not t.Field and not tCol and (t.NeedSparkles or t.NeedLeaves))
+      local isGenericAnyToken = (t.Type == "Tokens" and not t.Field and not tCol and not t.NeedSparkles and not t.NeedLeaves)
       if t.Type == "Duped" then s = s + 320 end
       if t.Type == "Goo" then s = s + 6 end
+      if t.NeedSparkles and hasLiveSparkles then s = s + 120 end
+      if t.Type2 == "Field" and t.Field then s = s + 70 end
       if type(cfg) == "table" and cfg.xmasprio and t.Theme == "Xmas" then
         s = s + 10
       end
@@ -1055,8 +1077,8 @@ return function(Atlas)
         elseif not t.Field and tCol and (stickMeta.colors[tCol] or 0) >= 0.45 then
           s = s + 110
         elseif not t.Field and not tCol and (t.Type == "Farm" or t.Type == "Goo" or t.Type == "Tokens" or t.Type == "Bubbles" or t.Type == "Flames") then
-          -- Never let an Any-field Sparkle/Leaf task break field dwell over Field-specific tasks on stickField
-          s = s + (isAnyFlowerEvt and 30 or 90)
+          -- Never let an Any-field generic token or flower-event task hijack dwell from concrete field tasks
+          s = s + (isGenericAnyToken and 15 or (isAnyFlowerEvt and 30 or 90))
         end
       end
       if bestField and bestMeta then
@@ -1065,7 +1087,7 @@ return function(Atlas)
         elseif not t.Field and tCol and (bestMeta.colors[tCol] or 0) >= 0.45 then
           s = s + 80
         elseif not t.Field and not tCol and (t.Type == "Farm" or t.Type == "Goo" or t.Type == "Tokens" or t.Type == "Bubbles" or t.Type == "Flames") then
-          s = s + (isAnyFlowerEvt and 25 or 60)
+          s = s + (isGenericAnyToken and 10 or (isAnyFlowerEvt and 25 or 60))
         end
       end
       if t.Type2 == "Field" then s = s + 2 elseif t.Type2 == "Color" then s = s + 1 elseif t.Type == "Tokens" then s = s - 2 end

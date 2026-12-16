@@ -109,6 +109,11 @@ def analyze(meta: dict[str, Any], events: list[dict[str, Any]], malformed: int) 
             f"Bag=`{last_snap.get('bagPct')}%` | AutoFarm=`{last_snap.get('autofarmOn')}` | "
             f"AutoQuest=`{last_snap.get('autoquestOn')}` | AutoProg=`{last_snap.get('autoprogOn')}`"
         )
+        if last_snap.get("toysDiag") or last_snap.get("plantersDiag"):
+            lines.append(
+                f"- **Schedulers Diag:** toys=`{json.dumps(last_snap.get('toysDiag'), ensure_ascii=False)}` | "
+                f"planters=`{json.dumps(last_snap.get('plantersDiag'), ensure_ascii=False)}`"
+            )
     lines.append("")
 
     # 2. Manual bug marks
@@ -334,9 +339,23 @@ def analyze(meta: dict[str, Any], events: list[dict[str, Any]], malformed: int) 
         by_cw = collections.Counter(norm_sig((e.get("data") or {}).get("msg", "")) for e in c_warns)
         lines.append("- **Top Console Warnings:** " + "; ".join(f"`{k}` ({v}x)" for k, v in by_cw.most_common(8)))
     if last_snap and isinstance(last_snap.get("quests"), list) and last_snap["quests"]:
-        lines.append("- **Active Quests (Last Snapshot):** " + ", ".join(
-            f"`{q.get('title')}` ({q.get('pct')}%)" for q in last_snap["quests"][:10]
-        ))
+        first_snap = snapshots[0]["data"] if snapshots else {}
+        first_q_map = {}
+        for fq in (first_snap.get("quests") or []):
+            if isinstance(fq, dict) and fq.get("title"):
+                first_q_map[fq["title"]] = fq.get("pct")
+        lines.append("")
+        lines.append("### Quest Progress Delta (First → Last Snapshot)")
+        lines.append("| NPC | Quest | Tracked | Start % | End % | Delta | Remaining |")
+        lines.append("|---|---|---|---:|---:|---:|---|")
+        for q in last_snap["quests"]:
+            title = q.get("title") or "?"
+            end_p = q.get("pct")
+            st_p = first_q_map.get(title)
+            delta_s = f"{(end_p - st_p):+.1f}%" if isinstance(end_p, (int, float)) and isinstance(st_p, (int, float)) else "-"
+            tr_s = "yes" if q.get("tracked", True) else "off"
+            left_s = ", ".join(str(x) for x in (q.get("left") or [])[:3])
+            lines.append(f"| `{q.get('npc') or '?'}` | `{title}` | {tr_s} | {st_p if st_p is not None else '-'}% | {end_p if end_p is not None else '-'}% | {delta_s} | `{left_s}` |")
     if not any_silent:
         lines.append("- None recorded.")
     lines.append("")

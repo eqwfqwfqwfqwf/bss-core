@@ -1094,10 +1094,23 @@ function M.initRunner(Atlas)
 
     local okRun, runRet = pcall(function()
       local shops = Atlas.Data.Shops
+      local ELEVATED_SHOPS = {
+        ["Diamond Mask"] = true,
+        ["Gummy Mask"] = true,
+        ["Demon Mask"] = true,
+        ["Petal Wand"] = true,
+      }
       local arrived = false
       for attempt = 1, 4 do
         if ctx and ctx.cancelled then
           return true
+        end
+        if attempt >= 2 and ELEVATED_SHOPS[itemName] and varsCfg and varsCfg.movement ~= "Tween" and not apWalkLock then
+          varsCfg.movement = "Tween"
+          usedTempTween = true
+          if Atlas.Movement and type(Atlas.Movement.SetHazardCanTouch) == "function" then
+            Atlas.Movement.SetHazardCanTouch(false)
+          end
         end
         if itemName == "Gummy Mask" or itemName == "Gummyballer" then
           arrived = Atlas.Movement.SpecialActions["Glue Dispenser"](ctx, shops.GummyBearShop) == true

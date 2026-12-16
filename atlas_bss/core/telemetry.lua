@@ -750,7 +750,9 @@ return function(Atlas)
     end
     local qTypes = Atlas.Modules and Atlas.Modules.QuestTypes
     local qMod = Atlas.Modules and Atlas.Modules.Quests
-    local aqEnabled = (Atlas.Config and Atlas.Config.autoquest and Atlas.Config.autoquest.enabled) == true
+    local aqCfg = (Atlas.Config and Atlas.Config.autoquest) or {}
+    local aqEnabled = (aqCfg.enabled == true)
+    local checkNpcFn = Atlas.State and Atlas.State.Quests and Atlas.State.Quests.CheckNpc
     local isRunning = (Atlas.State and Atlas.State.IsRunning) == true
     local seenTitles = {}
     for _, item in ipairs(active) do
@@ -760,6 +762,8 @@ return function(Atlas)
         if type(qDef) == "table" and not qDef.Hidden then
           local title = tostring(qDef.DisplayName or qDef.Name or qName or "Unknown")
           seenTitles[title] = true
+          local themeOk = (aqCfg.xmas == true and qDef.Theme == "Xmas") or (qDef.Theme ~= "Xmas")
+          local npcTracked = themeOk and (type(checkNpcFn) ~= "function" or checkNpcFn(qDef.NPC, aqCfg, qDef) == true)
           local sumPct, cnt = 0, 0
           local unfin = {}
           if type(qMod) == "table" and type(qMod.Progress) == "function" and type(qDef.Tasks) == "table" then
@@ -787,11 +791,12 @@ return function(Atlas)
             table.insert(out, {
               title = title,
               npc = qDef.NPC and tostring(qDef.NPC) or nil,
+              tracked = npcTracked,
               pct = avgPct,
               left = unfin,
             })
           end
-          if aqEnabled and isRunning and avgPct ~= nil and avgPct < 100 then
+          if aqEnabled and npcTracked and isRunning and avgPct ~= nil and avgPct < 100 then
             local prev = questProgressTracker[title]
             if not prev or math.abs((prev.pct or -1) - avgPct) >= 0.1 then
               questProgressTracker[title] = { pct = avgPct, changedAt = nowClk, lastAnomalyAt = 0 }
@@ -893,7 +898,7 @@ return function(Atlas)
       lastStatus = Atlas.State and Atlas.State.LastStatusText or nil,
       currentQuest = qState and qState.CurrentLabel or nil,
       questQueueFarm = (qState and type(qState.list) == "table") and #qState.list or 0,
-      questQueuePrio = (qState and type(qState.prio) == "table") and #qState.prio or 0,
+      questQueuePrio = (qState and type(qState.priority) == "table") and #qState.priority or ((qState and type(qState.prio) == "table") and #qState.prio or 0),
       task1 = Atlas.TaskManager and Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name or nil,
       task2 = Atlas.TaskManager and Atlas.TaskManager.task2 and Atlas.TaskManager.task2.name or nil,
       curField = curField,
@@ -911,6 +916,8 @@ return function(Atlas)
       backoffs = backoffs,
       quests = questsSummary,
       autoprog = apDiag,
+      toysDiag = Atlas.State and Atlas.State.ToysDiag or nil,
+      plantersDiag = Atlas.State and Atlas.State.PlantersDiag or nil,
     }, stalledQuests
   end
 
