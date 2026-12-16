@@ -1047,6 +1047,13 @@ function M.registerClaimQuests(Atlas)
       if dlg and dlg.Visible then
         local nextFails = (prevSig and prevSig.sig == phaseSig) and ((prevSig.fails or 0) + 1) or 1
         npcLastPhaseSig[npcName] = { sig = phaseSig, at = os.clock(), fails = nextFails }
+        if nextFails >= 2 and Atlas.Telemetry and type(Atlas.Telemetry.Emit) == "function" then
+          pcall(Atlas.Telemetry.Emit, "quest_dialog_stalled", "warn", {
+            npc = tostring(npcName),
+            fails = nextFails,
+            phaseSig = tostring(phaseSig),
+          }, "qstalled_dlg:" .. tostring(npcName))
+        end
       end
       task.wait(0.2)
       return true

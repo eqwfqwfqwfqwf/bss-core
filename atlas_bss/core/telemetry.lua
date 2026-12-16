@@ -713,61 +713,100 @@ return function(Atlas)
     return (type(v) == "number" and v == v) and v or nil
   end
 
+  local function readStatsSafe()
+    local csc = Atlas.GameModules and Atlas.GameModules.ClientStatCache
+    if not (csc and type(csc.Get) == "function") then
+      return nil
+    end
+    local ok1, st1 = pcall(Atlas.ClientStatCache, csc.Get, csc)
+    if ok1 and type(st1) == "table" then
+      return st1
+    end
+    local ok2, st2 = pcall(Atlas.ClientStatCache, csc.Get)
+    if ok2 and type(st2) == "table" then
+      return st2
+    end
+    return nil
+  end
+
+  local function countTableKeys(tbl)
+    if type(tbl) ~= "table" then
+      return 0
+    end
+    local n = 0
+    for _ in pairs(tbl) do
+      n = n + 1
+    end
+    return n
+  end
+
   local function summarizeActiveQuests(nowClk)
     local out = {}
     local stalled = {}
-    local active = Atlas.State and Atlas.State.Quests and Atlas.State.Quests.Active
+    local stats = readStatsSafe()
+    local active = (type(stats) == "table" and type(stats.Quests) == "table") and stats.Quests.Active or nil
     if type(active) ~= "table" then
       return out, stalled
     end
+    local qTypes = Atlas.Modules and Atlas.Modules.QuestTypes
+    local qMod = Atlas.Modules and Atlas.Modules.Quests
     local aqEnabled = (Atlas.Config and Atlas.Config.autoquest and Atlas.Config.autoquest.enabled) == true
     local isRunning = (Atlas.State and Atlas.State.IsRunning) == true
     local seenTitles = {}
-    for _, q in ipairs(active) do
-      if type(q) == "table" then
-        local title = tostring(q.Title or q.Name or q.Quest or "Unknown")
-        seenTitles[title] = true
-        local tasks = q.Tasks or q.Objectives
-        local sumPct, cnt = 0, 0
-        local unfin = {}
-        if type(tasks) == "table" then
-          for _, t in ipairs(tasks) do
-            if type(t) == "table" then
-              local prog = tonumber(t.Progress or t.Current or 0) or 0
-              local goal = tonumber(t.Amount or t.Goal or t.Target or 0) or 0
-              local pct = (goal > 0) and math.clamp(prog / goal, 0, 1) or (t.Completed and 1 or 0)
-              sumPct = sumPct + pct
-              cnt = cnt + 1
-              if pct < 1 and #unfin < 4 then
-                table.insert(unfin, tostring(t.Type or t.Description or "?") .. ":" .. tostring(math.floor(pct * 100)) .. "%")
+    for _, item in ipairs(active) do
+      if type(item) == "table" then
+        local qName = item.Name
+        local qDef = (qName and type(qTypes) == "table") and qTypes[qName] or nil
+        if type(qDef) == "table" and not qDef.Hidden then
+          local title = tostring(qDef.DisplayName or qDef.Name or qName or "Unknown")
+          seenTitles[title] = true
+          local sumPct, cnt = 0, 0
+          local unfin = {}
+          if type(qMod) == "table" and type(qMod.Progress) == "function" and type(qDef.Tasks) == "table" then
+            local okP, progList = pcall(Atlas.ClientStatCache, qMod.Progress, nil, qDef.Name or qName, stats)
+            if not (okP and type(progList) == "table") then
+              okP, progList = pcall(Atlas.ClientStatCache, qMod.Progress, qMod, qDef.Name or qName, stats)
+            end
+            if okP and type(progList) == "table" then
+              for taskIdx, progEntry in pairs(progList) do
+                local pct = (type(progEntry) == "table" and tonumber(progEntry[1])) or 1
+                pct = math.clamp(pct, 0, 1)
+                sumPct = sumPct + pct
+                cnt = cnt + 1
+                local tDef = qDef.Tasks[taskIdx]
+                if pct < 1 and #unfin < 4 and type(tDef) == "table" then
+                  local detail = tDef.Zone or tDef.MonsterType or tDef.Toy or tDef.Tag or tDef.Item or tDef.Color
+                  local detStr = (type(detail) == "string" and #detail > 0) and ("(" .. detail .. ")") or ""
+                  table.insert(unfin, tostring(tDef.Type or "?") .. detStr .. ":" .. tostring(math.floor(pct * 100)) .. "%")
+                end
               end
             end
           end
-        end
-        local avgPct = (cnt > 0) and (math.floor((sumPct / cnt) * 1000) / 10) or nil
-        if #out < 16 then
-          table.insert(out, {
-            title = title,
-            npc = q.NPC and tostring(q.NPC) or nil,
-            pct = avgPct,
-            left = unfin,
-          })
-        end
-        if aqEnabled and isRunning and avgPct ~= nil and avgPct < 100 then
-          local prev = questProgressTracker[title]
-          if not prev or math.abs((prev.pct or -1) - avgPct) >= 0.1 then
-            questProgressTracker[title] = { pct = avgPct, changedAt = nowClk, lastAnomalyAt = 0 }
-          else
-            local stalledSec = nowClk - (prev.changedAt or nowClk)
-            if stalledSec >= 600 and (nowClk - (prev.lastAnomalyAt or 0)) >= 600 then
-              prev.lastAnomalyAt = nowClk
-              table.insert(stalled, {
-                quest = title,
-                npc = q.NPC and tostring(q.NPC) or nil,
-                pct = avgPct,
-                stalledSec = math.floor(stalledSec),
-                left = unfin,
-              })
+          local avgPct = (cnt > 0) and (math.floor((sumPct / cnt) * 1000) / 10) or nil
+          if #out < 20 then
+            table.insert(out, {
+              title = title,
+              npc = qDef.NPC and tostring(qDef.NPC) or nil,
+              pct = avgPct,
+              left = unfin,
+            })
+          end
+          if aqEnabled and isRunning and avgPct ~= nil and avgPct < 100 then
+            local prev = questProgressTracker[title]
+            if not prev or math.abs((prev.pct or -1) - avgPct) >= 0.1 then
+              questProgressTracker[title] = { pct = avgPct, changedAt = nowClk, lastAnomalyAt = 0 }
+            else
+              local stalledSec = nowClk - (prev.changedAt or nowClk)
+              if stalledSec >= 600 and (nowClk - (prev.lastAnomalyAt or 0)) >= 600 then
+                prev.lastAnomalyAt = nowClk
+                table.insert(stalled, {
+                  quest = title,
+                  npc = qDef.NPC and tostring(qDef.NPC) or nil,
+                  pct = avgPct,
+                  stalledSec = math.floor(stalledSec),
+                  left = unfin,
+                })
+              end
             end
           end
         end
@@ -836,12 +875,25 @@ return function(Atlas)
     end
     local questsSummary, stalledQuests = summarizeActiveQuests(nowClk)
     local apDiag = Atlas.State and Atlas.State.AutoProgDiag
+    local qState = Atlas.State and Atlas.State.Quests
+    local liveTrackers = type(trk) == "table" and {
+      mobs = countTableKeys(trk.mob),
+      vicious = countTableKeys(trk.vicious) + countTableKeys(trk.viciousgifted),
+      windy = (trk.windymob ~= nil and next(trk.windymob) ~= nil),
+      mondo = (trk.mondo ~= nil),
+      sprouts = countTableKeys(trk.sprout),
+      puffs = countTableKeys(trk.puffshroom),
+    } or nil
     return {
       isRunning = (Atlas.State and Atlas.State.IsRunning) == true,
       autofarmOn = (Atlas.Config and Atlas.Config.autofarm and Atlas.Config.autofarm.enabled) == true,
       autoquestOn = (Atlas.Config and Atlas.Config.autoquest and Atlas.Config.autoquest.enabled) == true,
       autoprogOn = (Atlas.Config and Atlas.Config.autoprog and Atlas.Config.autoprog.enabled) == true,
       status = Atlas.TaskManager and Atlas.TaskManager.status or nil,
+      lastStatus = Atlas.State and Atlas.State.LastStatusText or nil,
+      currentQuest = qState and qState.CurrentLabel or nil,
+      questQueueFarm = (qState and type(qState.list) == "table") and #qState.list or 0,
+      questQueuePrio = (qState and type(qState.prio) == "table") and #qState.prio or 0,
       task1 = Atlas.TaskManager and Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name or nil,
       task2 = Atlas.TaskManager and Atlas.TaskManager.task2 and Atlas.TaskManager.task2.name or nil,
       curField = curField,
@@ -855,6 +907,7 @@ return function(Atlas)
       clockSkewSec = math.floor((srvNow - osNow) * 10) / 10,
       farmTel = ftSnap,
       activeTasks = activeTaskFlags,
+      liveTrackers = liveTrackers,
       backoffs = backoffs,
       quests = questsSummary,
       autoprog = apDiag,
@@ -943,6 +996,7 @@ return function(Atlas)
       moved = info.moved and (math.floor(info.moved * 10) / 10) or nil,
       cancelled = info.cancelled == true,
       field = info.field and tostring(info.field) or nil,
+      status = Atlas.State and Atlas.State.LastStatusText or nil,
     }
     table.insert(recentTransitions, entry)
     while #recentTransitions > 20 do

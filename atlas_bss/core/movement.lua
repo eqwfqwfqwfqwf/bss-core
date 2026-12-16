@@ -1491,6 +1491,17 @@ return function(Atlas)
     end
     table.insert(pruned, now)
     ft.recentStucks = pruned
+    if Atlas.Telemetry and type(Atlas.Telemetry.Emit) == "function" then
+      local fCur = Atlas.State and Atlas.State.CurrentField or "nil"
+      pcall(Atlas.Telemetry.Emit, "move_stuck", "warn", {
+        field = tostring(fCur),
+        pos = Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position or nil,
+        recentIn90s = #pruned,
+        totalAborts = ft.stuckAborts,
+        task1 = Atlas.TaskManager and Atlas.TaskManager.task1 and Atlas.TaskManager.task1.name or nil,
+        task2 = Atlas.TaskManager and Atlas.TaskManager.task2 and Atlas.TaskManager.task2.name or nil,
+      }, "stuck:" .. tostring(fCur))
+    end
 
     local hum = Atlas.Player and Atlas.Player.Humanoid
     if #pruned >= 4 and Atlas.State.IsRunning and (now - (ft.lastUnstuckReset or 0)) >= 45 then

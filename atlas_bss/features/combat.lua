@@ -2239,6 +2239,17 @@ function M.registerMobs(Atlas)
           if ctx and ctx.cancelled then
             return true
           end
+          if Atlas.Telemetry and type(Atlas.Telemetry.Emit) == "function" then
+            local spNames = {}
+            for spName in pairs(target) do table.insert(spNames, spName) end
+            pcall(Atlas.Telemetry.Emit, "mob_travel_fail", "warn", {
+              field = tostring(fieldName),
+              caller = tostring(callerTag),
+              spawners = spNames,
+              moveMode = tostring(Atlas.Config and Atlas.Config.vars and Atlas.Config.vars.movement or "?"),
+              pos = Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position or nil,
+            }, "mob_travel:" .. tostring(fieldName))
+          end
           if type(target) == "table" and Atlas.State and Atlas.State.Trackers then
             Atlas.State.Trackers.mobNoAggroUntil = Atlas.State.Trackers.mobNoAggroUntil or {}
             local untilClk = os.clock() + 30

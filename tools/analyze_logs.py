@@ -247,10 +247,12 @@ def analyze(meta: dict[str, Any], events: list[dict[str, Any]], malformed: int) 
     ping_pongs = [e for e in anomalies if (e.get("data") or {}).get("type") == "ping_pong"]
     bounces = [e for e in events if e.get("kind") == "anti_bounce"]
     stalls = [e for e in events if e.get("kind") == "stall_diag"]
+    stucks = [e for e in events if e.get("kind") == "move_stuck"]
+    mob_trav_fails = [e for e in events if e.get("kind") == "mob_travel_fail"]
     frozens = [e for e in events if e.get("kind") == "player_frozen_cleared"]
 
     lines.append(
-        f"## 5. Loops, Bounces & Stalls (ping_pong={len(ping_pongs)}, anti_bounce={len(bounces)}, stall_diag={len(stalls)}, frozen={len(frozens)})"
+        f"## 5. Loops, Bounces & Stalls (ping_pong={len(ping_pongs)}, anti_bounce={len(bounces)}, stall_diag={len(stalls)}, move_stuck={len(stucks)}, mob_travel_fail={len(mob_trav_fails)}, frozen={len(frozens)})"
     )
     if bounces:
         by_int = collections.Counter(
@@ -268,20 +270,31 @@ def analyze(meta: dict[str, Any], events: list[dict[str, Any]], malformed: int) 
             for e in stalls
         )
         lines.append("- **Top StallDiag Hotspots:** " + ", ".join(f"`{k}` ({v}x)" for k, v in by_stall.most_common(6)))
+    if stucks:
+        by_st = collections.Counter(
+            f"{(e.get('data') or {}).get('field')}({(e.get('data') or {}).get('task1')})" for e in stucks
+        )
+        lines.append("- **Movement Stuck Hotspots:** " + ", ".join(f"`{k}` ({v}x)" for k, v in by_st.most_common(6)))
+    if mob_trav_fails:
+        by_mt = collections.Counter(
+            f"{(e.get('data') or {}).get('field')}[{(e.get('data') or {}).get('caller')}]" for e in mob_trav_fails
+        )
+        lines.append("- **Mob Field Travel Failures:** " + ", ".join(f"`{k}` ({v}x)" for k, v in by_mt.most_common(6)))
     if frozens:
         lines.append(f"- **PlayerFrozen Recoveries:** `{len(frozens)}`")
-    if not (bounces or ping_pongs or stalls or frozens):
+    if not (bounces or ping_pongs or stalls or stucks or mob_trav_fails or frozens):
         lines.append("- None recorded.")
     lines.append("")
 
-    # 6. Stalled quests, dialogs, AutoProg, convert no-ops
+    # 6. Stalled quests, dialogs, AutoProg, convert no-ops & console warnings
     q_stalls = [e for e in anomalies if (e.get("data") or {}).get("type") == "quest_stalled"]
     ap_stalls = [e for e in anomalies if (e.get("data") or {}).get("type") == "autoprog_stalled"]
     conv_noops = [e for e in anomalies if (e.get("data") or {}).get("type") == "convert_noop"]
-    q_fails = [e for e in events if e.get("kind") in ("quest_dialog_fail", "quest_claim_fail")]
+    q_fails = [e for e in events if e.get("kind") in ("quest_dialog_fail", "quest_claim_fail", "quest_dialog_stalled")]
     ap_fails = [e for e in events if e.get("kind") == "autoprog_fail"]
+    c_warns = [e for e in events if e.get("kind") == "console_warn"]
 
-    lines.append("## 6. Silent Feature Failures (Quests, AutoProg, Convert)")
+    lines.append("## 6. Silent Feature Failures (Quests, AutoProg, Convert, Console Warnings)")
     any_silent = False
     if q_stalls:
         any_silent = True
@@ -293,7 +306,7 @@ def analyze(meta: dict[str, Any], events: list[dict[str, Any]], malformed: int) 
             )
     if q_fails:
         any_silent = True
-        by_qf = collections.Counter(f"{e.get('kind')}:{(e.get('data') or {}).get('npc')}:{(e.get('data') or {}).get('reason')}" for e in q_fails)
+        by_qf = collections.Counter(f"{e.get('kind')}:{(e.get('data') or {}).get('npc')}:{(e.get('data') or {}).get('reason') or (e.get('data') or {}).get('fails')}" for e in q_fails)
         lines.append("- **Quest Claim/Dialog Failures:** " + ", ".join(f"`{k}` ({v}x)" for k, v in by_qf.most_common(8)))
     if ap_stalls:
         any_silent = True
@@ -316,6 +329,14 @@ def analyze(meta: dict[str, Any], events: list[dict[str, Any]], malformed: int) 
             lines.append(
                 f"- **Convert No-Op at `{cn.get('t')}`:** mode=`{d.get('mode')}` dur=`{d.get('dur')}s` bag `{d.get('startPct')}% -> {d.get('endPct')}%` (cancelled=`{d.get('cancelled')}`)"
             )
+    if c_warns:
+        any_silent = True
+        by_cw = collections.Counter(norm_sig((e.get("data") or {}).get("msg", "")) for e in c_warns)
+        lines.append("- **Top Console Warnings:** " + "; ".join(f"`{k}` ({v}x)" for k, v in by_cw.most_common(8)))
+    if last_snap and isinstance(last_snap.get("quests"), list) and last_snap["quests"]:
+        lines.append("- **Active Quests (Last Snapshot):** " + ", ".join(
+            f"`{q.get('title')}` ({q.get('pct')}%)" for q in last_snap["quests"][:10]
+        ))
     if not any_silent:
         lines.append("- None recorded.")
     lines.append("")
