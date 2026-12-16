@@ -1,0 +1,24 @@
+{
+  "name": "atlas-bss-logs",
+  "main": "worker.js",
+  "compatibility_date": "2026-04-15",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.1
+    }
+  },
+  "kv_namespaces": [
+    {
+      "binding": "LOGS_KV",
+      "id": "d9f39a2ef11745cf9ee39ff78ad7c205"
+    }
+  ]
+}

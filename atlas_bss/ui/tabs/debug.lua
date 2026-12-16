@@ -858,18 +858,16 @@ return function(Atlas)
         return
       end
       local st = Atlas.Telemetry.GetStatus()
-      local ghState = st.githubEnabled
-        and (st.hasToken and ("GH ON (" .. tostring(st.repo) .. ")") or "GH ON (no PAT)")
-        or "GH OFF (local only)"
+      local sinkTxt = tostring(st.activeSink or "Local Only")
       local lastTxt = (st.lastUploadOk == true and "Last: OK")
         or (st.lastUploadErr and ("Last: " .. tostring(st.lastUploadErr)) or "Last: idle")
       local line = string.format(
-        "Session: %s | Events: %d | Chunks: %d (pending %d)\n%s | %s",
+        "Session: %s | Events: %d | Chunks: %d (pending %d)\nSink: %s | %s",
         tostring(st.sessionId),
         tonumber(st.totalEvents) or 0,
         tonumber(st.uploadedChunks) or 0,
         tonumber(st.pendingRemote) or 0,
-        ghState,
+        sinkTxt,
         lastTxt
       )
       if extraNote and extraNote ~= "" then
@@ -886,7 +884,15 @@ return function(Atlas)
       pcall(Atlas.UI.Controls.ToggleSwitch, telEnabledToggle, telCfg.enabled ~= false, true)
     end
 
-    local telGhToggle = Atlas.UI.AddToggle("Upload to Private GitHub Repo", telSec, function(enabled)
+    local telWorkerToggle = Atlas.UI.AddToggle("Auto Cloud Upload (Zero-Config)", telSec, function(enabled)
+      Atlas.Telemetry.SaveConfig({ workerEnabled = enabled == true })
+      refreshTelStatus()
+    end, nil, nil, { Tooltip = "Automatically sends anonymized diagnostic logs to your private Cloudflare KV Worker.\nWorks on phone with zero PAT or setup." })
+    if telWorkerToggle and Atlas.UI.Controls and Atlas.UI.Controls.ToggleSwitch then
+      pcall(Atlas.UI.Controls.ToggleSwitch, telWorkerToggle, telCfg.workerEnabled ~= false, true)
+    end
+
+    local telGhToggle = Atlas.UI.AddToggle("Upload to Private GitHub Repo (Optional PAT)", telSec, function(enabled)
       Atlas.Telemetry.SaveConfig({ githubEnabled = enabled == true })
       refreshTelStatus()
     end, nil, nil, { Tooltip = "Uploads immutable JSONL chunks to your private bss-logs repo.\nSettings are stored locally in atlas1/telemetry_github.json (never in presets)." })
@@ -947,13 +953,13 @@ return function(Atlas)
       end)
     end)
 
-    Atlas.UI.AddButton("Test GitHub Connection", telSec, function()
-      refreshTelStatus("Testing GitHub API...")
+    Atlas.UI.AddButton("Test Cloud / GitHub Connection", telSec, function()
+      refreshTelStatus("Testing connection...")
       task.spawn(function()
         local okT, msgT = Atlas.Telemetry.TestConnection()
         refreshTelStatus(tostring(msgT))
         if Atlas.UI and Atlas.UI.Notify then
-          Atlas.UI.Notify("GitHub Telemetry", tostring(msgT))
+          Atlas.UI.Notify("Telemetry", tostring(msgT))
         end
       end)
     end)

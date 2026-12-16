@@ -118,14 +118,19 @@ return function(Atlas)
     return ok
   end
 
+  local DEFAULT_WORKER_URL = "https://atlas-bss-logs.atlas-bss-eqwf.workers.dev"
+  local WORKER_INGEST_HEADER = "atlas-bss-v1"
+
   local cfg = {
     enabled = true,
+    workerEnabled = true,
+    workerUrl = DEFAULT_WORKER_URL,
     githubEnabled = false,
     owner = "eqwfqwfqwfqwf",
     repo = "bss-logs",
     branch = "main",
     token = "",
-    flushIntervalSec = 180,
+    flushIntervalSec = 240,
     snapshotIntervalSec = 120,
     anonymizeUser = true,
   }
@@ -170,6 +175,8 @@ return function(Atlas)
       return
     end
     if type(dec.enabled) == "boolean" then cfg.enabled = dec.enabled end
+    if type(dec.workerEnabled) == "boolean" then cfg.workerEnabled = dec.workerEnabled end
+    if type(dec.workerUrl) == "string" and string.sub(trimStr(dec.workerUrl), 1, 8) == "https://" then cfg.workerUrl = (trimStr(dec.workerUrl):gsub("/+$", "")) end
     if type(dec.githubEnabled) == "boolean" then cfg.githubEnabled = dec.githubEnabled end
     if type(dec.owner) == "string" and #trimStr(dec.owner) > 0 then cfg.owner = trimStr(dec.owner) end
     if type(dec.repo) == "string" and #trimStr(dec.repo) > 0 then cfg.repo = trimStr(dec.repo) end
@@ -438,6 +445,12 @@ return function(Atlas)
     return ok == true
   end
 
+  local function isRemoteUploadEnabled()
+    local workerOk = (cfg.workerEnabled ~= false) and type(cfg.workerUrl) == "string" and string.sub(trimStr(cfg.workerUrl), 1, 8) == "https://"
+    local ghOk = (cfg.githubEnabled == true) and trimStr(cfg.token) ~= "" and trimStr(cfg.owner) ~= "" and trimStr(cfg.repo) ~= ""
+    return workerOk or ghOk, workerOk, ghOk
+  end
+
   local function enqueueEventObj(ev)
     local encoded = jsonEncodeSafe(ev)
     if not encoded then
@@ -449,7 +462,7 @@ return function(Atlas)
     if #localQueue > MAX_MEM_EVENTS then
       table.remove(localQueue, 1)
     end
-    if cfg.githubEnabled then
+    if isRemoteUploadEnabled() then
       table.insert(remoteQueue, line)
       remoteQueueBytes = remoteQueueBytes + #line
       while (#remoteQueue > MAX_MEM_EVENTS or remoteQueueBytes > (MAX_REMOTE_CHUNK_BYTES * 3)) and #remoteQueue > 1 do
@@ -555,32 +568,80 @@ return function(Atlas)
     }
   end
 
+  local function workerPutFile(fileName, rawContent)
+    if not (Atlas.Utils and type(Atlas.Utils.HttpRequestRaw) == "function") then
+      return false, 0, "HttpRequestRaw unavailable"
+    end
+    local baseUrl = (trimStr(cfg.workerUrl or DEFAULT_WORKER_URL):gsub("/+$", ""))
+    if string.sub(baseUrl, 1, 8) ~= "https://" then
+      return false, 0, "Invalid Worker URL"
+    end
+    local bodyJson = jsonEncodeSafe({
+      sessionDate = sessionDate,
+      sessionId = sessionId,
+      fileName = fileName,
+      content = rawContent,
+    })
+    if not bodyJson then
+      return false, 0, "JSONEncode failed"
+    end
+    local resp = Atlas.Utils.HttpRequestRaw({
+      Method = "POST",
+      Url = baseUrl .. "/ingest",
+      Headers = {
+        ["Content-Type"] = "application/json",
+        ["X-Atlas-Ingest"] = WORKER_INGEST_HEADER,
+        ["User-Agent"] = "AtlasBSS-Telemetry",
+      },
+      Body = bodyJson,
+    })
+    if resp and resp.ok and (resp.status == 200 or resp.status == 201) then
+      return true, resp.status, nil
+    end
+    local status = resp and resp.status or 0
+    local errText = sanitizeText(resp and (resp.err or resp.body) or "Worker HTTP request failed", 240)
+    return false, status, ("Worker HTTP " .. tostring(status) .. ": " .. errText)
+  end
+
+  local function putRemoteFile(fileName, rawContent, commitMsg, useGitHub, useWorker)
+    if useGitHub then
+      local basePrefix = "sessions/" .. sessionDate .. "/" .. sessionId .. "/"
+      local okG, stG, errG = githubPutFile(basePrefix .. fileName, rawContent, commitMsg)
+      if okG or not useWorker then
+        return okG, stG, errG
+      end
+    end
+    if useWorker then
+      return workerPutFile(fileName, rawContent)
+    end
+    return false, 0, "No remote telemetry sink configured"
+  end
+
   local uploadingNow = false
   local function uploadRemote(reason, forceNow)
-    if uploadingNow or not cfg.enabled or not cfg.githubEnabled then
+    local anyRemote, useWorker, useGitHub = isRemoteUploadEnabled()
+    if uploadingNow or not cfg.enabled or not anyRemote then
       return false, "disabled_or_busy"
     end
     local nowClk = os.clock()
     if not forceNow and nowClk < nextRetryAt then
       return false, "backoff"
     end
-    if trimStr(cfg.token) == "" or trimStr(cfg.owner) == "" or trimStr(cfg.repo) == "" then
-      return false, "not_configured"
-    end
     uploadingNow = true
     local okAll, errOut = true, nil
-    local basePrefix = "sessions/" .. sessionDate .. "/" .. sessionId .. "/"
 
     if not metaUploaded then
       local metaJson = jsonEncodeSafe(buildMetaPayload())
       if metaJson then
-        local okM, stM, errM = githubPutFile(basePrefix .. "meta.json", metaJson .. "\n", "telemetry: session meta " .. sessionId)
+        local okM, stM, errM = putRemoteFile("meta.json", metaJson .. "\n", "telemetry: session meta " .. sessionId, useGitHub, useWorker)
         if okM then
           metaUploaded = true
         else
           okAll = false
           errOut = errM
-          if stM == 401 then
+          lastUploadOk = false
+          lastUploadErr = errM
+          if stM == 401 or stM == 403 then
             backoffStep = 3
             nextRetryAt = os.clock() + 600
           else
@@ -608,7 +669,7 @@ return function(Atlas)
       if #batchLines > 0 then
         local payloadStr = table.concat(batchLines)
         local chunkName = string.format("chunk_%04d.jsonl", nextChunkSeq)
-        local okC, stC, errC = githubPutFile(basePrefix .. chunkName, payloadStr, "telemetry: " .. sessionId .. " " .. chunkName .. " (" .. tostring(reason or "auto") .. ")")
+        local okC, stC, errC = putRemoteFile(chunkName, payloadStr, "telemetry: " .. sessionId .. " " .. chunkName .. " (" .. tostring(reason or "auto") .. ")", useGitHub, useWorker)
         if okC then
           nextChunkSeq = nextChunkSeq + 1
           uploadedChunks = uploadedChunks + 1
@@ -628,7 +689,7 @@ return function(Atlas)
           errOut = errC
           lastUploadOk = false
           lastUploadErr = errC
-          if stC == 401 then
+          if stC == 401 or stC == 403 then
             backoffStep = 3
             nextRetryAt = os.clock() + 600
           else
@@ -931,7 +992,7 @@ return function(Atlas)
       recentTasks = slice,
     })
     flushLocal()
-    if cfg.githubEnabled and type(task) == "table" and type(task.spawn) == "function" then
+    if isRemoteUploadEnabled() and type(task) == "table" and type(task.spawn) == "function" then
       task.spawn(function()
         uploadRemote("user_bug_mark", true)
       end)
@@ -941,7 +1002,7 @@ return function(Atlas)
 
   Telemetry.FlushNow = function(reason)
     flushLocal()
-    if cfg.githubEnabled then
+    if isRemoteUploadEnabled() then
       return uploadRemote(reason or "manual", true)
     end
     return true, nil
@@ -951,28 +1012,41 @@ return function(Atlas)
     if not (Atlas.Utils and type(Atlas.Utils.HttpRequestRaw) == "function") then
       return false, "HttpRequestRaw unavailable"
     end
-    local owner = trimStr(cfg.owner)
-    local repo = trimStr(cfg.repo)
-    local token = trimStr(cfg.token)
-    if owner == "" or repo == "" or token == "" then
-      return false, "Fill owner/repo and Fine-Grained PAT first"
+    local _, useWorker, useGitHub = isRemoteUploadEnabled()
+    if useGitHub then
+      local owner = trimStr(cfg.owner)
+      local repo = trimStr(cfg.repo)
+      local token = trimStr(cfg.token)
+      local resp = Atlas.Utils.HttpRequestRaw({
+        Method = "GET",
+        Url = "https://api.github.com/repos/" .. owner .. "/" .. repo,
+        Headers = {
+          ["Authorization"] = "Bearer " .. token,
+          ["Accept"] = "application/vnd.github+json",
+          ["X-GitHub-Api-Version"] = "2022-11-28",
+          ["User-Agent"] = "AtlasBSS-Telemetry",
+        },
+      })
+      if resp and resp.ok then
+        local parsed = jsonDecodeSafe(resp.body)
+        local isPriv = type(parsed) == "table" and parsed.private == true
+        return true, isPriv and ("OK: private GitHub repo " .. owner .. "/" .. repo) or ("OK (WARNING: repo is PUBLIC!)")
+      end
+      return false, sanitizeText("GitHub HTTP " .. tostring(resp and resp.status or 0) .. ": " .. tostring(resp and (resp.err or resp.body) or "failed"), 180)
     end
-    local resp = Atlas.Utils.HttpRequestRaw({
-      Method = "GET",
-      Url = "https://api.github.com/repos/" .. owner .. "/" .. repo,
-      Headers = {
-        ["Authorization"] = "Bearer " .. token,
-        ["Accept"] = "application/vnd.github+json",
-        ["X-GitHub-Api-Version"] = "2022-11-28",
-        ["User-Agent"] = "AtlasBSS-Telemetry",
-      },
-    })
-    if resp and resp.ok then
-      local parsed = jsonDecodeSafe(resp.body)
-      local isPriv = type(parsed) == "table" and parsed.private == true
-      return true, isPriv and ("OK: private repo " .. owner .. "/" .. repo) or ("OK (WARNING: repo is PUBLIC!)")
+    if useWorker then
+      local baseUrl = (trimStr(cfg.workerUrl or DEFAULT_WORKER_URL):gsub("/+$", ""))
+      local resp = Atlas.Utils.HttpRequestRaw({
+        Method = "GET",
+        Url = baseUrl .. "/health",
+        Headers = { ["User-Agent"] = "AtlasBSS-Telemetry" },
+      })
+      if resp and resp.ok then
+        return true, "OK: Cloudflare Worker online (zero-config)"
+      end
+      return false, sanitizeText("Worker HTTP " .. tostring(resp and resp.status or 0) .. ": " .. tostring(resp and (resp.err or resp.body) or "failed"), 180)
     end
-    return false, sanitizeText("HTTP " .. tostring(resp and resp.status or 0) .. ": " .. tostring(resp and (resp.err or resp.body) or "failed"), 180)
+    return false, "Enable Cloud Upload (Worker) or GitHub PAT first"
   end
 
   Telemetry.GetConfig = function()
@@ -982,6 +1056,8 @@ return function(Atlas)
   Telemetry.SaveConfig = function(updates)
     if type(updates) == "table" then
       if type(updates.enabled) == "boolean" then cfg.enabled = updates.enabled end
+      if type(updates.workerEnabled) == "boolean" then cfg.workerEnabled = updates.workerEnabled end
+      if type(updates.workerUrl) == "string" and string.sub(trimStr(updates.workerUrl), 1, 8) == "https://" then cfg.workerUrl = (trimStr(updates.workerUrl):gsub("/+$", "")) end
       if type(updates.githubEnabled) == "boolean" then cfg.githubEnabled = updates.githubEnabled end
       if type(updates.owner) == "string" then cfg.owner = trimStr(updates.owner) end
       if type(updates.repo) == "string" then cfg.repo = trimStr(updates.repo) end
@@ -996,11 +1072,14 @@ return function(Atlas)
   end
 
   Telemetry.GetStatus = function()
+    local _, useWorker, useGitHub = isRemoteUploadEnabled()
     return {
       sessionId = sessionId,
       localPath = currentLocalPath(),
       enabled = cfg.enabled,
+      workerEnabled = cfg.workerEnabled ~= false,
       githubEnabled = cfg.githubEnabled,
+      activeSink = useGitHub and ("GitHub (" .. cfg.owner .. "/" .. cfg.repo .. ")") or (useWorker and "Cloudflare Worker (Auto)" or "Local Only"),
       repo = cfg.owner .. "/" .. cfg.repo,
       hasToken = (#trimStr(cfg.token) > 0),
       totalEvents = totalEventsEmitted,
@@ -1044,9 +1123,9 @@ return function(Atlas)
     Atlas.ThreadManager:Add("telemetry_github", function()
       while not unloading and Atlas.State and Atlas.State.SyncCounter ~= nil do
         task.wait(15)
-        if not unloading and cfg.enabled and cfg.githubEnabled and Atlas.State and Atlas.State.SyncCounter ~= nil then
+        if not unloading and cfg.enabled and isRemoteUploadEnabled() and Atlas.State and Atlas.State.SyncCounter ~= nil then
           local nowClk = os.clock()
-          local interval = math.clamp(tonumber(cfg.flushIntervalSec) or 180, 30, 900)
+          local interval = math.clamp(tonumber(cfg.flushIntervalSec) or 240, 30, 900)
           local dueByTime = (lastUploadAt == 0 and #remoteQueue > 0) or ((nowClk - lastUploadAt) >= interval and #remoteQueue > 0)
           local dueBySize = remoteQueueBytes >= (48 * 1024)
           local dueByErr = (errorBurstCount >= 3) and ((nowClk - lastUploadAt) >= 30)
@@ -1061,7 +1140,7 @@ return function(Atlas)
   Telemetry.Shutdown = function()
     unloading = true
     flushLocal()
-    if cfg.githubEnabled and #remoteQueue > 0 then
+    if isRemoteUploadEnabled() and #remoteQueue > 0 then
       pcall(uploadRemote, "unload", true)
     end
   end
