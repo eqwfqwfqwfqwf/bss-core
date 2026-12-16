@@ -6,4 +6,7 @@ Thumbs.db
 atlas1/
 *.jsonl
 *telemetry_github*.json
+__pycache__/
+*.pyc
+
 
