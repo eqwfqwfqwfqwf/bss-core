@@ -60,8 +60,8 @@ return function(Atlas)
       background = false,
       scale = false,
       color = false,
-      theme = "Frosted Slate",
-      font = "Vision Sans",
+      theme = "Honey Carbon",
+      font = "Heavy Sans",
       menukey = "RightControl",
     },
   }

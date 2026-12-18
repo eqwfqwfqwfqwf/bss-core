@@ -97,7 +97,7 @@ local function detectBaseDir()
 end
 
 local DEFAULT_REMOTE_BASE = "https://raw.githubusercontent.com/eqwfqwfqwfqwf/bss-core/main/atlas_bss"
-local BUILD_TAG = "20261218-audit53-glass"
+local BUILD_TAG = "20261218-audit54-deck"
 local prefetchAborted = false
 local BASE_DIR = detectBaseDir()
 local REMOTE_BASE = nil
@@ -197,7 +197,7 @@ local function ensureCacheDirsFor(safeRel)
   return CACHE_ROOT .. "/" .. safeRel
 end
 
--- Lightweight Liquid Glass / Frosted Slate loading pill (shows instant progress on cold/warm boot)
+-- Compact Atlas Deck v5 loading pill (warm Honey Carbon matte + ExtraBold Montserrat)
 local bootSplashGui, bootSplashCountLbl, bootSplashBarFill = nil, nil, nil
 local bootTotalCount = #PREFETCH_MODULES
 
@@ -243,50 +243,40 @@ local function createBootSplash()
 
     local pill = Instance.new("Frame")
     pill.Name = "BootPill"
-    pill.BackgroundColor3 = Color3.fromRGB(13, 19, 31)
-    pill.BackgroundTransparency = 0.08
+    pill.BackgroundColor3 = Color3.fromRGB(16, 17, 22)
+    pill.BackgroundTransparency = 0.03
     pill.BorderSizePixel = 0
     pill.AnchorPoint = Vector2.new(0.5, 0)
     pill.Position = UDim2.new(0.5, 0, 0, bootTopY)
-    pill.Size = UDim2.fromOffset(304, 52)
+    pill.Size = UDim2.fromOffset(296, 50)
     pill.Parent = sg
 
     local c = Instance.new("UICorner")
-    c.CornerRadius = UDim.new(0, 14)
+    c.CornerRadius = UDim.new(0, 13)
     c.Parent = pill
 
     local st = Instance.new("UIStroke")
-    st.Color = Color3.fromRGB(255, 255, 255)
-    st.Thickness = 1
-    st.Transparency = 0.22
+    st.Color = Color3.fromRGB(245, 158, 11)
+    st.Thickness = 1.4
+    st.Transparency = 0.18
     pcall(function() st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border end)
     st.Parent = pill
-    pcall(function()
-      local sgGrad = Instance.new("UIGradient")
-      sgGrad.Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0, Color3.fromRGB(165, 198, 245)),
-        ColorSequenceKeypoint.new(0.45, Color3.fromRGB(56, 189, 248)),
-        ColorSequenceKeypoint.new(1, Color3.fromRGB(99, 102, 241)),
-      })
-      sgGrad.Rotation = 135
-      sgGrad.Parent = st
-    end)
 
     local title = Instance.new("TextLabel")
     title.BackgroundTransparency = 1
-    pcall(function() title.Font = Enum.Font.BuilderSansBold end)
+    pcall(function() title.Font = Enum.Font.BuilderSansExtraBold end)
     pcall(function()
       if type(Font) == "table" or type(Font) == "userdata" then
-        title.FontFace = Font.new("rbxasset://fonts/families/Montserrat.json", Enum.FontWeight.Bold, Enum.FontStyle.Normal)
+        title.FontFace = Font.new("rbxasset://fonts/families/Montserrat.json", Enum.FontWeight.ExtraBold, Enum.FontStyle.Normal)
       end
     end)
-    title.Text = "Atlas Glass v4"
+    title.Text = "ATLAS DECK v5"
     title.TextColor3 = Color3.fromRGB(248, 250, 252)
     title.TextSize = 14
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextTruncate = Enum.TextTruncate.AtEnd
-    title.Position = UDim2.fromOffset(14, 9)
-    title.Size = UDim2.fromOffset(168, 20)
+    title.Position = UDim2.fromOffset(14, 8)
+    title.Size = UDim2.fromOffset(164, 20)
     title.Parent = pill
 
     local cnt = Instance.new("TextLabel")
@@ -298,20 +288,20 @@ local function createBootSplash()
       end
     end)
     cnt.Text = "Loading 0/" .. tostring(bootTotalCount)
-    cnt.TextColor3 = Color3.fromRGB(125, 211, 252)
+    cnt.TextColor3 = Color3.fromRGB(251, 191, 36)
     cnt.TextSize = 11
     cnt.TextXAlignment = Enum.TextXAlignment.Right
     cnt.TextTruncate = Enum.TextTruncate.AtEnd
-    cnt.Position = UDim2.new(1, -118, 0, 9)
+    cnt.Position = UDim2.new(1, -118, 0, 8)
     cnt.Size = UDim2.fromOffset(104, 20)
     cnt.Parent = pill
 
     local track = Instance.new("Frame")
-    track.BackgroundColor3 = Color3.fromRGB(10, 15, 25)
-    track.BackgroundTransparency = 0.15
+    track.BackgroundColor3 = Color3.fromRGB(11, 12, 16)
+    track.BackgroundTransparency = 0.05
     track.BorderSizePixel = 0
     track.ClipsDescendants = true
-    track.Position = UDim2.fromOffset(14, 36)
+    track.Position = UDim2.fromOffset(14, 34)
     track.Size = UDim2.new(1, -28, 0, 6)
     track.Parent = pill
     local tc = Instance.new("UICorner")
@@ -319,7 +309,7 @@ local function createBootSplash()
     tc.Parent = track
 
     local fill = Instance.new("Frame")
-    fill.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    fill.BackgroundColor3 = Color3.fromRGB(245, 158, 11)
     fill.BorderSizePixel = 0
     fill.Size = UDim2.new(0.05, 0, 1, 0)
     fill.Parent = track
@@ -329,8 +319,8 @@ local function createBootSplash()
     pcall(function()
       local fg = Instance.new("UIGradient")
       fg.Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0, Color3.fromRGB(56, 189, 248)),
-        ColorSequenceKeypoint.new(1, Color3.fromRGB(99, 102, 241)),
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(245, 158, 11)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(251, 191, 36)),
       })
       fg.Parent = fill
     end)

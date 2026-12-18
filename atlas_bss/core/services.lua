@@ -339,35 +339,35 @@ return function(Atlas)
       Atlas.UI.Templates = {}
       Atlas.UI.ActiveBeeSelect = nil
 
-      -- Base Frosted Slate Liquid Glass v4 fallback palette (full reactive system loads in ui/theme.lua)
+      -- Base Honey Carbon Atlas Deck v5 fallback palette (full reactive system loads in ui/theme.lua)
       Atlas.UI.Theme = Atlas.UI.Theme or {
-        BgBase        = Color3.fromRGB(13, 19, 31),
-        BgRail        = Color3.fromRGB(18, 26, 42),
-        BgCard        = Color3.fromRGB(23, 33, 52),
-        BgSubCard     = Color3.fromRGB(29, 41, 64),
-        BgSurface     = Color3.fromRGB(36, 51, 78),
-        BgHover       = Color3.fromRGB(48, 66, 99),
-        BgInput       = Color3.fromRGB(10, 15, 25),
-        Border        = Color3.fromRGB(69, 92, 130),
-        BorderSubtle  = Color3.fromRGB(45, 62, 92),
-        BorderActive  = Color3.fromRGB(56, 189, 248),
-        Accent        = Color3.fromRGB(56, 189, 248),
-        Accent2       = Color3.fromRGB(99, 102, 241),
-        AccentSoft    = Color3.fromRGB(125, 211, 252),
-        AccentDark    = Color3.fromRGB(14, 116, 144),
-        AccentDim     = Color3.fromRGB(18, 44, 68),
+        BgBase        = Color3.fromRGB(13, 14, 18),
+        BgRail        = Color3.fromRGB(19, 21, 28),
+        BgCard        = Color3.fromRGB(25, 28, 37),
+        BgSubCard     = Color3.fromRGB(32, 36, 48),
+        BgSurface     = Color3.fromRGB(40, 45, 60),
+        BgHover       = Color3.fromRGB(50, 57, 76),
+        BgInput       = Color3.fromRGB(17, 19, 25),
+        Border        = Color3.fromRGB(55, 62, 84),
+        BorderSubtle  = Color3.fromRGB(39, 44, 60),
+        BorderActive  = Color3.fromRGB(245, 158, 11),
+        Accent        = Color3.fromRGB(245, 158, 11),
+        Accent2       = Color3.fromRGB(251, 191, 36),
+        AccentSoft    = Color3.fromRGB(253, 211, 77),
+        AccentDark    = Color3.fromRGB(180, 83, 9),
+        AccentDim     = Color3.fromRGB(54, 39, 15),
         Cyan          = Color3.fromRGB(56, 189, 248),
-        Success       = Color3.fromRGB(52, 211, 153),
-        SuccessSoft   = Color3.fromRGB(16, 48, 42),
-        Danger        = Color3.fromRGB(251, 113, 133),
-        DangerSoft    = Color3.fromRGB(56, 22, 34),
+        Success       = Color3.fromRGB(34, 197, 94),
+        SuccessSoft   = Color3.fromRGB(15, 46, 28),
+        Danger        = Color3.fromRGB(244, 63, 94),
+        DangerSoft    = Color3.fromRGB(60, 19, 29),
         Warning       = Color3.fromRGB(251, 191, 36),
-        WarningSoft   = Color3.fromRGB(54, 41, 18),
-        InfoSoft      = Color3.fromRGB(18, 44, 68),
+        WarningSoft   = Color3.fromRGB(56, 42, 16),
+        InfoSoft      = Color3.fromRGB(16, 42, 64),
         TextPrimary   = Color3.fromRGB(248, 250, 252),
-        TextSecondary = Color3.fromRGB(184, 199, 221),
-        TextMuted     = Color3.fromRGB(134, 152, 182),
-        TextOnAccent  = Color3.fromRGB(10, 15, 24),
+        TextSecondary = Color3.fromRGB(203, 213, 225),
+        TextMuted     = Color3.fromRGB(148, 163, 184),
+        TextOnAccent  = Color3.fromRGB(20, 15, 5),
       }
 
       do
@@ -588,8 +588,8 @@ return function(Atlas)
 
           local card = Instance.new("Frame")
           card.Name = "Card"
-          card.BackgroundColor3 = T.BgBase
-          card.BackgroundTransparency = 0.08
+          card.BackgroundColor3 = T.BgCard or T.BgBase
+          card.BackgroundTransparency = 0.02
           card.BorderSizePixel = 0
           card.ClipsDescendants = true
           local isLiveRoblox = (type(card) == "userdata")
@@ -679,12 +679,12 @@ return function(Atlas)
           titleLbl.Name = "Title"
           titleLbl.BackgroundTransparency = 1
           if type(T.ApplyFont) == "function" then
-            T.ApplyFont(titleLbl, "Heading")
+            T.ApplyFont(titleLbl, "Title")
           else
-            pcall(function() titleLbl.Font = Enum.Font.BuilderSansBold end)
+            pcall(function() titleLbl.Font = Enum.Font.BuilderSansExtraBold end)
             pcall(function()
               if type(Font) == "table" or type(Font) == "userdata" then
-                titleLbl.FontFace = Font.new("rbxasset://fonts/families/BuilderSans.json", Enum.FontWeight.SemiBold)
+                titleLbl.FontFace = Font.new("rbxasset://fonts/families/Montserrat.json", Enum.FontWeight.ExtraBold)
               end
             end)
           end
@@ -761,10 +761,10 @@ return function(Atlas)
             if type(T.ApplyFont) == "function" then
               T.ApplyFont(bodyLbl, "Body")
             else
-              pcall(function() bodyLbl.Font = Enum.Font.BuilderSans end)
+              pcall(function() bodyLbl.Font = Enum.Font.BuilderSansBold end)
               pcall(function()
                 if type(Font) == "table" or type(Font) == "userdata" then
-                  bodyLbl.FontFace = Font.new("rbxasset://fonts/families/BuilderSans.json", Enum.FontWeight.Regular)
+                  bodyLbl.FontFace = Font.new("rbxasset://fonts/families/Montserrat.json", Enum.FontWeight.SemiBold)
                 end
               end)
             end

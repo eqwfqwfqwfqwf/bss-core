@@ -844,7 +844,6 @@ return function(Atlas)
       if not airborne then
         local st = getHumanoidStateSafe(hum)
         airborne = (st == Enum.HumanoidStateType.Freefall)
-          or (st == Enum.HumanoidStateType.Landed)
           or (char and char:FindFirstChild("Glider") ~= nil)
       end
       if not airborne then
@@ -2304,7 +2303,6 @@ return function(Atlas)
               if not airborne then
                 local st = getHumanoidStateSafe(hum)
                 airborne = (st == Enum.HumanoidStateType.Freefall)
-                  or (st == Enum.HumanoidStateType.Landed)
                   or (char and char:FindFirstChild("Glider") ~= nil)
               end
               if not airborne or (os.clock() - waitStart) >= 4 then
@@ -2322,6 +2320,9 @@ return function(Atlas)
 
         local wpStart = os.clock()
         local lastPos = Atlas.Player.HRP.Position
+        local wpAnchorX, wpAnchorZ, wpAnchorAt = lastPos.X, lastPos.Z, wpStart
+        local wpInitDx, wpInitDz = wp.Position.X - lastPos.X, wp.Position.Z - lastPos.Z
+        local wpInitDist = math.sqrt(wpInitDx * wpInitDx + wpInitDz * wpInitDz)
         local prevPosX, prevPosZ = nil, nil
         local lastDt = 0.033
         local stuckDur = 0
@@ -2419,7 +2420,8 @@ return function(Atlas)
               end
             end
           end
-          if (os.clock() - wpStart) > 20 then
+          local wpTimeout = math.clamp(wpInitDist / math.max(effWs * 0.45, 10) + 4.0, 7.5, 14.0)
+          if (os.clock() - wpStart) > wpTimeout then
             clearPathBrake()
             Atlas.Movement.SafeMove(0, 0)
             Atlas.Movement.RecordStuckAbort(ctx, wp.Position - curPos)
@@ -2457,8 +2459,15 @@ return function(Atlas)
           local safeDt = math.max(dt, 0.004)
           local moveSpdSq = (hdx * hdx + hdz * hdz) / (safeDt * safeDt)
           local isClimbWp = (lbl == "Jump" or lbl == "Jump1" or (curP ~= nil and (wp.Position.Y - curP.Y) > 1.5))
+          local nowWp = os.clock()
+          local anchorMovedSq = curP and ((curP.X - wpAnchorX) * (curP.X - wpAnchorX) + (curP.Z - wpAnchorZ) * (curP.Z - wpAnchorZ)) or 0
+          if curP and anchorMovedSq >= 1.96 then
+            wpAnchorX, wpAnchorZ, wpAnchorAt = curP.X, curP.Z, nowWp
+          end
+          local anchorStuck = curP and ((nowWp - wpAnchorAt) > 0.42) and (anchorMovedSq < 1.96)
+          local isLowSpeed = (moveSpdSq < 2.25) or anchorStuck
           local isRisingInJump = false
-          if curP and moveSpdSq < 2.25 then
+          if curP and isLowSpeed then
             local humNow = Atlas.Player and Atlas.Player.Humanoid
             if humNow then
               local stNow = getHumanoidStateSafe(humNow)
@@ -2476,9 +2485,9 @@ return function(Atlas)
               isRisingInJump = true
             end
           end
-          if (os.clock() - wpStart) > 0.2 and curP and moveSpdSq < 2.25 then
+          if (nowWp - wpStart) > 0.2 and curP and isLowSpeed then
             if not isRisingInJump then
-              stuckDur = stuckDur + dt
+              stuckDur = math.max(stuckDur + dt, anchorStuck and (nowWp - wpAnchorAt) or 0)
               stuckFrames = stuckFrames + 1
               if stuckDur > 0.30 and stuckFrames >= 2 and not jumped then
                 jumped = true
@@ -2501,7 +2510,7 @@ return function(Atlas)
                   Atlas.Movement.SafeMove(dx, dz)
                 end
               end
-              local abortThresh = isClimbWp and 1.55 or 1.0
+              local abortThresh = isClimbWp and 1.55 or 1.15
               if stuckDur > abortThresh and stuckFrames >= 4 then
                 clearPathBrake()
                 Atlas.Movement.SafeMove(0, 0)
@@ -2789,6 +2798,7 @@ return function(Atlas)
     local spawnedInsideR = nil
 
     local lastPos = Atlas.Player.HRP.Position
+    local mifAnchorX, mifAnchorZ, mifAnchorAt = lastPos.X, lastPos.Z, mifStart
     local movedFlag = nil
     local stuckTime = 0
     local stuckFrames = 0
@@ -2831,20 +2841,24 @@ return function(Atlas)
     end
 
     local function finishReach(wasOvershot)
-      -- Stop movement and clamp velocity BEFORE clearing _tokenBrakeSpeed / restoring full WalkSpeed
-      -- so same-frame stepAntiGlide cannot blast past an uncollected token at WS 150-200.
-      -- Skip dead stop when chainKeepMoving == true (aligned token chaining).
+      -- For non-soft precision stops (sprinklers, exact tiles), stop cleanly.
+      -- For soft tokens (isSoftToken), NEVER slam velocity to 0 via SafeMove(0,0):
+      -- approach braking already slowed to pickup speed; only clamp excess velocity (>34)
+      -- so collecting tokens feels smooth without visible dead-stops at antiglide=true.
       if not chainKeepMoving and shouldBrake and baseWalkSpeed > 65 and (not isSoftToken or (p5 and p6 ~= nil and p5[p6])) then
-        Atlas.Movement.SafeMove(0, 0)
+        if not isSoftToken then
+          Atlas.Movement.SafeMove(0, 0)
+        end
         local char = Atlas.Player and Atlas.Player.Character
         local hrp = Atlas.Player and Atlas.Player.HRP
         local hum = Atlas.Player and Atlas.Player.Humanoid
         if isAntiGlideSafeOnGround(char, hrp, hum) then
           local okV, vel = pcall(function() return hrp.AssemblyLinearVelocity end)
           if okV and vel then
+            local maxExitSpd = isSoftToken and 34 or 28
             local hSq = vel.X * vel.X + vel.Z * vel.Z
-            if hSq > 784 then
-              local scale = 28 / math.sqrt(hSq)
+            if hSq > (maxExitSpd * maxExitSpd) then
+              local scale = maxExitSpd / math.sqrt(hSq)
               pcall(function()
                 hrp.AssemblyLinearVelocity = Vector3.new(vel.X * scale, vel.Y, vel.Z * scale)
               end)
@@ -2977,8 +2991,12 @@ return function(Atlas)
           end
         end
         if not reached then
-          local isTurningBackClose = (isSoftToken and baseWalkSpeed > 65 and distSq < 144 and prevDistSq < math.huge and (prevDistSq - distSq) > 0.25)
-          if bestDistSq == math.huge or (distSq < bestDistSq and (math.sqrt(bestDistSq) - math.sqrt(distSq)) >= 0.75) then
+          local curDistEuc = math.sqrt(distSq)
+          local prevDistEuc = (prevDistSq < math.huge) and math.sqrt(prevDistSq) or math.huge
+          local isTurningBackClose = (isSoftToken and baseWalkSpeed > 65 and distSq < 144
+            and prevDistEuc < math.huge and (prevDistEuc - curDistEuc) >= 0.45
+            and (now - lastProgAt) < 0.70 and (now - mifStart) < 2.2)
+          if bestDistSq == math.huge or (distSq < bestDistSq and (math.sqrt(bestDistSq) - curDistEuc) >= 0.75) then
             bestDistSq = distSq
             lastProgAt = now
             progJumped = false
@@ -2996,7 +3014,7 @@ return function(Atlas)
                 Atlas.State._lastMifAborted = true
               end
               if p5 and p6 ~= nil then
-                Atlas.Movement.MarkRecentlyReached(p5, p6, 5.0)
+                Atlas.Movement.MarkRecentlyReached(p5, p6, 6.0)
               end
               return exitMif(true)
             end
@@ -3100,20 +3118,26 @@ return function(Atlas)
       local hdz = curP and (curP.Z - lastPos.Z) or 0
       local safeDtM = math.max(dt, 0.004)
       local spdSqM = (hdx * hdx + hdz * hdz) / (safeDtM * safeDtM)
-      if (os.clock() - mifStart) > 0.2 and curP and spdSqM < 2.25 then
-        stuckTime = stuckTime + dt
+      local nowM = os.clock()
+      local anchorMifSq = curP and ((curP.X - mifAnchorX) * (curP.X - mifAnchorX) + (curP.Z - mifAnchorZ) * (curP.Z - mifAnchorZ)) or 0
+      if curP and anchorMifSq >= 1.44 then
+        mifAnchorX, mifAnchorZ, mifAnchorAt = curP.X, curP.Z, nowM
+      end
+      local mifAnchorStuck = (not p10) and curP and ((nowM - mifAnchorAt) > 0.42) and (anchorMifSq < 1.44)
+      if (nowM - mifStart) > 0.2 and curP and (spdSqM < 2.25 or mifAnchorStuck) then
+        stuckTime = math.max(stuckTime + dt, mifAnchorStuck and (nowM - mifAnchorAt) or 0)
         stuckFrames = stuckFrames + 1
         movedFlag = true
         if stuckTime > 0.35 and stuckFrames >= 2 and not jumpedInField then
           jumpedInField = true
           Atlas.Movement.JumpHelper()
         end
-        if stuckTime > 0.55 and stuckFrames >= 4 then
+        if stuckTime > 0.75 and stuckFrames >= 4 then
           if Atlas.State then
             Atlas.State._lastMifAborted = true
           end
           if p5 and p6 ~= nil then
-            Atlas.Movement.MarkRecentlyReached(p5, p6, 5.0)
+            Atlas.Movement.MarkRecentlyReached(p5, p6, 6.0)
           end
           local dirVec = targetPos and curP and (targetPos - curP) or nil
           Atlas.Movement.SafeMove(0, 0)

@@ -790,9 +790,9 @@ return function(Atlas)
         if not varsCfg.scale and ui.scale and type(ui.scale.Callback) == "function" then
           ui.scale.Callback(1)
         end
-        local resolvedThemeName = "Frosted Slate"
+        local resolvedThemeName = "Honey Carbon"
         if ui.theme then
-          local rawTheme = (type(varsCfg.theme) == "string" and varsCfg.theme ~= "") and varsCfg.theme or "Frosted Slate"
+          local rawTheme = (type(varsCfg.theme) == "string" and varsCfg.theme ~= "") and varsCfg.theme or "Honey Carbon"
           resolvedThemeName = (Atlas.UI and Atlas.UI.Theme and type(Atlas.UI.Theme.ResolvePreset) == "function")
             and Atlas.UI.Theme.ResolvePreset(rawTheme)
             or rawTheme
@@ -803,7 +803,7 @@ return function(Atlas)
           end
         end
         if ui.font then
-          local rawFont = (type(varsCfg.font) == "string" and varsCfg.font ~= "") and varsCfg.font or "Vision Sans"
+          local rawFont = (type(varsCfg.font) == "string" and varsCfg.font ~= "") and varsCfg.font or "Heavy Sans"
           local resolvedFont = (Atlas.UI and Atlas.UI.Theme and type(Atlas.UI.Theme.ResolveFontPack) == "function")
             and Atlas.UI.Theme.ResolveFontPack(rawFont)
             or rawFont
@@ -825,7 +825,7 @@ return function(Atlas)
               math.clamp(varsCfg.color[3], 0, 1)
             )
             ui.color(cVal)
-          elseif resolvedThemeName == "Frosted Slate" then
+          elseif resolvedThemeName == "Honey Carbon" then
             ui.color(false)
           end
         end

@@ -3198,36 +3198,57 @@ return function(Atlas)
     local bestPrioPos, bestPrioScore, bestPrioBucket, bestPrioKey = nil, nil, nil, nil
     local bestBuffPos, bestBuffScore, bestBuffRatio, bestBuffKey = nil, nil, nil, nil
 
+    local _tokWallRp = nil
     local function isOffFieldTokenWallBlocked(tokPos)
       if not (tokPos and hrp and Atlas.Movement and Atlas.Movement.RawHelper) then
-        return false
-      end
-      if Atlas.Movement.RawHelper(tokPos) == Atlas.State.CurrentField then
         return false
       end
       if not (workspace and type(workspace.Raycast) == "function") then
         return false
       end
+      local isOffField = (Atlas.Movement.RawHelper(tokPos) ~= Atlas.State.CurrentField)
       local dir = Vector3.new(tokPos.X - hrp.Position.X, 0, tokPos.Z - hrp.Position.Z)
-      if dir.Magnitude < 2 then
+      local dirDist = dir.Magnitude
+      if dirDist < (isOffField and 2.0 or 3.5) then
         return false
       end
-      local okRp, rp = pcall(RaycastParams.new)
-      if not (okRp and rp) then
+      if not _tokWallRp then
+        local okRp, rp = pcall(RaycastParams.new)
+        if not (okRp and rp) then
+          return false
+        end
+        rp.FilterType = Enum.RaycastFilterType.Exclude
+        local excl = {}
+        if Atlas.Player.Character then table.insert(excl, Atlas.Player.Character) end
+        for _, fN in ipairs({ "Monsters", "Particles", "Collectibles", "FlowerZones", "Flowers" }) do
+          local fO = workspace:FindFirstChild(fN)
+          if fO then table.insert(excl, fO) end
+        end
+        if Atlas.Services and Atlas.Services.Players and type(Atlas.Services.Players.GetPlayers) == "function" then
+          local okPl, plrs = pcall(Atlas.Services.Players.GetPlayers, Atlas.Services.Players)
+          if okPl and type(plrs) == "table" then
+            for _, pl in ipairs(plrs) do
+              if pl and pl.Character and pl.Character ~= Atlas.Player.Character then
+                table.insert(excl, pl.Character)
+              end
+            end
+          end
+        end
+        rp.FilterDescendantsInstances = excl
+        pcall(function() rp.RespectCanCollide = true end)
+        rp.IgnoreWater = true
+        _tokWallRp = rp
+      end
+      local okHit, hit = pcall(workspace.Raycast, workspace, hrp.Position + Vector3.new(0, 1.5, 0), dir, _tokWallRp)
+      if not (okHit and hit ~= nil and hit.Instance ~= nil) then
         return false
       end
-      rp.FilterType = Enum.RaycastFilterType.Exclude
-      local excl = {}
-      if Atlas.Player.Character then table.insert(excl, Atlas.Player.Character) end
-      for _, fN in ipairs({ "Monsters", "Particles", "Collectibles", "FlowerZones" }) do
-        local fO = workspace:FindFirstChild(fN)
-        if fO then table.insert(excl, fO) end
+      if isOffField then
+        return true
       end
-      rp.FilterDescendantsInstances = excl
-      pcall(function() rp.RespectCanCollide = true end)
-      rp.IgnoreWater = true
-      local okHit, hit = pcall(workspace.Raycast, workspace, hrp.Position + Vector3.new(0, 1, 0), dir, rp)
-      return (okHit and hit ~= nil and hit.Instance ~= nil)
+      local okSz, instSize = pcall(function() return hit.Instance.Size end)
+      local tallWall = okSz and instSize and (instSize.Y >= 3.5)
+      return tallWall and (hit.Distance < (dirDist - 2.2))
     end
 
     if not lootOnly and fBucket.bufftoken then
@@ -3411,7 +3432,7 @@ return function(Atlas)
       if rescuePos then
         setLiveAction("Rescuing Expiring Token" .. fieldTag(), "farm")
         local rTok = (Atlas.Config and Atlas.Config.vars and Atlas.Config.vars.antiglide) and 2.2 or 3.5
-        return Atlas.Movement.MoveInField(true, ctx, rescuePos, rTok, rescueTbl, rescueKey, "soft")
+        return Atlas.Movement.MoveInField(true, ctx, rescuePos, rTok, rescueTbl, rescueKey, "soft", nil, nil, nil, { chainKeepMoving = true })
       end
     end
 
@@ -3424,7 +3445,7 @@ return function(Atlas)
         setLiveAction("Collecting Priority Token" .. fieldTag(), "farm")
       end
       local rTok = (Atlas.Config and Atlas.Config.vars and Atlas.Config.vars.antiglide) and 2.2 or 3.5
-      local moveRes = Atlas.Movement.MoveInField(true, ctx, bestPos, rTok, fBucket[bestBucketName], bestKey, "soft")
+      local moveRes = Atlas.Movement.MoveInField(true, ctx, bestPos, rTok, fBucket[bestBucketName], bestKey, "soft", nil, nil, nil, { chainKeepMoving = true })
       if bestBucketName == "priotokenloot" and fBucket.priotoken and fBucket.priotoken[bestKey] ~= nil and Atlas.Movement.IsRecentlyReached(fBucket.priotokenloot, bestKey) then
         Atlas.Movement.MarkRecentlyReached(fBucket.priotoken, bestKey, 1.5)
       elseif bestBucketName == "priotoken" and fBucket.priotokenloot and fBucket.priotokenloot[bestKey] ~= nil and Atlas.Movement.IsRecentlyReached(fBucket.priotoken, bestKey) then

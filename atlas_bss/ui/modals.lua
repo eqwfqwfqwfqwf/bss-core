@@ -1,6 +1,6 @@
 -- ============================================================================
 -- Atlas BSS :: ui/modals.lua
--- Atlas Glass UI v4 — Liquid Glass Configuration Modals
+-- Atlas Deck UI v5 — Matte Bento Configuration Modals
 -- (BearPriority, Bee, BeequipBuy, BeequipDelete, Materials, Mutations,
 --  Planters, RBCBeePriority, RBCMaterials, RBCUpgrades, SmileyBoosts, Stickers)
 -- ============================================================================

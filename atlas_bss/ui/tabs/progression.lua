@@ -1,23 +1,21 @@
 -- ============================================================================
 -- Atlas BSS :: ui/tabs/progression.lua
--- UI Tab 2: Progression — Atlas Glass UI v4 (Sub-Tabs: Overview & Live, Goals & Movement, Automation)
+-- Hub 1 (Play) -> Sub-View: Auto-Prog — Unified Autonomous Director Deck
 -- ============================================================================
 
 return function(Atlas)
   local progUI = {}
   Atlas.UI.Elements.progression = progUI
 
+  local T = Atlas.UI.Theme
   local Icons = Atlas.UI.Icons
-  local _, tabRec = Atlas.UI.AddTab("Progression", 2, Icons.Ids.progression, true)
-  local ovCol1, ovCol2 = tabRec.AddSubTab("Overview & Live", "activity", true)
-  local goalCol1, goalCol2 = tabRec.AddSubTab("Goals & Movement", "wind", false)
-  local autoCol1 = tabRec.AddSubTab("Automation", "award", false)
+  local C = Atlas.UI.Components
+
+  local col1, _, col2 = Atlas.UI.AddTab("Progression", 2, Icons.Ids.progression, true, false)
   local cfg = Atlas.Config.autoprog
 
   local function onOptionChanged()
-    if Atlas.State.AutoProgApplying then
-      return
-    end
+    if Atlas.State.AutoProgApplying then return end
     if Atlas.Utils and Atlas.Utils.SaveAutoProgConfig then
       Atlas.Utils.SaveAutoProgConfig()
     end
@@ -29,9 +27,7 @@ return function(Atlas)
 
   local function syncProgressionControls(skipEnabled)
     local ap = Atlas.Config and Atlas.Config.autoprog
-    if type(ap) ~= "table" then
-      return
-    end
+    if type(ap) ~= "table" then return end
     local prev = Atlas.State.AutoProgApplying
     local prevSuppress = Atlas.State.SuppressConfigSave
     Atlas.State.AutoProgApplying = true
@@ -64,86 +60,56 @@ return function(Atlas)
   end
   Atlas.Features.SyncProgressionTabControls = syncProgressionControls
 
-  -- === Overview & Live (Col 1): Core Progression Settings ===
-  local coreSec = Atlas.UI.AddSection("Autonomous Progression", ovCol1, nil, { Icon = "sparkles" })
-  Atlas.UI.AddLabel("Ignores manual tabs while enabled (backs up & restores manual preset).", coreSec, true)
+  -- === Col 1: Director Master, Goals, Automation Chips & Movement ===
+  local coreSec = Atlas.UI.AddSection("Auto Progression", col1, nil, { Icon = "sparkles" })
   progUI.enabled = Atlas.UI.AddToggle("Enable Auto Progression", coreSec, function(val)
-    if Atlas.State.AutoProgApplying then
-      return
-    end
-    if not (Atlas.Features and Atlas.Features.AutoProg) then
-      return
-    end
+    if Atlas.State.AutoProgApplying then return end
+    if not (Atlas.Features and Atlas.Features.AutoProg) then return end
     if val then
-      if Atlas.Features.AutoProg.Enable then
-        Atlas.Features.AutoProg.Enable()
-      end
+      if Atlas.Features.AutoProg.Enable then Atlas.Features.AutoProg.Enable() end
     else
-      if Atlas.Features.AutoProg.Disable then
-        Atlas.Features.AutoProg.Disable()
-      end
+      if Atlas.Features.AutoProg.Disable then Atlas.Features.AutoProg.Disable() end
     end
-  end, cfg, "enabled")
-  progUI.hive_color = Atlas.UI.AddDropdown("Target Hive Color", coreSec, { "Blue", "Red" }, nil, onOptionChanged, cfg, "hive_color")
+  end, cfg, "enabled", {
+    FullWidth = true,
+    Desc = "Backs up & overrides manual tabs until disabled",
+  })
+  progUI.hive_color = Atlas.UI.AddDropdown("Target Hive", coreSec, { "Blue", "Red" }, nil, onOptionChanged, cfg, "hive_color")
   progUI.target_bees = Atlas.UI.AddSlider("Target Bees", coreSec, onOptionChanged, 5, 50, cfg, "target_bees", { Left = true })
   progUI.target_level = Atlas.UI.AddSlider("Target Bee Level", coreSec, onOptionChanged, 8, 18, cfg, "target_level", { Left = true })
-  progUI.first_petal = Atlas.UI.AddDropdown("First Spirit Petal", coreSec, { "Both (Belt -> Wand)", "Both (Wand -> Belt)", "Petal Belt", "Petal Wand" }, nil, onOptionChanged, cfg, "first_petal")
-  progUI.after_goal = Atlas.UI.AddDropdown("After Goal Reached", coreSec, { "Farm", "Stop" }, nil, onOptionChanged, cfg, "after_goal")
+  progUI.first_petal = Atlas.UI.AddDropdown("Spirit Petal", coreSec, { "Both (Belt -> Wand)", "Both (Wand -> Belt)", "Petal Belt", "Petal Wand" }, nil, onOptionChanged, cfg, "first_petal")
+  progUI.after_goal = Atlas.UI.AddDropdown("After Goal", coreSec, { "Farm", "Stop" }, nil, onOptionChanged, cfg, "after_goal")
 
-  -- === Goals & Movement: Movement & AFK ===
-  local moveSec = Atlas.UI.AddSection("Movement & AFK", goalCol1, nil, { Icon = "wind" })
-  progUI.movement_mode = Atlas.UI.AddDropdown("Movement Mode", moveSec, { "Hybrid", "Tween", "Walk" }, nil, onOptionChanged, cfg, "movement_mode")
+  local resSec = Atlas.UI.AddSection("Automation Modules", col1, nil, { Icon = "award", ToggleGrid = true })
+  progUI.buy_ticket_shop_items = Atlas.UI.AddToggle("Ticket Shop", resSec, onOptionChanged, cfg, "buy_ticket_shop_items")
+  progUI.use_star_treats = Atlas.UI.AddToggle("Star Treats", resSec, onOptionChanged, cfg, "use_star_treats")
+  progUI.auto_star_egg = Atlas.UI.AddToggle("Safe Star Egg", resSec, onOptionChanged, cfg, "auto_star_egg")
+  progUI.roll_gifted_basic = Atlas.UI.AddToggle("Gifted Basic", resSec, onOptionChanged, cfg, "roll_gifted_basic")
+  progUI.craft_gear_mats = Atlas.UI.AddToggle("Craft Gear Mats", resSec, onOptionChanged, cfg, "craft_gear_mats")
+  progUI.auto_amulets = Atlas.UI.AddToggle("Auto Amulets", resSec, onOptionChanged, cfg, "auto_amulets")
+  progUI.auto_beequips = Atlas.UI.AddToggle("Auto Beequips", resSec, onOptionChanged, cfg, "auto_beequips")
+  progUI.farm_crab = Atlas.UI.AddToggle("Coconut Crab", resSec, onOptionChanged, cfg, "farm_crab")
+  progUI.farm_snail = Atlas.UI.AddToggle("Stump Snail", resSec, onOptionChanged, cfg, "farm_snail")
+  progUI.do_beesmas = Atlas.UI.AddToggle("Beesmas Quests", resSec, onOptionChanged, cfg, "do_beesmas")
+
+  local moveSec = Atlas.UI.AddSection("Movement & Safety", col1, nil, { Icon = "wind", ToggleGrid = true })
+  progUI.movement_mode = Atlas.UI.AddDropdown("Move Mode", moveSec, { "Hybrid", "Tween", "Walk" }, nil, onOptionChanged, cfg, "movement_mode")
   progUI.walkspeed = Atlas.UI.AddSlider("WalkSpeed", moveSec, onOptionChanged, 30, 200, cfg, "walkspeed", { Left = true })
-  progUI.antiglide = Atlas.UI.AddToggle("Anti Glide", moveSec, onOptionChanged, cfg, "antiglide", { Tooltip = "Eliminates ground sliding/overshoot at high WalkSpeed (up to 200)" })
+  progUI.antiglide = Atlas.UI.AddToggle("Anti Glide", moveSec, onOptionChanged, cfg, "antiglide")
   progUI.autorejoin = Atlas.UI.AddToggle("Auto Rejoin", moveSec, onOptionChanged, cfg, "autorejoin")
   progUI.antilag = Atlas.UI.AddToggle("Basic Anti-Lag", moveSec, onOptionChanged, cfg, "antilag")
-
-  local resetSec = Atlas.UI.AddSection("Preset Reset", goalCol1, goalCol2, { Icon = "refresh" })
-  Atlas.UI.AddLabel("Restore all Auto Progression targets and toggles to balanced defaults.", resetSec, true, { Muted = true })
-
-  -- === Automation: Resources, Quests & Bosses ===
-  local resSec = Atlas.UI.AddSection("Resources, Quests & Bosses", autoCol1, nil, { Icon = "award" })
-  progUI.buy_ticket_shop_items = Atlas.UI.AddToggle("Ticket Eggs & Star Treats", resSec, onOptionChanged, cfg, "buy_ticket_shop_items")
-  progUI.use_star_treats = Atlas.UI.AddToggle("Auto Feed Star Treats", resSec, onOptionChanged, cfg, "use_star_treats")
-  progUI.auto_star_egg = Atlas.UI.AddToggle("Safe Star Egg Hatch", resSec, onOptionChanged, cfg, "auto_star_egg", { Tooltip = "Only hatches Star Egg when all non-mythic Gifted bees are in hive" })
-  progUI.roll_gifted_basic = Atlas.UI.AddToggle("Auto Roll Gifted Basic Bee", resSec, onOptionChanged, cfg, "roll_gifted_basic")
-  progUI.craft_gear_mats = Atlas.UI.AddToggle("Auto Craft Gear Mats", resSec, onOptionChanged, cfg, "craft_gear_mats")
-  progUI.auto_amulets = Atlas.UI.AddToggle("Auto Roll Amulets (to SSA)", resSec, onOptionChanged, cfg, "auto_amulets")
-  progUI.auto_beequips = Atlas.UI.AddToggle("Auto Equip Beequips", resSec, onOptionChanged, cfg, "auto_beequips")
-  progUI.farm_crab = Atlas.UI.AddToggle("Farm Coconut Crab", resSec, onOptionChanged, cfg, "farm_crab")
-  progUI.farm_snail = Atlas.UI.AddToggle("Farm Stump Snail", resSec, onOptionChanged, cfg, "farm_snail")
-  progUI.do_beesmas = Atlas.UI.AddToggle("Do Beesmas Quests", resSec, onOptionChanged, cfg, "do_beesmas")
-  Atlas.UI.AddButton("Reset Progression Defaults", resetSec, function()
-    if not (Atlas.Config and Atlas.Config.autoprog) then
-      return
-    end
+  Atlas.UI.AddButton("Reset Progression Defaults", moveSec, function()
+    if not (Atlas.Config and Atlas.Config.autoprog) then return end
     local wasEnabled = Atlas.Config.autoprog.enabled
     local defaults = {
-      enabled = wasEnabled,
-      hive_color = "Blue",
-      target_bees = 50,
-      target_level = 12,
-      first_petal = "Both (Belt -> Wand)",
-      after_goal = "Farm",
-      movement_mode = "Hybrid",
-      walkspeed = 45,
-      antiglide = false,
-      autorejoin = true,
-      antilag = true,
-      buy_ticket_shop_items = true,
-      use_star_treats = true,
-      auto_star_egg = false,
-      roll_gifted_basic = true,
-      craft_gear_mats = true,
-      auto_amulets = true,
-      auto_beequips = true,
-      farm_crab = true,
-      farm_snail = false,
-      do_beesmas = false,
+      enabled = wasEnabled, hive_color = "Blue", target_bees = 50, target_level = 12,
+      first_petal = "Both (Belt -> Wand)", after_goal = "Farm", movement_mode = "Hybrid",
+      walkspeed = 45, antiglide = false, autorejoin = true, antilag = true,
+      buy_ticket_shop_items = true, use_star_treats = true, auto_star_egg = false,
+      roll_gifted_basic = true, craft_gear_mats = true, auto_amulets = true,
+      auto_beequips = true, farm_crab = true, farm_snail = false, do_beesmas = false,
     }
-    for k, v in pairs(defaults) do
-      Atlas.Config.autoprog[k] = v
-    end
+    for k, v in pairs(defaults) do Atlas.Config.autoprog[k] = v end
     syncProgressionControls(true)
     onOptionChanged()
     if Atlas.UI and Atlas.UI.Notify then
@@ -151,102 +117,89 @@ return function(Atlas)
     end
   end, { Variant = "danger", Icon = "refresh" })
 
-  -- === Overview & Live (Col 2): Live Status Dashboard (Liquid Glass Cards) ===
-  local statusSec = Atlas.UI.AddSection("Live Status", ovCol1, ovCol2, { Icon = "activity" })
+  -- === Col 2: Live Director Status Bento Stack ===
+  local statusSec = Atlas.UI.AddSection("Live Director", col1, col2, { Icon = "activity" })
   do
-    local T = Atlas.UI.Theme
-    local Icons = Atlas.UI.Icons
-    local C = Atlas.UI.Components
-
-    -- 1. Progression Stage Card (6-Mode Director badge)
     local c1, _, _, modeBadge = C.CreateCard(statusSec.Box, {
       Name = "CardStage",
       Order = 1,
-      Title = "PROGRESSION STAGE",
+      Title = "STAGE",
       Icon = Icons.Ids.trophy,
       IconTint = T.Accent,
-      Height = 88,
+      Height = 76,
       BadgeText = "IDLE",
       BadgeVariant = "neutral",
-      BadgeWidth = 112,
+      BadgeWidth = 96,
     })
     progUI.mode_badge = modeBadge
-    progUI.stage = C.CreateText(c1, { Order = 2, Text = "Stage: Idle", Size = 14, FontRole = "Heading", Color = T.TextPrimary, Height = 19 })
-    progUI.status = C.CreateText(c1, { Order = 3, Text = "Status: Idle", Size = 12, FontRole = "Body", Color = T.TextSecondary, Height = 17 })
-    local _, stageFill = C.CreateProgressBar(c1, { Order = 4, Height = 8 })
+    progUI.stage = C.CreateText(c1, { Order = 2, Text = "Stage: Idle", Size = 12, FontRole = "Title", Color = T.TextPrimary, Height = 16 })
+    progUI.status = C.CreateText(c1, { Order = 3, Text = "Status: Idle", Size = 11, FontRole = "Body", Color = T.TextSecondary, Height = 15 })
+    local _, stageFill = C.CreateProgressBar(c1, { Order = 4, Height = 6 })
     progUI.stage_fill = stageFill
 
-    -- 2. Now & Why Card
     local c2 = C.CreateCard(statusSec.Box, {
       Name = "CardNow",
       Order = 2,
       Title = "NOW & WHY",
       Icon = Icons.Ids.activity,
       IconTint = T.Success,
-      Height = 88,
+      Height = 74,
     })
-    progUI.action_now = C.CreateText(c2, { Order = 2, Text = "Now: Idle", Size = 13, FontRole = "Heading", Color = T.TextPrimary, RichText = true, Height = 18 })
-    progUI.action_why = C.CreateText(c2, { Order = 3, Text = "Why: Enable Auto Progression to start", Size = 12, FontRole = "Body", Color = T.TextSecondary, RichText = false, Height = 17 })
-    progUI.action_last = C.CreateText(c2, { Order = 4, Text = "Last: —", Size = 11, FontRole = "MonoReg", Color = T.TextMuted, RichText = false, Height = 16 })
+    progUI.action_now = C.CreateText(c2, { Order = 2, Text = "Now: Idle", Size = 11, FontRole = "Title", Color = T.TextPrimary, RichText = true, Height = 16 })
+    progUI.action_why = C.CreateText(c2, { Order = 3, Text = "Why: Enable Auto Progression to start", Size = 10, FontRole = "Body", Color = T.TextSecondary, Height = 15 })
+    progUI.action_last = C.CreateText(c2, { Order = 4, Text = "Last: —", Size = 10, FontRole = "Mono", Color = T.TextMuted, Height = 14 })
 
-    -- 3. Saving For / Next Goal Card
     local c3, _, gIco, goalBadge = C.CreateCard(statusSec.Box, {
       Name = "CardGoal",
       Order = 3,
       Title = "SAVING FOR",
       Icon = Icons.Ids.target,
       IconTint = T.AccentSoft,
-      Height = 104,
+      Height = 90,
       BadgeText = "0%",
       BadgeVariant = "info",
-      BadgeWidth = 60,
+      BadgeWidth = 54,
       BadgeFontRole = "Mono",
     })
     progUI.goal_icon = gIco
     progUI.goal_badge = goalBadge
-    progUI.nextitem = C.CreateText(c3, { Order = 2, Text = "Next item: ?", Size = 14, FontRole = "Heading", Color = T.TextPrimary, Height = 19 })
-    local _, goalFill = C.CreateProgressBar(c3, { Order = 3, Color = T.Success, Height = 8 })
+    progUI.nextitem = C.CreateText(c3, { Order = 2, Text = "Next item: ?", Size = 12, FontRole = "Title", Color = T.TextPrimary, Height = 16 })
+    local _, goalFill = C.CreateProgressBar(c3, { Order = 3, Color = T.Success, Height = 6 })
     progUI.goal_fill = goalFill
-    progUI.goal_bar_lbl = C.CreateText(c3, { Order = 4, Text = "Honey: 0 / 0", Size = 12, FontRole = "Mono", Color = T.Cyan, Height = 17 })
-    progUI.itemcosts = C.CreateText(c3, { Order = 5, Text = "Requirements: ?", Size = 12, FontRole = "Body", Color = T.TextSecondary, RichText = true, Height = 17 })
+    progUI.goal_bar_lbl = C.CreateText(c3, { Order = 4, Text = "Honey: 0 / 0", Size = 11, FontRole = "Mono", Color = T.Cyan, Height = 15 })
+    progUI.itemcosts = C.CreateText(c3, { Order = 5, Text = "Requirements: ?", Size = 10, FontRole = "Body", Color = T.TextSecondary, RichText = true, Height = 15 })
 
-    -- 4. Hive, Slot & Tickets Card
     local c4 = C.CreateCard(statusSec.Box, {
       Name = "CardHive",
       Order = 4,
-      Title = "HIVE, SLOT & TICKETS",
+      Title = "HIVE & TICKETS",
       Icon = Icons.Ids.hexagon,
       IconTint = T.Accent,
-      Height = 100,
+      Height = 84,
     })
-    progUI.hive = C.CreateText(c4, { Order = 2, Text = "Hive: ? Bees • Avg Lv ? • Gifted ?", Size = 12, FontRole = "Mono", Color = T.TextPrimary, Height = 17 })
+    progUI.hive = C.CreateText(c4, { Order = 2, Text = "Hive: ? Bees • Avg Lv ? • Gifted ?", Size = 11, FontRole = "Mono", Color = T.TextPrimary, Height = 15 })
 
     local slotRow = Instance.new("Frame")
     slotRow.Name = "SlotRow"
     slotRow.BackgroundTransparency = 1
     slotRow.BorderSizePixel = 0
     slotRow.LayoutOrder = 3
-    slotRow.Size = UDim2.new(1, 0, 0, 18)
+    slotRow.Size = UDim2.new(1, 0, 0, 16)
     slotRow.AutomaticSize = Enum.AutomaticSize.Y
     slotRow.Parent = c4
 
-    local slotCoin = Icons.Create(slotRow, Icons.Ids.coins, 13, T.Accent, {
-      Name = "CoinIcon",
-      Position = UDim2.fromOffset(0, 2),
-    })
-
+    local slotCoin = Icons.Create(slotRow, Icons.Ids.coins, 12, T.Accent, { Name = "CoinIcon", Position = UDim2.fromOffset(0, 1) })
     local slotLbl = Instance.new("TextLabel")
     slotLbl.Name = "SlotLabel"
     slotLbl.BackgroundTransparency = 1
     T.ApplyFont(slotLbl, "Mono")
     slotLbl.Text = "Next hive slot: ?"
     slotLbl.TextColor3 = T.AccentSoft
-    slotLbl.TextSize = 12
+    slotLbl.TextSize = 11
     slotLbl.TextXAlignment = Enum.TextXAlignment.Left
-    slotLbl.TextYAlignment = Enum.TextYAlignment.Top
     slotLbl.TextWrapped = true
-    slotLbl.Position = UDim2.fromOffset(18, 0)
-    slotLbl.Size = UDim2.new(1, -18, 0, 17)
+    slotLbl.Position = UDim2.fromOffset(16, 0)
+    slotLbl.Size = UDim2.new(1, -16, 0, 15)
     slotLbl.AutomaticSize = Enum.AutomaticSize.Y
     slotLbl.Parent = slotRow
     progUI.hiveslot = slotLbl
@@ -255,35 +208,33 @@ return function(Atlas)
       table.insert(Atlas.UI.Elements.uicolor, { slotLbl, T.AccentSoft, role = "soft", prop = "TextColor3" })
     end
 
-    local _, slotFill = C.CreateProgressBar(c4, { Order = 4, Height = 7 })
+    local _, slotFill = C.CreateProgressBar(c4, { Order = 4, Height = 6 })
     progUI.slot_fill = slotFill
-    progUI.ticket_goal = C.CreateText(c4, { Order = 5, Text = "Tickets: —", Size = 11, FontRole = "MonoReg", Color = T.Cyan, Height = 16 })
+    progUI.ticket_goal = C.CreateText(c4, { Order = 5, Text = "Tickets: —", Size = 10, FontRole = "Mono", Color = T.Cyan, Height = 14 })
 
-    -- 5. Active Loadout Card (Dynamic Real BSS Field Icon)
     local c5, _, fieldIco = C.CreateCard(statusSec.Box, {
       Name = "CardLoadout",
       Order = 5,
       Title = "ACTIVE LOADOUT",
       Icon = Icons.Ids.layers,
       IconTint = T.Cyan,
-      Height = 64,
+      Height = 52,
     })
-    fieldIco.Size = UDim2.fromOffset(16, 16)
+    fieldIco.Size = UDim2.fromOffset(15, 15)
     T.ApplyCorner(fieldIco, 4)
     progUI.field_icon = fieldIco
-    progUI.subsystems = C.CreateText(c5, { Order = 2, Text = "Active: Autofarm Off", Size = 12, FontRole = "Medium", Color = T.TextPrimary, RichText = true, Height = 18 })
+    progUI.subsystems = C.CreateText(c5, { Order = 2, Text = "Active: Autofarm Off", Size = 11, FontRole = "Heading", Color = T.TextPrimary, RichText = true, Height = 16 })
 
-    -- 6. Farm Efficiency Card (3-Segment Bar + Rolling HPH)
     local c6, _, _, effBadge = C.CreateCard(statusSec.Box, {
       Name = "CardEfficiency",
       Order = 6,
-      Title = "FARM EFFICIENCY",
+      Title = "EFFICIENCY",
       Icon = Icons.Ids.gauge,
       IconTint = T.Success,
-      Height = 82,
+      Height = 68,
       BadgeText = "0/s",
       BadgeVariant = "success",
-      BadgeWidth = 84,
+      BadgeWidth = 74,
       BadgeFontRole = "Mono",
     })
     progUI.eff_badge = effBadge
@@ -291,22 +242,14 @@ return function(Atlas)
       { key = "field",   name = "EffField",   color = T.Success },
       { key = "travel",  name = "EffTravel",  color = T.Accent, useAccent = true },
       { key = "convert", name = "EffConvert", color = T.Cyan },
-    }, { Order = 2, Height = 8, ShowLegend = false })
+    }, { Order = 2, Height = 6, ShowLegend = false })
     progUI.eff_field = pSegs.field
     progUI.eff_travel = pSegs.travel
     progUI.eff_convert = pSegs.convert
     if pSegs.travel and Atlas.UI.Elements and Atlas.UI.Elements.uicolor then
       table.insert(Atlas.UI.Elements.uicolor, { pSegs.travel, T.Accent })
     end
-    progUI.telemetry = C.CreateText(c6, { Order = 3, Text = "Farm: 0/s | Field 0% | Trav 0% | Conv 0% | Stuck 0", Size = 11, FontRole = "MonoReg", Color = T.TextSecondary, Height = 16 })
+    progUI.telemetry = C.CreateText(c6, { Order = 3, Text = "Farm: 0/s | Field 0% | Trav 0% | Conv 0% | Stuck 0", Size = 10, FontRole = "Mono", Color = T.TextSecondary, Height = 14 })
   end
   progUI.statusfolder = statusSec
-  Atlas.UI.Controls.ToggleFolder(statusSec, true)
-  if type(task) == "table" and type(task.defer) == "function" then
-    task.defer(function()
-      if Atlas.UI and Atlas.UI.Controls and Atlas.UI.Controls.RefreshFolder then
-        pcall(Atlas.UI.Controls.RefreshFolder, statusSec, true)
-      end
-    end)
-  end
 end

@@ -1,8 +1,8 @@
 -- ============================================================================
 -- Atlas BSS :: ui/theme.lua
--- Atlas Glass UI v4 — Liquid Glass / Frosted Slate Design System
--- (8 Frosted Glass Palettes, 5 Roblox-Native FontFace Packs, Glass Rim/Sheen
---  Primitives, Reactive Role Engine, Touch/Desktop Drag & Verified Icon Kit)
+-- Atlas Deck UI v5 — Ground-Up Compact Bento Design System
+-- (6 Cohesive Matte Bento Palettes, WCAG 2.1 Contrast Solver,
+--  5 Chunky Bold FontFace Packs, Device Safe-Area Insets & Verified Icon Kit)
 -- ============================================================================
 
 return function(Atlas)
@@ -18,7 +18,7 @@ return function(Atlas)
   Atlas.UI.Theme = T
 
   -- --------------------------------------------------------------------------
-  -- 1. Safe Instance & Viewport Helpers
+  -- 1. Safe Instance, Viewport & Mobile Safe-Area Helpers
   -- --------------------------------------------------------------------------
   local function findDirectChild(parent, name, className)
     if not parent then
@@ -55,21 +55,6 @@ return function(Atlas)
   end
   T.GetViewportSize = getViewportSize
 
-  local function getSafeTopInset()
-    local topInset = 0
-    pcall(function()
-      local gs = Atlas.Services and Atlas.Services.GetService and Atlas.Services.GetService("GuiService")
-      if gs and type(gs.GetGuiInset) == "function" then
-        local tl = gs:GetGuiInset()
-        if tl and type(tl.Y) == "number" and tl.Y > 0 then
-          topInset = math.ceil(tl.Y)
-        end
-      end
-    end)
-    return topInset
-  end
-  T.GetSafeTopInset = getSafeTopInset
-
   local function isTouchOnlyDevice()
     local uis = Atlas.Services and Atlas.Services.UserInputService
     if uis then
@@ -81,164 +66,245 @@ return function(Atlas)
       end
     end
     local vp = getViewportSize()
-    return vp.X < 760
+    return vp.X < 840 or vp.Y < 500
   end
   T.IsTouchDevice = isTouchOnlyDevice
 
+  -- Returns top, right, bottom, left safe margins clearing notches, Roblox topbar & Android nav bar
+  local function getSafeInsets()
+    local topI, rightI, botI, leftI = 8, 8, 12, 8
+    local vp = getViewportSize()
+    local touch = isTouchOnlyDevice()
+    pcall(function()
+      local gs = Atlas.Services and Atlas.Services.GetService and Atlas.Services.GetService("GuiService")
+      if gs then
+        if type(gs.GetGuiInset) == "function" then
+          local tl, br = gs:GetGuiInset()
+          if tl and type(tl.Y) == "number" and tl.Y > 0 then
+            topI = math.max(topI, math.ceil(tl.Y))
+          end
+          if tl and type(tl.X) == "number" and tl.X > 0 then
+            leftI = math.max(leftI, math.ceil(tl.X))
+          end
+          if br and type(br.Y) == "number" and br.Y > 0 then
+            botI = math.max(botI, math.ceil(br.Y))
+          end
+          if br and type(br.X) == "number" and br.X > 0 then
+            rightI = math.max(rightI, math.ceil(br.X))
+          end
+        end
+        if type(gs.GetInsetArea) == "function" and Enum and Enum.ScreenInsets then
+          local okN, rNone = pcall(gs.GetInsetArea, gs, Enum.ScreenInsets.None)
+          local okD, rDev = pcall(gs.GetInsetArea, gs, Enum.ScreenInsets.DeviceSafeInsets)
+          if okN and okD and rNone and rDev and rNone.Min and rDev.Min and rNone.Max and rDev.Max then
+            leftI  = math.max(leftI,  math.ceil(math.max(0, rDev.Min.X - rNone.Min.X)))
+            rightI = math.max(rightI, math.ceil(math.max(0, rNone.Max.X - rDev.Max.X)))
+            botI   = math.max(botI,   math.ceil(math.max(0, rNone.Max.Y - rDev.Max.Y)))
+          end
+        end
+      end
+    end)
+    -- Guarantee Android gesture / 3-button nav bar clearance even when OEM reports 0 bottom inset
+    if touch or vp.Y <= 520 then
+      botI = math.max(botI, 42)
+      topI = math.max(topI, 10)
+      leftI = math.max(leftI, 10)
+      rightI = math.max(rightI, 10)
+    else
+      botI = math.max(botI, 14)
+    end
+    return topI, rightI, botI, leftI
+  end
+  T.GetSafeInsets = getSafeInsets
+
+  local function getSafeTopInset()
+    local topI = getSafeInsets()
+    return topI
+  end
+  T.GetSafeTopInset = getSafeTopInset
+
+  local function getSafeBottomInset()
+    local _, _, botI = getSafeInsets()
+    return botI
+  end
+  T.GetSafeBottomInset = getSafeBottomInset
+
   -- --------------------------------------------------------------------------
-  -- 2. Liquid Glass / Frosted Slate Color Tokens & 8 Curated Glass Presets
+  -- 2. WCAG 2.1 Contrast Math & 6 Cohesive Matte Bento Palettes
   -- --------------------------------------------------------------------------
+  local function linearizeChannel(c)
+    if c <= 0.03928 then
+      return c / 12.92
+    end
+    return ((c + 0.055) / 1.055) ^ 2.4
+  end
+
+  local function relativeLuminance(col)
+    return 0.2126 * linearizeChannel(col.R)
+      + 0.7152 * linearizeChannel(col.G)
+      + 0.0722 * linearizeChannel(col.B)
+  end
+
+  local function contrastRatio(c1, c2)
+    local l1 = relativeLuminance(c1)
+    local l2 = relativeLuminance(c2)
+    if l1 < l2 then
+      l1, l2 = l2, l1
+    end
+    return (l1 + 0.05) / (l2 + 0.05)
+  end
+  T.ContrastRatio = contrastRatio
+
+  local INK_DARK = Color3.fromRGB(14, 15, 20)
+  local INK_WHITE = Color3.fromRGB(255, 255, 255)
+
+  local function pickBestOnAccent(colA, colB)
+    local mid = colB and colA:Lerp(colB, 0.5) or colA
+    local crDarkA = contrastRatio(colA, INK_DARK)
+    local crDarkM = contrastRatio(mid, INK_DARK)
+    local crWhiteA = contrastRatio(colA, INK_WHITE)
+    local crWhiteM = contrastRatio(mid, INK_WHITE)
+    local minDark = math.min(crDarkA, crDarkM)
+    local minWhite = math.min(crWhiteA, crWhiteM)
+    if minDark >= minWhite then
+      return INK_DARK
+    end
+    return INK_WHITE
+  end
+  T.PickBestOnAccent = pickBestOnAccent
+
   T.Presets = {
-    ["Frosted Slate"] = {
-      BgBase       = Color3.fromRGB(13, 19, 31),
-      BgRail       = Color3.fromRGB(18, 26, 42),
-      BgCard       = Color3.fromRGB(23, 33, 52),
-      BgSubCard    = Color3.fromRGB(29, 41, 64),
-      BgSurface    = Color3.fromRGB(36, 51, 78),
-      BgHover      = Color3.fromRGB(48, 66, 99),
-      BgInput      = Color3.fromRGB(10, 15, 25),
-      Border       = Color3.fromRGB(69, 92, 130),
-      BorderSubtle = Color3.fromRGB(45, 62, 92),
-      GlassRim     = Color3.fromRGB(165, 198, 245),
+    ["Honey Carbon"] = {
+      Tag          = "SIGNATURE",
+      BgBase       = Color3.fromRGB(13, 14, 18),
+      BgRail       = Color3.fromRGB(19, 21, 28),
+      BgCard       = Color3.fromRGB(25, 28, 37),
+      BgSubCard    = Color3.fromRGB(32, 36, 48),
+      BgSurface    = Color3.fromRGB(40, 45, 60),
+      BgHover      = Color3.fromRGB(52, 59, 78),
+      BgInput      = Color3.fromRGB(16, 18, 24),
+      Border       = Color3.fromRGB(58, 66, 88),
+      BorderSubtle = Color3.fromRGB(39, 45, 61),
+      GlassRim     = Color3.fromRGB(253, 211, 77),
+      Accent       = Color3.fromRGB(245, 158, 11),
+      Accent2      = Color3.fromRGB(251, 191, 36),
+      WindowAlpha  = 0.03,
+      CardAlpha    = 0.02,
+    },
+    ["Midnight Cobalt"] = {
+      Tag          = "CRISP BLUE",
+      BgBase       = Color3.fromRGB(11, 15, 26),
+      BgRail       = Color3.fromRGB(16, 22, 38),
+      BgCard       = Color3.fromRGB(22, 30, 49),
+      BgSubCard    = Color3.fromRGB(29, 39, 63),
+      BgSurface    = Color3.fromRGB(37, 49, 78),
+      BgHover      = Color3.fromRGB(48, 63, 98),
+      BgInput      = Color3.fromRGB(13, 18, 31),
+      Border       = Color3.fromRGB(56, 74, 112),
+      BorderSubtle = Color3.fromRGB(37, 49, 76),
+      GlassRim     = Color3.fromRGB(147, 197, 253),
       Accent       = Color3.fromRGB(56, 189, 248),
-      Accent2      = Color3.fromRGB(99, 102, 241),
-      WindowAlpha  = 0.08,
-      CardAlpha    = 0.18,
+      Accent2      = Color3.fromRGB(125, 211, 252),
+      WindowAlpha  = 0.03,
+      CardAlpha    = 0.02,
     },
-    ["Aurora Violet"] = {
-      BgBase       = Color3.fromRGB(15, 13, 29),
-      BgRail       = Color3.fromRGB(22, 19, 42),
-      BgCard       = Color3.fromRGB(28, 24, 54),
-      BgSubCard    = Color3.fromRGB(36, 31, 68),
-      BgSurface    = Color3.fromRGB(45, 39, 84),
-      BgHover      = Color3.fromRGB(59, 51, 108),
-      BgInput      = Color3.fromRGB(11, 10, 22),
-      Border       = Color3.fromRGB(85, 76, 140),
-      BorderSubtle = Color3.fromRGB(56, 50, 96),
+    ["Matcha Jade"] = {
+      Tag          = "MINT DARK",
+      BgBase       = Color3.fromRGB(11, 18, 16),
+      BgRail       = Color3.fromRGB(16, 26, 23),
+      BgCard       = Color3.fromRGB(22, 35, 31),
+      BgSubCard    = Color3.fromRGB(29, 45, 40),
+      BgSurface    = Color3.fromRGB(37, 57, 51),
+      BgHover      = Color3.fromRGB(48, 73, 65),
+      BgInput      = Color3.fromRGB(13, 21, 18),
+      Border       = Color3.fromRGB(54, 86, 76),
+      BorderSubtle = Color3.fromRGB(36, 58, 51),
+      GlassRim     = Color3.fromRGB(110, 231, 183),
+      Accent       = Color3.fromRGB(16, 185, 129),
+      Accent2      = Color3.fromRGB(52, 211, 153),
+      WindowAlpha  = 0.03,
+      CardAlpha    = 0.02,
+    },
+    ["Royal Plum"] = {
+      Tag          = "VIOLET",
+      BgBase       = Color3.fromRGB(15, 12, 24),
+      BgRail       = Color3.fromRGB(22, 17, 36),
+      BgCard       = Color3.fromRGB(30, 24, 48),
+      BgSubCard    = Color3.fromRGB(38, 31, 61),
+      BgSurface    = Color3.fromRGB(48, 40, 77),
+      BgHover      = Color3.fromRGB(61, 51, 97),
+      BgInput      = Color3.fromRGB(18, 14, 29),
+      Border       = Color3.fromRGB(76, 63, 118),
+      BorderSubtle = Color3.fromRGB(50, 41, 80),
       GlassRim     = Color3.fromRGB(196, 181, 253),
-      Accent       = Color3.fromRGB(129, 140, 248),
-      Accent2      = Color3.fromRGB(192, 132, 252),
-      WindowAlpha  = 0.08,
-      CardAlpha    = 0.18,
+      Accent       = Color3.fromRGB(124, 58, 237),
+      Accent2      = Color3.fromRGB(109, 40, 217),
+      WindowAlpha  = 0.03,
+      CardAlpha    = 0.02,
     },
-    ["Arctic Mist"] = {
-      BgBase       = Color3.fromRGB(17, 26, 40),
-      BgRail       = Color3.fromRGB(23, 35, 54),
-      BgCard       = Color3.fromRGB(30, 45, 68),
-      BgSubCard    = Color3.fromRGB(37, 55, 82),
-      BgSurface    = Color3.fromRGB(45, 66, 98),
-      BgHover      = Color3.fromRGB(58, 83, 120),
-      BgInput      = Color3.fromRGB(13, 21, 33),
-      Border       = Color3.fromRGB(88, 118, 160),
-      BorderSubtle = Color3.fromRGB(56, 78, 110),
-      GlassRim     = Color3.fromRGB(191, 219, 254),
-      Accent       = Color3.fromRGB(96, 165, 250),
-      Accent2      = Color3.fromRGB(56, 189, 248),
-      WindowAlpha  = 0.10,
-      CardAlpha    = 0.20,
-    },
-    ["Emerald Glass"] = {
-      BgBase       = Color3.fromRGB(11, 21, 22),
-      BgRail       = Color3.fromRGB(16, 30, 32),
-      BgCard       = Color3.fromRGB(20, 38, 40),
-      BgSubCard    = Color3.fromRGB(26, 48, 50),
-      BgSurface    = Color3.fromRGB(33, 59, 62),
-      BgHover      = Color3.fromRGB(43, 76, 80),
-      BgInput      = Color3.fromRGB(8, 16, 17),
-      Border       = Color3.fromRGB(62, 106, 108),
-      BorderSubtle = Color3.fromRGB(40, 72, 74),
-      GlassRim     = Color3.fromRGB(167, 243, 208),
-      Accent       = Color3.fromRGB(52, 211, 153),
-      Accent2      = Color3.fromRGB(6, 182, 212),
-      WindowAlpha  = 0.08,
-      CardAlpha    = 0.18,
-    },
-    ["Rose Quartz"] = {
-      BgBase       = Color3.fromRGB(23, 14, 22),
-      BgRail       = Color3.fromRGB(32, 20, 31),
-      BgCard       = Color3.fromRGB(40, 25, 39),
-      BgSubCard    = Color3.fromRGB(50, 32, 49),
-      BgSurface    = Color3.fromRGB(61, 39, 60),
-      BgHover      = Color3.fromRGB(78, 50, 77),
-      BgInput      = Color3.fromRGB(18, 11, 18),
-      Border       = Color3.fromRGB(114, 72, 108),
-      BorderSubtle = Color3.fromRGB(78, 49, 75),
+    ["Crimson Forge"] = {
+      Tag          = "RUBY",
+      BgBase       = Color3.fromRGB(19, 12, 15),
+      BgRail       = Color3.fromRGB(28, 17, 22),
+      BgCard       = Color3.fromRGB(37, 23, 29),
+      BgSubCard    = Color3.fromRGB(47, 30, 38),
+      BgSurface    = Color3.fromRGB(59, 38, 48),
+      BgHover      = Color3.fromRGB(75, 48, 61),
+      BgInput      = Color3.fromRGB(22, 14, 18),
+      Border       = Color3.fromRGB(98, 60, 76),
+      BorderSubtle = Color3.fromRGB(64, 40, 50),
       GlassRim     = Color3.fromRGB(253, 164, 175),
-      Accent       = Color3.fromRGB(251, 113, 133),
-      Accent2      = Color3.fromRGB(244, 114, 182),
-      WindowAlpha  = 0.08,
-      CardAlpha    = 0.18,
+      Accent       = Color3.fromRGB(202, 24, 62),
+      Accent2      = Color3.fromRGB(185, 20, 56),
+      WindowAlpha  = 0.03,
+      CardAlpha    = 0.02,
     },
-    ["Carbon Mono"] = {
-      BgBase       = Color3.fromRGB(12, 14, 18),
-      BgRail       = Color3.fromRGB(18, 20, 26),
+    ["Pure Obsidian"] = {
+      Tag          = "MONO PRO",
+      BgBase       = Color3.fromRGB(10, 11, 14),
+      BgRail       = Color3.fromRGB(17, 19, 24),
       BgCard       = Color3.fromRGB(24, 27, 34),
-      BgSubCard    = Color3.fromRGB(30, 34, 43),
-      BgSurface    = Color3.fromRGB(38, 43, 54),
-      BgHover      = Color3.fromRGB(50, 56, 70),
-      BgInput      = Color3.fromRGB(9, 10, 14),
-      Border       = Color3.fromRGB(76, 84, 102),
-      BorderSubtle = Color3.fromRGB(48, 54, 68),
-      GlassRim     = Color3.fromRGB(203, 213, 225),
-      Accent       = Color3.fromRGB(226, 232, 240),
-      Accent2      = Color3.fromRGB(148, 163, 184),
-      WindowAlpha  = 0.07,
-      CardAlpha    = 0.16,
-    },
-    ["Amber Glass"] = {
-      BgBase       = Color3.fromRGB(21, 17, 13),
-      BgRail       = Color3.fromRGB(30, 24, 18),
-      BgCard       = Color3.fromRGB(38, 30, 22),
-      BgSubCard    = Color3.fromRGB(47, 38, 28),
-      BgSurface    = Color3.fromRGB(58, 46, 34),
-      BgHover      = Color3.fromRGB(74, 59, 44),
-      BgInput      = Color3.fromRGB(16, 13, 10),
-      Border       = Color3.fromRGB(108, 86, 62),
-      BorderSubtle = Color3.fromRGB(72, 58, 42),
-      GlassRim     = Color3.fromRGB(253, 211, 138),
-      Accent       = Color3.fromRGB(245, 166, 35),
-      Accent2      = Color3.fromRGB(251, 146, 60),
-      WindowAlpha  = 0.08,
-      CardAlpha    = 0.18,
-    },
-    ["Sakura Frost"] = {
-      BgBase       = Color3.fromRGB(24, 16, 28),
-      BgRail       = Color3.fromRGB(34, 22, 40),
-      BgCard       = Color3.fromRGB(43, 29, 50),
-      BgSubCard    = Color3.fromRGB(54, 36, 63),
-      BgSurface    = Color3.fromRGB(66, 44, 77),
-      BgHover      = Color3.fromRGB(84, 56, 98),
-      BgInput      = Color3.fromRGB(19, 12, 22),
-      Border       = Color3.fromRGB(118, 82, 136),
-      BorderSubtle = Color3.fromRGB(82, 56, 95),
-      GlassRim     = Color3.fromRGB(245, 208, 254),
-      Accent       = Color3.fromRGB(244, 114, 182),
-      Accent2      = Color3.fromRGB(167, 139, 250),
-      WindowAlpha  = 0.08,
-      CardAlpha    = 0.18,
+      BgSubCard    = Color3.fromRGB(32, 36, 46),
+      BgSurface    = Color3.fromRGB(41, 47, 59),
+      BgHover      = Color3.fromRGB(54, 61, 77),
+      BgInput      = Color3.fromRGB(13, 15, 20),
+      Border       = Color3.fromRGB(68, 76, 94),
+      BorderSubtle = Color3.fromRGB(44, 50, 64),
+      GlassRim     = Color3.fromRGB(226, 232, 240),
+      Accent       = Color3.fromRGB(241, 245, 249),
+      Accent2      = Color3.fromRGB(203, 213, 225),
+      WindowAlpha  = 0.02,
+      CardAlpha    = 0.02,
     },
   }
 
   T.PresetOrder = {
-    "Frosted Slate",
-    "Aurora Violet",
-    "Arctic Mist",
-    "Emerald Glass",
-    "Rose Quartz",
-    "Carbon Mono",
-    "Amber Glass",
-    "Sakura Frost",
+    "Honey Carbon",
+    "Midnight Cobalt",
+    "Matcha Jade",
+    "Royal Plum",
+    "Crimson Forge",
+    "Pure Obsidian",
   }
 
+  -- Smooth automatic upgrade from v3/v4 presets -> new v5 cohesive defaults
   local LEGACY_PRESET_MAP = {
-    ["Obsidian Honey"] = "Frosted Slate",
-    ["Midnight Cyan"]  = "Arctic Mist",
-    ["Emerald Slate"]  = "Emerald Glass",
-    ["Crimson Velvet"] = "Rose Quartz",
-    ["Nordic Mono"]    = "Carbon Mono",
-    ["Royal Amethyst"] = "Aurora Violet",
-    ["Sakura Dusk"]    = "Sakura Frost",
-    ["Amber Espresso"] = "Amber Glass",
+    ["Frosted Slate"]  = "Honey Carbon",
+    ["Obsidian Honey"] = "Honey Carbon",
+    ["Amber Glass"]    = "Honey Carbon",
+    ["Amber Espresso"] = "Honey Carbon",
+    ["Arctic Mist"]    = "Midnight Cobalt",
+    ["Midnight Cyan"]  = "Midnight Cobalt",
+    ["Emerald Glass"]  = "Matcha Jade",
+    ["Emerald Slate"]  = "Matcha Jade",
+    ["Aurora Violet"]  = "Royal Plum",
+    ["Royal Amethyst"] = "Royal Plum",
+    ["Sakura Frost"]   = "Royal Plum",
+    ["Sakura Dusk"]    = "Royal Plum",
+    ["Rose Quartz"]    = "Crimson Forge",
+    ["Crimson Velvet"] = "Crimson Forge",
+    ["Carbon Mono"]    = "Pure Obsidian",
+    ["Nordic Mono"]    = "Pure Obsidian",
   }
 
   T.ResolvePreset = function(name)
@@ -250,22 +316,20 @@ return function(Atlas)
         return LEGACY_PRESET_MAP[name]
       end
     end
-    return "Frosted Slate"
+    return "Honey Carbon"
   end
 
   local function computeDerivedAccent(accentCol, accent2Col)
     local h, s, v = Color3.toHSV(accentCol)
-    local soft = Color3.fromHSV(h, math.clamp(s * 0.65, 0, 1), math.clamp(math.max(v, 0.92) + 0.06, 0, 1))
-    local dark = Color3.fromHSV(h, math.clamp(s * 1.05, 0, 1), math.clamp(v * 0.65, 0.15, 0.8))
-    local dim  = Color3.fromHSV(h, math.clamp(s * 0.72, 0, 0.85), 0.24)
-    local lum = accentCol.R * 0.299 + accentCol.G * 0.587 + accentCol.B * 0.114
-    local onAccent = (lum > 0.58) and Color3.fromRGB(10, 15, 24) or Color3.fromRGB(248, 250, 252)
-    local secondary = accent2Col or Color3.fromHSV((h + 0.08) % 1, math.clamp(s, 0.35, 1), math.clamp(v, 0.75, 1))
+    local soft = Color3.fromHSV(h, math.clamp(s * 0.55, 0, 1), math.clamp(math.max(v, 0.94) + 0.05, 0, 1))
+    local dark = Color3.fromHSV(h, math.clamp(s * 1.05, 0, 1), math.clamp(v * 0.62, 0.16, 0.78))
+    local dim  = Color3.fromHSV(h, math.clamp(s * 0.70, 0, 0.80), 0.23)
+    local secondary = accent2Col or Color3.fromHSV((h + 0.04) % 1, math.clamp(s * 0.92, 0.10, 1), math.clamp(math.min(1, v + 0.06), 0.55, 1))
+    local onAccent = pickBestOnAccent(accentCol, secondary)
     return soft, dark, dim, onAccent, secondary
   end
 
-  -- Initialize active palette fields from Frosted Slate
-  T.ActivePreset = "Frosted Slate"
+  T.ActivePreset = "Honey Carbon"
   local function hydratePaletteTokens(presetName, customAccent)
     local resolved = T.ResolvePreset(presetName)
     local p = T.Presets[resolved]
@@ -280,8 +344,8 @@ return function(Atlas)
     T.Border       = p.Border
     T.BorderSubtle = p.BorderSubtle
     T.GlassRim     = p.GlassRim
-    T.WindowAlpha  = p.WindowAlpha or 0.08
-    T.CardAlpha    = p.CardAlpha or 0.18
+    T.WindowAlpha  = p.WindowAlpha or 0.03
+    T.CardAlpha    = p.CardAlpha or 0.02
 
     local acc = customAccent or p.Accent
     local acc2 = customAccent and nil or p.Accent2
@@ -294,18 +358,18 @@ return function(Atlas)
     T.BorderActive  = acc
     T.TextOnAccent  = onAcc
 
-    -- Semantic status palette (high-contrast WCAG-AA on dark frosted glass)
+    -- Crisp high-contrast semantic tokens (harmonized across all 6 matte palettes)
     T.Cyan          = Color3.fromRGB(56, 189, 248)
-    T.Success       = Color3.fromRGB(52, 211, 153)
-    T.SuccessSoft   = Color3.fromRGB(16, 48, 42)
-    T.Danger        = Color3.fromRGB(251, 113, 133)
-    T.DangerSoft    = Color3.fromRGB(56, 22, 34)
+    T.Success       = Color3.fromRGB(34, 197, 94)
+    T.SuccessSoft   = Color3.fromRGB(16, 48, 30)
+    T.Danger        = Color3.fromRGB(244, 63, 94)
+    T.DangerSoft    = Color3.fromRGB(62, 20, 31)
     T.Warning       = Color3.fromRGB(251, 191, 36)
-    T.WarningSoft   = Color3.fromRGB(54, 41, 18)
-    T.InfoSoft      = Color3.fromRGB(18, 44, 68)
+    T.WarningSoft   = Color3.fromRGB(56, 42, 16)
+    T.InfoSoft      = Color3.fromRGB(16, 44, 66)
     T.TextPrimary   = Color3.fromRGB(248, 250, 252)
-    T.TextSecondary = Color3.fromRGB(184, 199, 221)
-    T.TextMuted     = Color3.fromRGB(134, 152, 182)
+    T.TextSecondary = Color3.fromRGB(203, 213, 225)
+    T.TextMuted     = Color3.fromRGB(148, 163, 184)
 
     T.Colors = {
       WindowBg      = T.BgBase,
@@ -317,7 +381,7 @@ return function(Atlas)
       InputBg       = T.BgInput,
       HoverBg       = T.BgHover,
       ActiveRowBg   = T.BgSurface,
-      OverlayBg     = Color3.fromRGB(4, 7, 13),
+      OverlayBg     = Color3.fromRGB(5, 6, 10),
       Border        = T.Border,
       BorderSubtle  = T.BorderSubtle,
       BorderFocus   = T.BorderActive,
@@ -344,10 +408,11 @@ return function(Atlas)
     }
     _R[81] = T.Accent
   end
-  hydratePaletteTokens("Frosted Slate", nil)
+  hydratePaletteTokens("Honey Carbon", nil)
 
   -- --------------------------------------------------------------------------
-  -- 3. 5 Modern Roblox-Native FontFace Packs (Context7 Engine API verified)
+  -- 3. 5 Chunky Bold Roblox-Native FontFace Packs (Context7 Engine API verified)
+  --    Every role uses SemiBold / Bold / ExtraBold / Heavy for crisp phone readability
   -- --------------------------------------------------------------------------
   local WEIGHT_MAP = {
     Thin       = Enum.FontWeight.Thin,
@@ -362,18 +427,20 @@ return function(Atlas)
   }
 
   local function makeFontFace(familyName, weightKey, fallbackEnumName)
-    local enumVal = Enum.Font.BuilderSans
+    local enumVal = Enum.Font.BuilderSansBold
     pcall(function()
       if fallbackEnumName and Enum.Font[fallbackEnumName] then
         enumVal = Enum.Font[fallbackEnumName]
       elseif Enum.Font[familyName] then
         enumVal = Enum.Font[familyName]
+      else
+        enumVal = Enum.Font.BuilderSansBold
       end
     end)
     local face = nil
     pcall(function()
       if type(Font) == "table" or type(Font) == "userdata" then
-        local w = WEIGHT_MAP[weightKey or "Regular"] or Enum.FontWeight.Regular
+        local w = WEIGHT_MAP[weightKey or "Bold"] or Enum.FontWeight.Bold
         face = Font.new("rbxasset://fonts/families/" .. tostring(familyName) .. ".json", w, Enum.FontStyle.Normal)
       end
     end)
@@ -381,72 +448,77 @@ return function(Atlas)
   end
 
   T.FontPacks = {
-    ["Vision Sans"] = {
-      Preview = "Aa 123 • Crisp VisionOS Sans",
-      Display = { "Montserrat", "ExtraBold", "BuilderSansExtraBold" },
-      Title   = { "Montserrat", "Bold",      "BuilderSansBold" },
-      Heading = { "Montserrat", "SemiBold",  "BuilderSansBold" },
-      Medium  = { "Montserrat", "Medium",    "BuilderSansMedium" },
-      Body    = { "Montserrat", "Regular",   "BuilderSans" },
+    ["Heavy Sans"] = {
+      Preview = "ATLAS 123 • ExtraBold Modern",
+      Display = { "Montserrat", "Heavy",     "BuilderSansExtraBold" },
+      Title   = { "Montserrat", "ExtraBold", "BuilderSansExtraBold" },
+      Heading = { "Montserrat", "Bold",      "BuilderSansBold" },
+      Medium  = { "Montserrat", "Bold",      "BuilderSansBold" },
+      Body    = { "Montserrat", "SemiBold",  "BuilderSansBold" },
       Mono    = { "RobotoMono", "Bold",      "RobotoMono" },
-      MonoReg = { "RobotoMono", "Regular",   "RobotoMono" },
+      MonoReg = { "RobotoMono", "SemiBold",  "RobotoMono" },
     },
-    ["Builder Studio"] = {
-      Preview = "Aa 123 • Roblox Native Pro",
-      Display = { "BuilderExtended", "Bold",     "BuilderSansExtraBold" },
-      Title   = { "BuilderSans",     "Bold",     "BuilderSansBold" },
-      Heading = { "BuilderSans",     "SemiBold", "BuilderSansBold" },
-      Medium  = { "BuilderSans",     "Medium",   "BuilderSansMedium" },
-      Body    = { "BuilderSans",     "Regular",  "BuilderSans" },
-      Mono    = { "BuilderMono",     "Bold",     "RobotoMono" },
-      MonoReg = { "BuilderMono",     "Regular",  "RobotoMono" },
+    ["Builder Bold"] = {
+      Preview = "ATLAS 123 • Roblox Heavy",
+      Display = { "BuilderExtended", "ExtraBold", "BuilderSansExtraBold" },
+      Title   = { "BuilderSans",     "ExtraBold", "BuilderSansExtraBold" },
+      Heading = { "BuilderSans",     "Bold",      "BuilderSansBold" },
+      Medium  = { "BuilderSans",     "Bold",      "BuilderSansBold" },
+      Body    = { "BuilderSans",     "SemiBold",  "BuilderSansBold" },
+      Mono    = { "BuilderMono",     "Bold",      "RobotoMono" },
+      MonoReg = { "BuilderMono",     "Bold",      "RobotoMono" },
     },
-    ["Soft Glass"] = {
-      Preview = "Aa 123 • Rounded Friendly",
-      Display = { "Nunito",     "ExtraBold", "Nunito" },
-      Title   = { "Nunito",     "Bold",      "Nunito" },
-      Heading = { "Nunito",     "SemiBold",  "Nunito" },
-      Medium  = { "Nunito",     "Medium",    "Nunito" },
-      Body    = { "Nunito",     "Regular",   "Nunito" },
+    ["Chunky Round"] = {
+      Preview = "ATLAS 123 • Thick Rounded",
+      Display = { "FredokaOne", "Regular",   "FredokaOne" },
+      Title   = { "FredokaOne", "Regular",   "FredokaOne" },
+      Heading = { "Nunito",     "ExtraBold", "BuilderSansExtraBold" },
+      Medium  = { "Nunito",     "Bold",      "BuilderSansBold" },
+      Body    = { "Nunito",     "Bold",      "BuilderSansBold" },
       Mono    = { "RobotoMono", "Bold",      "RobotoMono" },
-      MonoReg = { "RobotoMono", "Regular",   "RobotoMono" },
+      MonoReg = { "RobotoMono", "SemiBold",  "RobotoMono" },
     },
-    ["Aero Tech"] = {
-      Preview = "Aa 123 • Precision Geometric",
-      Display = { "Jura",        "Bold",     "Jura" },
-      Title   = { "Jura",        "Bold",     "Jura" },
-      Heading = { "Jura",        "SemiBold", "Jura" },
-      Medium  = { "Jura",        "Medium",   "Jura" },
-      Body    = { "Jura",        "Regular",  "Jura" },
-      Mono    = { "Inconsolata", "Bold",     "Code" },
-      MonoReg = { "Inconsolata", "Regular",  "Code" },
+    ["Bold Humanist"] = {
+      Preview = "ATLAS 123 • Punchy Clean",
+      Display = { "Ubuntu", "Bold",     "Ubuntu" },
+      Title   = { "Ubuntu", "Bold",     "Ubuntu" },
+      Heading = { "Ubuntu", "Bold",     "Ubuntu" },
+      Medium  = { "Ubuntu", "Bold",     "Ubuntu" },
+      Body    = { "Ubuntu", "SemiBold", "Ubuntu" },
+      Mono    = { "RobotoMono", "Bold", "RobotoMono" },
+      MonoReg = { "RobotoMono", "Bold", "RobotoMono" },
     },
-    ["Editorial Clean"] = {
-      Preview = "Aa 123 • Humanist Legible",
-      Display = { "Ubuntu",     "Bold",    "Ubuntu" },
-      Title   = { "Ubuntu",     "Bold",    "Ubuntu" },
-      Heading = { "Ubuntu",     "Medium",  "Ubuntu" },
-      Medium  = { "Ubuntu",     "Medium",  "Ubuntu" },
-      Body    = { "Ubuntu",     "Regular", "Ubuntu" },
-      Mono    = { "RobotoMono", "Bold",    "RobotoMono" },
-      MonoReg = { "RobotoMono", "Regular", "RobotoMono" },
+    ["Impact Mono"] = {
+      Preview = "ATLAS 123 • Tactical Bold",
+      Display = { "BuilderMono", "Bold", "RobotoMono" },
+      Title   = { "BuilderMono", "Bold", "RobotoMono" },
+      Heading = { "BuilderMono", "Bold", "RobotoMono" },
+      Medium  = { "RobotoMono",  "Bold", "RobotoMono" },
+      Body    = { "RobotoMono",  "Bold", "RobotoMono" },
+      Mono    = { "BuilderMono", "Bold", "RobotoMono" },
+      MonoReg = { "RobotoMono",  "Bold", "RobotoMono" },
     },
   }
 
   T.FontPackOrder = {
-    "Vision Sans",
-    "Builder Studio",
-    "Soft Glass",
-    "Aero Tech",
-    "Editorial Clean",
+    "Heavy Sans",
+    "Builder Bold",
+    "Chunky Round",
+    "Bold Humanist",
+    "Impact Mono",
   }
 
   local LEGACY_FONT_MAP = {
-    ["Studio Modern"]   = "Vision Sans",
-    ["Luxury Sans"]     = "Vision Sans",
-    ["Soft Rounded"]    = "Soft Glass",
-    ["Tech Humanist"]   = "Editorial Clean",
-    ["Clean Geometric"] = "Aero Tech",
+    ["Vision Sans"]     = "Heavy Sans",
+    ["Studio Modern"]   = "Heavy Sans",
+    ["Luxury Sans"]     = "Heavy Sans",
+    ["Builder Studio"]  = "Builder Bold",
+    ["Soft Glass"]      = "Chunky Round",
+    ["Soft Rounded"]    = "Chunky Round",
+    ["Editorial Clean"] = "Bold Humanist",
+    ["Tech Humanist"]   = "Bold Humanist",
+    ["Aero Tech"]       = "Impact Mono",
+    ["Clean Geometric"] = "Impact Mono",
   }
 
   T.ResolveFontPack = function(name)
@@ -458,10 +530,10 @@ return function(Atlas)
         return LEGACY_FONT_MAP[name]
       end
     end
-    return "Vision Sans"
+    return "Heavy Sans"
   end
 
-  T.ActiveFontPack = "Vision Sans"
+  T.ActiveFontPack = "Heavy Sans"
   T._fontBindings = T._fontBindings or setmetatable({}, { __mode = "k" })
   T._destroyedInsts = T._destroyedInsts or setmetatable({}, { __mode = "k" })
   T._roleBindings = T._roleBindings or {}
@@ -483,7 +555,7 @@ return function(Atlas)
     T.FontFaces.SemiBold = T.FontFaces.Heading
     T.Fonts.SemiBold = T.Fonts.Heading
   end
-  rebuildFontPackTables("Vision Sans")
+  rebuildFontPackTables("Heavy Sans")
 
   local function assignFontRole(guiObj, roleKey)
     local key = roleKey or "Body"
@@ -517,31 +589,32 @@ return function(Atlas)
     return true
   end
 
+  -- Compact, crisp mobile-first typography scale (every size reads clean & chunky)
   T.Sizes = {
     WindowTitle   = 15,
-    HeroMetric    = 21,
-    SectionHeader = 13,
+    HeroMetric    = 19,
+    SectionHeader = 12,
     CardHeader    = 11,
-    NavItem       = 12,
-    SubTab        = 12,
-    Control       = 13,
-    Caption       = 11,
-    Badge         = 11,
-    ConsoleLine   = 12,
+    NavItem       = 10,
+    SubTab        = 11,
+    Control       = 12,
+    Caption       = 10,
+    Badge         = 10,
+    ConsoleLine   = 11,
   }
 
   T.Radius = {
-    Window  = 16,
-    Modal   = 16,
-    Card    = 12,
-    SubCard = 10,
-    Control = 9,
+    Window  = 14,
+    Modal   = 14,
+    Card    = 11,
+    SubCard = 9,
+    Control = 8,
     Pill    = 999,
     Chip    = 8,
   }
 
   -- --------------------------------------------------------------------------
-  -- 4. Reactive Role & Accent Engine
+  -- 4. Reactive Role, Surface & Animation Helpers
   -- --------------------------------------------------------------------------
   T.MarkDestroyed = function(inst)
     if inst then
@@ -569,7 +642,7 @@ return function(Atlas)
     end
     local ts = Atlas.Services and Atlas.Services.TweenService
     if ts and type(ts.Create) == "function" then
-      local ok, tw = pcall(ts.Create, ts, obj, info or TweenInfo.new(0.16, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), props)
+      local ok, tw = pcall(ts.Create, ts, obj, info or TweenInfo.new(0.14, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), props)
       if ok and tw then
         pcall(function() tw:Play() end)
         return tw
@@ -584,7 +657,7 @@ return function(Atlas)
   T.ApplyCorner = function(obj, px)
     if not obj then return nil end
     local c = findDirectChild(obj, nil, "UICorner") or Instance.new("UICorner")
-    c.CornerRadius = UDim.new(0, tonumber(px) or 10)
+    c.CornerRadius = UDim.new(0, tonumber(px) or 9)
     c.Parent = obj
     return c
   end
@@ -609,7 +682,7 @@ return function(Atlas)
     local s = findDirectChild(obj, nil, "UIStroke") or Instance.new("UIStroke")
     s.Color = color or T.Border
     s.Thickness = tonumber(thickness) or 1
-    s.Transparency = tonumber(transparency) or 0.45
+    s.Transparency = tonumber(transparency) or 0.30
     pcall(function() s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border end)
     s.Parent = obj
     return s
@@ -641,83 +714,44 @@ return function(Atlas)
     return g
   end
 
-  -- Liquid Glass Rim Stroke: light catches top-left glass edge, fades softly toward bottom-right
   T.ApplyRimStroke = function(obj, topCol, botCol, thickness, trans, rot)
     if not obj then return nil end
-    local s = T.ApplyStroke(obj, Color3.fromRGB(255, 255, 255), thickness or 1, trans or 0.32)
-    local g = findDirectChild(s, "RimGradient", "UIGradient") or Instance.new("UIGradient")
-    g.Name = "RimGradient"
-    g.Color = ColorSequence.new({
-      ColorSequenceKeypoint.new(0, topCol or T.GlassRim),
-      ColorSequenceKeypoint.new(0.45, botCol or T.Border),
-      ColorSequenceKeypoint.new(1, botCol or T.BorderSubtle),
-    })
-    g.Transparency = NumberSequence.new({
-      NumberSequenceKeypoint.new(0, 0.08),
-      NumberSequenceKeypoint.new(0.45, 0.45),
-      NumberSequenceKeypoint.new(1, 0.65),
-    })
-    g.Rotation = tonumber(rot) or 135
-    g.Parent = s
-    if not topCol and Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.uicolor then
-      table.insert(Atlas.UI.Elements.uicolor, { g, T.GlassRim, role = "glassRim" })
+    local s = T.ApplyStroke(obj, botCol or T.Border, thickness or 1, trans or 0.25)
+    if not botCol then
+      T.BindRole(s, "Color", "Border")
     end
-    return s, g
+    return s
   end
 
-  -- Top specular sheen line (1px luminous glass reflection along upper edge)
-  T.ApplyTopSpec = function(obj, alpha, margin, zIdx)
-    if not obj then return nil end
-    local old = findDirectChild(obj, "GlassSpecular", "Frame")
-    if old then pcall(function() old:Destroy() end) end
-    local m = tonumber(margin) or 14
-    local line = Instance.new("Frame")
-    line.Name = "GlassSpecular"
-    line.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-    line.BackgroundTransparency = tonumber(alpha) or 0.72
-    line.BorderSizePixel = 0
-    line.Position = UDim2.new(0, m, 0, 0)
-    line.Size = UDim2.new(1, -(m * 2), 0, 1)
-    line.ZIndex = tonumber(zIdx) or ((obj.ZIndex or 1) + 2)
-    local g = Instance.new("UIGradient")
-    g.Transparency = NumberSequence.new({
-      NumberSequenceKeypoint.new(0, 1),
-      NumberSequenceKeypoint.new(0.25, 0.15),
-      NumberSequenceKeypoint.new(0.5, 0),
-      NumberSequenceKeypoint.new(0.75, 0.15),
-      NumberSequenceKeypoint.new(1, 1),
-    })
-    g.Parent = line
-    line.Parent = obj
-    return line
+  T.ApplyTopSpec = function()
+    return nil
   end
 
-  -- Unified Liquid Glass Surface Builder (tiers: "window", "chrome", "card", "subcard", "pill", "input", "popover")
-  T.ApplyGlass = function(obj, tier, opts)
+  -- Matte Bento Surface Builder (clean high-contrast surfaces, zero muddy blur haze)
+  T.ApplySurface = function(obj, tier, opts)
     if not obj then return obj end
     opts = opts or {}
     local tName = tier or "card"
     local role = "BgCard"
-    local alpha = T.CardAlpha or 0.18
+    local alpha = 0.02
     local radius = T.Radius.Card
-    local strokeAlpha = 0.42
-    local withRim = false
-    local withSpec = false
+    local strokeAlpha = 0.35
+    local strokeRole = "BorderSubtle"
 
     if tName == "window" then
-      role = "BgBase"; alpha = T.WindowAlpha or 0.08; radius = T.Radius.Window; strokeAlpha = 0.22; withRim = true; withSpec = true
-    elseif tName == "chrome" then
-      role = "BgRail"; alpha = 0.16; radius = T.Radius.Card; strokeAlpha = 0.48
+      role = "BgBase"; alpha = T.WindowAlpha or 0.03; radius = T.Radius.Window; strokeAlpha = 0.16; strokeRole = "Border"
+    elseif tName == "chrome" or tName == "dock" then
+      role = "BgRail"; alpha = 0.02; radius = T.Radius.Card; strokeAlpha = 0.35; strokeRole = "BorderSubtle"
     elseif tName == "card" then
-      role = "BgCard"; alpha = T.CardAlpha or 0.18; radius = T.Radius.Card; strokeAlpha = 0.44; withRim = true; withSpec = true
+      role = "BgCard"; alpha = T.CardAlpha or 0.02; radius = T.Radius.Card; strokeAlpha = 0.30; strokeRole = "BorderSubtle"
     elseif tName == "subcard" then
-      role = "BgSubCard"; alpha = 0.22; radius = T.Radius.SubCard; strokeAlpha = 0.52
+      role = "BgSubCard"; alpha = 0.04; radius = T.Radius.SubCard; strokeAlpha = 0.38; strokeRole = "BorderSubtle"
     elseif tName == "pill" then
-      role = "BgSurface"; alpha = 0.26; radius = T.Radius.Control; strokeAlpha = 0.52
+      role = "BgSurface"; alpha = 0.04; radius = T.Radius.Control; strokeAlpha = 0.32; strokeRole = "Border"
     elseif tName == "input" then
-      role = "BgInput"; alpha = 0.14; radius = T.Radius.Control; strokeAlpha = 0.45
+      role = "BgInput"; alpha = 0.02; radius = T.Radius.Control; strokeAlpha = 0.28; strokeRole = "Border"
     elseif tName == "popover" then
-      role = "BgBase"; alpha = 0.04; radius = 12; strokeAlpha = 0.18; withRim = true; withSpec = true
+      role = "BgBase"; alpha = 0.01; radius = 12; strokeAlpha = 0.12; strokeRole = "Border"
     end
 
     if opts.Alpha ~= nil then alpha = opts.Alpha end
@@ -731,28 +765,21 @@ return function(Atlas)
     end
     T.ApplyCorner(obj, radius)
 
-    if withRim and not opts.NoStroke then
-      T.ApplyRimStroke(obj, opts.RimTop, opts.RimBot, opts.StrokeThickness or 1, strokeAlpha, opts.RimRot or 145)
-    elseif not opts.NoStroke then
-      local st = T.ApplyStroke(obj, opts.Border or T.Border, opts.StrokeThickness or 1, opts.StrokeAlpha or strokeAlpha)
+    if not opts.NoStroke then
+      local st = T.ApplyStroke(obj, opts.Border or T[strokeRole] or T.Border, opts.StrokeThickness or 1, opts.StrokeAlpha or strokeAlpha)
       if not opts.Border then
-        T.BindRole(st, "Color", "Border")
+        T.BindRole(st, "Color", strokeRole)
       end
-    end
-
-    if not opts.NoSheen then
-      T.ApplyGradient(obj, Color3.fromRGB(255, 255, 255), Color3.fromRGB(218, 228, 244), 105)
-    end
-    if withSpec and not opts.NoSpec then
-      T.ApplyTopSpec(obj, (tName == "window" or tName == "popover") and 0.62 or 0.78, math.max(10, radius), (obj.ZIndex or 1) + 2)
     end
     return obj
   end
 
-  -- Legacy compatibility helper for modals/cards
+  -- Backwards-compatible alias for modals & existing callers
+  T.ApplyGlass = T.ApplySurface
+
   T.ApplyCardStyle = function(frame, opts)
     opts = opts or {}
-    T.ApplyGlass(frame, opts.Tier or "subcard", {
+    T.ApplySurface(frame, opts.Tier or "subcard", {
       Bg = opts.Bg,
       Border = opts.Border,
       Radius = opts.Radius or T.Radius.SubCard,
@@ -800,7 +827,6 @@ return function(Atlas)
   end
 
   local function refreshAllBoundColors(isCustomAccent)
-    -- 1. Update role-bound surfaces & borders
     local aliveRoles = {}
     for _, b in ipairs(T._roleBindings) do
       local inst, prop, role = b[1], b[2], b[3]
@@ -820,7 +846,6 @@ return function(Atlas)
     end
     T._roleBindings = aliveRoles
 
-    -- 2. Update accent-bound elements in Atlas.UI.Elements.uicolor
     local uiColors = Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.uicolor
     if type(uiColors) == "table" then
       for i = #uiColors, 1, -1 do
@@ -860,7 +885,6 @@ return function(Atlas)
       end
     end
 
-    -- 3. Update dual-stop accent gradients
     for grad in pairs(T._accentGradients) do
       if grad and not T._destroyedInsts[grad] then
         pcall(function()
@@ -872,7 +896,6 @@ return function(Atlas)
       end
     end
 
-    -- 4. Notify listeners & chrome refreshers
     for _, fn in ipairs(T._themeListeners) do
       pcall(fn, T.ActivePreset)
     end
@@ -1117,87 +1140,55 @@ return function(Atlas)
     return fallback or ""
   end
 
-  Icons.Create = function(parent, keyOrUrl, size, color, opts)
+  Icons.Create = function(parent, iconKey, sizePx, color3, opts)
     opts = opts or {}
-    local px = tonumber(size) or 16
-    local url = Icons.Get(keyOrUrl, "")
+    local sz = tonumber(sizePx) or 14
+    local imgId = Icons.Get(iconKey, "")
     if opts.Badge then
       local pad = tonumber(opts.BadgePadding) or 5
-      local tile = Instance.new("Frame")
-      tile.Name = opts.Name or "IconTile"
-      tile.BackgroundColor3 = opts.BadgeBg or T.AccentDim
-      tile.BackgroundTransparency = opts.BadgeAlpha or 0.15
-      tile.BorderSizePixel = 0
-      tile.Size = UDim2.fromOffset(px + pad * 2, px + pad * 2)
-      T.ApplyCorner(tile, opts.Radius or 8)
-      T.ApplyStroke(tile, opts.BadgeBorder or (color or T.Accent), 1, 0.48)
-      local img = Instance.new("ImageLabel")
-      img.Name = "Icon"
-      img.BackgroundTransparency = 1
-      img.Image = url
-      img.ImageColor3 = color or T.Accent
-      img.AnchorPoint = Vector2.new(0.5, 0.5)
-      img.Position = UDim2.fromScale(0.5, 0.5)
-      img.Size = UDim2.fromOffset(px, px)
-      img.Parent = tile
-      if parent then tile.Parent = parent end
-      return tile, img
+      local boxSz = sz + pad * 2
+      local badge = Instance.new("Frame")
+      badge.Name = opts.Name or "IconBadge"
+      badge.BackgroundColor3 = opts.BadgeBg or T.BgSurface
+      badge.BackgroundTransparency = opts.BadgeAlpha or 0.04
+      badge.BorderSizePixel = 0
+      badge.Size = UDim2.fromOffset(boxSz, boxSz)
+      if opts.Position then badge.Position = opts.Position end
+      if opts.AnchorPoint then badge.AnchorPoint = opts.AnchorPoint end
+      if opts.Order then badge.LayoutOrder = opts.Order end
+      if opts.ZIndex then badge.ZIndex = opts.ZIndex end
+      T.ApplyCorner(badge, opts.Radius or 7)
+      local ico = Instance.new("ImageLabel")
+      ico.Name = "Icon"
+      ico.BackgroundTransparency = 1
+      ico.BorderSizePixel = 0
+      ico.AnchorPoint = Vector2.new(0.5, 0.5)
+      ico.Position = UDim2.fromScale(0.5, 0.5)
+      ico.Size = UDim2.fromOffset(sz, sz)
+      ico.Image = imgId
+      ico.ImageColor3 = color3 or T.TextPrimary
+      ico.ScaleType = Enum.ScaleType.Fit
+      if opts.ZIndex then ico.ZIndex = opts.ZIndex + 1 end
+      ico.Parent = badge
+      if parent then badge.Parent = parent end
+      return badge, ico
     end
-    local img = Instance.new("ImageLabel")
-    img.Name = opts.Name or "Icon"
-    img.BackgroundTransparency = 1
-    img.Image = url
-    img.ImageColor3 = color or T.TextSecondary
-    img.Size = UDim2.fromOffset(px, px)
-    if opts.AnchorPoint then img.AnchorPoint = opts.AnchorPoint end
-    if opts.Position then img.Position = opts.Position end
-    if opts.ZIndex then img.ZIndex = opts.ZIndex end
-    if parent then img.Parent = parent end
-    return img
-  end
-
-  Icons.CreateGlyphBadge = function(parent, keyOrGlyph, size, bgColor, iconColor)
-    local px = tonumber(size) or 26
-    local tile = Instance.new("Frame")
-    tile.Name = "IconBadge"
-    tile.BackgroundColor3 = bgColor or T.AccentDim
-    tile.BackgroundTransparency = 0.15
-    tile.BorderSizePixel = 0
-    tile.Size = UDim2.fromOffset(px, px)
-    T.ApplyCorner(tile, math.max(6, math.floor(px * 0.3)))
-    T.ApplyStroke(tile, iconColor or T.Accent, 1, 0.48)
-    local icoUrl = Icons.Get(keyOrGlyph, Icons.Ids.hexagon)
     local ico = Instance.new("ImageLabel")
-    ico.Name = "Icon"
+    ico.Name = opts.Name or "Icon"
     ico.BackgroundTransparency = 1
-    ico.Image = icoUrl
-    ico.ImageColor3 = iconColor or T.Accent
-    ico.AnchorPoint = Vector2.new(0.5, 0.5)
-    ico.Position = UDim2.fromScale(0.5, 0.5)
-    ico.Size = UDim2.fromOffset(math.max(12, math.floor(px * 0.56)), math.max(12, math.floor(px * 0.56)))
-    ico.Parent = tile
-    if parent then tile.Parent = parent end
-    return tile
+    ico.BorderSizePixel = 0
+    ico.Size = UDim2.fromOffset(sz, sz)
+    if opts.Position then ico.Position = opts.Position end
+    if opts.AnchorPoint then ico.AnchorPoint = opts.AnchorPoint end
+    if opts.Order then ico.LayoutOrder = opts.Order end
+    if opts.ZIndex then ico.ZIndex = opts.ZIndex end
+    ico.Image = imgId
+    ico.ImageColor3 = color3 or T.TextPrimary
+    ico.ScaleType = Enum.ScaleType.Fit
+    if parent then ico.Parent = parent end
+    return ico
   end
 
   Atlas.UI.Icons = Icons
-
-  -- Preload vector icons asynchronously so zero pop-in occurs in Roblox
-  if type(task) == "table" and type(task.spawn) == "function" then
-    task.spawn(function()
-      pcall(function()
-        local cp = Atlas.Services and Atlas.Services.GetService and Atlas.Services.GetService("ContentProvider")
-        if not cp or type(cp.PreloadAsync) ~= "function" then return end
-        local list = {}
-        for _, v in pairs(Icons.Ids) do
-          if type(v) == "string" and string.sub(v, 1, 13) == "rbxassetid://" then
-            table.insert(list, v)
-          end
-        end
-        if #list > 0 then
-          cp:PreloadAsync(list)
-        end
-      end)
-    end)
-  end
+  return
 end
