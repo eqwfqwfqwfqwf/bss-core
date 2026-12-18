@@ -5,16 +5,43 @@ if type(loadstring) ~= "function" then
   error("[Atlas] Executor missing loadstring")
 end
 
--- Resolve latest commit SHA via GitHub API to bypass raw.githubusercontent.com's 5-min Fastly CDN cache on `main`
+-- Resolve latest commit SHA with 0-second CDN lag (bypassing Fastly's 5-min cache on raw `main`):
+-- 1) GitHub Atom feed (plain HttpGet, no User-Agent 403, no API rate limit)
+-- 2) Fallback to executor request() with explicit User-Agent on api.github.com
 do
-  local okApi, apiBody = pcall(function()
-    return game:HttpGet("https://api.github.com/repos/" .. OWNER .. "/" .. REPO .. "/commits/main")
+  local resolved = nil
+  local okAtom, atomBody = pcall(function()
+    return game:HttpGet("https://github.com/" .. OWNER .. "/" .. REPO .. "/commits/main.atom?t=" .. tostring(os.time()))
   end)
-  if okApi and type(apiBody) == "string" and #apiBody > 20 then
-    local sha = string.match(apiBody, '"sha"%s*:%s*"(%x%x%x%x%x%x%x%x%x%x+)"')
+  if okAtom and type(atomBody) == "string" and #atomBody > 40 then
+    local sha = string.match(atomBody, "Commit/(%x%x%x%x%x%x%x%x%x%x+)")
     if type(sha) == "string" and #sha >= 12 and #sha <= 64 then
-      REF = sha
+      resolved = sha
     end
+  end
+  if not resolved then
+    local reqFn = (type(request) == "function" and request)
+      or (type(http_request) == "function" and http_request)
+      or (type(syn) == "table" and type(syn.request) == "function" and syn.request)
+      or (type(http) == "table" and type(http.request) == "function" and http.request)
+      or nil
+    if reqFn then
+      local okReq, res = pcall(reqFn, {
+        Url = "https://api.github.com/repos/" .. OWNER .. "/" .. REPO .. "/commits/main",
+        Method = "GET",
+        Headers = { ["User-Agent"] = "AtlasBSS-Loader", ["Accept"] = "application/vnd.github+json" },
+      })
+      local body = (okReq and type(res) == "table" and type(res.Body) == "string") and res.Body or nil
+      if body then
+        local sha = string.match(body, '"sha"%s*:%s*"(%x%x%x%x%x%x%x%x%x%x+)"')
+        if type(sha) == "string" and #sha >= 12 and #sha <= 64 then
+          resolved = sha
+        end
+      end
+    end
+  end
+  if resolved then
+    REF = resolved
   end
 end
 
