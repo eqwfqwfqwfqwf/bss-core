@@ -97,7 +97,7 @@ local function detectBaseDir()
 end
 
 local DEFAULT_REMOTE_BASE = "https://raw.githubusercontent.com/eqwfqwfqwfqwf/bss-core/main/atlas_bss"
-local BUILD_TAG = "20261218-audit55-deck"
+local BUILD_TAG = "20261218-audit56-deck"
 local prefetchAborted = false
 local BASE_DIR = detectBaseDir()
 local REMOTE_BASE = nil

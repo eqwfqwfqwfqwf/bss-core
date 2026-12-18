@@ -1116,7 +1116,7 @@ function M.registerTasks(Atlas)
     Atlas.UI.Console.status(nil, "Planting", displayName, "in", fieldName, suffix)
     if not Atlas.Movement.WalkTo(ctx, targetZone.Position, fieldName) then
       if not ctx.cancelled then
-        _plantFailCooldown[failKey] = os.clock() + 30
+        _plantFailCooldown[failKey] = os.clock() + 60
       end
       return nil
     end
@@ -1169,6 +1169,21 @@ function M.registerTasks(Atlas)
     end
   end
 
+  local function isPlantOnCooldown(displayName, fieldName)
+    if type(displayName) ~= "string" or type(fieldName) ~= "string" then
+      return false
+    end
+    local fk = displayName .. "|" .. fieldName
+    local untilClk = _plantFailCooldown[fk]
+    if untilClk then
+      if os.clock() < untilClk then
+        return true
+      end
+      _plantFailCooldown[fk] = nil
+    end
+    return false
+  end
+
   local function pickBestPlanterForFields(activeList, candidateFields, forcedEggKey, allowedMap, ownedMap)
     local fieldSet = {}
     if type(candidateFields) == "table" then
@@ -1192,7 +1207,7 @@ function M.registerTasks(Atlas)
       if not NON_PLANTABLE_FIELDS[fName] and not isFieldBlockedByBoss(fName) and not isFieldOccupied(activeList, fName) then
         if forcedEggKey then
           local pDef = Atlas.State.PlanterData.planters[forcedEggKey]
-          if type(pDef) == "table" then
+          if type(pDef) == "table" and not isPlantOnCooldown(pDef.DisplayName, fName) then
             local gScore = (type(pDef.GrowthFields) == "table" and pDef.GrowthFields[fName]) or 0
             if gScore > bestScore then
               bestScore = gScore
@@ -1205,7 +1220,7 @@ function M.registerTasks(Atlas)
           local localBestName = nil
           for eggKey, pDef in pairs(Atlas.State.PlanterData.planters) do
             local dName = pDef.DisplayName
-            if allowedMap[dName] and ownedMap[eggKey] and not findActivePlanter(activeList, dName) then
+            if allowedMap[dName] and ownedMap[eggKey] and not findActivePlanter(activeList, dName) and not isPlantOnCooldown(dName, fName) then
               local gScore = (type(pDef.GrowthFields) == "table" and pDef.GrowthFields[fName]) or 0
               if localBestScore == nil or gScore > localBestScore then
                 localBestScore = gScore
@@ -1259,6 +1274,14 @@ function M.registerTasks(Atlas)
   end
 
   local function runPlanterScheduler(ctx, activeList)
+    local schedStart = os.clock()
+    local function exceededPlantBudget()
+      if (os.clock() - schedStart) >= 18 then
+        _nextCheckTime = os.clock() + 20
+        return true
+      end
+      return false
+    end
     local questProtected = {}
     local pCfg = Atlas.Config.planters
     local rewardsCfg = pCfg.rewards
@@ -1644,6 +1667,8 @@ function M.registerTasks(Atlas)
                       _nextCheckTime = os.clock() + 5
                       return
                     end
+                  elseif exceededPlantBudget() then
+                    return
                   end
                 end
               end
@@ -1676,6 +1701,9 @@ function M.registerTasks(Atlas)
                   return true
                 end
                 if not planted then
+                  if exceededPlantBudget() then
+                    return
+                  end
                   break
                 end
                 activeList = getActiveIfUnder3()
@@ -1710,7 +1738,7 @@ function M.registerTasks(Atlas)
                       and not isFieldOccupied(activeList, fName) then
                       for eggKey, pDef in pairs(Atlas.State.PlanterData.planters) do
                         local dName = pDef.DisplayName
-                        if qAllowed[dName] and ownedPlanters[eggKey] and not findActivePlanter(activeList, dName) then
+                        if qAllowed[dName] and ownedPlanters[eggKey] and not findActivePlanter(activeList, dName) and not isPlantOnCooldown(dName, fName) then
                           local nScore = (type(pDef.NectarTypes) == "table" and pDef.NectarTypes[nKey]) or 0
                           local gScore = (type(pDef.GrowthFields) == "table" and pDef.GrowthFields[fName]) or 0
                           if nScore + gScore > bestScore then
@@ -1730,6 +1758,9 @@ function M.registerTasks(Atlas)
                     return true
                   end
                   if not planted then
+                    if exceededPlantBudget() then
+                      return
+                    end
                     break
                   end
                   projectedHours = projectedHours + getPlanterNectarHours(displayNameToEggKey(bestPName), q.NectarType)
@@ -1814,7 +1845,7 @@ function M.registerTasks(Atlas)
                     and not (blacklisted and blacklisted[fName]) then
                     for eggKey, pDef in pairs(Atlas.State.PlanterData.planters) do
                       local dName = pDef.DisplayName
-                      if allowedMap[dName] and ownedPlanters[eggKey] and not findActivePlanter(activeList, dName) then
+                      if allowedMap[dName] and ownedPlanters[eggKey] and not findActivePlanter(activeList, dName) and not isPlantOnCooldown(dName, fName) then
                         local nScore = (type(pDef.NectarTypes) == "table" and pDef.NectarTypes[nKey]) or 0
                         local gScore = (type(pDef.GrowthFields) == "table" and pDef.GrowthFields[fName]) or 0
                         if nScore + gScore > bestScore then
@@ -1844,6 +1875,8 @@ function M.registerTasks(Atlas)
                     return
                   end
                   break
+                elseif exceededPlantBudget() then
+                  return
                 end
               end
             end
@@ -1893,6 +1926,8 @@ function M.registerTasks(Atlas)
                           _nextCheckTime = os.clock() + 5
                           return
                         end
+                      elseif exceededPlantBudget() then
+                        return
                       end
                     end
                   end
@@ -1930,15 +1965,19 @@ function M.registerTasks(Atlas)
                   if not NON_PLANTABLE_FIELDS[cand]
                     and not isFieldBlockedByBoss(cand)
                     and Atlas.State.FieldTokens and Atlas.State.FieldTokens[cand]
-                    and not isFieldOccupied(activeList, cand) then
+                    and not isFieldOccupied(activeList, cand)
+                    and not isPlantOnCooldown(slot.planter, cand) then
                     targetField = cand
                     break
                   end
                 end
                 if targetField then
-                  plantPlanter(ctx, slot.planter, targetField)
+                  local planted = plantPlanter(ctx, slot.planter, targetField)
                   if ctx.cancelled then
                     return true
+                  end
+                  if not planted and exceededPlantBudget() then
+                    return
                   end
                   activeList = getActiveIfUnder3()
                   if not activeList then

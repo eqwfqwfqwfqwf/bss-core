@@ -229,13 +229,17 @@ function M.initCore(Atlas)
         if Atlas.Runtime and Atlas.Runtime.clickButton then
           pcall(Atlas.Runtime.clickButton, btn, optFrame, 0.12)
         elseif Atlas.Runtime and Atlas.Runtime.fireSignal and btn.MouseButton1Click then
-          pcall(Atlas.ClientStatCache, Atlas.Runtime.fireSignal, btn.MouseButton1Click)
+          pcall(Atlas.Runtime.fireSignal, btn.MouseButton1Click)
         else
           return false
         end
       else
         if incDialogue then
-          pcall(Atlas.ClientStatCache, incDialogue.Invoke, incDialogue)
+          if Atlas.Runtime and Atlas.Runtime.invokeAsClient then
+            Atlas.Runtime.invokeAsClient(incDialogue.Invoke, incDialogue)
+          else
+            pcall(incDialogue.Invoke, incDialogue)
+          end
         else
           local overlayBtn = dialogGui:FindFirstChild("ButtonOverlay") or dialogGui:FindFirstChild("TextButton", true)
           if overlayBtn and Atlas.Runtime and Atlas.Runtime.clickButton then

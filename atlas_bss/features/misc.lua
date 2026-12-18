@@ -1391,7 +1391,11 @@ function M.registerProgression(Atlas)
                   break
                 end
               elseif incOk and incCtrl and incCtrl.Invoke then
-                pcall(Atlas.ClientStatCache, incCtrl.Invoke, incCtrl)
+                if Atlas.Runtime and Atlas.Runtime.invokeAsClient then
+                  Atlas.Runtime.invokeAsClient(incCtrl.Invoke, incCtrl)
+                else
+                  pcall(incCtrl.Invoke, incCtrl)
+                end
               else
                 break
               end

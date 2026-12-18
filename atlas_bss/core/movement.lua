@@ -1730,9 +1730,51 @@ return function(Atlas)
     Wait = true,
   }
   local _lastJumpNodes35 = nil
+  local _failedJumpZones = {}
+  local FAILED_JUMP_EDGE_TTL = 120
+  local FAILED_JUMP_EDGE_PENALTY = 420
+  local FAILED_JUMP_RADIUS_SQ = 2025 -- 45 studs XZ along the same cliff face
+
+  local function markFailedJumpEdge(fromId, toId)
+    local positions = Atlas.Data and Atlas.Data.NavPositions
+    local toPos = (positions and toId) and positions[toId] or nil
+    if not toPos then
+      return
+    end
+    local nowClk = os.clock()
+    local exp = nowClk + FAILED_JUMP_EDGE_TTL
+    -- Prune expired or duplicate close zones
+    local writeIdx = 0
+    for i = 1, #_failedJumpZones do
+      local z = _failedJumpZones[i]
+      if z.exp > nowClk then
+        local dx, dy, dz = z.x - toPos.X, z.y - toPos.Y, z.z - toPos.Z
+        if (dx * dx + dz * dz) <= 225 and math.abs(dy) <= 8 then
+          z.exp = exp
+          return
+        end
+        writeIdx = writeIdx + 1
+        _failedJumpZones[writeIdx] = z
+      end
+    end
+    for i = writeIdx + 1, #_failedJumpZones do
+      _failedJumpZones[i] = nil
+    end
+    if #_failedJumpZones >= 12 then
+      table.remove(_failedJumpZones, 1)
+    end
+    _failedJumpZones[#_failedJumpZones + 1] = {
+      x = toPos.X,
+      y = toPos.Y,
+      z = toPos.Z,
+      fromId = fromId,
+      toId = toId,
+      exp = exp,
+    }
+  end
 
   -- Binary min-heap A* pathfinder stored in _R[114] (shared across core/movement, autofarm_tasks, combat, toys).
-  _R[114] = function(ctx, startPos, goalPos, useCannon, customPositions, customNodes, skipRaycast)
+  _R[114] = function(ctx, startPos, goalPos, useCannon, customPositions, customNodes, skipRaycast, penalizeAllJump1)
     if not startPos or not goalPos then
       return nil
     end
@@ -1956,7 +1998,7 @@ return function(Atlas)
               return nil
             end
             revLen = revLen + 1
-            revPath[revLen] = { Position = positions[step], Label = cameFromLabel[step] }
+            revPath[revLen] = { Position = positions[step], Label = cameFromLabel[step], FromNode = parentId, ToNode = step }
             step = parentId
           end
           local path = table.create(revLen + 1)
@@ -2009,6 +2051,23 @@ return function(Atlas)
                   else
                     local enx, eny, enz = nbrPos.X - cx, nbrPos.Y - cy, nbrPos.Z - cz
                     tentG = curG + math.sqrt(enx * enx + eny * eny + enz * enz)
+                  end
+                  if isNavGraph and (edgeLabel == "Jump1" or edgeLabel == "Jump") then
+                    if penalizeAllJump1 and edgeLabel == "Jump1" then
+                      tentG = tentG + 2500
+                    elseif #_failedJumpZones > 0 then
+                      local nowPen = os.clock()
+                      for zi = 1, #_failedJumpZones do
+                        local z = _failedJumpZones[zi]
+                        if z.exp > nowPen then
+                          if (z.fromId == cur and z.toId == nbrId)
+                            or (math.abs(nbrPos.Y - z.y) <= 10 and ((nbrPos.X - z.x) * (nbrPos.X - z.x) + (nbrPos.Z - z.z) * (nbrPos.Z - z.z)) <= FAILED_JUMP_RADIUS_SQ) then
+                            tentG = tentG + FAILED_JUMP_EDGE_PENALTY
+                            break
+                          end
+                        end
+                      end
+                    end
                   end
                   local prevG = gScore[nbrId]
                   if not prevG or tentG < prevG then
@@ -2196,7 +2255,7 @@ return function(Atlas)
     return nil
   end
 
-  Atlas.Movement.FindPath = function(ctx, p2, p3, p4)
+  Atlas.Movement.FindPath = function(ctx, p2, p3, p4, _jumpRetryDepth)
     if not p2 or not (Atlas.Player and Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
       return
     end
@@ -2209,7 +2268,7 @@ return function(Atlas)
 
     local path = p4
     if not path then
-      path = _R[114](ctx, Atlas.Player.HRP.Position, p2, Atlas.Config.vars.cannon == true)
+      path = _R[114](ctx, Atlas.Player.HRP.Position, p2, Atlas.Config.vars.cannon == true, nil, nil, nil, (_jumpRetryDepth or 0) >= 1)
       if not Atlas.Player.IsAlive() or (ctx and ctx.cancelled) then
         return
       end
@@ -2275,7 +2334,8 @@ return function(Atlas)
         local startY = Atlas.Player.HRP.Position.Y
         local deferredJump = false
         if lbl == "Jump1" and Atlas.Player.Humanoid.WalkSpeed > 55 then
-          task.wait(0.1)
+          Atlas.Movement.SafeMove(0, 0)
+          task.wait(0.06)
           if not Atlas.Player.IsAlive() or (ctx and ctx.cancelled) then
             return
           end
@@ -2333,11 +2393,16 @@ return function(Atlas)
         local pathBaseWs = nil
         local pathAppliedWs = nil
         local nextWp = path[idx + 1]
-        local isBrakeWp = (nextWp == nil)
-          or (lbl == "Jump" or lbl == "Jump1" or lbl == "Drop")
+        local isJumpBrakeWp = (lbl == "Jump" or lbl == "Jump1")
           or (nextWp ~= nil and (
-            nextWp.Label == "Jump" or nextWp.Label == "Jump1" or nextWp.Label == "Drop"
+            nextWp.Label == "Jump" or nextWp.Label == "Jump1"
             or (Enum and Enum.PathWaypointAction and nextWp.Action == Enum.PathWaypointAction.Jump)
+          ))
+        local isBrakeWp = (nextWp == nil)
+          or isJumpBrakeWp
+          or (lbl == "Drop")
+          or (nextWp ~= nil and (
+            nextWp.Label == "Drop"
             or (type(nextWp.Label) == "string" and string.find(nextWp.Label, "Cannon", 1, true) ~= nil)
           ))
         if not isBrakeWp and idx > 1 then
@@ -2406,12 +2471,14 @@ return function(Atlas)
             end
           end
           prevPosX, prevPosZ = curPos.X, curPos.Z
-          if distSq < wpReachSq or segOvershot then
+          local climbNeedY = wp.Position.Y - curPos.Y
+          local needClimbHeight = (lbl == "Jump" or lbl == "Jump1" or climbNeedY > 4.5) and (climbNeedY > 3.5)
+          if (distSq < wpReachSq or segOvershot) and not needClimbHeight then
             clearPathBrake()
             break
           end
-          if curPos.Y + 2 < startY then
-            if nextWp then
+          if curPos.Y + 2 < startY and not needClimbHeight then
+            if nextWp and (nextWp.Position.Y - curPos.Y) <= 3.5 then
               local ndx = nextWp.Position.X - curPos.X
               local ndz = nextWp.Position.Z - curPos.Z
               if ndx * ndx + ndz * ndz < distSq then
@@ -2424,10 +2491,41 @@ return function(Atlas)
           if (os.clock() - wpStart) > wpTimeout then
             clearPathBrake()
             Atlas.Movement.SafeMove(0, 0)
+            local canRerouteJump = (lbl == "Jump1" or lbl == "Jump" or needClimbHeight)
+              and (_jumpRetryDepth or 0) < 1
+              and wp.FromNode ~= nil and wp.ToNode ~= nil
+            if canRerouteJump and Atlas.Player.IsAlive() and not (ctx and ctx.cancelled) then
+              markFailedJumpEdge(wp.FromNode, wp.ToNode)
+              local bLen = math.sqrt(distSq)
+              if bLen > 0.05 then
+                local bEnd = os.clock() + 0.16
+                while os.clock() < bEnd and Atlas.Player.IsAlive() and not (ctx and ctx.cancelled) do
+                  Atlas.Movement.SafeMove(-dx / bLen, -dz / bLen)
+                  waitRenderStep()
+                end
+                Atlas.Movement.SafeMove(0, 0)
+              end
+              return Atlas.Movement.FindPath(ctx, p2, p3, nil, (_jumpRetryDepth or 0) + 1)
+            end
             Atlas.Movement.RecordStuckAbort(ctx, wp.Position - curPos)
             return
           end
-          if isBrakeWp and effWs > 90 and distSq < 196 then
+          if isJumpBrakeWp and effWs > 58 and distSq < 196 then
+            local bSpd = math.clamp(math.sqrt(distSq) * 5.0, 28, math.min(effWs, 52))
+            _tokenBrakeSpeed = bSpd
+            if Atlas.State then
+              Atlas.State._tokenBrakeSpeed = bSpd
+            end
+            local humB = Atlas.Player and Atlas.Player.Humanoid
+            if humB and humB.Parent then
+              if pathBaseWs == nil then
+                pathBaseWs = tonumber(humB.WalkSpeed) or effWs
+              end
+              pcall(function() humB.WalkSpeed = bSpd end)
+              pathAppliedWs = bSpd
+            end
+            pathBraked = true
+          elseif isBrakeWp and effWs > 90 and distSq < 196 then
             local bSpd = math.clamp(math.sqrt(distSq) * 9.0, 36, effWs)
             _tokenBrakeSpeed = bSpd
             if Atlas.State then
@@ -2493,27 +2591,57 @@ return function(Atlas)
                 jumped = true
                 jumpAttempts = jumpAttempts + 1
                 Atlas.Movement.JumpHelper()
-              elseif isClimbWp and stuckDur > 0.90 and jumpAttempts < 2 then
-                jumpAttempts = 2
+              elseif isClimbWp and stuckDur > 0.72 and jumpAttempts < 3 then
+                jumpAttempts = jumpAttempts + 1
                 local backLen = math.sqrt(dx * dx + dz * dz)
                 if backLen > 0.05 then
-                  local bx = (-dx - dz * 0.35) / backLen
-                  local bz = (-dz + dx * 0.35) / backLen
-                  local stepEnd = os.clock() + 0.15
+                  local sideSign = (jumpAttempts % 2 == 0) and 0.45 or -0.45
+                  local bx = (-dx - dz * sideSign) / backLen
+                  local bz = (-dz + dx * sideSign) / backLen
+                  local stepEnd = os.clock() + 0.22
                   while os.clock() < stepEnd and Atlas.Player.IsAlive() and not (ctx and ctx.cancelled) do
                     Atlas.Movement.SafeMove(bx, bz)
                     waitRenderStep()
                   end
                 end
                 if Atlas.Player.IsAlive() and not (ctx and ctx.cancelled) then
+                  Atlas.Movement.SafeMove(0, 0)
+                  waitRenderStep()
                   Atlas.Movement.JumpHelper()
-                  Atlas.Movement.SafeMove(dx, dz)
+                  local hrpRetry = Atlas.Player.HRP
+                  local retryPos = hrpRetry and hrpRetry.Position
+                  if retryPos then
+                    Atlas.Movement.SafeMove(wp.Position.X - retryPos.X, wp.Position.Z - retryPos.Z)
+                    lastPos = retryPos
+                    wpAnchorX, wpAnchorZ, wpAnchorAt = retryPos.X, retryPos.Z, os.clock()
+                  else
+                    Atlas.Movement.SafeMove(dx, dz)
+                    wpAnchorAt = os.clock()
+                  end
+                  stuckDur = 0
+                  stuckFrames = 0
                 end
               end
               local abortThresh = isClimbWp and 1.55 or 1.15
               if stuckDur > abortThresh and stuckFrames >= 4 then
                 clearPathBrake()
                 Atlas.Movement.SafeMove(0, 0)
+                local canRerouteJump = (lbl == "Jump1" or lbl == "Jump" or isClimbWp)
+                  and (_jumpRetryDepth or 0) < 1
+                  and wp.FromNode ~= nil and wp.ToNode ~= nil
+                if canRerouteJump and Atlas.Player.IsAlive() and not (ctx and ctx.cancelled) then
+                  markFailedJumpEdge(wp.FromNode, wp.ToNode)
+                  local bLen = math.sqrt(dx * dx + dz * dz)
+                  if bLen > 0.05 then
+                    local bEnd = os.clock() + 0.16
+                    while os.clock() < bEnd and Atlas.Player.IsAlive() and not (ctx and ctx.cancelled) do
+                      Atlas.Movement.SafeMove(-dx / bLen, -dz / bLen)
+                      waitRenderStep()
+                    end
+                    Atlas.Movement.SafeMove(0, 0)
+                  end
+                  return Atlas.Movement.FindPath(ctx, p2, p3, nil, (_jumpRetryDepth or 0) + 1)
+                end
                 Atlas.Movement.RecordStuckAbort(ctx, wp.Position - curP)
                 return
               end
@@ -2726,7 +2854,11 @@ return function(Atlas)
                 local npcCtrl = ctrls and ctrls:FindFirstChild("NPC")
                 local incDlg = npcCtrl and npcCtrl:FindFirstChild("IncrementDialogue")
                 if incDlg then
-                  pcall(Atlas.ClientStatCache, incDlg.Invoke, incDlg)
+                  if Atlas.Runtime and Atlas.Runtime.invokeAsClient then
+                    Atlas.Runtime.invokeAsClient(incDlg.Invoke, incDlg)
+                  else
+                    pcall(incDlg.Invoke, incDlg)
+                  end
                 else
                   break
                 end

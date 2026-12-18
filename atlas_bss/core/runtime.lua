@@ -554,6 +554,67 @@ function Runtime.clickButton(btn, containerToClose, waitSec, alsoDoneFn, nonBloc
   return isClosed()
 end
 
+-- Execute game-side BindableFunction/callback at LocalScript identity (2) inside a timeout-guarded
+-- coroutine so game modules (e.g. RewardsSidePopUp via QuestListener) never hit identity-8 require errors.
+function Runtime.invokeAsClient(fn, ...)
+  if type(fn) ~= "function" then
+    return false, "not a function"
+  end
+  local getIdFn = (type(getthreadidentity) == "function" and getthreadidentity)
+    or (type(getidentity) == "function" and getidentity)
+    or (type(syn) == "table" and type(syn.get_thread_identity) == "function" and syn.get_thread_identity)
+    or nil
+  local setIdFn = (type(setthreadidentity) == "function" and setthreadidentity)
+    or (type(setidentity) == "function" and setidentity)
+    or (type(syn) == "table" and type(syn.set_thread_identity) == "function" and syn.set_thread_identity)
+    or nil
+  local callArgs = table.pack(...)
+  local done = false
+  local okRes, valRes = false, nil
+  local function runner()
+    local prevId = nil
+    if setIdFn then
+      if getIdFn then
+        local okId, curId = pcall(getIdFn)
+        if okId and type(curId) == "number" then
+          prevId = curId
+        end
+      end
+      if prevId == nil or prevId ~= 2 then
+        pcall(setIdFn, 2)
+      end
+    end
+    okRes, valRes = pcall(fn, table.unpack(callArgs, 1, callArgs.n))
+    if setIdFn and prevId ~= nil and prevId ~= 2 then
+      pcall(setIdFn, prevId)
+    end
+    done = true
+  end
+  if type(task) == "table" and type(task.spawn) == "function" then
+    local co = task.spawn(runner)
+    local deadline = ((type(os) == "table" and type(os.clock) == "function") and os.clock() or 0) + 4.0
+    while not done do
+      if type(co) == "thread" and coroutine.status(co) == "dead" then
+        break
+      end
+      if type(os) == "table" and type(os.clock) == "function" and os.clock() >= deadline then
+        if type(co) == "thread" and type(task.cancel) == "function" then
+          pcall(task.cancel, co)
+        end
+        break
+      end
+      if type(task.wait) == "function" then
+        task.wait(0.03)
+      else
+        break
+      end
+    end
+  else
+    runner()
+  end
+  return okRes, valRes
+end
+
 local function createAtlasContext()
   return {
     Runtime = Runtime,

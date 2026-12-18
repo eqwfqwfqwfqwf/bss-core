@@ -1303,7 +1303,7 @@ function M.initRunner(Atlas)
       or t2Name == "avoidvicious" or t2Name == "avoidmondo" or t2Name == "avoidsnail" or t2Name == "avoidaphid")
     local minStallDur = (t1Name == "stumpsnail") and 30.0
       or (isCombatHold and 10.0)
-      or ((t1Name == "antchallenge") and 6.0)
+      or ((t1Name == "antchallenge") and 45.0)
       or 1.8
     local hrp = Atlas.Player.HRP
     if not hrp then
@@ -1638,7 +1638,7 @@ function M.initRunner(Atlas)
           item.priority = origPrio2
           local t2Dur = os.clock() - t2Start
           local t2Moved = (t2Pos and Atlas.Player and Atlas.Player.HRP) and (Atlas.Player.HRP.Position - t2Pos).Magnitude or nil
-          checkStallDiag(callerName, item and item.name, t2Dur, t2Moved)
+          checkStallDiag(callerName, (t2Dur >= 0.05) and (item and item.name) or nil, t2Dur, t2Moved)
           if Atlas.TaskManager then
             Atlas.TaskManager.task2 = nil
           end

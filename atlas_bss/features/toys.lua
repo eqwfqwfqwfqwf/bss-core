@@ -587,6 +587,28 @@ function M.registerToysAndShrine(Atlas)
   local _savedToys = {}
   local _nextToysCheck = nil
   local _nextWealthClockCheck = nil
+  local _toyFailCooldown = {}
+  local _toyFailStreak = {}
+  local TOY_FAIL_BACKOFF = { 60, 180, 300 }
+
+  local function markToyFailed(toyName)
+    if type(toyName) ~= "string" then
+      return 60
+    end
+    local streak = (_toyFailStreak[toyName] or 0) + 1
+    _toyFailStreak[toyName] = streak
+    local waitSec = TOY_FAIL_BACKOFF[math.min(streak, #TOY_FAIL_BACKOFF)] or 300
+    _toyFailCooldown[toyName] = os.clock() + waitSec
+    return waitSec
+  end
+
+  local function markToySucceeded(toyName)
+    if type(toyName) ~= "string" then
+      return
+    end
+    _toyFailStreak[toyName] = nil
+    _toyFailCooldown[toyName] = nil
+  end
 
   local function canAccessToy(toyName)
     local beeReq = TOY_BEE_REQS[toyName]
@@ -795,9 +817,17 @@ function M.registerToysAndShrine(Atlas)
       end
     end
 
+    local nowToy = os.clock()
     for tName, tInfo in pairs(_enabledToys) do
-      local rem = getToyRemainingCooldown(stats, tName, tInfo)
-      if rem then
+      local failUntil = _toyFailCooldown[tName]
+      if failUntil and nowToy >= failUntil then
+        _toyFailCooldown[tName] = nil
+        failUntil = nil
+      end
+      local rem = (not failUntil) and getToyRemainingCooldown(stats, tName, tInfo) or nil
+      if failUntil then
+        pushWait(failUntil - nowToy)
+      elseif rem then
         pushWait(rem)
       elseif tName == "Glue Dispenser" and (tonumber(stats.Eggs and stats.Eggs.Gumdrops) or 0) <= 0 then
         pushWait(30)
@@ -1122,6 +1152,8 @@ function M.registerToysAndShrine(Atlas)
     if not enabled then
       _enabledToys[toyName] = nil
       _savedToys[toyName] = nil
+      _toyFailCooldown[toyName] = nil
+      _toyFailStreak[toyName] = nil
       cancelToyTasksIfActive()
       return
     end
@@ -1185,6 +1217,14 @@ function M.registerToysAndShrine(Atlas)
     if not wcInfo then
       return
     end
+    local wcFailUntil = _toyFailCooldown["Wealth Clock"]
+    if wcFailUntil then
+      if os.clock() < wcFailUntil then
+        _nextWealthClockCheck = _nextWealthClockCheck and math.min(_nextWealthClockCheck, wcFailUntil) or wcFailUntil
+        return
+      end
+      _toyFailCooldown["Wealth Clock"] = nil
+    end
     local okS, stats = safeStatCall(Atlas, Atlas.GameModules.ClientStatCache.Get)
     if not okS or type(stats) ~= "table" then
       return
@@ -1207,11 +1247,17 @@ function M.registerToysAndShrine(Atlas)
         local wcRes = Atlas.Features.DoToy(ctx, { Name = "Wealth Clock", Position = wcPos })
         if wcRes == true then
           return true
-        elseif wcRes == "failed" or wcRes == "skip" then
+        elseif wcRes == "failed" then
+          local waitSec = markToyFailed("Wealth Clock")
+          local wakeAt = os.clock() + waitSec
+          _nextWealthClockCheck = _nextWealthClockCheck and math.min(_nextWealthClockCheck, wakeAt) or wakeAt
+          return
+        elseif wcRes == "skip" then
           local wakeAt = os.clock() + 45
           _nextWealthClockCheck = _nextWealthClockCheck and math.min(_nextWealthClockCheck, wakeAt) or wakeAt
           return
         end
+        markToySucceeded("Wealth Clock")
         return
       end
     end
@@ -1269,9 +1315,12 @@ function M.registerToysAndShrine(Atlas)
             return true
           elseif res == "failed" then
             hadFailure = true
+            markToyFailed(stop.Name)
+          elseif res == nil then
+            markToySucceeded(stop.Name)
           end
         end
-        _nextToysCheck = os.clock() + (hadFailure and 45 or 10)
+        _nextToysCheck = os.clock() + (hadFailure and 20 or 10)
         return true
       end
       _nextToysCheck = os.clock() + 15
