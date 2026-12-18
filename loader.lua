@@ -1,7 +1,24 @@
-local BASE = "https://raw.githubusercontent.com/eqwfqwfqwfqwf/bss-core/main/atlas_bss"
+local OWNER = "eqwfqwfqwfqwf"
+local REPO = "bss-core"
+local REF = "main"
 if type(loadstring) ~= "function" then
   error("[Atlas] Executor missing loadstring")
 end
+
+-- Resolve latest commit SHA via GitHub API to bypass raw.githubusercontent.com's 5-min Fastly CDN cache on `main`
+do
+  local okApi, apiBody = pcall(function()
+    return game:HttpGet("https://api.github.com/repos/" .. OWNER .. "/" .. REPO .. "/commits/main")
+  end)
+  if okApi and type(apiBody) == "string" and #apiBody > 20 then
+    local sha = string.match(apiBody, '"sha"%s*:%s*"(%x%x%x%x%x%x%x%x%x%x+)"')
+    if type(sha) == "string" and #sha >= 12 and #sha <= 64 then
+      REF = sha
+    end
+  end
+end
+
+local BASE = "https://raw.githubusercontent.com/" .. OWNER .. "/" .. REPO .. "/" .. REF .. "/atlas_bss"
 local url = BASE .. "/init.lua?v=" .. tostring(os.time())
 local delays = { 0.2, 0.5, 1.0 }
 local chunk, lastErr
