@@ -19,7 +19,7 @@ do
 end
 
 local BASE = "https://raw.githubusercontent.com/" .. OWNER .. "/" .. REPO .. "/" .. REF .. "/atlas_bss"
-local url = BASE .. "/init.lua?v=" .. tostring(os.time())
+local url = BASE .. "/init.lua" .. ((REF == "main") and ("?v=" .. tostring(os.time())) or "")
 local delays = { 0.2, 0.5, 1.0 }
 local chunk, lastErr
 for attempt = 1, 4 do

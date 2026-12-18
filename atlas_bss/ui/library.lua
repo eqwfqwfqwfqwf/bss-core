@@ -1492,24 +1492,27 @@ return function(Atlas)
 
     local obj
     if useTile then
-      -- 2-Column Tactile Bento Chip inside a 34px TilePairRow!
-      local pair = section._openTilePair
+      -- 2-Column Tactile Bento Chip inside a 34px TilePairRow (pure Lua pairRec — never attach fields to Roblox Instance!)
+      local pairRec = section._openTilePair
+      local pairFrame
       local slotIdx = 1
-      if pair and pair.Parent == section.Box and pair._count == 1 then
+      if pairRec and pairRec.frame and pairRec.frame.Parent == section.Box and pairRec.count == 1 then
+        pairFrame = pairRec.frame
         slotIdx = 2
-        pair._count = 2
+        pairRec.count = 2
+        if pairRec.firstTile and pairRec.firstTile.Parent == pairFrame then
+          pairRec.firstTile.Size = UDim2.new(0.5, -3, 1, 0)
+        end
         section._openTilePair = nil
       else
-        pair = Instance.new("Frame")
-        pair.Name = "TilePairRow"
-        pair.LayoutOrder = nextSectionOrder(section)
-        pair.BackgroundTransparency = 1
-        pair.BorderSizePixel = 0
-        pair.Size = UDim2.new(1, 0, 0, TILE_H)
-        pair.ZIndex = 5
-        pair._count = 1
-        pair.Parent = section.Box
-        section._openTilePair = pair
+        pairFrame = Instance.new("Frame")
+        pairFrame.Name = "TilePairRow"
+        pairFrame.LayoutOrder = nextSectionOrder(section)
+        pairFrame.BackgroundTransparency = 1
+        pairFrame.BorderSizePixel = 0
+        pairFrame.Size = UDim2.new(1, 0, 0, TILE_H)
+        pairFrame.ZIndex = 5
+        pairFrame.Parent = section.Box
       end
 
       local tile = Instance.new("TextButton")
@@ -1518,11 +1521,14 @@ return function(Atlas)
       tile.BorderSizePixel = 0
       tile.Text = ""
       tile.Position = (slotIdx == 1) and UDim2.new(0, 0, 0, 0) or UDim2.new(0.5, 3, 0, 0)
-      tile.Size = UDim2.new(0.5, -3, 1, 0)
+      tile.Size = (slotIdx == 1) and UDim2.new(1, 0, 1, 0) or UDim2.new(0.5, -3, 1, 0)
       tile.ZIndex = 6
       T.ApplySurface(tile, "subcard", { Radius = 8 })
       local tileStroke = findChild(tile, nil, "UIStroke")
-      tile.Parent = pair
+      tile.Parent = pairFrame
+      if slotIdx == 1 then
+        section._openTilePair = { frame = pairFrame, firstTile = tile, count = 1 }
+      end
 
       local chkBox = Instance.new("Frame")
       chkBox.Name = "CheckBox"
@@ -3333,10 +3339,12 @@ return function(Atlas)
     local availH = math.max(230, vp.Y - tsI - bsI)
     local targetW = 440
     local targetH = math.min(500, math.max(240, math.floor(availH * 0.90)))
-    if actionName == "Select Position" then
+    local isBeeModal = (actionName == "Select Position" or titleText == "Bee Position")
+    local isStickerModal = (actionName == "Configure Stickers" or titleText == "Stacker Stickers" or titleText == "Discard Stickers")
+    if isBeeModal then
       targetW = 360
       targetH = math.min(520, math.max(240, math.floor(availH * 0.92)))
-    elseif actionName == "Configure Stickers" then
+    elseif isStickerModal then
       targetW = math.min(520, math.max(320, math.floor(availW * 0.88)))
       targetH = math.min(500, math.max(240, math.floor(availH * 0.92)))
     elseif titleText == "Monthly Rewards" then
@@ -3399,7 +3407,7 @@ return function(Atlas)
     hClose.MouseButton1Click:Connect(dismissModal)
     hClose.Parent = bar
 
-    Atlas.UI.ActiveBeeSelect = { modal, modalBuilders.Bee, actionName }
+    Atlas.UI.ActiveBeeSelect = { modal, modalBuilders.Bee, isBeeModal and "Select Position" or actionName }
     modal.Parent = Atlas.UI.ScreenGui
 
     if Atlas.Services and Atlas.Services.UserInputService and Atlas.Services.UserInputService.InputBegan then
@@ -3418,31 +3426,31 @@ return function(Atlas)
     local prevSuppress = Atlas.State and Atlas.State.SuppressConfigSave
     if Atlas.State then Atlas.State.SuppressConfigSave = true end
     local okBuild, buildErr = pcall(function()
-      if actionName == "Configure Stickers" and modalBuilders.Stickers then
+      if isStickerModal and modalBuilders.Stickers then
         modalBuilders.Stickers(scroll, cfgTbl, cfgKey)
-      elseif actionName == "Select Position" and modalBuilders.Bee then
+      elseif isBeeModal and modalBuilders.Bee then
         modalBuilders.Bee(scroll, cfgTbl, cfgKey)
       elseif titleText == "Materials" and modalBuilders.Materials then
         modalBuilders.Materials(scroll, cfgTbl, cfgKey)
-      elseif actionName == "Configure Bee Priority" and modalBuilders.RBCBeePriority then
+      elseif (actionName == "Configure Bee Priority" or titleText == "RBC Bee Priority") and modalBuilders.RBCBeePriority then
         modalBuilders.RBCBeePriority(scroll, cfgTbl, cfgKey)
       elseif titleText == "RBC Materials" and modalBuilders.RBCMaterials then
         modalBuilders.RBCMaterials(scroll, cfgTbl, cfgKey)
-      elseif actionName == "Configure Upgrades" and modalBuilders.RBCUpgrades then
+      elseif (actionName == "Configure Upgrades" or titleText == "RBC Upgrades") and modalBuilders.RBCUpgrades then
         modalBuilders.RBCUpgrades(scroll, cfgTbl, cfgKey)
-      elseif actionName == "Configure Boosts" and modalBuilders.SmileyBoosts then
+      elseif (actionName == "Configure Boosts" or titleText == "Boosts Required For Smiley") and modalBuilders.SmileyBoosts then
         modalBuilders.SmileyBoosts(scroll, cfgTbl, cfgKey)
-      elseif actionName == "Configure Priority" and modalBuilders.BearPriority then
+      elseif (actionName == "Configure Priority" or titleText == "Bear Priority") and modalBuilders.BearPriority then
         modalBuilders.BearPriority(scroll, cfgTbl, cfgKey)
       elseif titleText == "Monthly Rewards" and modalBuilders.Planters then
         modalBuilders.Planters(scroll, cfgTbl, cfgKey)
-      elseif actionName == "Beequips To Buy" and modalBuilders.BeequipBuy then
+      elseif (actionName == "Beequips To Buy" or titleText == "BQs To Buy") and modalBuilders.BeequipBuy then
         modalBuilders.BeequipBuy(scroll, cfgTbl, cfgKey)
-      elseif actionName == "Configure Delete" and modalBuilders.BeequipDelete then
+      elseif (actionName == "Configure Delete" or titleText == "BQs To Delete") and modalBuilders.BeequipDelete then
         modalBuilders.BeequipDelete(scroll, cfgTbl, cfgKey)
-      elseif actionName == "Configure Mutations" and modalBuilders.Mutations then
+      elseif (actionName == "Configure Mutations" or titleText == "Mutations") and modalBuilders.Mutations then
         modalBuilders.Mutations(scroll, cfgTbl, cfgKey)
-      elseif actionName == "Configure Amulet" and modalBuilders.Amulet then
+      elseif (actionName == "Configure Amulet" or (type(titleText) == "string" and string.find(titleText, "Amulet", 1, true))) and modalBuilders.Amulet then
         modalBuilders.Amulet(scroll, cfgTbl, cfgKey, titleText)
       end
     end)

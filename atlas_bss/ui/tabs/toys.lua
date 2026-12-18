@@ -744,7 +744,7 @@ return function(Atlas)
     end
   end
 
-  local lvlSec = Atlas.UI.AddSection("Hive Leveling", hiveCol1, nil, { Icon = "trending_up", ToggleGrid = true })
+  local lvlSec = Atlas.UI.AddSection("Hive Leveling", hiveCol1, nil, { Icon = "progression", ToggleGrid = true })
   toysUI.lvlup = Atlas.UI.AddToggle("Auto Level Hive", lvlSec, onHiveActionChanged, hiveCfg, "lvlup", { FullWidth = true })
   toysUI.buytreats = Atlas.UI.AddToggle("Buy Treats", lvlSec, onHiveActionChanged, hiveCfg, "buytreats")
   toysUI.buyall2 = Atlas.UI.AddToggle("Buy All Treats", lvlSec, nil, hiveCfg, "buyall2")

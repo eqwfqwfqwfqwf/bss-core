@@ -97,7 +97,7 @@ local function detectBaseDir()
 end
 
 local DEFAULT_REMOTE_BASE = "https://raw.githubusercontent.com/eqwfqwfqwfqwf/bss-core/main/atlas_bss"
-local BUILD_TAG = "20261218-audit54-deck"
+local BUILD_TAG = "20261218-audit55-deck"
 local prefetchAborted = false
 local BASE_DIR = detectBaseDir()
 local REMOTE_BASE = nil
@@ -454,7 +454,7 @@ local function startParallelPrefetch()
     return
   end
   local queueIdx = 0
-  local workerCount = math.min(10, #missingList)
+  local workerCount = math.min(18, #missingList)
   local function worker()
     while not prefetchAborted do
       queueIdx = queueIdx + 1
@@ -519,7 +519,7 @@ local function loadModule(relPath)
     elseif prefetchInFlight[safeRel] and type(task) == "table" and type(task.wait) == "function" then
       local deadline = ((type(os) == "table" and type(os.clock) == "function") and os.clock() or 0) + 30
       while prefetchInFlight[safeRel] and not prefetchedChunk[safeRel] and not prefetchedErr[safeRel] do
-        task.wait(0.02)
+        task.wait()
         if type(os) == "table" and type(os.clock) == "function" and os.clock() > deadline then
           prefetchInFlight[safeRel] = nil
           break
@@ -606,6 +606,9 @@ local function bootAtlas()
       if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.error then
         pcall(Atlas.UI.Console.error, "[UI]", tostring(relPath) .. ": " .. tostring(runErr))
       end
+      if Atlas.Telemetry and type(Atlas.Telemetry.RecordEvent) == "function" then
+        pcall(Atlas.Telemetry.RecordEvent, "ui_tab_error", { tab = tostring(relPath), err = tostring(runErr) })
+      end
       return false
     end
     return true
@@ -674,7 +677,7 @@ local function bootAtlas()
   mod_features_autoprog(Atlas)
   local mod_features_autofarm_tasks = loadModule("features/autofarm_tasks.lua")
   mod_features_autofarm_tasks(Atlas)
-  updateBootSplash(bootTotalCount - 1, bootTotalCount, "Building Glass UI...")
+  updateBootSplash(bootTotalCount - 1, bootTotalCount, "Building Atlas Deck...")
   local mod_ui_theme = loadModule("ui/theme.lua")
   mod_ui_theme(Atlas)
   local mod_ui_console = loadModule("ui/console.lua")
