@@ -3762,6 +3762,9 @@ return function(Atlas)
   Atlas.ConnectionManager:Add("disconnect", v6:Connect(v143))
   v143 = (function(_c1_1, _c1_2)
     return function()
+      if Atlas.State and Atlas.State._autoHopTeleporting then
+        return
+      end
       if not (Atlas.Config and Atlas.Config.misc and Atlas.Config.misc.autorejoin) then
         return
       end

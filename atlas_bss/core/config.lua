@@ -675,6 +675,13 @@ return function(Atlas)
     farm_snail = false,
     do_beesmas = false,
   }
+  Atlas.Config.autohop = {
+    enabled = false,
+    hop_delay = 3,
+    auto_convert = true,
+    tg_enabled = false,
+    tg_interval = "5 min",
+  }
   local DEFAULT_CONFIG_SCHEMA = (Atlas.Utils and Atlas.Utils.DeepCopy) and Atlas.Utils.DeepCopy(Atlas.Config) or nil
 
   local RESERVED_CONFIG_NAMES = {

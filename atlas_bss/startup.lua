@@ -181,6 +181,7 @@ return function(Atlas)
         local spCfg = Atlas.Config.sprouts
         local faceCfg = Atlas.Config.face
         local miscCfg = Atlas.Config.misc
+        local ahCfg = Atlas.Config.autohop
 
         for idx = 1, 3 do
           local fName = afCfg["field" .. idx]
@@ -297,6 +298,13 @@ return function(Atlas)
         Controls.SetDropdown(ui.badgesbl, afCfg.badgesbl)
         Controls.SetDropdown(ui.badgesp, afCfg.badgesp)
         Controls.ToggleSwitch(ui.badgesclaim, afCfg.badgesclaim)
+        if ahCfg then
+          Controls.ToggleSwitch(ui.autohop_enabled, ahCfg.enabled, true)
+          Controls.ToggleSwitch(ui.autohop_convert, ahCfg.auto_convert ~= false, true)
+          Controls.SetSlider(ui.autohop_delay, ahCfg.hop_delay or 3)
+          Controls.ToggleSwitch(ui.autohop_tg_enabled, ahCfg.tg_enabled == true, true)
+          Controls.SetDropdown(ui.autohop_tg_interval, ahCfg.tg_interval or "5 min")
+        end
       end)
     end
 
@@ -906,6 +914,13 @@ return function(Atlas)
       Atlas.Features.AutoProg.Enable("apply")
     elseif Atlas.Features and Atlas.Features.RefreshProgressionUI then
       pcall(Atlas.Features.RefreshProgressionUI)
+    end
+    if Atlas.Features and Atlas.Features.AutoHop then
+      if isRunning and Atlas.Config.autohop and Atlas.Config.autohop.enabled then
+        pcall(Atlas.Features.AutoHop.Start)
+      else
+        pcall(Atlas.Features.AutoHop.Stop)
+      end
     end
     if Atlas.UI and Atlas.UI.Controls and Atlas.UI.Controls.RefreshAllOpenFolders then
       pcall(Atlas.UI.Controls.RefreshAllOpenFolders)

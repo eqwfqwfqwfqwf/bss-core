@@ -1,0 +1,1556 @@
+-- ============================================================================
+-- Atlas BSS :: features/autohop.lua
+-- Standalone Sprout AutoHop (any rarity) + Persistent Telegram Bot Loot Reports
+-- Isolated from main Autofarm: runs independently, survives server hops via
+-- disk state (atlas1/autohop_state.json + atlas1/autohop_telegram.json), and
+-- honors Walk / Tween movement modes via Atlas.Movement.WalkTo.
+-- ============================================================================
+
+return function(Atlas)
+  local STATE_PATH = "atlas1/autohop_state.json"
+  local TG_PATH = "atlas1/autohop_telegram.json"
+  local VISITED_TTL_SEC = 1800 -- 30 min memory of visited servers
+  local VISITED_MAX = 120
+  local POOL_TTL_SEC = 300 -- 5 min cache for Roblox public server list
+  local MAX_SPROUT_SEC = 240 -- safety cap per sprout
+  local LOOT_MAX_SEC = 22
+  local LOOT_IDLE_EXIT_SEC = 1.8
+  local LOOT_EMPTY_EXIT_SEC = 5.0
+  local TOKEN_LINK_ICON = "1629547638"
+
+  local SPROUT_RARITY_BY_COLOR = {
+    ["Sage green"] = 1,
+    ["Light grey metallic"] = 2,
+    ["Medium blue"] = 3,
+    Alder = 4,
+  }
+
+  local SPROUT_RARITY_NAMES = {
+    [1] = "Basic",
+    [2] = "Rare",
+    [3] = "Moon",
+    [4] = "Gummy",
+    [5] = "Epic+",
+  }
+
+  local function trimStr(s)
+    if type(s) ~= "string" then
+      return ""
+    end
+    return (string.match(s, "^%s*(.-)%s*$")) or ""
+  end
+
+  local function ensureAtlasDir()
+    if type(makefolder) ~= "function" then
+      return false
+    end
+    local ok = pcall(function()
+      if type(isfolder) ~= "function" or not isfolder("atlas1") then
+        makefolder("atlas1")
+      end
+    end)
+    return ok == true
+  end
+
+  local function jsonEncodeSafe(tbl)
+    local http = Atlas.Services and Atlas.Services.HttpService
+    if not (http and type(http.JSONEncode) == "function") then
+      return nil
+    end
+    local ok, res = pcall(http.JSONEncode, http, tbl)
+    return (ok and type(res) == "string") and res or nil
+  end
+
+  local function jsonDecodeSafe(raw)
+    if type(raw) ~= "string" or #raw == 0 then
+      return nil
+    end
+    local http = Atlas.Services and Atlas.Services.HttpService
+    if not (http and type(http.JSONDecode) == "function") then
+      return nil
+    end
+    local ok, res = pcall(http.JSONDecode, http, raw)
+    return (ok and type(res) == "table") and res or nil
+  end
+
+  local function readJsonFile(path)
+    if type(readfile) ~= "function" then
+      return nil
+    end
+    if type(isfile) == "function" then
+      local okEx, ex = pcall(isfile, path)
+      if not (okEx and ex) then
+        return nil
+      end
+    end
+    local okR, raw = pcall(readfile, path)
+    if not (okR and type(raw) == "string" and #raw > 0) then
+      return nil
+    end
+    return jsonDecodeSafe(raw)
+  end
+
+  local function writeJsonFile(path, tbl)
+    if type(writefile) ~= "function" then
+      return false
+    end
+    ensureAtlasDir()
+    local enc = jsonEncodeSafe(tbl)
+    if not enc then
+      return false
+    end
+    local ok = pcall(writefile, path, enc)
+    return ok == true
+  end
+
+  local function consoleLog(...)
+    if Atlas.UI and Atlas.UI.Console and type(Atlas.UI.Console.log) == "function" then
+      pcall(Atlas.UI.Console.log, ...)
+    end
+  end
+
+  local function consoleWarn(...)
+    if Atlas.UI and Atlas.UI.Console and type(Atlas.UI.Console.warn) == "function" then
+      pcall(Atlas.UI.Console.warn, ...)
+    end
+  end
+
+  local function consoleStatus(...)
+    if Atlas.UI and Atlas.UI.Console and type(Atlas.UI.Console.status) == "function" then
+      pcall(Atlas.UI.Console.status, nil, ...)
+    end
+  end
+
+  local function setLiveAction(text, cat)
+    if Atlas.UI and Atlas.UI.Console and type(Atlas.UI.Console.setLiveAction) == "function" then
+      pcall(Atlas.UI.Console.setLiveAction, text, cat or "farm")
+    end
+  end
+
+  local function clearLiveAction(text)
+    if Atlas.UI and Atlas.UI.Console and type(Atlas.UI.Console.clearLiveAction) == "function" then
+      pcall(Atlas.UI.Console.clearLiveAction, text)
+    end
+  end
+
+  local function escapeHtml(s)
+    local out = tostring(s or "")
+    out = string.gsub(out, "&", "&amp;")
+    out = string.gsub(out, "<", "&lt;")
+    out = string.gsub(out, ">", "&gt;")
+    return out
+  end
+
+  local function prettifyItemName(eggKey)
+    local keyStr = tostring(eggKey or "Unknown")
+    local eggTypes = Atlas.Modules and Atlas.Modules.EggTypes
+    if type(eggTypes) == "table" then
+      local def = eggTypes[keyStr]
+      if type(def) == "table" and type(def.DisplayName) == "string" and #def.DisplayName > 0 then
+        return def.DisplayName
+      end
+    end
+    local spaced = string.gsub(keyStr, "(%l)(%u)", "%1 %2")
+    return spaced
+  end
+
+  local function formatDurationHM(sec)
+    local s = math.max(0, math.floor(tonumber(sec) or 0))
+    local h = math.floor(s / 3600)
+    local m = math.floor((s % 3600) / 60)
+    if h > 0 then
+      return string.format("%dч %02dм", h, m)
+    end
+    return string.format("%dм %02dс", m, s % 60)
+  end
+
+  local function formatNumberShort(n)
+    if Atlas.Utils and type(Atlas.Utils.FormatNumber) == "function" then
+      local ok, s = pcall(Atlas.Utils.FormatNumber, n)
+      if ok and type(s) == "string" then
+        return s
+      end
+    end
+    return tostring(math.floor(tonumber(n) or 0))
+  end
+
+  -- --------------------------------------------------------------------------
+  -- Persistent Session State & Telegram Secret Config
+  -- --------------------------------------------------------------------------
+  local function newDefaultState()
+    local nowU = os.time()
+    return {
+      sessionStartUnix = nowU,
+      lastReportUnix = nowU,
+      serversChecked = 0,
+      periodServers = 0,
+      sproutsPopped = 0,
+      periodSprouts = 0,
+      sproutsByRarity = {},
+      periodByRarity = {},
+      periodDrops = {},
+      totalDrops = {},
+      periodHoney = 0,
+      totalHoney = 0,
+      visitedJobs = {},
+      serverPool = { fetchedAt = 0, servers = {} },
+    }
+  end
+
+  local state = newDefaultState()
+  local tgCfg = {
+    token = "",
+    chatId = "",
+    chatLabel = "",
+    botUsername = "",
+  }
+
+  local runtimeStatus = {
+    phase = "Idle",
+    lastError = nil,
+    tgLastStatus = "Not tested",
+    tgLastOk = nil,
+    lastReportAt = 0,
+    running = false,
+  }
+  local _statusListeners = {}
+  local _countedJobId = nil
+  local _activeCtx = nil
+  local _tpFailedFlag = false
+  local _tpFailedMsg = nil
+
+  local function notifyUiStatus()
+    for i = 1, #_statusListeners do
+      local cb = _statusListeners[i]
+      if type(cb) == "function" then
+        pcall(cb)
+      end
+    end
+  end
+
+  local function setPhase(phaseText)
+    runtimeStatus.phase = tostring(phaseText or "Idle")
+    notifyUiStatus()
+  end
+
+  local function loadStateFromDisk()
+    local dec = readJsonFile(STATE_PATH)
+    if type(dec) ~= "table" then
+      state = newDefaultState()
+      return
+    end
+    local def = newDefaultState()
+    state = {
+      sessionStartUnix = tonumber(dec.sessionStartUnix) or def.sessionStartUnix,
+      lastReportUnix = tonumber(dec.lastReportUnix) or def.lastReportUnix,
+      serversChecked = tonumber(dec.serversChecked) or 0,
+      periodServers = tonumber(dec.periodServers) or 0,
+      sproutsPopped = tonumber(dec.sproutsPopped) or 0,
+      periodSprouts = tonumber(dec.periodSprouts) or 0,
+      sproutsByRarity = type(dec.sproutsByRarity) == "table" and dec.sproutsByRarity or {},
+      periodByRarity = type(dec.periodByRarity) == "table" and dec.periodByRarity or {},
+      periodDrops = type(dec.periodDrops) == "table" and dec.periodDrops or {},
+      totalDrops = type(dec.totalDrops) == "table" and dec.totalDrops or {},
+      periodHoney = tonumber(dec.periodHoney) or 0,
+      totalHoney = tonumber(dec.totalHoney) or 0,
+      visitedJobs = type(dec.visitedJobs) == "table" and dec.visitedJobs or {},
+      serverPool = (type(dec.serverPool) == "table" and type(dec.serverPool.servers) == "table")
+        and { fetchedAt = tonumber(dec.serverPool.fetchedAt) or 0, servers = dec.serverPool.servers }
+        or { fetchedAt = 0, servers = {} },
+    }
+  end
+
+  local function pruneVisitedJobs(nowUnix)
+    local nowU = nowUnix or os.time()
+    local kept = {}
+    for jid, ts in pairs(state.visitedJobs) do
+      local tNum = tonumber(ts) or 0
+      if type(jid) == "string" and #jid > 0 and (nowU - tNum) < VISITED_TTL_SEC then
+        kept[#kept + 1] = { id = jid, ts = tNum }
+      end
+    end
+    if #kept > VISITED_MAX then
+      table.sort(kept, function(a, b) return a.ts > b.ts end)
+    end
+    local nextMap = {}
+    local limit = math.min(#kept, VISITED_MAX)
+    for i = 1, limit do
+      nextMap[kept[i].id] = kept[i].ts
+    end
+    state.visitedJobs = nextMap
+  end
+
+  local function saveStateToDisk()
+    pruneVisitedJobs(os.time())
+    writeJsonFile(STATE_PATH, state)
+  end
+
+  local function loadTgFromDisk()
+    local dec = readJsonFile(TG_PATH)
+    if type(dec) ~= "table" then
+      return
+    end
+    if type(dec.token) == "string" then tgCfg.token = trimStr(dec.token) end
+    if type(dec.chatId) == "string" or type(dec.chatId) == "number" then
+      tgCfg.chatId = trimStr(tostring(dec.chatId))
+    end
+    if type(dec.chatLabel) == "string" then tgCfg.chatLabel = trimStr(dec.chatLabel) end
+    if type(dec.botUsername) == "string" then tgCfg.botUsername = trimStr(dec.botUsername) end
+  end
+
+  local function saveTgToDisk()
+    return writeJsonFile(TG_PATH, tgCfg)
+  end
+
+  loadStateFromDisk()
+  loadTgFromDisk()
+
+  -- --------------------------------------------------------------------------
+  -- Inventory Snapshot & Exact Sprout Drop Delta
+  -- --------------------------------------------------------------------------
+  local function getHoneyValue()
+    local lp = Atlas.Player and Atlas.Player.LocalPlayer
+    local cs = lp and lp:FindFirstChild("CoreStats")
+    local hv = cs and cs:FindFirstChild("Honey")
+    if hv and type(hv.Value) == "number" then
+      return hv.Value
+    end
+    return 0
+  end
+
+  local function getPollenPct()
+    local lp = Atlas.Player and Atlas.Player.LocalPlayer
+    local cs = lp and lp:FindFirstChild("CoreStats")
+    local pol = cs and cs:FindFirstChild("Pollen")
+    local cap = cs and cs:FindFirstChild("Capacity")
+    local pVal = (pol and type(pol.Value) == "number") and pol.Value or 0
+    local cVal = (cap and type(cap.Value) == "number") and cap.Value or 0
+    if cVal <= 0 then
+      return 0
+    end
+    return (pVal / cVal) * 100
+  end
+
+  local function snapshotInventory()
+    local snap = { eggs = {}, honey = getHoneyValue() }
+    local csc = Atlas.GameModules and Atlas.GameModules.ClientStatCache
+    if csc and type(csc.Get) == "function" then
+      local ok, stats = pcall(Atlas.ClientStatCache, csc.Get)
+      if ok and type(stats) == "table" and type(stats.Eggs) == "table" then
+        for k, v in pairs(stats.Eggs) do
+          if type(k) == "string" and type(v) == "number" and v == v then
+            snap.eggs[k] = v
+          end
+        end
+      end
+    end
+    return snap
+  end
+
+  local function computeAndRecordDelta(beforeSnap, afterSnap, rarityName)
+    local gainedList = {}
+    if type(beforeSnap) == "table" and type(afterSnap) == "table" then
+      local bEggs = beforeSnap.eggs or {}
+      local aEggs = afterSnap.eggs or {}
+      for k, afterVal in pairs(aEggs) do
+        local beforeVal = tonumber(bEggs[k]) or 0
+        local diff = math.floor(afterVal - beforeVal)
+        if diff > 0 and diff < 10000000 then
+          state.periodDrops[k] = (tonumber(state.periodDrops[k]) or 0) + diff
+          state.totalDrops[k] = (tonumber(state.totalDrops[k]) or 0) + diff
+          gainedList[#gainedList + 1] = { key = k, name = prettifyItemName(k), count = diff }
+        end
+      end
+      local hDiff = (tonumber(afterSnap.honey) or 0) - (tonumber(beforeSnap.honey) or 0)
+      if hDiff > 0 then
+        state.periodHoney = (tonumber(state.periodHoney) or 0) + hDiff
+        state.totalHoney = (tonumber(state.totalHoney) or 0) + hDiff
+      end
+    end
+    state.sproutsPopped = (tonumber(state.sproutsPopped) or 0) + 1
+    state.periodSprouts = (tonumber(state.periodSprouts) or 0) + 1
+    if type(rarityName) == "string" and #rarityName > 0 then
+      state.sproutsByRarity[rarityName] = (tonumber(state.sproutsByRarity[rarityName]) or 0) + 1
+      state.periodByRarity[rarityName] = (tonumber(state.periodByRarity[rarityName]) or 0) + 1
+    end
+    saveStateToDisk()
+    return gainedList
+  end
+
+  -- --------------------------------------------------------------------------
+  -- Telegram Bot API Client (Auto chat_id via getUpdates + HTML Reports)
+  -- --------------------------------------------------------------------------
+  local function isValidBotToken(tok)
+    if type(tok) ~= "string" then
+      return false
+    end
+    local clean = trimStr(tok)
+    if #clean < 20 or #clean > 128 or string.find(clean, "[%s%c]") then
+      return false
+    end
+    return string.match(clean, "^%d+:[%w_%-]+$") ~= nil
+  end
+
+  local function isValidChatId(cid)
+    if type(cid) ~= "string" then
+      return false
+    end
+    local clean = trimStr(cid)
+    return string.match(clean, "^%-?%d+$") ~= nil
+  end
+
+  local function tgApiCall(token, method, jsonPayload)
+    if not isValidBotToken(token) then
+      return false, nil, "Invalid Bot Token format"
+    end
+    if not (Atlas.Utils and type(Atlas.Utils.HttpRequestRaw) == "function") then
+      return false, nil, "Executor HTTP unavailable"
+    end
+    local req = {
+      Url = "https://api.telegram.org/bot" .. token .. "/" .. method,
+      Method = jsonPayload and "POST" or "GET",
+    }
+    if jsonPayload then
+      local body = jsonEncodeSafe(jsonPayload)
+      if not body then
+        return false, nil, "JSON encode failed"
+      end
+      req.Headers = { ["Content-Type"] = "application/json" }
+      req.Body = body
+    end
+    local resp = Atlas.Utils.HttpRequestRaw(req)
+    if not resp then
+      return false, nil, "Empty HTTP response"
+    end
+    local dec = type(resp.body) == "string" and jsonDecodeSafe(resp.body) or nil
+    if dec and dec.ok == true then
+      return true, dec.result, nil
+    end
+    local errDesc = (dec and dec.description) or resp.err or ("HTTP " .. tostring(resp.status))
+    return false, dec, tostring(errDesc)
+  end
+
+  local function extractChatFromUpdates(updates)
+    if type(updates) ~= "table" then
+      return nil, nil
+    end
+    for i = #updates, 1, -1 do
+      local u = updates[i]
+      if type(u) == "table" then
+        local msg = u.message or u.edited_message or u.channel_post or u.my_chat_member
+        local chat = type(msg) == "table" and msg.chat or nil
+        if type(chat) == "table" and chat.id ~= nil then
+          local cid = tostring(chat.id)
+          local label = ""
+          if type(chat.username) == "string" and #chat.username > 0 then
+            label = "@" .. chat.username
+          elseif type(chat.title) == "string" and #chat.title > 0 then
+            label = chat.title
+          elseif type(chat.first_name) == "string" and #chat.first_name > 0 then
+            label = chat.first_name
+          end
+          return cid, label
+        end
+      end
+    end
+    return nil, nil
+  end
+
+  local function detectChatId(forceRefresh)
+    local token = trimStr(tgCfg.token)
+    if not isValidBotToken(token) then
+      runtimeStatus.tgLastOk = false
+      runtimeStatus.tgLastStatus = "Invalid Bot Token"
+      notifyUiStatus()
+      return false, "Вставь корректный Bot Token от @BotFather"
+    end
+    local okMe, meRes, errMe = tgApiCall(token, "getMe", nil)
+    if not okMe then
+      runtimeStatus.tgLastOk = false
+      runtimeStatus.tgLastStatus = "Token err: " .. tostring(errMe)
+      notifyUiStatus()
+      return false, "Ошибка токена: " .. tostring(errMe)
+    end
+    if type(meRes) == "table" and type(meRes.username) == "string" then
+      tgCfg.botUsername = meRes.username
+    end
+    if not forceRefresh and isValidChatId(tgCfg.chatId) then
+      saveTgToDisk()
+      return true, tgCfg.chatId
+    end
+    local okUpd, updRes, errUpd = tgApiCall(token, "getUpdates?limit=25", nil)
+    if not okUpd and type(errUpd) == "string" and string.find(string.lower(errUpd), "webhook", 1, true) then
+      tgApiCall(token, "deleteWebhook?drop_pending_updates=false", nil)
+      okUpd, updRes, errUpd = tgApiCall(token, "getUpdates?limit=25", nil)
+    end
+    if not okUpd then
+      runtimeStatus.tgLastOk = false
+      runtimeStatus.tgLastStatus = "getUpdates err: " .. tostring(errUpd)
+      notifyUiStatus()
+      return false, "Ошибка getUpdates: " .. tostring(errUpd)
+    end
+    local cid, label = extractChatFromUpdates(updRes)
+    if not cid then
+      local botHint = (#tgCfg.botUsername > 0) and ("@" .. tgCfg.botUsername) or "своему боту"
+      runtimeStatus.tgLastOk = false
+      runtimeStatus.tgLastStatus = "Send /start to " .. botHint
+      notifyUiStatus()
+      return false, "Напиши /start " .. botHint .. " в Telegram и нажми Test снова"
+    end
+    tgCfg.chatId = cid
+    tgCfg.chatLabel = label or ""
+    saveTgToDisk()
+    runtimeStatus.tgLastOk = true
+    runtimeStatus.tgLastStatus = "Connected: " .. ((#tgCfg.chatLabel > 0) and tgCfg.chatLabel or ("ID " .. cid))
+    notifyUiStatus()
+    return true, cid
+  end
+
+  local function sortedDropEntries(dropMap)
+    local list = {}
+    if type(dropMap) == "table" then
+      for k, v in pairs(dropMap) do
+        local cnt = math.floor(tonumber(v) or 0)
+        if cnt > 0 then
+          list[#list + 1] = { key = k, name = prettifyItemName(k), count = cnt }
+        end
+      end
+    end
+    table.sort(list, function(a, b)
+      if a.count ~= b.count then
+        return a.count > b.count
+      end
+      return a.name < b.name
+    end)
+    return list
+  end
+
+  local function formatRarityBreakdown(rMap)
+    if type(rMap) ~= "table" then
+      return ""
+    end
+    local parts = {}
+    for _, rName in ipairs({ "Epic+", "Gummy", "Moon", "Rare", "Basic" }) do
+      local c = math.floor(tonumber(rMap[rName]) or 0)
+      if c > 0 then
+        parts[#parts + 1] = rName .. ": " .. tostring(c)
+      end
+    end
+    return (#parts > 0) and (" (" .. table.concat(parts, ", ") .. ")") or ""
+  end
+
+  local function formatReportHtml(intervalMin, isManual)
+    local nowU = os.time()
+    local elapsedSec = math.max(0, nowU - (tonumber(state.sessionStartUnix) or nowU))
+    local periodMin = math.max(1, math.floor(((nowU - (tonumber(state.lastReportUnix) or nowU)) / 60) + 0.5))
+    local headerTag = isManual
+      and "Ручной отчёт"
+      or ("За последние ~" .. tostring(math.max(periodMin, tonumber(intervalMin) or 5)) .. " мин")
+
+    local lines = {}
+    lines[#lines + 1] = "🌱 <b>Atlas AutoHop — Спрауты</b>"
+    lines[#lines + 1] = "⏱ <i>" .. escapeHtml(headerTag) .. "</i>"
+    lines[#lines + 1] = string.format(
+      "🌐 Серверов: <b>%d</b> | Спраутов: <b>%d</b>%s",
+      math.floor(tonumber(state.periodServers) or 0),
+      math.floor(tonumber(state.periodSprouts) or 0),
+      escapeHtml(formatRarityBreakdown(state.periodByRarity))
+    )
+
+    local periodList = sortedDropEntries(state.periodDrops)
+    if #periodList > 0 then
+      lines[#lines + 1] = ""
+      lines[#lines + 1] = "📦 <b>Добыто за период:</b>"
+      local maxShow = math.min(#periodList, 25)
+      for i = 1, maxShow do
+        local it = periodList[i]
+        lines[#lines + 1] = string.format("• %s: <b>+%s</b>", escapeHtml(it.name), formatNumberShort(it.count))
+      end
+      if #periodList > maxShow then
+        lines[#lines + 1] = string.format("<i>...и ещё %d видов</i>", #periodList - maxShow)
+      end
+    else
+      lines[#lines + 1] = ""
+      lines[#lines + 1] = "📦 За период ресурсов со спраутов пока не было."
+    end
+    if (tonumber(state.periodHoney) or 0) > 0 then
+      lines[#lines + 1] = "🍯 Мёд со спраутов: <b>+" .. escapeHtml(formatNumberShort(state.periodHoney)) .. "</b>"
+    end
+
+    lines[#lines + 1] = ""
+    lines[#lines + 1] = string.format(
+      "📊 <b>Всего за сессию (%s):</b>",
+      escapeHtml(formatDurationHM(elapsedSec))
+    )
+    lines[#lines + 1] = string.format(
+      "Серверов: <b>%d</b> | Спраутов: <b>%d</b>%s",
+      math.floor(tonumber(state.serversChecked) or 0),
+      math.floor(tonumber(state.sproutsPopped) or 0),
+      escapeHtml(formatRarityBreakdown(state.sproutsByRarity))
+    )
+    local totalList = sortedDropEntries(state.totalDrops)
+    if #totalList > 0 then
+      local maxTot = math.min(#totalList, 15)
+      local chunks = {}
+      for i = 1, maxTot do
+        local it = totalList[i]
+        chunks[#chunks + 1] = escapeHtml(it.name) .. " +" .. formatNumberShort(it.count)
+      end
+      lines[#lines + 1] = "<code>" .. table.concat(chunks, " | ") .. "</code>"
+    end
+
+    local text = table.concat(lines, "\n")
+    if #text > 3950 then
+      text = string.sub(text, 1, 3920) .. "\n<i>...обрезано</i>"
+    end
+    return text
+  end
+
+  local function sendTelegramText(htmlText)
+    local token = trimStr(tgCfg.token)
+    if not isValidBotToken(token) then
+      return false, "Bot Token не задан"
+    end
+    if not isValidChatId(tgCfg.chatId) then
+      local okDet, detErr = detectChatId(true)
+      if not okDet then
+        return false, detErr
+      end
+    end
+    local okSend, _, errSend = tgApiCall(token, "sendMessage", {
+      chat_id = tgCfg.chatId,
+      text = htmlText,
+      parse_mode = "HTML",
+      disable_web_page_preview = true,
+    })
+    if not okSend then
+      runtimeStatus.tgLastOk = false
+      runtimeStatus.tgLastStatus = "Send err: " .. tostring(errSend)
+      notifyUiStatus()
+      return false, tostring(errSend)
+    end
+    runtimeStatus.tgLastOk = true
+    runtimeStatus.lastReportAt = os.time()
+    runtimeStatus.tgLastStatus = "Sent OK (" .. ((#tgCfg.chatLabel > 0) and tgCfg.chatLabel or ("ID " .. tgCfg.chatId)) .. ")"
+    notifyUiStatus()
+    return true, "OK"
+  end
+
+  local function parseIntervalMin(rawVal)
+    if type(rawVal) == "number" then
+      return math.clamp(math.floor(rawVal), 1, 60)
+    end
+    local n = tonumber(string.match(tostring(rawVal or "5"), "%d+"))
+    return math.clamp(math.floor(n or 5), 1, 60)
+  end
+
+  local function maybeSendPeriodicReport(forceManual)
+    local cfg = Atlas.Config and Atlas.Config.autohop
+    local intervalMin = parseIntervalMin(cfg and cfg.tg_interval)
+    if not forceManual then
+      if not (cfg and cfg.tg_enabled == true) then
+        return false, "disabled"
+      end
+      if not isValidBotToken(tgCfg.token) then
+        return false, "no_token"
+      end
+      local nowU = os.time()
+      if (nowU - (tonumber(state.lastReportUnix) or nowU)) < (intervalMin * 60) then
+        return false, "not_due"
+      end
+    end
+    local htmlText = formatReportHtml(intervalMin, forceManual == true)
+    local ok, err = sendTelegramText(htmlText)
+    if ok then
+      state.lastReportUnix = os.time()
+      state.periodDrops = {}
+      state.periodHoney = 0
+      state.periodServers = 0
+      state.periodSprouts = 0
+      state.periodByRarity = {}
+      saveStateToDisk()
+      consoleLog("[AutoHop] Telegram report sent")
+      return true, "OK"
+    end
+    consoleWarn("[AutoHop] Telegram report failed:", tostring(err))
+    return false, err
+  end
+
+  -- --------------------------------------------------------------------------
+  -- Standalone Sprout Detection, Farming, Full-Bag Convert & Loot Sweep
+  -- --------------------------------------------------------------------------
+  local function resolveFieldAtPos(pos)
+    if not pos then
+      return nil
+    end
+    if Atlas.Movement and type(Atlas.Movement.RawHelper) == "function" then
+      local f = Atlas.Movement.RawHelper(pos)
+      if type(f) == "string" and #f > 0 then
+        return f
+      end
+    end
+    local fz = workspace and workspace:FindFirstChild("FlowerZones")
+    if fz then
+      local bestName, bestDistSq = nil, 2500
+      for _, zone in ipairs(fz:GetChildren()) do
+        if zone:IsA("BasePart") then
+          local zp, zs = zone.Position, zone.Size
+          local halfX = zs.X * 0.5 + 14
+          local halfZ = zs.Z * 0.5 + 14
+          if math.abs(pos.X - zp.X) <= halfX and math.abs(pos.Z - zp.Z) <= halfZ and math.abs(pos.Y - zp.Y) <= 28 then
+            local dx, dz = pos.X - zp.X, pos.Z - zp.Z
+            local dSq = dx * dx + dz * dz
+            if dSq < bestDistSq then
+              bestDistSq = dSq
+              bestName = zone.Name
+            end
+          end
+        end
+      end
+      return bestName
+    end
+    return nil
+  end
+
+  local function isSproutAccessible(pos, fieldName)
+    if not (pos and fieldName) then
+      return false
+    end
+    if not (Atlas.State and Atlas.State.FieldTokens and Atlas.State.FieldTokens[fieldName]) then
+      return false
+    end
+    if Atlas.Movement and type(Atlas.Movement.GetZoneBeeRequirement) == "function" then
+      local req = tonumber(Atlas.Movement.GetZoneBeeRequirement(pos)) or 0
+      local bees = tonumber(Atlas.Player and Atlas.Player.BeeCount) or 0
+      if req > bees then
+        return false
+      end
+    end
+    if Atlas.Features and type(Atlas.Features.IsFieldBlockedByBoss) == "function" then
+      local okB, blocked = pcall(Atlas.Features.IsFieldBlockedByBoss, fieldName)
+      if okB and blocked == true then
+        return false
+      end
+    end
+    return true
+  end
+
+  local function findBestSprout(skipSet)
+    local sproutsFolder = workspace and workspace:FindFirstChild("Sprouts")
+    if not sproutsFolder then
+      return nil, nil
+    end
+    local hrpPos = Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position
+    local bestObj, bestInfo, bestDistSq = nil, nil, math.huge
+    for _, child in ipairs(sproutsFolder:GetChildren()) do
+      if child and child.Parent and child.Name == "Sprout" and not (skipSet and skipSet[child]) then
+        local okP, pos = pcall(function() return child.Position end)
+        if okP and pos then
+          local fieldName = resolveFieldAtPos(pos)
+          if fieldName and isSproutAccessible(pos, fieldName) then
+            local bColorName = nil
+            pcall(function()
+              bColorName = child.BrickColor and child.BrickColor.Name
+            end)
+            local rarity = (bColorName and SPROUT_RARITY_BY_COLOR[bColorName]) or 5
+            local rarityName = SPROUT_RARITY_NAMES[rarity] or "Epic+"
+            local distSq = 0
+            if hrpPos then
+              local dx, dz = pos.X - hrpPos.X, pos.Z - hrpPos.Z
+              distSq = dx * dx + dz * dz
+            end
+            if not bestObj or rarity > bestInfo.Rarity or (rarity == bestInfo.Rarity and distSq < bestDistSq) then
+              bestObj = child
+              bestInfo = {
+                Rarity = rarity,
+                RarityName = rarityName,
+                Field = fieldName,
+                Position = pos,
+              }
+              bestDistSq = distSq
+            end
+          end
+        end
+      end
+    end
+    return bestObj, bestInfo
+  end
+
+  local function equipToolAndDig(lastEquipRef)
+    local nowC = os.clock()
+    if (nowC - (lastEquipRef.t or 0)) >= 1.5 then
+      lastEquipRef.t = nowC
+      local char = Atlas.Player and Atlas.Player.Character
+      local hum = Atlas.Player and Atlas.Player.Humanoid
+      local lp = Atlas.Player and Atlas.Player.LocalPlayer
+      if char and hum and lp and type(char.FindFirstChildOfClass) == "function" and not char:FindFirstChildOfClass("Tool") then
+        local bp = lp:FindFirstChild("Backpack")
+        local tool = bp and type(bp.FindFirstChildOfClass) == "function" and bp:FindFirstChildOfClass("Tool")
+        if tool and type(hum.EquipTool) == "function" then
+          pcall(hum.EquipTool, hum, tool)
+        end
+      end
+    end
+    local collectFn = Atlas.Modules and Atlas.Modules.LocalCollect
+    if type(collectFn) == "function" then
+      pcall(Atlas.ClientStatCache, collectFn)
+    end
+  end
+
+  local function convertFullBagIfNeeded(ctx, sproutObj)
+    local cfg = Atlas.Config and Atlas.Config.autohop
+    if not (cfg and cfg.auto_convert ~= false) then
+      return false
+    end
+    if getPollenPct() < 99 then
+      return false
+    end
+    local lp = Atlas.Player and Atlas.Player.LocalPlayer
+    local spObj = lp and lp:FindFirstChild("SpawnPos")
+    local spVal = spObj and spObj.Value
+    local hiveSpawn = spVal and spVal.Position
+    local hive = Atlas.Player and Atlas.Player.Hive
+    if not (hiveSpawn and hive) then
+      return false
+    end
+    setPhase("Converting full bag")
+    setLiveAction("AutoHop: Converting full bag at Hive", "convert")
+    if not Atlas.Movement.WalkTo(ctx, hiveSpawn, "Hive", nil, nil, true) then
+      return false
+    end
+    if ctx.cancelled or not (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
+      return false
+    end
+    local platRef = hive:FindFirstChild("Platform")
+    local platVal = platRef and platRef.Value
+    local convStart = os.clock()
+    local lastPress = 0
+    while not ctx.cancelled and Atlas.State.IsRunning and Atlas.Player.IsAlive() and (os.clock() - convStart) < 45 do
+      if getPollenPct() <= 1 then
+        break
+      end
+      if sproutObj and not sproutObj.Parent then
+        -- Sprout popped while converting: get back fast to loot!
+        break
+      end
+      if platVal and Atlas.Modules and Atlas.Modules.Hives and (os.clock() - lastPress) >= 3.5 then
+        local isMaking = false
+        local okM, lpData = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get)
+        if okM and type(lpData) == "table" and lpData.MakingHoney == true then
+          isMaking = true
+        end
+        if not isMaking then
+          lastPress = os.clock()
+          pcall(Atlas.ClientStatCache, Atlas.Modules.Hives, lp, platVal)
+        end
+      end
+      task.wait(0.25)
+    end
+    return true
+  end
+
+  local function pickNextTokenTarget(fieldName, anchorPos, isLootPhase, recentParts)
+    local hrp = Atlas.Player and Atlas.Player.HRP
+    if not hrp then
+      return nil, nil, nil, nil
+    end
+    local hrpPos = hrp.Position
+    local fb = Atlas.State and Atlas.State.Trackers and Atlas.State.Trackers.field and Atlas.State.Trackers.field[fieldName]
+
+    local function scanBucket(bucketTbl, maxRadiusSq)
+      if type(bucketTbl) ~= "table" then
+        return nil, nil, math.huge
+      end
+      local bestKey, bestPos, bestDSq = nil, nil, math.huge
+      for k, entry in pairs(bucketTbl) do
+        local pos = (typeof(entry) == "Vector3") and entry or (type(entry) == "table" and entry.Position or nil)
+        if pos and not (Atlas.Movement.IsRecentlyReached and Atlas.Movement.IsRecentlyReached(bucketTbl, k)) then
+          local adx, adz = pos.X - anchorPos.X, pos.Z - anchorPos.Z
+          if not maxRadiusSq or (adx * adx + adz * adz) <= maxRadiusSq then
+            local dx, dz = pos.X - hrpPos.X, pos.Z - hrpPos.Z
+            local dSq = dx * dx + dz * dz
+            if dSq < bestDSq then
+              bestDSq = dSq
+              bestKey = k
+              bestPos = pos
+            end
+          end
+        end
+      end
+      return bestKey, bestPos, bestDSq
+    end
+
+    if fb then
+      -- 1. Token Link always first (instantly collects every sprout drop in the field!)
+      local k, p = scanBucket(fb.tokenlink, nil)
+      if k and p then return p, fb.tokenlink, k, "tokenlink" end
+
+      -- 2. Priority sprout loot & rare tokens
+      k, p = scanBucket(fb.priotokenloot, nil)
+      if k and p then return p, fb.priotokenloot, k, "priotokenloot" end
+
+      k, p = scanBucket(fb.priotoken, nil)
+      if k and p then return p, fb.priotoken, k, "priotoken" end
+
+      -- 3. All remaining field tokens (during loot sweep: whole field; during fight: buffs/tokens near sprout)
+      local maxRSq = isLootPhase and nil or 2500
+      local bestP, bestTbl, bestK, bestDSq = nil, nil, nil, math.huge
+      for _, bName in ipairs({ "token", "treattoken", "bufftoken" }) do
+        local bk, bp, bd = scanBucket(fb[bName], maxRSq)
+        if bk and bp and bd < bestDSq then
+          bestP, bestTbl, bestK, bestDSq = bp, fb[bName], bk, bd
+        end
+      end
+      if bestK and bestP then
+        return bestP, bestTbl, bestK, "token"
+      end
+    end
+
+    -- 4. Fallback direct scan of workspace.Collectibles (catches drops spawned before join!)
+    if isLootPhase then
+      local collFolder = workspace and workspace:FindFirstChild("Collectibles")
+      if collFolder then
+        local nowC = os.clock()
+        local bestPart, bestPos, bestDSq = nil, nil, math.huge
+        for _, part in ipairs(collFolder:GetChildren()) do
+          if part and part.Parent and part:IsA("BasePart") then
+            local prevExp = recentParts[part]
+            if not (prevExp and nowC < prevExp) then
+              local okT, tr = pcall(function() return part.Transparency end)
+              if okT and type(tr) == "number" and tr < 0.7 then
+                local pos = part.Position
+                local adx, adz = pos.X - anchorPos.X, pos.Z - anchorPos.Z
+                if math.abs(pos.Y - anchorPos.Y) <= 18 and (adx * adx + adz * adz) <= 4900 then
+                  local pf = resolveFieldAtPos(pos)
+                  if pf == fieldName or (adx * adx + adz * adz) <= 1600 then
+                    local dx, dz = pos.X - hrpPos.X, pos.Z - hrpPos.Z
+                    local dSq = dx * dx + dz * dz
+                    -- Prioritize Token Link decal on ground collectibles too
+                    local fd = part:FindFirstChild("FrontDecal")
+                    local isLink = fd and type(fd.Texture) == "string" and string.find(fd.Texture, TOKEN_LINK_ICON, 1, true) ~= nil
+                    local score = isLink and (dSq * 0.01) or dSq
+                    if score < bestDSq then
+                      bestDSq = score
+                      bestPart = part
+                      bestPos = pos
+                    end
+                  end
+                end
+              end
+            end
+          end
+        end
+        if bestPart and bestPos then
+          return bestPos, recentParts, bestPart, "collectible"
+        end
+      end
+    end
+
+    return nil, nil, nil, nil
+  end
+
+  local function farmAndLootSprout(ctx, sproutObj, info)
+    local fieldName = info.Field
+    local rarityName = info.RarityName
+    local anchorPos = info.Position
+    local moveMode = Atlas.Config and Atlas.Config.vars and Atlas.Config.vars.movement or "Walk"
+    local verb = (moveMode == "Tween") and "Flying" or "Walking"
+
+    setPhase(verb .. " -> " .. rarityName .. " (" .. fieldName .. ")")
+    consoleStatus("AutoHop:", verb, "to", rarityName, "Sprout in", fieldName)
+    setLiveAction("AutoHop: " .. rarityName .. " Sprout (" .. fieldName .. ")", "farm")
+
+    if Atlas.State then
+      Atlas.State.CurrentField = fieldName
+    end
+
+    local beforeSnap = snapshotInventory()
+
+    -- Travel directly to sprout (WalkTo uses TweenTo in Tween mode and FindPath in Walk mode!)
+    local arrived = Atlas.Movement.WalkTo(ctx, anchorPos, fieldName)
+    if ctx.cancelled or not Atlas.State.IsRunning or not Atlas.Player.IsAlive() then
+      return false
+    end
+    if not arrived then
+      consoleWarn("[AutoHop] Could not reach", rarityName, "Sprout in", fieldName)
+      return false
+    end
+
+    local equipRef = { t = 0 }
+    local recentParts = {}
+    local fightStart = os.clock()
+    local orbitIdx = 0
+    local orbitOffsets = {
+      Vector3.new(6, 0, 0),
+      Vector3.new(0, 0, 6),
+      Vector3.new(-6, 0, 0),
+      Vector3.new(0, 0, -6),
+    }
+
+    -- Phase A: Pop the sprout
+    setPhase("Farming " .. rarityName .. " (" .. fieldName .. ")")
+    while not ctx.cancelled and Atlas.State.IsRunning and Atlas.Player.IsAlive()
+      and sproutObj and sproutObj.Parent and (os.clock() - fightStart) < MAX_SPROUT_SEC do
+      if Atlas.Player.HRP then
+        local curF = resolveFieldAtPos(Atlas.Player.HRP.Position)
+        if curF ~= fieldName then
+          Atlas.Movement.WalkTo(ctx, anchorPos, fieldName)
+          if ctx.cancelled or not sproutObj.Parent then
+            break
+          end
+        end
+      end
+
+      if convertFullBagIfNeeded(ctx, sproutObj) then
+        if ctx.cancelled or not Atlas.State.IsRunning or not Atlas.Player.IsAlive() then
+          return false
+        end
+        Atlas.Movement.WalkTo(ctx, anchorPos, fieldName)
+        setPhase("Farming " .. rarityName .. " (" .. fieldName .. ")")
+      end
+
+      equipToolAndDig(equipRef)
+
+      local tokPos, tokTbl, tokKey = pickNextTokenTarget(fieldName, anchorPos, false, recentParts)
+      if tokPos and tokTbl and tokKey ~= nil then
+        Atlas.Movement.MoveInField(nil, ctx, tokPos, 3.2, tokTbl, tokKey, "soft", nil, nil, nil, { brake = true, earlyBrake = true })
+        if Atlas.Movement.MarkRecentlyReached then
+          Atlas.Movement.MarkRecentlyReached(tokTbl, tokKey, 1.5)
+        end
+      else
+        orbitIdx = (orbitIdx % #orbitOffsets) + 1
+        local targetPt = anchorPos + orbitOffsets[orbitIdx]
+        Atlas.Movement.MoveInField(nil, ctx, targetPt, 4.0)
+      end
+      task.wait(0.05)
+    end
+
+    if ctx.cancelled or not Atlas.State.IsRunning or not Atlas.Player.IsAlive() then
+      return false
+    end
+
+    -- If sprout is still alive after MAX_SPROUT_SEC timeout, bail out so we don't freeze forever
+    if sproutObj and sproutObj.Parent then
+      consoleWarn("[AutoHop] Sprout timed out after", MAX_SPROUT_SEC, "s in", fieldName)
+      return false
+    end
+
+    -- Phase B: Full Loot Sweep (collect every single drop from the popped sprout!)
+    setPhase("Looting " .. rarityName .. " (" .. fieldName .. ")")
+    setLiveAction("AutoHop: Looting " .. rarityName .. " Sprout (" .. fieldName .. ")", "farm")
+    local lootStart = os.clock()
+    local lastTokenAt = nil
+
+    while not ctx.cancelled and Atlas.State.IsRunning and Atlas.Player.IsAlive()
+      and (os.clock() - lootStart) < LOOT_MAX_SEC do
+      if Atlas.Player.HRP then
+        local curF = resolveFieldAtPos(Atlas.Player.HRP.Position)
+        if curF ~= fieldName then
+          Atlas.Movement.WalkTo(ctx, anchorPos, fieldName)
+        end
+      end
+
+      equipToolAndDig(equipRef)
+
+      local tokPos, tokTbl, tokKey, tokKind = pickNextTokenTarget(fieldName, anchorPos, true, recentParts)
+      if tokPos and tokTbl and tokKey ~= nil then
+        lastTokenAt = os.clock()
+        if tokKind == "collectible" then
+          Atlas.Movement.MoveInField(nil, ctx, tokPos, 3.0, nil, nil, nil, nil, nil, nil, { brake = true, earlyBrake = true })
+          recentParts[tokKey] = os.clock() + 1.8
+        else
+          Atlas.Movement.MoveInField(nil, ctx, tokPos, 3.0, tokTbl, tokKey, "soft", nil, nil, nil, { brake = true, earlyBrake = true })
+          if Atlas.Movement.MarkRecentlyReached then
+            Atlas.Movement.MarkRecentlyReached(tokTbl, tokKey, 1.5)
+          end
+        end
+      else
+        if lastTokenAt and (os.clock() - lastTokenAt) >= LOOT_IDLE_EXIT_SEC then
+          break
+        end
+        if not lastTokenAt and (os.clock() - lootStart) >= LOOT_EMPTY_EXIT_SEC then
+          break
+        end
+        -- Slight sweep around sprout crater while waiting for final falling tokens
+        orbitIdx = (orbitIdx % #orbitOffsets) + 1
+        Atlas.Movement.MoveInField(nil, ctx, anchorPos + orbitOffsets[orbitIdx], 4.5)
+        task.wait(0.08)
+      end
+    end
+
+    -- Give ClientStatCache a brief moment to sync final collected drops
+    task.wait(0.65)
+    local afterSnap = snapshotInventory()
+    local gained = computeAndRecordDelta(beforeSnap, afterSnap, rarityName)
+
+    if #gained > 0 then
+      table.sort(gained, function(a, b) return a.count > b.count end)
+      local topParts = {}
+      for i = 1, math.min(#gained, 5) do
+        topParts[#topParts + 1] = gained[i].name .. " +" .. tostring(gained[i].count)
+      end
+      consoleLog("[AutoHop] Popped", rarityName, "in", fieldName, "->", table.concat(topParts, ", "))
+    else
+      consoleLog("[AutoHop] Popped", rarityName, "in", fieldName)
+    end
+    notifyUiStatus()
+    return true
+  end
+
+  -- --------------------------------------------------------------------------
+  -- Random Public Server Hopper (Disk-Cached Pool + queue_on_teleport)
+  -- --------------------------------------------------------------------------
+  local function buildRejoinPayload()
+    if type(Atlas.RemoteBase) == "string" and #Atlas.RemoteBase > 0 then
+      return string.format("loadstring(game:HttpGet(%q))(%q)", Atlas.RemoteBase .. "/init.lua", Atlas.RemoteBase)
+    end
+    local baseDir = (type(Atlas.BaseDir) == "string" and #Atlas.BaseDir > 0) and Atlas.BaseDir or "bss/atlas_bss"
+    return string.format(
+      "local p=%q; local f=(type(loadfile)=='function' and loadfile(p)) or (type(readfile)=='function' and loadstring(readfile(p))); if f then f(%q) end",
+      baseDir .. "/init.lua",
+      baseDir
+    )
+  end
+
+  local function queueBootstrapForHop()
+    local clearTpQueue = clear_teleport_queue or clearteleportqueue or clearqueueonteleport
+    local queueOnTp = queue_on_teleport or queueonteleport or queueteleport
+    if type(clearTpQueue) == "function" then
+      pcall(clearTpQueue)
+    end
+    if type(queueOnTp) == "function" then
+      pcall(queueOnTp, buildRejoinPayload())
+      return true
+    end
+    return false
+  end
+
+  local function fetchPublicServerPool()
+    local placeId = tostring(game.PlaceId)
+    local curJob = tostring(game.JobId or "")
+    local nowU = os.time()
+    pruneVisitedJobs(nowU)
+
+    local collected = {}
+    local seen = {}
+    local cursor = ""
+    local pagesToFetch = 2
+    local baseUrl = "https://games.roblox.com/v1/games/" .. placeId .. "/servers/Public?sortOrder=Asc&limit=100&excludeFullGames=true"
+
+    for page = 1, pagesToFetch do
+      local url = baseUrl .. ((#cursor > 0) and ("&cursor=" .. cursor) or "")
+      local rawBody = nil
+      if Atlas.Utils and type(Atlas.Utils.HttpRequestRaw) == "function" then
+        local resp = Atlas.Utils.HttpRequestRaw({ Url = url, Method = "GET" })
+        if resp and resp.ok and type(resp.body) == "string" then
+          rawBody = resp.body
+        elseif resp and resp.status == 429 then
+          consoleWarn("[AutoHop] Roblox servers API 429 rate-limit")
+          break
+        end
+      end
+      if not rawBody then
+        local okGet, bodyGet = pcall(function() return game:HttpGet(url) end)
+        if okGet and type(bodyGet) == "string" then
+          rawBody = bodyGet
+        end
+      end
+      local dec = rawBody and jsonDecodeSafe(rawBody) or nil
+      if not (dec and type(dec.data) == "table") then
+        break
+      end
+      for _, srv in ipairs(dec.data) do
+        if type(srv) == "table" and type(srv.id) == "string" and #srv.id > 0 then
+          local sid = srv.id
+          local playing = tonumber(srv.playing) or 0
+          local maxP = tonumber(srv.maxPlayers) or 6
+          if sid ~= curJob and playing < maxP and not state.visitedJobs[sid] and not seen[sid] then
+            seen[sid] = true
+            collected[#collected + 1] = sid
+          end
+        end
+      end
+      local nextCur = dec.nextPageCursor
+      if type(nextCur) == "string" and #nextCur > 0 and page < pagesToFetch then
+        cursor = nextCur
+      else
+        break
+      end
+    end
+
+    if #collected > 0 then
+      state.serverPool = { fetchedAt = nowU, servers = collected }
+      saveStateToDisk()
+    end
+    return collected
+  end
+
+  local function pickRandomServerId()
+    local nowU = os.time()
+    local curJob = tostring(game.JobId or "")
+    pruneVisitedJobs(nowU)
+
+    local pool = state.serverPool
+    local freshPool = (type(pool) == "table" and type(pool.servers) == "table" and (nowU - (tonumber(pool.fetchedAt) or 0)) < POOL_TTL_SEC)
+    local candidates = {}
+    if freshPool then
+      for _, sid in ipairs(pool.servers) do
+        if type(sid) == "string" and #sid > 0 and sid ~= curJob and not state.visitedJobs[sid] then
+          candidates[#candidates + 1] = sid
+        end
+      end
+    end
+
+    if #candidates == 0 then
+      candidates = fetchPublicServerPool()
+    end
+
+    if #candidates == 0 then
+      return nil
+    end
+    local idx = math.random(1, #candidates)
+    local picked = candidates[idx]
+    table.remove(candidates, idx)
+    state.serverPool = { fetchedAt = (state.serverPool and state.serverPool.fetchedAt) or nowU, servers = candidates }
+    state.visitedJobs[picked] = nowU
+    saveStateToDisk()
+    return picked
+  end
+
+  local function hopToRandomServer(ctx, reason)
+    local ts = Atlas.Services and Atlas.Services.TeleportService
+    local lp = Atlas.Player and Atlas.Player.LocalPlayer
+    if not (ts and lp) then
+      return false
+    end
+
+    -- Flush pending Telegram report right before leaving server if interval is due
+    pcall(maybeSendPeriodicReport, false)
+
+    if Atlas.State then
+      Atlas.State._autoHopTeleporting = true
+    end
+    Atlas.Movement.SafeMove(0, 0)
+    saveStateToDisk()
+
+    local failConn = nil
+    if ts.TeleportInitFailed then
+      failConn = ts.TeleportInitFailed:Connect(function(plr, tpResult, errMsg)
+        if plr == lp then
+          _tpFailedFlag = true
+          _tpFailedMsg = tostring(tpResult) .. " " .. tostring(errMsg or "")
+        end
+      end)
+    end
+
+    local function cleanupHop()
+      if failConn then
+        pcall(function() failConn:Disconnect() end)
+        failConn = nil
+      end
+      if Atlas.State then
+        Atlas.State._autoHopTeleporting = nil
+      end
+    end
+
+    for attempt = 1, 3 do
+      if ctx and ctx.cancelled then
+        cleanupHop()
+        return false
+      end
+      local targetId = pickRandomServerId()
+      _tpFailedFlag = false
+      _tpFailedMsg = nil
+      queueBootstrapForHop()
+      pcall(function() ts:TeleportCancel() end)
+
+      if targetId then
+        setPhase("Hopping (attempt " .. tostring(attempt) .. ")")
+        setLiveAction("AutoHop: Hopping to random server...", "move")
+        consoleLog("[AutoHop] Hopping to server", string.sub(targetId, 1, 8), "(" .. tostring(reason or "no sprouts") .. ")")
+        local okTp, errTp = pcall(function()
+          ts:TeleportToPlaceInstance(game.PlaceId, targetId, lp)
+        end)
+        if not okTp then
+          consoleWarn("[AutoHop] TeleportToPlaceInstance error:", tostring(errTp))
+          _tpFailedFlag = true
+        end
+      else
+        setPhase("Hopping (fallback Teleport)")
+        consoleLog("[AutoHop] Server pool empty -> fallback Teleport(PlaceId)")
+        pcall(function()
+          ts:Teleport(game.PlaceId, lp)
+        end)
+      end
+
+      local waitStart = os.clock()
+      while (os.clock() - waitStart) < 10.0 do
+        if ctx and ctx.cancelled then
+          cleanupHop()
+          return false
+        end
+        if _tpFailedFlag then
+          consoleWarn("[AutoHop] Hop failed:", tostring(_tpFailedMsg), "-> trying another server")
+          break
+        end
+        task.wait(0.25)
+      end
+      task.wait(1.2)
+    end
+
+    -- Final fallback if 3 targeted instances failed
+    if not (ctx and ctx.cancelled) then
+      queueBootstrapForHop()
+      pcall(function() ts:TeleportCancel() end)
+      pcall(function() ts:Teleport(game.PlaceId, lp) end)
+      task.wait(5)
+    end
+    cleanupHop()
+    return false
+  end
+
+  -- --------------------------------------------------------------------------
+  -- Main Standalone AutoHop Loop
+  -- --------------------------------------------------------------------------
+  local function disableMainAutofarmIfNeeded()
+    if Atlas.Config and Atlas.Config.autofarm and Atlas.Config.autofarm.enabled then
+      Atlas.Config.autofarm.enabled = false
+      if Atlas.UI and Atlas.UI.Controls and Atlas.UI.Elements and Atlas.UI.Elements.farming and Atlas.UI.Elements.farming.autofarm then
+        pcall(Atlas.UI.Controls.ToggleSwitch, Atlas.UI.Elements.farming.autofarm, false, true)
+      end
+      if Atlas.TaskManager and Atlas.TaskManager.context then
+        Atlas.TaskManager.context.cancelled = true
+      end
+      if Atlas.Utils and type(Atlas.Utils.SaveConfig) == "function" then
+        pcall(Atlas.Utils.SaveConfig)
+      end
+      consoleLog("[AutoHop] Main Autofarm paused (standalone Sprout AutoHop active)")
+    end
+  end
+
+  local function recordCurrentServerVisit()
+    local curJob = tostring(game.JobId or "")
+    if #curJob > 0 and _countedJobId ~= curJob then
+      _countedJobId = curJob
+      state.visitedJobs[curJob] = os.time()
+      state.serversChecked = (tonumber(state.serversChecked) or 0) + 1
+      state.periodServers = (tonumber(state.periodServers) or 0) + 1
+      saveStateToDisk()
+      notifyUiStatus()
+    end
+  end
+
+  local function stopAutoHop()
+    runtimeStatus.running = false
+    if _activeCtx then
+      _activeCtx.cancelled = true
+    end
+    if Atlas.State then
+      Atlas.State._autoHopTeleporting = nil
+    end
+    if Atlas.ThreadManager then
+      Atlas.ThreadManager:Cancel("autohop")
+      Atlas.ThreadManager:Cancel("autohop_tg")
+    end
+    if Atlas.Movement and Atlas.Movement.SafeMove then
+      pcall(Atlas.Movement.SafeMove, 0, 0)
+    end
+    clearLiveAction()
+    setPhase("Idle")
+  end
+
+  local function startAutoHop()
+    local cfg = Atlas.Config and Atlas.Config.autohop
+    if not (cfg and cfg.enabled == true) then
+      stopAutoHop()
+      return
+    end
+    if runtimeStatus.running and Atlas.ThreadManager and Atlas.ThreadManager:Get("autohop") then
+      return
+    end
+    disableMainAutofarmIfNeeded()
+    stopAutoHop()
+
+    local ctx = { cancelled = false }
+    _activeCtx = ctx
+    runtimeStatus.running = true
+    setPhase("Starting...")
+
+    -- Lightweight Telegram ticker thread (checks every 15s even while fighting a big sprout)
+    Atlas.ThreadManager:Add("autohop_tg", function()
+      while not ctx.cancelled and Atlas.State and Atlas.State.SyncCounter ~= nil do
+        if Atlas.Config and Atlas.Config.autohop and Atlas.Config.autohop.enabled then
+          pcall(maybeSendPeriodicReport, false)
+        end
+        task.wait(15)
+      end
+    end)
+
+    Atlas.ThreadManager:Add("autohop", function()
+      -- Wait for character & nav/field readiness after joining server
+      local bootWait = os.clock()
+      while not ctx.cancelled and Atlas.State and Atlas.State.SyncCounter ~= nil and (os.clock() - bootWait) < 15 do
+        if Atlas.Player and Atlas.Player.IsAlive and Atlas.Player.IsAlive() and Atlas.State.FieldTokens then
+          break
+        end
+        task.wait(0.25)
+      end
+      if ctx.cancelled then
+        return
+      end
+
+      recordCurrentServerVisit()
+
+      -- Immediate report check on boot (handles timer expiring during teleport load!)
+      pcall(maybeSendPeriodicReport, false)
+
+      local skippedSprouts = {}
+      while not ctx.cancelled and Atlas.State and Atlas.State.SyncCounter ~= nil do
+        local ahCfg = Atlas.Config and Atlas.Config.autohop
+        if not (ahCfg and ahCfg.enabled == true) then
+          break
+        end
+        if not Atlas.State.IsRunning then
+          setPhase("Paused (Stop Everything)")
+          task.wait(0.5)
+          continue
+        end
+        if not (Atlas.Player and Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
+          setPhase("Waiting for respawn...")
+          task.wait(0.5)
+          continue
+        end
+
+        -- Scan server for sprouts of ANY rarity
+        local scanWait = math.clamp(tonumber(ahCfg.hop_delay) or 3, 1, 15)
+        setPhase("Scanning sprouts (" .. tostring(scanWait) .. "s)...")
+        setLiveAction("AutoHop: Scanning server for sprouts...", "farm")
+
+        local foundObj, foundInfo = nil, nil
+        local scanStart = os.clock()
+        while not ctx.cancelled and Atlas.State.IsRunning and (os.clock() - scanStart) < scanWait do
+          foundObj, foundInfo = findBestSprout(skippedSprouts)
+          if foundObj then
+            break
+          end
+          task.wait(0.25)
+        end
+        if ctx.cancelled then
+          break
+        end
+        if not Atlas.State.IsRunning then
+          continue
+        end
+
+        if foundObj and foundInfo then
+          local okFarm = farmAndLootSprout(ctx, foundObj, foundInfo)
+          if not okFarm and foundObj and foundObj.Parent then
+            -- Avoid infinite retry on an unreachable/bugged sprout on this server
+            skippedSprouts[foundObj] = true
+          end
+          -- Loop immediately to check if another sprout exists on this same server!
+        else
+          -- No more reachable sprouts on this server -> hop to a random public server
+          hopToRandomServer(ctx, "no sprouts")
+          -- If hop returned without leaving server, pause briefly before retrying
+          task.wait(2.0)
+        end
+      end
+
+      runtimeStatus.running = false
+      setPhase("Idle")
+    end)
+  end
+
+  -- --------------------------------------------------------------------------
+  -- Public API (Atlas.Features.AutoHop)
+  -- --------------------------------------------------------------------------
+  Atlas.Features.AutoHop = {
+    Start = startAutoHop,
+    Stop = stopAutoHop,
+    HopNow = function()
+      task.spawn(function()
+        local hopCtx = _activeCtx or { cancelled = false }
+        hopToRandomServer(hopCtx, "manual hop")
+      end)
+    end,
+    ResetStats = function()
+      local savedPool = state.serverPool
+      local savedVisited = state.visitedJobs
+      state = newDefaultState()
+      state.serverPool = savedPool or { fetchedAt = 0, servers = {} }
+      state.visitedJobs = savedVisited or {}
+      saveStateToDisk()
+      notifyUiStatus()
+      consoleLog("[AutoHop] Session stats reset")
+    end,
+    GetTelegramConfig = function()
+      return {
+        token = tgCfg.token,
+        chatId = tgCfg.chatId,
+        chatLabel = tgCfg.chatLabel,
+        botUsername = tgCfg.botUsername,
+      }
+    end,
+    SetTelegramToken = function(rawTok)
+      local clean = trimStr(rawTok)
+      if clean ~= tgCfg.token then
+        tgCfg.token = clean
+        tgCfg.botUsername = ""
+        -- Clear previously auto-detected chatId if token changed
+        tgCfg.chatLabel = ""
+      end
+      saveTgToDisk()
+      notifyUiStatus()
+    end,
+    SetTelegramChatId = function(rawCid)
+      tgCfg.chatId = trimStr(rawCid)
+      if #tgCfg.chatId == 0 then
+        tgCfg.chatLabel = ""
+      end
+      saveTgToDisk()
+      notifyUiStatus()
+    end,
+    TestTelegram = function()
+      local okDet, resDet = detectChatId(not isValidChatId(tgCfg.chatId))
+      if not okDet then
+        return false, resDet
+      end
+      local botName = (#tgCfg.botUsername > 0) and ("@" .. tgCfg.botUsername) or "Atlas Bot"
+      local testMsg = "✅ <b>Atlas AutoHop подключён!</b>\n"
+        .. "Бот: <code>" .. escapeHtml(botName) .. "</code>\n"
+        .. "Отчёты по спраутам будут приходить сюда."
+      local okS, errS = sendTelegramText(testMsg)
+      if okS then
+        return true, "Connected: " .. ((#tgCfg.chatLabel > 0) and tgCfg.chatLabel or ("ID " .. tgCfg.chatId))
+      end
+      return false, errS
+    end,
+    SendReportNow = function()
+      return maybeSendPeriodicReport(true)
+    end,
+    GetStatus = function()
+      return {
+        running = runtimeStatus.running,
+        phase = runtimeStatus.phase,
+        serversChecked = math.floor(tonumber(state.serversChecked) or 0),
+        sproutsPopped = math.floor(tonumber(state.sproutsPopped) or 0),
+        periodSprouts = math.floor(tonumber(state.periodSprouts) or 0),
+        tgLastStatus = runtimeStatus.tgLastStatus,
+        tgLastOk = runtimeStatus.tgLastOk,
+        hasToken = isValidBotToken(tgCfg.token),
+        chatId = tgCfg.chatId,
+        chatLabel = tgCfg.chatLabel,
+      }
+    end,
+    OnStatusChanged = function(cb)
+      if type(cb) == "function" then
+        _statusListeners[#_statusListeners + 1] = cb
+      end
+    end,
+    -- Exposed pure helpers for isolated checks
+    _EscapeHtml = escapeHtml,
+    _ExtractChatFromUpdates = extractChatFromUpdates,
+    _FormatReportHtml = formatReportHtml,
+  }
+end

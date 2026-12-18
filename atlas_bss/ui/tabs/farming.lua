@@ -1,6 +1,6 @@
 -- ============================================================================
 -- Atlas BSS :: ui/tabs/farming.lua
--- Hub 2 (Farm) -> Sub-Views: Fields, Tokens, Convert, Events
+-- Hub 2 (Farm) -> Sub-Views: Fields, Tokens, Convert, Events, Auto Hop
 -- ============================================================================
 
 return function(Atlas)
@@ -13,6 +13,7 @@ return function(Atlas)
   local tokCol1, tokCol2 = tabRec.AddSubTab("Tokens", "sparkles", false)
   local convCol1, convCol2 = tabRec.AddSubTab("Convert", "refresh", false)
   local evCol1, evCol2 = tabRec.AddSubTab("Events", "cloud", false)
+  local hopCol1, hopCol2 = tabRec.AddSubTab("Auto Hop", "compass", false)
 
   local autofarmCfg = Atlas.Config.autofarm
   local convertCfg = Atlas.Config.convert
@@ -21,6 +22,7 @@ return function(Atlas)
   local faceCfg = Atlas.Config.face
   local puffshroomsCfg = Atlas.Config.puffshrooms
   local miscCfg = Atlas.Config.misc
+  local autohopCfg = Atlas.Config.autohop
 
   local function openModalButton(btnText, modalTitle, sec, cfgTbl, cfgKey)
     local addModal = (Atlas.UI and Atlas.UI.AddModal) or (Atlas._R and Atlas._R[65])
@@ -65,7 +67,20 @@ return function(Atlas)
   end
 
   farmingUI.autofarm = Atlas.UI.AddToggle("Enable Autofarm", farmSec, function(enabled)
-    if not enabled then
+    if enabled then
+      if autohopCfg and autohopCfg.enabled then
+        autohopCfg.enabled = false
+        if farmingUI.autohop_enabled and Atlas.UI and Atlas.UI.Controls and Atlas.UI.Controls.ToggleSwitch then
+          pcall(Atlas.UI.Controls.ToggleSwitch, farmingUI.autohop_enabled, false, true)
+        end
+        if Atlas.Features and Atlas.Features.AutoHop and Atlas.Features.AutoHop.Stop then
+          pcall(Atlas.Features.AutoHop.Stop)
+        end
+        if Atlas.Utils and type(Atlas.Utils.SaveConfig) == "function" then
+          pcall(Atlas.Utils.SaveConfig)
+        end
+      end
+    else
       if Atlas.TaskManager and Atlas.TaskManager.context then
         Atlas.TaskManager.context.cancelled = true
       end
@@ -474,4 +489,159 @@ return function(Atlas)
   end
   farmingUI.followfieldsbl = Atlas.UI.AddDropdown("Follow Fields", faceSec, Atlas.State.FieldTokens, true, onFollowFilterChanged, miscCfg, "followfieldsbl", { Field = true, Multiple = true, Blacklist = true })
   farmingUI.sprinkleronly = Atlas.UI.AddToggle("Sprinkler Only", faceSec, onFollowFilterChanged, miscCfg, "sprinkleronly", { FullWidth = true })
+
+  -- ==========================================================================
+  -- SUB-VIEW 5: AUTO HOP (Standalone Sprout Hopper + Telegram Loot Reports)
+  -- ==========================================================================
+  local hopSec = Atlas.UI.AddSection("Auto Hop (Sprouts)", hopCol1, nil, {
+    Icon = "compass",
+    Badge = "SPROUTS",
+    BadgeVariant = "accent",
+    BadgeWidth = 64,
+    ToggleGrid = true,
+  })
+  local hopStatusLbl = Atlas.UI.AddLabel("Idle | Servers: 0 | Sprouts: 0", hopSec, true, { Muted = true, Size = 11, FontRole = "Mono" })
+
+  local tgSec = Atlas.UI.AddSection("Telegram Reports", hopCol1, hopCol2, {
+    Icon = "radio",
+    Badge = "TG BOT",
+    BadgeVariant = "info",
+    BadgeWidth = 58,
+    ToggleGrid = true,
+  })
+  local tgStatusLbl = Atlas.UI.AddLabel("Paste Bot Token, send /start to your bot, tap Test", tgSec, true, { Muted = true, Size = 11, FontRole = "Mono" })
+
+  local function refreshAutoHopUi(extraTgNote)
+    local ah = Atlas.Features and Atlas.Features.AutoHop
+    if not (ah and type(ah.GetStatus) == "function") then
+      return
+    end
+    local st = ah.GetStatus()
+    if hopStatusLbl then
+      pcall(function()
+        hopStatusLbl.Text = string.format(
+          "%s\nServers: %d | Sprouts: %d (period: %d)",
+          tostring(st.phase or "Idle"),
+          tonumber(st.serversChecked) or 0,
+          tonumber(st.sproutsPopped) or 0,
+          tonumber(st.periodSprouts) or 0
+        )
+      end)
+    end
+    if tgStatusLbl then
+      local chatInfo = (type(st.chatLabel) == "string" and #st.chatLabel > 0) and st.chatLabel
+        or ((type(st.chatId) == "string" and #st.chatId > 0) and ("ID " .. st.chatId) or "Auto (send /start)")
+      local tokInfo = st.hasToken and "Token: OK" or "Token: missing"
+      local line = string.format("%s | Chat: %s\n%s", tokInfo, chatInfo, tostring(extraTgNote or st.tgLastStatus or "Idle"))
+      pcall(function()
+        tgStatusLbl.Text = line
+      end)
+    end
+  end
+
+  farmingUI.autohop_enabled = Atlas.UI.AddToggle("Enable Auto Hop", hopSec, function(enabled)
+    local ah = Atlas.Features and Atlas.Features.AutoHop
+    if not ah then return end
+    if enabled then
+      ah.Start()
+    else
+      ah.Stop()
+    end
+    refreshAutoHopUi()
+  end, autohopCfg, "enabled", { FullWidth = true, Desc = "Standalone sprout hopper (any rarity); honors Walk/Tween mode" })
+
+  farmingUI.autohop_convert = Atlas.UI.AddToggle("Convert Full Bag", hopSec, nil, autohopCfg, "auto_convert", { FullWidth = true, Desc = "Convert at hive at 100% bag during big sprouts" })
+  farmingUI.autohop_delay = Atlas.UI.AddSlider("Scan Wait (sec)", hopSec, nil, 1, 15, autohopCfg, "hop_delay", { Left = true })
+
+  Atlas.UI.AddButton("Hop Server Now", hopSec, function()
+    local ah = Atlas.Features and Atlas.Features.AutoHop
+    if ah and ah.HopNow then
+      ah.HopNow()
+      refreshAutoHopUi()
+    end
+  end, { Variant = "primary", Icon = "refresh" })
+
+  Atlas.UI.AddButton("Reset Hop Stats", hopSec, function()
+    local ah = Atlas.Features and Atlas.Features.AutoHop
+    if ah and ah.ResetStats then
+      ah.ResetStats()
+      refreshAutoHopUi("Session counters reset")
+      if Atlas.UI and Atlas.UI.Notify then
+        Atlas.UI.Notify("Auto Hop", "Sprout session stats reset.")
+      end
+    end
+  end, { Variant = "secondary", Icon = "trash" })
+
+  -- Right column: Telegram Bot Reports
+  farmingUI.autohop_tg_enabled = Atlas.UI.AddToggle("Enable Telegram", tgSec, function()
+    refreshAutoHopUi()
+  end, autohopCfg, "tg_enabled", { FullWidth = true, Desc = "Sends sprout resource summary on interval across hops" })
+
+  farmingUI.autohop_tg_interval = Atlas.UI.AddDropdown("Report Interval", tgSec, { "5 min", "10 min", "15 min", "30 min" }, nil, function()
+    refreshAutoHopUi()
+  end, autohopCfg, "tg_interval")
+
+  local ahMod = Atlas.Features and Atlas.Features.AutoHop
+  local savedTg = (ahMod and ahMod.GetTelegramConfig) and ahMod.GetTelegramConfig() or {}
+
+  local tgTokenBox = Atlas.UI.AddTextBox("Telegram Bot Token (from @BotFather)", 0, tgSec, function(raw)
+    local s = type(raw) == "string" and (string.match(raw, "^%s*(.-)%s*$") or "") or ""
+    if s == "" or string.sub(s, 1, 7) == "<saved:" then
+      return
+    end
+    if Atlas.Features and Atlas.Features.AutoHop and Atlas.Features.AutoHop.SetTelegramToken then
+      Atlas.Features.AutoHop.SetTelegramToken(s)
+      if tgTokenBox and tgTokenBox.Instance then
+        pcall(function() tgTokenBox.Instance.Text = "<saved: " .. string.sub(s, 1, 6) .. "...>" end)
+      end
+      refreshAutoHopUi("Token saved locally (press Test)")
+    end
+  end, nil, nil, { Caption = "TOKEN" })
+  if tgTokenBox and tgTokenBox.Instance and type(savedTg.token) == "string" and #savedTg.token > 0 then
+    pcall(function() tgTokenBox.Instance.Text = "<saved: " .. string.sub(savedTg.token, 1, 6) .. "...>" end)
+  end
+
+  local tgChatBox = Atlas.UI.AddTextBox("Chat ID (leave blank for Auto)", 0, tgSec, function(raw)
+    local s = type(raw) == "string" and (string.match(raw, "^%s*(.-)%s*$") or "") or ""
+    if Atlas.Features and Atlas.Features.AutoHop and Atlas.Features.AutoHop.SetTelegramChatId then
+      Atlas.Features.AutoHop.SetTelegramChatId(s)
+      refreshAutoHopUi((#s > 0) and ("Chat ID saved: " .. s) or "Chat ID set to Auto")
+    end
+  end, nil, nil, { Caption = "CHAT" })
+  if tgChatBox and tgChatBox.Instance and type(savedTg.chatId) == "string" and #savedTg.chatId > 0 then
+    pcall(function() tgChatBox.Instance.Text = savedTg.chatId end)
+  end
+
+  Atlas.UI.AddButton("Test / Detect Chat", tgSec, function()
+    refreshAutoHopUi("Testing Telegram bot...")
+    task.spawn(function()
+      local ah = Atlas.Features and Atlas.Features.AutoHop
+      if not (ah and ah.TestTelegram) then return end
+      local okT, msgT = ah.TestTelegram()
+      refreshAutoHopUi(tostring(msgT))
+      if Atlas.UI and Atlas.UI.Notify then
+        Atlas.UI.Notify("Telegram Bot", okT and ("OK: " .. tostring(msgT)) or tostring(msgT))
+      end
+    end)
+  end, { Variant = "primary", Icon = "radio" })
+
+  Atlas.UI.AddButton("Send Report Now", tgSec, function()
+    refreshAutoHopUi("Sending report...")
+    task.spawn(function()
+      local ah = Atlas.Features and Atlas.Features.AutoHop
+      if not (ah and ah.SendReportNow) then return end
+      local okR, msgR = ah.SendReportNow()
+      refreshAutoHopUi(okR and "Manual report sent!" or ("Error: " .. tostring(msgR)))
+      if Atlas.UI and Atlas.UI.Notify then
+        Atlas.UI.Notify("Telegram Report", okR and "Report sent to Telegram!" or tostring(msgR))
+      end
+    end)
+  end, { Variant = "secondary", Icon = "download" })
+
+  if ahMod and ahMod.OnStatusChanged then
+    ahMod.OnStatusChanged(function()
+      refreshAutoHopUi()
+    end)
+  end
+  refreshAutoHopUi()
 end

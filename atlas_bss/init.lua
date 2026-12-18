@@ -97,7 +97,7 @@ local function detectBaseDir()
 end
 
 local DEFAULT_REMOTE_BASE = "https://raw.githubusercontent.com/eqwfqwfqwfqwf/bss-core/main/atlas_bss"
-local BUILD_TAG = "20261218-audit56-deck"
+local BUILD_TAG = "20261218-audit57-deck"
 local prefetchAborted = false
 local BASE_DIR = detectBaseDir()
 local REMOTE_BASE = nil
@@ -134,6 +134,7 @@ local PREFETCH_MODULES = {
   "features/misc.lua",
   "features/autoprog.lua",
   "features/autofarm_tasks.lua",
+  "features/autohop.lua",
   "ui/theme.lua",
   "ui/console.lua",
   "ui/library.lua",
@@ -677,6 +678,8 @@ local function bootAtlas()
   mod_features_autoprog(Atlas)
   local mod_features_autofarm_tasks = loadModule("features/autofarm_tasks.lua")
   mod_features_autofarm_tasks(Atlas)
+  local mod_features_autohop = loadModule("features/autohop.lua")
+  mod_features_autohop(Atlas)
   updateBootSplash(bootTotalCount - 1, bootTotalCount, "Building Atlas Deck...")
   local mod_ui_theme = loadModule("ui/theme.lua")
   mod_ui_theme(Atlas)
