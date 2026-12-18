@@ -339,34 +339,35 @@ return function(Atlas)
       Atlas.UI.Templates = {}
       Atlas.UI.ActiveBeeSelect = nil
 
-      -- Base Obsidian Honey Studio v3 palette (enriched with full helpers in ui/console.lua & ui/library.lua)
+      -- Base Frosted Slate Liquid Glass v4 fallback palette (full reactive system loads in ui/theme.lua)
       Atlas.UI.Theme = Atlas.UI.Theme or {
-        BgBase        = Color3.fromRGB(10, 13, 20),
-        BgRail        = Color3.fromRGB(16, 20, 31),
-        BgCard        = Color3.fromRGB(18, 23, 35),
-        BgSubCard     = Color3.fromRGB(22, 28, 42),
-        BgSurface     = Color3.fromRGB(26, 33, 49),
-        BgHover       = Color3.fromRGB(34, 43, 64),
-        BgInput       = Color3.fromRGB(11, 14, 23),
-        Border        = Color3.fromRGB(35, 43, 64),
-        BorderSubtle  = Color3.fromRGB(26, 33, 51),
-        BorderActive  = Color3.fromRGB(245, 166, 35),
-        Accent        = Color3.fromRGB(245, 166, 35),
-        AccentSoft    = Color3.fromRGB(255, 189, 89),
-        AccentDark    = Color3.fromRGB(191, 125, 22),
-        AccentDim     = Color3.fromRGB(46, 35, 18),
+        BgBase        = Color3.fromRGB(13, 19, 31),
+        BgRail        = Color3.fromRGB(18, 26, 42),
+        BgCard        = Color3.fromRGB(23, 33, 52),
+        BgSubCard     = Color3.fromRGB(29, 41, 64),
+        BgSurface     = Color3.fromRGB(36, 51, 78),
+        BgHover       = Color3.fromRGB(48, 66, 99),
+        BgInput       = Color3.fromRGB(10, 15, 25),
+        Border        = Color3.fromRGB(69, 92, 130),
+        BorderSubtle  = Color3.fromRGB(45, 62, 92),
+        BorderActive  = Color3.fromRGB(56, 189, 248),
+        Accent        = Color3.fromRGB(56, 189, 248),
+        Accent2       = Color3.fromRGB(99, 102, 241),
+        AccentSoft    = Color3.fromRGB(125, 211, 252),
+        AccentDark    = Color3.fromRGB(14, 116, 144),
+        AccentDim     = Color3.fromRGB(18, 44, 68),
         Cyan          = Color3.fromRGB(56, 189, 248),
         Success       = Color3.fromRGB(52, 211, 153),
-        SuccessSoft   = Color3.fromRGB(16, 46, 38),
+        SuccessSoft   = Color3.fromRGB(16, 48, 42),
         Danger        = Color3.fromRGB(251, 113, 133),
-        DangerSoft    = Color3.fromRGB(52, 20, 29),
+        DangerSoft    = Color3.fromRGB(56, 22, 34),
         Warning       = Color3.fromRGB(251, 191, 36),
-        WarningSoft   = Color3.fromRGB(50, 39, 17),
-        InfoSoft      = Color3.fromRGB(16, 38, 56),
-        TextPrimary   = Color3.fromRGB(244, 246, 250),
-        TextSecondary = Color3.fromRGB(168, 179, 200),
-        TextMuted     = Color3.fromRGB(132, 145, 171),
-        TextOnAccent  = Color3.fromRGB(12, 15, 22),
+        WarningSoft   = Color3.fromRGB(54, 41, 18),
+        InfoSoft      = Color3.fromRGB(18, 44, 68),
+        TextPrimary   = Color3.fromRGB(248, 250, 252),
+        TextSecondary = Color3.fromRGB(184, 199, 221),
+        TextMuted     = Color3.fromRGB(134, 152, 182),
+        TextOnAccent  = Color3.fromRGB(10, 15, 24),
       }
 
       do
@@ -587,8 +588,8 @@ return function(Atlas)
 
           local card = Instance.new("Frame")
           card.Name = "Card"
-          card.BackgroundColor3 = T.BgCard
-          card.BackgroundTransparency = 0.03
+          card.BackgroundColor3 = T.BgBase
+          card.BackgroundTransparency = 0.08
           card.BorderSizePixel = 0
           card.ClipsDescendants = true
           local isLiveRoblox = (type(card) == "userdata")

@@ -1,6 +1,6 @@
 -- ============================================================================
 -- Atlas BSS :: ui/tabs/progression.lua
--- UI Tab 2: Progression — Autonomous 0->50 Settings & Obsidian Honey Studio Dashboard
+-- UI Tab 2: Progression — Atlas Glass UI v4 (Sub-Tabs: Overview & Live, Goals & Movement, Automation)
 -- ============================================================================
 
 return function(Atlas)
@@ -8,8 +8,10 @@ return function(Atlas)
   Atlas.UI.Elements.progression = progUI
 
   local Icons = Atlas.UI.Icons
-  local leftCol, _, rightCol = Atlas.UI.AddTab("Progression", 2, Icons.Ids.progression, true)
-  local isDesktop = (rightCol ~= nil) or (Atlas._R and Atlas._R[82])
+  local _, tabRec = Atlas.UI.AddTab("Progression", 2, Icons.Ids.progression, true)
+  local ovCol1, ovCol2 = tabRec.AddSubTab("Overview & Live", "activity", true)
+  local goalCol1, goalCol2 = tabRec.AddSubTab("Goals & Movement", "wind", false)
+  local autoCol1 = tabRec.AddSubTab("Automation", "award", false)
   local cfg = Atlas.Config.autoprog
 
   local function onOptionChanged()
@@ -62,8 +64,8 @@ return function(Atlas)
   end
   Atlas.Features.SyncProgressionTabControls = syncProgressionControls
 
-  -- === Left Column: Core Progression Settings ===
-  local coreSec = Atlas.UI.AddSection("Autonomous Progression", leftCol, nil, { Icon = "sparkles" })
+  -- === Overview & Live (Col 1): Core Progression Settings ===
+  local coreSec = Atlas.UI.AddSection("Autonomous Progression", ovCol1, nil, { Icon = "sparkles" })
   Atlas.UI.AddLabel("Ignores manual tabs while enabled (backs up & restores manual preset).", coreSec, true)
   progUI.enabled = Atlas.UI.AddToggle("Enable Auto Progression", coreSec, function(val)
     if Atlas.State.AutoProgApplying then
@@ -82,26 +84,25 @@ return function(Atlas)
       end
     end
   end, cfg, "enabled")
-  progUI.hive_color = Atlas.UI.AddDropdown("Target Hive Color", coreSec, { "Blue", "Red" }, nil, onOptionChanged, cfg, "hive_color", { Width = 250 })
+  progUI.hive_color = Atlas.UI.AddDropdown("Target Hive Color", coreSec, { "Blue", "Red" }, nil, onOptionChanged, cfg, "hive_color")
   progUI.target_bees = Atlas.UI.AddSlider("Target Bees", coreSec, onOptionChanged, 5, 50, cfg, "target_bees", { Left = true })
   progUI.target_level = Atlas.UI.AddSlider("Target Bee Level", coreSec, onOptionChanged, 8, 18, cfg, "target_level", { Left = true })
-  progUI.first_petal = Atlas.UI.AddDropdown("First Spirit Petal", coreSec, { "Both (Belt -> Wand)", "Both (Wand -> Belt)", "Petal Belt", "Petal Wand" }, nil, onOptionChanged, cfg, "first_petal", { Width = 250 })
-  progUI.after_goal = Atlas.UI.AddDropdown("After Goal Reached", coreSec, { "Farm", "Stop" }, nil, onOptionChanged, cfg, "after_goal", { Width = 250 })
-  Atlas.UI.Controls.ToggleFolder(coreSec, true)
+  progUI.first_petal = Atlas.UI.AddDropdown("First Spirit Petal", coreSec, { "Both (Belt -> Wand)", "Both (Wand -> Belt)", "Petal Belt", "Petal Wand" }, nil, onOptionChanged, cfg, "first_petal")
+  progUI.after_goal = Atlas.UI.AddDropdown("After Goal Reached", coreSec, { "Farm", "Stop" }, nil, onOptionChanged, cfg, "after_goal")
 
-  -- === Left Column: Movement & AFK ===
-  local moveSec = Atlas.UI.AddSection("Movement & AFK", leftCol, nil, { Icon = "wind" })
-  progUI.movement_mode = Atlas.UI.AddDropdown("Movement Mode", moveSec, { "Hybrid", "Tween", "Walk" }, nil, onOptionChanged, cfg, "movement_mode", { Width = 250 })
+  -- === Goals & Movement: Movement & AFK ===
+  local moveSec = Atlas.UI.AddSection("Movement & AFK", goalCol1, nil, { Icon = "wind" })
+  progUI.movement_mode = Atlas.UI.AddDropdown("Movement Mode", moveSec, { "Hybrid", "Tween", "Walk" }, nil, onOptionChanged, cfg, "movement_mode")
   progUI.walkspeed = Atlas.UI.AddSlider("WalkSpeed", moveSec, onOptionChanged, 30, 200, cfg, "walkspeed", { Left = true })
   progUI.antiglide = Atlas.UI.AddToggle("Anti Glide", moveSec, onOptionChanged, cfg, "antiglide", { Tooltip = "Eliminates ground sliding/overshoot at high WalkSpeed (up to 200)" })
   progUI.autorejoin = Atlas.UI.AddToggle("Auto Rejoin", moveSec, onOptionChanged, cfg, "autorejoin")
   progUI.antilag = Atlas.UI.AddToggle("Basic Anti-Lag", moveSec, onOptionChanged, cfg, "antilag")
-  if isDesktop then
-    Atlas.UI.Controls.ToggleFolder(moveSec, true)
-  end
 
-  -- === Left Column: Resources, Quests & Bosses ===
-  local resSec = Atlas.UI.AddSection("Resources, Quests & Bosses", leftCol, nil, { Icon = "award" })
+  local resetSec = Atlas.UI.AddSection("Preset Reset", goalCol1, goalCol2, { Icon = "refresh" })
+  Atlas.UI.AddLabel("Restore all Auto Progression targets and toggles to balanced defaults.", resetSec, true, { Muted = true })
+
+  -- === Automation: Resources, Quests & Bosses ===
+  local resSec = Atlas.UI.AddSection("Resources, Quests & Bosses", autoCol1, nil, { Icon = "award" })
   progUI.buy_ticket_shop_items = Atlas.UI.AddToggle("Ticket Eggs & Star Treats", resSec, onOptionChanged, cfg, "buy_ticket_shop_items")
   progUI.use_star_treats = Atlas.UI.AddToggle("Auto Feed Star Treats", resSec, onOptionChanged, cfg, "use_star_treats")
   progUI.auto_star_egg = Atlas.UI.AddToggle("Safe Star Egg Hatch", resSec, onOptionChanged, cfg, "auto_star_egg", { Tooltip = "Only hatches Star Egg when all non-mythic Gifted bees are in hive" })
@@ -112,8 +113,7 @@ return function(Atlas)
   progUI.farm_crab = Atlas.UI.AddToggle("Farm Coconut Crab", resSec, onOptionChanged, cfg, "farm_crab")
   progUI.farm_snail = Atlas.UI.AddToggle("Farm Stump Snail", resSec, onOptionChanged, cfg, "farm_snail")
   progUI.do_beesmas = Atlas.UI.AddToggle("Do Beesmas Quests", resSec, onOptionChanged, cfg, "do_beesmas")
-  Atlas.UI.AddDivider(resSec, 6)
-  Atlas.UI.AddButton("Reset Progression Defaults", resSec, function()
+  Atlas.UI.AddButton("Reset Progression Defaults", resetSec, function()
     if not (Atlas.Config and Atlas.Config.autoprog) then
       return
     end
@@ -151,8 +151,8 @@ return function(Atlas)
     end
   end, { Variant = "danger", Icon = "refresh" })
 
-  -- === Right Column: Live Status Dashboard (6-Card Studio v3 Layout) ===
-  local statusSec = Atlas.UI.AddSection("Live Status", leftCol, rightCol, { Icon = "activity" })
+  -- === Overview & Live (Col 2): Live Status Dashboard (Liquid Glass Cards) ===
+  local statusSec = Atlas.UI.AddSection("Live Status", ovCol1, ovCol2, { Icon = "activity" })
   do
     local T = Atlas.UI.Theme
     local Icons = Atlas.UI.Icons

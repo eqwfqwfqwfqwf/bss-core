@@ -1,6 +1,6 @@
 -- ============================================================================
 -- Atlas BSS :: ui/tabs/config.lua
--- UI Tab 10: Config (Movement, Presets & Security, Obsidian Honey UI Settings, Menu Key, Credits)
+-- UI Tab 10: Config — Atlas Glass UI v4 (Sub-Tabs: Profiles & Import, Movement, Appearance, Credits)
 -- ============================================================================
 
 return function(Atlas)
@@ -136,12 +136,15 @@ return function(Atlas)
   local configUI = {}
   Atlas.UI.Elements.config = configUI
 
-  local leftCol, _, rightCol = Atlas.UI.AddTab("Config", 10, (Icons and Icons.Ids and Icons.Ids.config) or "rbxassetid://10734950309", true)
-  local isDesktop = (rightCol ~= nil) or (Atlas._R and Atlas._R[82])
+  local _, tabRec = Atlas.UI.AddTab("Config", 10, (Icons and Icons.Ids and Icons.Ids.config) or "rbxassetid://10734950309", true)
+  local profCol1 = tabRec.AddSubTab("Profiles & Import", "folder", true)
+  local moveCol1 = tabRec.AddSubTab("Movement", "wind", false)
+  local appCol1, appCol2 = tabRec.AddSubTab("Appearance", "palette", false)
+  local credCol1 = tabRec.AddSubTab("Credits", "award", false)
   local varsCfg = Atlas.Config.vars
 
-  -- === Left Column: Movement ===
-  local moveSec = Atlas.UI.AddSection("Movement", leftCol, nil, { Icon = "wind" })
+  -- === Sub-Tab 2 (Movement): Movement ===
+  local moveSec = Atlas.UI.AddSection("Movement", moveCol1, nil, { Icon = "wind" })
 
   local function setHazardCanTouch(canTouch)
     if Atlas.Movement and type(Atlas.Movement.SetHazardCanTouch) == "function" then
@@ -203,7 +206,7 @@ return function(Atlas)
     elseif oldMode == "Tween" and newMode == "Walk" then
       setHazardCanTouch(true)
     end
-  end, varsCfg, "movement", { Width = 250 })
+  end, varsCfg, "movement")
 
   local cannonApplied = false
   configUI.cannon = Atlas.UI.AddToggle("Use Red Cannon", moveSec, function(enabled)
@@ -371,10 +374,9 @@ return function(Atlas)
 
   Atlas.UI.AddLabel("Use Anti Glide for high Walk Speeds", moveSec, true, { Muted = true })
   Atlas.UI.AddLabel("Tween speeds above 8 are not recommended", moveSec, true, { Muted = true })
-  Atlas.UI.Controls.ToggleFolder(moveSec, true)
 
-  -- === Right Column: Settings (Config Presets) ===
-  local settingsSec = Atlas.UI.AddSection("Settings", leftCol, rightCol, { Icon = "folder" })
+  -- === Sub-Tab 1 (Profiles & Import): Settings (Config Presets) ===
+  local settingsSec = Atlas.UI.AddSection("Config Profiles", profCol1, nil, { Icon = "folder" })
   local pendingDelete = nil
   local selectedConfigName = Atlas.State.ConfigName
   configUI.settingsfolder = settingsSec
@@ -651,19 +653,15 @@ return function(Atlas)
     end
     Atlas.UI.Controls.AddDropdownItem(cfgDropdown, settingsSec, presetName)
     Atlas.UI.Notify("Config", "Imported config as " .. presetName)
-  end, nil, nil, { Clear = true, Size = 200 })
+  end, nil, nil, { Clear = true })
 
-  if isDesktop then
-    Atlas.UI.Controls.ToggleFolder(settingsSec, true)
-  end
-
-  -- === Left Column: User Interface ===
-  local uiSec = Atlas.UI.AddSection("User Interface", leftCol, nil, { Icon = "palette" })
+  -- === Sub-Tab 3 (Appearance, Col 1): Window & Controls ===
+  local uiSec = Atlas.UI.AddSection("Window & Controls", appCol1, nil, { Icon = "sliders" })
 
   configUI.title = Atlas.UI.AddTextBox("Window Title", 0, uiSec, function(rawTitle)
     local titleStr = tostring(rawTitle or "")
     if titleStr == "" then
-      titleStr = "Atlas v1.2"
+      titleStr = "Atlas"
     end
     if Atlas.UI and type(Atlas.UI.SetTitle) == "function" then
       pcall(Atlas.UI.SetTitle, titleStr)
@@ -763,7 +761,7 @@ return function(Atlas)
     if Atlas.UI and type(Atlas.UI.Sections) == "table" then
       for _, sec in ipairs(Atlas.UI.Sections) do
         if sec and sec.Instance and sec.Instance.Parent then
-          pcall(function() sec.Instance.BackgroundTransparency = hasBg and 0.35 or 0 end)
+          pcall(function() sec.Instance.BackgroundTransparency = hasBg and 0.32 or (T.CardAlpha or 0.18) end)
         end
       end
     end
@@ -821,67 +819,74 @@ return function(Atlas)
     end
   end, varsCfg, "scale", { Caption = "Scale", Number = true, Clear = true })
 
-  Atlas.UI.AddDivider(uiSec, 22, { Title = "Appearance & Typography" })
+  configUI.color = Atlas.UI.AddColorPicker(0, "Custom Accent Color", uiSec, applyAccentToRegistry, varsCfg, "color")
+
+  -- Unified Menu Toggle Keybind Row
+  configUI.menukey = Atlas.UI.AddKeybind("Menu Toggle Key", uiSec, varsCfg.menukey or "RightControl", function(newName)
+    if Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.home and Atlas.UI.Elements.home.menukey_badge then
+      pcall(function() Atlas.UI.Elements.home.menukey_badge.Text = tostring(newName) end)
+    end
+    if Atlas.UI and Atlas.UI.Notify then
+      pcall(Atlas.UI.Notify, "Menu Toggle Key", "Bound to " .. tostring(newName))
+    end
+  end, varsCfg, "menukey", { Name = "MenuKeyRow", ButtonName = "MenuKeyButton", LayoutOrder = 999 })
+
+  -- === Sub-Tab 3 (Appearance, Col 2): Liquid Glass Themes & FontFace Packs ===
+  local styleSec = Atlas.UI.AddSection("Glass Themes & Typography", appCol1, appCol2, { Icon = "palette", Badge = "8 THEMES", BadgeVariant = "accent", BadgeWidth = 68 })
 
   local themePresets = (T and type(T.PresetOrder) == "table" and T.PresetOrder)
-    or { "Obsidian Honey", "Midnight Cyan", "Emerald Slate", "Crimson Velvet", "Nordic Mono", "Royal Amethyst", "Sakura Dusk", "Amber Espresso" }
-  configUI.theme = Atlas.UI.AddDropdown("Studio Theme", uiSec, themePresets, false, function(presetName)
+    or { "Frosted Slate", "Aurora Violet", "Arctic Mist", "Emerald Glass", "Rose Quartz", "Carbon Mono", "Amber Glass", "Sakura Frost" }
+  configUI.theme = Atlas.UI.AddDropdown("Glass Theme", styleSec, themePresets, false, function(presetName)
     if T and type(T.ApplyPreset) == "function" and type(presetName) == "string" then
+      local resolved = (type(T.ResolvePreset) == "function") and T.ResolvePreset(presetName) or presetName
       varsCfg.color = false
-      if T.ApplyPreset(presetName) then
+      if T.ApplyPreset(resolved) then
         if Atlas.Utils and Atlas.Utils.SaveConfig then
           Atlas.Utils.SaveConfig()
         end
         if Atlas.UI and Atlas.UI.Notify then
-          pcall(Atlas.UI.Notify, "Studio Theme", "Applied " .. presetName)
+          pcall(Atlas.UI.Notify, "Glass Theme", "Applied " .. resolved)
         end
       end
     end
   end, varsCfg, "theme")
 
-  -- Interactive 8-Theme Visual Preview Swatch Strip (4 rows x 2 full-name chips)
+  -- Interactive 8-Theme Liquid Glass Swatch Grid (4 rows x 2 frosted gradient cards)
   do
     local swatchContainer = Instance.new("Frame")
     swatchContainer.Name = "ThemeSwatches"
     swatchContainer.BackgroundTransparency = 1
     swatchContainer.BorderSizePixel = 0
-    swatchContainer.LayoutOrder = (uiSec._nextOrder or 0) + 1
-    uiSec._nextOrder = swatchContainer.LayoutOrder
-    swatchContainer.Size = UDim2.new(1, 0, 0, 120)
-    swatchContainer.Parent = uiSec.Box
+    swatchContainer.LayoutOrder = (styleSec._nextOrder or 0) + 1
+    styleSec._nextOrder = swatchContainer.LayoutOrder
+    swatchContainer.Size = UDim2.new(1, 0, 0, 140)
+    swatchContainer.Parent = styleSec.Box
 
-    local swatchStrokes = {}
-    local swatchButtons = {}
-    local swatchLabels = {}
-    local swatchChecks = {}
+    local swatchStrokes, swatchButtons, swatchLabels, swatchChecks = {}, {}, {}, {}
     local function refreshThemeSwatches(activeName)
-      local cur = activeName or (T and T.ActivePreset) or "Obsidian Honey"
+      local cur = (type(T.ResolvePreset) == "function") and T.ResolvePreset(activeName or T.ActivePreset) or (activeName or T.ActivePreset or "Frosted Slate")
       for pName, st in pairs(swatchStrokes) do
         local pDef = T and T.Presets and T.Presets[pName]
         local isAct = (pName == cur)
         if st then
           st.Color = isAct and ((pDef and pDef.Accent) or T.Accent) or ((pDef and pDef.Border) or T.Border)
-          st.Thickness = isAct and 1.5 or 1
-          st.Transparency = isAct and 0 or 0.25
+          st.Thickness = isAct and 1.6 or 1
+          st.Transparency = isAct and 0.05 or 0.42
         end
         local btn = swatchButtons[pName]
         if btn and pDef then
           btn.BackgroundColor3 = isAct and pDef.BgSurface or pDef.BgCard
+          btn.BackgroundTransparency = isAct and 0.08 or 0.22
         end
         local lb = swatchLabels[pName]
-        if lb then
-          lb.TextColor3 = isAct and T.TextPrimary or T.TextSecondary
-        end
+        if lb then lb.TextColor3 = isAct and T.TextPrimary or T.TextSecondary end
         local chk = swatchChecks[pName]
-        if chk then
-          chk.Visible = isAct
-        end
+        if chk then chk.Visible = isAct end
       end
     end
     Atlas.UI._refreshThemeSwatches = refreshThemeSwatches
     configUI.theme_swatches = swatchButtons
 
-    local uis = Atlas.Services and Atlas.Services.UserInputService
     for idx, pName in ipairs(themePresets) do
       local pDef = (T and T.Presets and T.Presets[pName]) or nil
       if pDef and idx <= 8 then
@@ -891,24 +896,27 @@ return function(Atlas)
         chip.Name = "Swatch_" .. string.gsub(pName, "%s+", "")
         chip.AutoButtonColor = false
         chip.BackgroundColor3 = pDef.BgCard
+        chip.BackgroundTransparency = 0.22
         chip.BorderSizePixel = 0
-        T.ApplyFont(chip, "Heading")
         chip.Text = ""
-        chip.Position = UDim2.new(colIdx * 0.5, (colIdx == 1) and 2 or 0, 0, rowIdx * 30)
-        chip.Size = UDim2.new(0.5, -2, 0, 26)
-        T.ApplyCorner(chip, 6)
-        local cStroke = T.ApplyStroke(chip, pDef.Border, 1, 0.25)
+        chip.Position = UDim2.new(colIdx * 0.5, (colIdx == 1) and 3 or 0, 0, rowIdx * 35)
+        chip.Size = UDim2.new(0.5, -3, 0, 30)
+        chip.ZIndex = 6
+        T.ApplyCorner(chip, 8)
+        local cStroke = T.ApplyStroke(chip, pDef.Border, 1, 0.42)
         swatchStrokes[pName] = cStroke
         swatchButtons[pName] = chip
 
         local dot = Instance.new("Frame")
-        dot.Name = "AccentDot"
+        dot.Name = "AccentOrb"
         dot.BackgroundColor3 = pDef.Accent
         dot.BorderSizePixel = 0
         dot.AnchorPoint = Vector2.new(0, 0.5)
         dot.Position = UDim2.new(0, 8, 0.5, 0)
-        dot.Size = UDim2.fromOffset(9, 9)
-        T.ApplyCorner(dot, 5)
+        dot.Size = UDim2.fromOffset(12, 12)
+        dot.ZIndex = 7
+        T.ApplyCorner(dot, 999)
+        T.ApplyGradient(dot, pDef.Accent, pDef.Accent2 or pDef.Accent, 135)
         dot.Parent = chip
 
         local lbl = Instance.new("TextLabel")
@@ -920,34 +928,20 @@ return function(Atlas)
         lbl.TextSize = 11
         lbl.TextXAlignment = Enum.TextXAlignment.Left
         lbl.TextTruncate = Enum.TextTruncate.AtEnd
-        lbl.Position = UDim2.fromOffset(22, 0)
-        lbl.Size = UDim2.new(1, -42, 1, 0)
+        lbl.Position = UDim2.fromOffset(25, 0)
+        lbl.Size = UDim2.new(1, -44, 1, 0)
+        lbl.ZIndex = 7
         lbl.Parent = chip
         swatchLabels[pName] = lbl
 
-        local chk = Icons and Icons.Create and Icons.Create(chip, "check", 11, pDef.Accent, {
+        local chk = Icons and Icons.Create and Icons.Create(chip, "check", 12, pDef.Accent, {
           Name = "ActiveCheck",
           AnchorPoint = Vector2.new(1, 0.5),
           Position = UDim2.new(1, -7, 0.5, 0),
+          ZIndex = 7,
         }) or nil
-        if chk then
-          chk.Visible = false
-          swatchChecks[pName] = chk
-        end
+        if chk then chk.Visible = false; swatchChecks[pName] = chk end
 
-        chip.MouseEnter:Connect(function()
-          if uis and not uis.MouseEnabled then return end
-          if (T and T.ActivePreset) ~= pName then
-            chip.BackgroundColor3 = pDef.BgHover or pDef.BgSurface
-            lbl.TextColor3 = T.TextPrimary
-          end
-        end)
-        chip.MouseLeave:Connect(function()
-          if uis and not uis.MouseEnabled then return end
-          local isAct = ((T and T.ActivePreset) == pName)
-          chip.BackgroundColor3 = isAct and pDef.BgSurface or pDef.BgCard
-          lbl.TextColor3 = isAct and T.TextPrimary or T.TextSecondary
-        end)
         chip.MouseButton1Click:Connect(function()
           if configUI.theme then
             Atlas.UI.Controls.SetDropdown(configUI.theme, pName)
@@ -961,70 +955,155 @@ return function(Atlas)
     refreshThemeSwatches(T and T.ActivePreset)
   end
 
+  Atlas.UI.AddDivider(styleSec, 22, { Title = "Typography (FontFace)" })
+
   local fontPacks = (T and type(T.FontPackOrder) == "table" and T.FontPackOrder)
-    or { "Studio Modern", "Luxury Sans", "Soft Rounded", "Tech Humanist", "Clean Geometric" }
-  configUI.font = Atlas.UI.AddDropdown("Studio Font", uiSec, fontPacks, false, function(packName)
+    or { "Vision Sans", "Builder Studio", "Soft Glass", "Aero Tech", "Editorial Clean" }
+  configUI.font = Atlas.UI.AddDropdown("Font Pack", styleSec, fontPacks, false, function(packName)
     if T and type(T.ApplyFontPack) == "function" and type(packName) == "string" then
-      if T.ApplyFontPack(packName) then
-        if Atlas.UI and Atlas.UI.Controls and type(Atlas.UI.Controls.RefreshAllOpenFolders) == "function" then
-          pcall(Atlas.UI.Controls.RefreshAllOpenFolders)
-        end
-        if Atlas.Utils and Atlas.Utils.SaveConfig then
-          Atlas.Utils.SaveConfig()
-        end
+      local resolved = (type(T.ResolveFontPack) == "function") and T.ResolveFontPack(packName) or packName
+      if T.ApplyFontPack(resolved) then
+        if Atlas.Utils and Atlas.Utils.SaveConfig then Atlas.Utils.SaveConfig() end
         if Atlas.UI and Atlas.UI.Notify then
-          pcall(Atlas.UI.Notify, "Studio Font", "Switched typography to " .. packName)
+          pcall(Atlas.UI.Notify, "Typography", "Switched FontFace pack to " .. resolved)
         end
       end
     end
   end, varsCfg, "font")
 
-  configUI.color = Atlas.UI.AddColorPicker(0, "Configure Color", uiSec, applyAccentToRegistry, varsCfg, "color")
+  -- Interactive 5-FontFace Live Preview Cards
+  do
+    local fontWrap = Instance.new("Frame")
+    fontWrap.Name = "FontPreviewCards"
+    fontWrap.BackgroundTransparency = 1
+    fontWrap.BorderSizePixel = 0
+    fontWrap.AutomaticSize = Enum.AutomaticSize.Y
+    fontWrap.LayoutOrder = (styleSec._nextOrder or 0) + 1
+    styleSec._nextOrder = fontWrap.LayoutOrder
+    fontWrap.Size = UDim2.new(1, 0, 0, 0)
+    fontWrap.Parent = styleSec.Box
+    local fLay = Instance.new("UIListLayout")
+    fLay.SortOrder = Enum.SortOrder.LayoutOrder
+    fLay.Padding = UDim.new(0, 5)
+    fLay.Parent = fontWrap
 
-  -- Unified Menu Toggle Keybind Row (reuses Atlas.UI.AddKeybind — zero raw Font/Instance duplication)
-  configUI.menukey = Atlas.UI.AddKeybind("Menu Toggle Key", uiSec, varsCfg.menukey or "RightControl", function(newName)
-    if Atlas.UI and Atlas.UI.Elements and Atlas.UI.Elements.home and Atlas.UI.Elements.home.menukey_badge then
-      pcall(function() Atlas.UI.Elements.home.menukey_badge.Text = tostring(newName) end)
+    local fontCardBtns, fontCardStrokes, fontCardChecks = {}, {}, {}
+    local function refreshFontCards(activePack)
+      local cur = (type(T.ResolveFontPack) == "function") and T.ResolveFontPack(activePack or T.ActiveFontPack) or (activePack or T.ActiveFontPack or "Vision Sans")
+      for pkName, btn in pairs(fontCardBtns) do
+        local isAct = (pkName == cur)
+        btn.BackgroundColor3 = isAct and T.AccentDim or T.BgSubCard
+        btn.BackgroundTransparency = isAct and 0.16 or 0.34
+        local st = fontCardStrokes[pkName]
+        if st then
+          st.Color = isAct and T.Accent or T.BorderSubtle
+          st.Transparency = isAct and 0.12 or 0.52
+        end
+        local ck = fontCardChecks[pkName]
+        if ck then ck.Visible = isAct end
+      end
     end
-    if Atlas.UI and Atlas.UI.Notify then
-      pcall(Atlas.UI.Notify, "Menu Toggle Key", "Bound to " .. tostring(newName))
+    Atlas.UI._refreshFontCards = refreshFontCards
+    configUI.font_cards = fontCardBtns
+
+    for idx, pkName in ipairs(fontPacks) do
+      local pkDef = T and T.FontPacks and T.FontPacks[pkName]
+      if pkDef then
+        local card = Instance.new("TextButton")
+        card.Name = "FontCard_" .. string.gsub(pkName, "%s+", "")
+        card.LayoutOrder = idx
+        card.AutoButtonColor = false
+        card.Text = ""
+        card.Size = UDim2.new(1, 0, 0, 40)
+        card.ZIndex = 6
+        T.ApplyCorner(card, 8)
+        local fSt = T.ApplyStroke(card, T.BorderSubtle, 1, 0.52)
+        fontCardBtns[pkName] = card
+        fontCardStrokes[pkName] = fSt
+
+        local titleL = Instance.new("TextLabel")
+        titleL.BackgroundTransparency = 1
+        titleL.Text = pkName
+        titleL.TextColor3 = T.TextPrimary
+        titleL.TextSize = 12
+        titleL.TextXAlignment = Enum.TextXAlignment.Left
+        titleL.Position = UDim2.fromOffset(10, 4)
+        titleL.Size = UDim2.new(1, -38, 0, 16)
+        titleL.ZIndex = 7
+        pcall(function()
+          if type(Font) == "table" or type(Font) == "userdata" then
+            titleL.FontFace = Font.new("rbxasset://fonts/families/" .. tostring(pkDef.Title[1]) .. ".json", Enum.FontWeight.Bold, Enum.FontStyle.Normal)
+          end
+        end)
+        titleL.Parent = card
+
+        local sampleL = Instance.new("TextLabel")
+        sampleL.BackgroundTransparency = 1
+        sampleL.Text = tostring(pkDef.Preview or "Aa 123 • Live Preview")
+        sampleL.TextColor3 = T.TextMuted
+        sampleL.TextSize = 11
+        sampleL.TextXAlignment = Enum.TextXAlignment.Left
+        sampleL.TextTruncate = Enum.TextTruncate.AtEnd
+        sampleL.Position = UDim2.fromOffset(10, 20)
+        sampleL.Size = UDim2.new(1, -38, 0, 16)
+        sampleL.ZIndex = 7
+        pcall(function()
+          if type(Font) == "table" or type(Font) == "userdata" then
+            sampleL.FontFace = Font.new("rbxasset://fonts/families/" .. tostring(pkDef.Body[1]) .. ".json", Enum.FontWeight.Regular, Enum.FontStyle.Normal)
+          end
+        end)
+        sampleL.Parent = card
+
+        local ck = Icons and Icons.Create and Icons.Create(card, "check", 13, T.AccentSoft, {
+          AnchorPoint = Vector2.new(1, 0.5),
+          Position = UDim2.new(1, -10, 0.5, 0),
+          ZIndex = 7,
+        }) or nil
+        if ck then ck.Visible = false; fontCardChecks[pkName] = ck end
+
+        card.MouseButton1Click:Connect(function()
+          if configUI.font then
+            Atlas.UI.Controls.SetDropdown(configUI.font, pkName)
+          elseif T and type(T.ApplyFontPack) == "function" then
+            T.ApplyFontPack(pkName)
+          end
+        end)
+        card.Parent = fontWrap
+      end
     end
-  end, varsCfg, "menukey", { Name = "MenuKeyRow", ButtonName = "MenuKeyButton", LayoutOrder = 999 })
+    refreshFontCards(T and T.ActiveFontPack)
+  end
 
   if type(_G.rainbow) == "number" then
     Atlas.ThreadManager:Cancel("rainbow")
     Atlas.ThreadManager:Add("rainbow", function()
       while Atlas.State and Atlas.State.SyncCounter ~= nil and task.wait() do
         local rate = tonumber(_G.rainbow)
-        if not rate then
-          return
-        end
+        if not rate then return end
         applyAccentToRegistry(Color3.fromHSV((os.clock() * rate) % 1, 1, 1))
       end
     end)
   end
 
-  Atlas.UI.Controls.ToggleFolder(uiSec, true)
-
-  -- === Right Column: Credits ===
-  local creditsSec = Atlas.UI.AddSection("Credits", leftCol, rightCol, {
+  -- === Sub-Tab 4 (Credits): Credits ===
+  local creditsSec = Atlas.UI.AddSection("Credits", credCol1, nil, {
     Icon = "award",
-    Badge = "STUDIO v3",
+    Badge = "GLASS v4",
     BadgeVariant = "accent",
-    BadgeWidth = 74,
+    BadgeWidth = 72,
   })
   local C = Atlas.UI and Atlas.UI.Components
   if C and type(C.CreateCard) == "function" then
     local credCard = C.CreateCard(creditsSec.Box, {
       Name = "CreditsCard",
       Order = 1,
-      Title = "ATLAS HONEY STUDIO",
+      Title = "ATLAS LIQUID GLASS v4",
       Icon = (Icons and Icons.Ids and Icons.Ids.hexagon) or "",
       IconTint = T.Accent,
-      Height = 72,
+      Height = 76,
     })
     C.CreateText(credCard, { Order = 2, Text = "Script by chris12089 • Dashboard by rosegoldisntgay", Size = 12, FontRole = "Medium", Color = T.TextPrimary, Height = 18 })
-    C.CreateText(credCard, { Order = 3, Text = "Thanks to everyone who donated!", Size = 11, FontRole = "Body", Color = T.TextSecondary, Height = 16 })
+    C.CreateText(credCard, { Order = 3, Text = "Frosted Slate Liquid Glass UI • Thanks to everyone who donated!", Size = 11, FontRole = "Body", Color = T.TextSecondary, Height = 16 })
   else
     Atlas.UI.AddLabel("Script by chris12089", creditsSec, true)
     Atlas.UI.AddLabel("Dashboard by rosegoldisntgay", creditsSec, true)
@@ -1036,7 +1115,4 @@ return function(Atlas)
     end
     Atlas.UI.Notify("Discord", "Copied the invite! (discord.gg/atlasbss)")
   end, { Variant = "ghost", Icon = "copy" })
-  if isDesktop then
-    Atlas.UI.Controls.ToggleFolder(creditsSec, true)
-  end
 end

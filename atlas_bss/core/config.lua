@@ -60,8 +60,8 @@ return function(Atlas)
       background = false,
       scale = false,
       color = false,
-      theme = "Obsidian Honey",
-      font = "Studio Modern",
+      theme = "Frosted Slate",
+      font = "Vision Sans",
       menukey = "RightControl",
     },
   }

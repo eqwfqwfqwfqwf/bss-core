@@ -1,6 +1,6 @@
 -- ============================================================================
 -- Atlas BSS :: ui/tabs/debug.lua
--- UI Tab 11: Debug, Anti-Lag, Auto Rejoin, Detected Features & Boost Assist
+-- UI Tab 11: Debug — Atlas Glass UI v4 (Sub-Tabs: Diagnostics & Cloud, Anti-Lag, Boost & Detected)
 -- ============================================================================
 
 return function(Atlas)
@@ -15,8 +15,10 @@ return function(Atlas)
 
   local T = Atlas.UI.Theme
   local Icons = Atlas.UI.Icons
-  local leftCol, _, rightCol = Atlas.UI.AddTab("Debug", 11, Icons.Ids.debug, true)
-  local isDesktop = (rightCol ~= nil) or (Atlas._R and Atlas._R[82])
+  local _, tabRec = Atlas.UI.AddTab("Debug", 11, Icons.Ids.debug, true)
+  local diagCol1, diagCol2 = tabRec.AddSubTab("Diagnostics & Cloud", "debug", true)
+  local lagCol1 = tabRec.AddSubTab("Anti-Lag", "cpu", false)
+  local bdCol1, bdCol2 = tabRec.AddSubTab("Boost & Detected", "shield_alert", false)
 
   local autofarmCfg = Atlas.Config.autofarm
   local miscCfg = Atlas.Config.misc
@@ -24,8 +26,8 @@ return function(Atlas)
   local antilagCfg = Atlas.Config.antilag
   local detectedCfg = Atlas.Config.detected
 
-  -- === Left Column: Debug ===
-  local debugSec = Atlas.UI.AddSection("Debug", leftCol, nil, { Icon = "debug" })
+  -- === Sub-Tab 1 (Diagnostics & Cloud, Col 1): Debug ===
+  local debugSec = Atlas.UI.AddSection("Debug", diagCol1, nil, { Icon = "debug" })
 
   do
     local anonApplied = false
@@ -120,6 +122,9 @@ return function(Atlas)
       if isVisible then
         return
       end
+      if farmingUI.field1.TitleLabel then
+        pcall(function() farmingUI.field1.TitleLabel.Text = "Field 1" end)
+      end
       if farmingUI.field1.Button then
         pcall(function() farmingUI.field1.Button.Text = "Field 1: " .. field1Name end)
       end
@@ -129,6 +134,9 @@ return function(Atlas)
       if farmingUI.fieldinterval.Instance then farmingUI.fieldinterval.Instance.Visible = true end
       Atlas.UI.Controls.RefreshFolder(farmingUI.farmingfolder)
     elseif isVisible then
+      if farmingUI.field1.TitleLabel then
+        pcall(function() farmingUI.field1.TitleLabel.Text = "Field" end)
+      end
       if farmingUI.field1.Button then
         pcall(function() farmingUI.field1.Button.Text = "Field: " .. field1Name end)
       end
@@ -171,10 +179,8 @@ return function(Atlas)
     end
   end, miscCfg, "autorejoin")
 
-  Atlas.UI.Controls.ToggleFolder(debugSec, true)
-
-  -- === Right Column: Anti Lag ===
-  local antilagSec = Atlas.UI.AddSection("Anti Lag", leftCol, rightCol, { Icon = "cpu" })
+  -- === Sub-Tab 2 (Anti-Lag): Anti Lag ===
+  local antilagSec = Atlas.UI.AddSection("Anti Lag", lagCol1, nil, { Icon = "cpu" })
   debugUI.tokens = Atlas.UI.AddToggle("Hide Tokens", antilagSec, nil, antilagCfg, "tokens")
   debugUI.honeytokens = Atlas.UI.AddToggle("Only Hide Honey Tokens", antilagSec, nil, antilagCfg, "honeytokens", { Icon = Icons.Ids.subitem })
   debugUI.particles = Atlas.UI.AddToggle("Hide Particles", antilagSec, nil, antilagCfg, "particles")
@@ -185,7 +191,7 @@ return function(Atlas)
     "Bubbles",
     "Showers",
     "Star Saw",
-  }, nil, nil, antilagCfg, "particlesbl", { Multiple = true, Blacklist = true, Width = 250 })
+  }, nil, nil, antilagCfg, "particlesbl", { Multiple = true, Blacklist = true })
 
   debugUI.dupedtokens = Atlas.UI.AddToggle("Hide Duped Tokens", antilagSec, function(enabled)
     if Atlas.ConnectionManager and Atlas.ConnectionManager.duped then
@@ -745,12 +751,8 @@ return function(Atlas)
     end
   end, antilagCfg, "main")
 
-  if isDesktop then
-    Atlas.UI.Controls.ToggleFolder(antilagSec, true)
-  end
-
-  -- === Left Column: Detected Features ===
-  local detectedSec = Atlas.UI.AddSection("Detected Features", leftCol, nil, {
+  -- === Sub-Tab 3 (Boost & Detected, Col 2): Detected Features ===
+  local detectedSec = Atlas.UI.AddSection("Detected Features", bdCol1, bdCol2, {
     Icon = "shield_alert",
     Accent = T.Danger,
     Badge = "RISK",
@@ -874,8 +876,8 @@ return function(Atlas)
     end
   end, detectedCfg, "rares", { Multiple = true })
 
-  -- === Left Column: Boost Assist ===
-  local boostSec = Atlas.UI.AddSection("Boost Assist", leftCol, nil, { Icon = "sparkles" })
+  -- === Sub-Tab 3 (Boost & Detected, Col 1): Boost Assist ===
+  local boostSec = Atlas.UI.AddSection("Boost Assist", bdCol1, nil, { Icon = "sparkles" })
   debugUI.enabled = Atlas.UI.AddToggle("Enable Boost Assist", boostSec, function(enabled)
     if enabled then
       if Atlas.ThreadManager:Get("boostassist") then
@@ -957,9 +959,9 @@ return function(Atlas)
   debugUI.combococonuts = Atlas.UI.AddToggle("Farm Combo Coconuts", boostSec, nil, assistCfg, "combococonuts")
   debugUI.showers = Atlas.UI.AddToggle("Farm Showers", boostSec, nil, assistCfg, "showers")
 
-  -- === Right/Left Column: Flight Recorder & GitHub Telemetry ===
+  -- === Sub-Tab 1 (Diagnostics & Cloud, Col 2): Flight Recorder & Cloud Logs ===
   if Atlas.Telemetry then
-    local telSec = Atlas.UI.AddSection("Flight Recorder & GitHub Logs", leftCol, rightCol, { Icon = "debug" })
+    local telSec = Atlas.UI.AddSection("Flight Recorder & Cloud Logs", diagCol1, diagCol2, { Icon = "radio", Badge = "CLOUD", BadgeVariant = "info", BadgeWidth = 58 })
     local telCfg = Atlas.Telemetry.GetConfig and Atlas.Telemetry.GetConfig() or {}
     local telStatusLbl = Atlas.UI.AddLabel("Flight Recorder initializing...", telSec, true, { Muted = true, Size = 12 })
 

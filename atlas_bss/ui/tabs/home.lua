@@ -1,6 +1,6 @@
 -- ============================================================================
 -- Atlas BSS :: ui/tabs/home.lua
--- UI Tab 1: Home — Obsidian Honey Studio v2 Command Center Dashboard
+-- UI Tab 1: Home — Atlas Glass UI v4 Command Center Dashboard
 -- ============================================================================
 
 return function(Atlas)
@@ -325,9 +325,9 @@ return function(Atlas)
       Atlas.UI.SelectTab("Progression")
     end
   end)
-  homeUI.shortcut_config = C.CreateShortcutRow(shortcutsCard, 4, "Config", T.Success, T.SuccessSoft, "Presets, Themes & Fonts", function()
+  homeUI.shortcut_config = C.CreateShortcutRow(shortcutsCard, 4, "Config", T.Success, T.SuccessSoft, "Glass Themes & Font Packs", function()
     if Atlas.UI and type(Atlas.UI.SelectTab) == "function" then
-      Atlas.UI.SelectTab("Config")
+      Atlas.UI.SelectTab("Config", "Appearance")
     end
   end)
 

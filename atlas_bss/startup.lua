@@ -783,25 +783,34 @@ return function(Atlas)
         Controls.SetDropdown(ui.config, Atlas.State.ConfigName)
         Controls.SetTextBox(ui.title, varsCfg.title)
         if (not varsCfg.title or varsCfg.title == "") and ui.title and type(ui.title.Callback) == "function" then
-          ui.title.Callback("Atlas v1.2")
+          ui.title.Callback("Atlas")
         end
         Controls.SetTextBox(ui.background, varsCfg.background)
         Controls.SetTextBox(ui.scale, varsCfg.scale)
         if not varsCfg.scale and ui.scale and type(ui.scale.Callback) == "function" then
           ui.scale.Callback(1)
         end
+        local resolvedThemeName = "Frosted Slate"
         if ui.theme then
-          local themeName = (type(varsCfg.theme) == "string" and varsCfg.theme ~= "") and varsCfg.theme or "Obsidian Honey"
-          Controls.SetDropdown(ui.theme, themeName, true)
+          local rawTheme = (type(varsCfg.theme) == "string" and varsCfg.theme ~= "") and varsCfg.theme or "Frosted Slate"
+          resolvedThemeName = (Atlas.UI and Atlas.UI.Theme and type(Atlas.UI.Theme.ResolvePreset) == "function")
+            and Atlas.UI.Theme.ResolvePreset(rawTheme)
+            or rawTheme
+          varsCfg.theme = resolvedThemeName
+          Controls.SetDropdown(ui.theme, resolvedThemeName, true)
           if Atlas.UI and Atlas.UI.Theme and type(Atlas.UI.Theme.ApplyPreset) == "function" then
-            pcall(Atlas.UI.Theme.ApplyPreset, themeName)
+            pcall(Atlas.UI.Theme.ApplyPreset, resolvedThemeName)
           end
         end
         if ui.font then
-          local fontName = (type(varsCfg.font) == "string" and varsCfg.font ~= "") and varsCfg.font or "Studio Modern"
-          Controls.SetDropdown(ui.font, fontName, true)
+          local rawFont = (type(varsCfg.font) == "string" and varsCfg.font ~= "") and varsCfg.font or "Vision Sans"
+          local resolvedFont = (Atlas.UI and Atlas.UI.Theme and type(Atlas.UI.Theme.ResolveFontPack) == "function")
+            and Atlas.UI.Theme.ResolveFontPack(rawFont)
+            or rawFont
+          varsCfg.font = resolvedFont
+          Controls.SetDropdown(ui.font, resolvedFont, true)
           if Atlas.UI and Atlas.UI.Theme and type(Atlas.UI.Theme.ApplyFontPack) == "function" then
-            pcall(Atlas.UI.Theme.ApplyFontPack, fontName)
+            pcall(Atlas.UI.Theme.ApplyFontPack, resolvedFont)
           end
         end
         if type(ui.color) == "function" then
@@ -816,7 +825,7 @@ return function(Atlas)
               math.clamp(varsCfg.color[3], 0, 1)
             )
             ui.color(cVal)
-          elseif not (type(varsCfg.theme) == "string" and varsCfg.theme ~= "" and varsCfg.theme ~= "Obsidian Honey") then
+          elseif resolvedThemeName == "Frosted Slate" then
             ui.color(false)
           end
         end

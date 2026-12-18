@@ -1,6 +1,6 @@
 -- ============================================================================
 -- Atlas BSS :: ui/tabs/farming.lua
--- UI Tab 3: Farming (Fields, Farm Settings, Conversion, Sprouts, Puffshrooms, Face, Follow, Badges)
+-- UI Tab 3: Farming — Atlas Glass UI v4 (Sub-Tabs: Fields & Core, Conversion, Sprouts & Puffs, Extras)
 -- ============================================================================
 
 return function(Atlas)
@@ -8,8 +8,11 @@ return function(Atlas)
   Atlas.UI.Elements.farming = farmingUI
 
   local Icons = Atlas.UI.Icons
-  local leftCol, _, rightCol = Atlas.UI.AddTab("Farming", 3, Icons.Ids.farming, true)
-  local isDesktop = (rightCol ~= nil) or (Atlas._R and Atlas._R[82])
+  local _, tabRec = Atlas.UI.AddTab("Farming", 3, Icons.Ids.farming, true)
+  local coreCol1, coreCol2 = tabRec.AddSubTab("Fields & Core", "farming", true)
+  local convCol1 = tabRec.AddSubTab("Conversion", "refresh", false)
+  local spCol1, spCol2 = tabRec.AddSubTab("Sprouts & Puffs", "cloud", false)
+  local extCol1, extCol2 = tabRec.AddSubTab("Extras", "eye", false)
 
   local autofarmCfg = Atlas.Config.autofarm
   local convertCfg = Atlas.Config.convert
@@ -55,8 +58,8 @@ return function(Atlas)
     end
   end
 
-  -- === Left Column: Farming ===
-  local farmSec = Atlas.UI.AddSection("Farming", leftCol, nil, { Icon = "farming" })
+  -- === Sub-Tab 1 (Fields & Core): Farming ===
+  local farmSec = Atlas.UI.AddSection("Farming", coreCol1, nil, { Icon = "farming" })
   farmingUI.farmingfolder = farmSec
 
   local function onFieldSelected(newVal, oldVal)
@@ -151,8 +154,8 @@ return function(Atlas)
 
   Atlas.UI.Controls.ToggleFolder(farmSec, true)
 
-  -- === Left Column: Farm Settings ===
-  local farmSettingsSec = Atlas.UI.AddSection("Farm Settings", leftCol, nil, { Icon = "sliders" })
+  -- === Sub-Tab 1 (Fields & Core, Col 2): Farm Settings ===
+  local farmSettingsSec = Atlas.UI.AddSection("Farm Settings", coreCol1, coreCol2, { Icon = "sliders" })
   Atlas.UI.AddDivider(farmSettingsSec, 22, { Title = "Star Passives" })
 
   farmingUI.scorching = Atlas.UI.AddToggle("Auto Scorching Star", farmSettingsSec, function(enabled)
@@ -405,8 +408,8 @@ return function(Atlas)
     end
   end, autofarmCfg, "sprinklerpos")
 
-  -- === Left Column: Convert Settings ===
-  local convertSec = Atlas.UI.AddSection("Convert Settings", leftCol, nil, { Icon = "refresh" })
+  -- === Sub-Tab 2 (Conversion): Convert Settings ===
+  local convertSec = Atlas.UI.AddSection("Convert Settings", convCol1, nil, { Icon = "refresh" })
   Atlas.UI.AddDivider(convertSec, 22, { Title = "Triggers" })
   local function onConvertOptionChanged()
     if Atlas.TaskManager and Atlas.TaskManager.Cancel then
@@ -444,7 +447,7 @@ return function(Atlas)
     end
     table.remove(instantConvertOptions, 1)
   end
-  farmingUI.instants = Atlas.UI.AddDropdown("Instant Convert Type", convertSec, instantConvertOptions, nil, nil, convertCfg, "instants", { Multiple = true, Width = 250 })
+  farmingUI.instants = Atlas.UI.AddDropdown("Instant Convert Type", convertSec, instantConvertOptions, nil, nil, convertCfg, "instants", { Multiple = true })
 
   farmingUI.honeymask = Atlas.UI.AddToggle("Auto Honey Mask For Convert", convertSec, function()
     if Atlas.Features and Atlas.Features.ClearGearBackoff then
@@ -478,7 +481,7 @@ return function(Atlas)
       Atlas.Features.ClearGearBackoff(maskName)
     end
     callTimer("mask")
-  end, convertCfg, "defaultmask", { Width = 250 })
+  end, convertCfg, "defaultmask")
 
   Atlas.UI.AddDivider(convertSec, 22, { Title = "Balloons & Extras" })
   farmingUI.balloonbag = Atlas.UI.AddToggle("Convert Balloon When Bag Full", convertSec, nil, convertCfg, "balloonbag")
@@ -491,8 +494,8 @@ return function(Atlas)
   farmingUI.enzymes = Atlas.UI.AddToggle("Enzymes For Balloon Convert", convertSec, nil, convertCfg, "enzymes")
   farmingUI.resetconvert = Atlas.UI.AddToggle("Reset When Converting", convertSec, nil, convertCfg, "resetconvert")
 
-  -- === Left Column: Guiding Star Settings ===
-  local guidingSec = Atlas.UI.AddSection("Guiding Star Settings", leftCol, nil, { Icon = "star" })
+  -- === Sub-Tab 3 (Sprouts & Puffs, Col 2): Guiding Star Settings ===
+  local guidingSec = Atlas.UI.AddSection("Guiding Star Settings", spCol1, spCol2, { Icon = "star" })
   local function onGuidingAllowedFields()
     local hasActive = (autofarmCfg.guiding and Atlas.State.Trackers and Atlas.State.Trackers.guiding and next(Atlas.State.Trackers.guiding) ~= nil) and true or nil
     if Atlas.TaskManager and Atlas.TaskManager.Cancel then
@@ -515,8 +518,8 @@ return function(Atlas)
   end, autofarmCfg, "guiding")
   farmingUI.guidingfieldsbl = Atlas.UI.AddDropdown("Allowed Fields", guidingSec, Atlas.State.FieldTokens, true, onGuidingAllowedFields, autofarmCfg, "guidingfieldsbl", { Field = true, Multiple = true, Blacklist = true })
 
-  -- === Right Column: Sprout Settings ===
-  local sproutSec = Atlas.UI.AddSection("Sprout Settings", leftCol, rightCol, { Icon = "planters" })
+  -- === Sub-Tab 3 (Sprouts & Puffs, Col 1): Sprout Settings ===
+  local sproutSec = Atlas.UI.AddSection("Sprout Settings", spCol1, nil, { Icon = "planters" })
   local function onSproutsChanged()
     callTimer("sprouts")
   end
@@ -560,12 +563,9 @@ return function(Atlas)
     end
   end, sproutsCfg, "amount", { Caption = "Count" })
   farmingUI.sproutsleft = Atlas.UI.AddLabel("Amount Left: ?", sproutSec, false, { FontRole = "MonoReg", Muted = true })
-  if isDesktop then
-    Atlas.UI.Controls.ToggleFolder(sproutSec, true)
-  end
 
-  -- === Right Column: Puffshrooms ===
-  local puffSec = Atlas.UI.AddSection("Puffshrooms", leftCol, rightCol, { Icon = "cloud" })
+  -- === Sub-Tab 3 (Sprouts & Puffs, Col 2): Puffshrooms ===
+  local puffSec = Atlas.UI.AddSection("Puffshrooms", spCol1, spCol2, { Icon = "cloud" })
   local function onPuffChanged()
     callTimer("puffshrooms")
   end
@@ -580,8 +580,8 @@ return function(Atlas)
   farmingUI.fieldsbl = Atlas.UI.AddDropdown("Allowed Fields", puffSec, Atlas.State.FieldTokens, true, onPuffChanged, puffshroomsCfg, "fieldsbl", { Field = true, Multiple = true, Blacklist = true })
   farmingUI.priorityfields = Atlas.UI.AddDropdown("Priority Fields", puffSec, Atlas.State.FieldTokens, true, onPuffChanged, puffshroomsCfg, "priorityfields", { Field = true, Multiple = true })
 
-  -- === Right Column: Face Settings ===
-  local faceSec = Atlas.UI.AddSection("Face Settings", leftCol, rightCol, { Icon = "eye" })
+  -- === Sub-Tab 4 (Extras, Col 1): Face Settings ===
+  local faceSec = Atlas.UI.AddSection("Face Settings", extCol1, nil, { Icon = "eye" })
   local function onFaceBalloon(enabled)
     callConn("balloons", enabled)
     callFaceRunner(enabled)
@@ -606,8 +606,8 @@ return function(Atlas)
     end
   end, faceCfg, "direction")
 
-  -- === Right Column: Follow Player ===
-  local followSec = Atlas.UI.AddSection("Follow Player", leftCol, rightCol, { Icon = "compass" })
+  -- === Sub-Tab 4 (Extras, Col 2): Follow Player ===
+  local followSec = Atlas.UI.AddSection("Follow Player", extCol1, extCol2, { Icon = "compass" })
   Atlas.UI.AddLabel("This will not work if hide other players is enabled", followSec, true, { Muted = true })
 
   farmingUI.follow = Atlas.UI.AddDropdown("Follow Player", followSec, "Players", nil, function(plrName)
@@ -643,8 +643,8 @@ return function(Atlas)
   farmingUI.followfieldsbl = Atlas.UI.AddDropdown("Allowed Fields", followSec, Atlas.State.FieldTokens, true, onFollowFilterChanged, miscCfg, "followfieldsbl", { Field = true, Multiple = true, Blacklist = true })
   farmingUI.sprinkleronly = Atlas.UI.AddToggle("Place Sprinkler Only", followSec, onFollowFilterChanged, miscCfg, "sprinkleronly")
 
-  -- === Right Column: Badges ===
-  local badgesSec = Atlas.UI.AddSection("Badges", leftCol, rightCol, { Icon = "award" })
+  -- === Sub-Tab 4 (Extras, Col 2): Badges ===
+  local badgesSec = Atlas.UI.AddSection("Badges", extCol1, extCol2, { Icon = "award" })
   local function onBadgesChanged()
     callTimer("badges")
   end

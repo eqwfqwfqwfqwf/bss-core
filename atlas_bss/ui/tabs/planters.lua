@@ -1,6 +1,6 @@
 -- ============================================================================
 -- Atlas BSS :: ui/tabs/planters.lua
--- UI Tab 6: Planters (Auto Planters, Timers, Manual/Nectar Presets, Cycles, Monthly Rewards)
+-- UI Tab 6: Planters — Atlas Glass UI v4 (Sub-Tabs: Timers & Core, Nectar & Slots, Cycles & Rewards)
 -- ============================================================================
 
 return function(Atlas)
@@ -10,8 +10,10 @@ return function(Atlas)
   local T = Atlas.UI.Theme
   local Icons = Atlas.UI.Icons
   local C = Atlas.UI.Components
-  local leftCol, _, rightCol = Atlas.UI.AddTab("Planters", 6, Icons.Ids.planters, true)
-  local isDesktop = (rightCol ~= nil) or (Atlas._R and Atlas._R[82])
+  local _, tabRec = Atlas.UI.AddTab("Planters", 6, Icons.Ids.planters, true)
+  local coreCol1, coreCol2 = tabRec.AddSubTab("Timers & Core", "clock", true)
+  local slotCol1, slotCol2 = tabRec.AddSubTab("Nectar & Slots", "droplet", false)
+  local cycCol1, cycCol2 = tabRec.AddSubTab("Cycles & Rewards", "gift", false)
   local plantersCfg = Atlas.Config.planters
 
   local function openModalButton(btnText, modalTitle, sec, cfgTbl, cfgKey)
@@ -56,8 +58,8 @@ return function(Atlas)
     table.insert(CYCLE_PLANTERS, planterName)
   end
 
-  -- === Left Column: Planters ===
-  local plantersSec = Atlas.UI.AddSection("Planters", leftCol, nil, { Icon = "planters" })
+  -- === Sub-Tab 1 (Timers & Core, Col 1): Planters ===
+  local plantersSec = Atlas.UI.AddSection("Planters", coreCol1, nil, { Icon = "planters" })
   plantersUI.enabled = Atlas.UI.AddToggle("Auto Planters", plantersSec, onPlantersChanged, plantersCfg, "enabled")
 
   plantersUI.method = Atlas.UI.AddDropdown("Method", plantersSec, { "Manual", "Nectar", "Cycles" }, nil, function(methodName)
@@ -84,11 +86,10 @@ return function(Atlas)
       end
     end
     onPlantersChanged()
-  end, plantersCfg, "method", { Width = 250 })
-  Atlas.UI.Controls.ToggleFolder(plantersSec, true)
+  end, plantersCfg, "method")
 
-  -- === Right Column: Planter Timers (Studio v3 2-Line Live Slot Cards w/ BSS Art & Growth Bars) ===
-  local timersSec = Atlas.UI.AddSection("Planter Timers", leftCol, rightCol, { Icon = "clock" })
+  -- === Sub-Tab 1 (Timers & Core, Col 2): Planter Timers (Liquid Glass Live Slot Cards) ===
+  local timersSec = Atlas.UI.AddSection("Planter Timers", coreCol1, coreCol2, { Icon = "clock" })
   local planterSlots = {}
   local parsePlanterDisplay
   local updateSlotVisual
@@ -147,9 +148,10 @@ return function(Atlas)
     artImg.Size = UDim2.fromOffset(22, 22)
     artImg.Parent = artTile
 
-    local statusPill = T.CreateBadge(topRow, "EMPTY", "neutral", nil, 62, "Mono")
+    local statusPill = C.CreateBadge(topRow, { Text = "EMPTY", Variant = "neutral", Width = 64, FontRole = "Mono" })
     statusPill.Name = "StatusPill"
-    statusPill.Position = UDim2.new(1, -62, 0.5, -10)
+    statusPill.AnchorPoint = Vector2.new(1, 0.5)
+    statusPill.Position = UDim2.new(1, 0, 0.5, 0)
     local statusStroke = T.FindChild and T.FindChild(statusPill, nil, "UIStroke") or nil
 
     local titleLbl = Instance.new("TextLabel")
@@ -442,15 +444,11 @@ return function(Atlas)
     end
   end)
 
-  if isDesktop then
-    Atlas.UI.Controls.ToggleFolder(timersSec, true)
-  end
-
-  -- === Left Column: Manual Planter 1..3 ===
+  -- === Sub-Tab 2 (Nectar & Slots, Col 2): Manual Planter 1..3 ===
   local manualUI = {}
   plantersUI.manual = manualUI
   for idx = 1, 3 do
-    local pSec = Atlas.UI.AddSection("Planter " .. idx, leftCol, nil, { Icon = "planters" })
+    local pSec = Atlas.UI.AddSection("Planter " .. idx, slotCol1, slotCol2, { Icon = "planters" })
     local pCfg = plantersCfg.manual["planter" .. idx]
     manualUI[idx] = pSec
     manualUI["harvest" .. idx] = Atlas.UI.AddToggle("Auto Harvest", pSec, onPlantersChanged, pCfg, "harvest")
@@ -459,10 +457,10 @@ return function(Atlas)
       manualUI.farmfield = Atlas.UI.AddToggle("Farm In Field", pSec, onPlantersChanged, plantersCfg.manual, "farmfield")
     end
     manualUI["ignoresmoking" .. idx] = Atlas.UI.AddToggle("Don't Harvest Smoking", pSec, onPlantersChanged, pCfg, "ignoresmoking")
-    manualUI["planter" .. idx] = Atlas.UI.AddDropdown("Planter", pSec, ALL_PLANTERS, nil, onPlantersChanged, pCfg, "planter", { Planter = true, Width = 250 })
-    manualUI["field" .. idx .. "1"] = Atlas.UI.AddDropdown("Field 1", pSec, Atlas.State.FieldTokens, true, onPlantersChanged, pCfg, "field1", { Field = true, Width = 250 })
+    manualUI["planter" .. idx] = Atlas.UI.AddDropdown("Planter", pSec, ALL_PLANTERS, nil, onPlantersChanged, pCfg, "planter", { Planter = true })
+    manualUI["field" .. idx .. "1"] = Atlas.UI.AddDropdown("Field 1", pSec, Atlas.State.FieldTokens, true, onPlantersChanged, pCfg, "field1", { Field = true })
     for fIdx = 2, 4 do
-      manualUI["field" .. idx .. fIdx] = Atlas.UI.AddDropdown("Field " .. fIdx, pSec, Atlas.State.FieldTokens, true, onPlantersChanged, pCfg, "field" .. fIdx, { Field = true, Start = "None", Width = 250 })
+      manualUI["field" .. idx .. fIdx] = Atlas.UI.AddDropdown("Field " .. fIdx, pSec, Atlas.State.FieldTokens, true, onPlantersChanged, pCfg, "field" .. fIdx, { Field = true, Start = "None" })
     end
     manualUI["harvestatpercentage" .. idx] = Atlas.UI.AddToggle("Harvest At Percentage", pSec, onPlantersChanged, pCfg, "harvestatpercentage")
     manualUI["harvestat" .. idx] = Atlas.UI.AddSlider("Harvest At", pSec, onPlantersChanged, 1, 100, pCfg, "harvestat", { Left = true })
@@ -470,10 +468,10 @@ return function(Atlas)
     manualUI["timetoharvest" .. idx] = Atlas.UI.AddSlider("Time To Harvest (hours)", pSec, onPlantersChanged, 1, 16, pCfg, "timetoharvest", { Left = true })
   end
 
-  -- === Left Column: Nectar ===
+  -- === Sub-Tab 2 (Nectar & Slots, Col 1): Nectar ===
   local nectarUI = {}
   plantersUI.nectar = nectarUI
-  local nectarSec = Atlas.UI.AddSection("Nectar", leftCol, nil, { Icon = "droplet" })
+  local nectarSec = Atlas.UI.AddSection("Nectar", slotCol1, nil, { Icon = "droplet" })
   local nectarCfg = plantersCfg.nectar
   nectarUI.folder = nectarSec
 
@@ -502,10 +500,10 @@ return function(Atlas)
       if Atlas.Utils and Atlas.Utils.SaveConfig then Atlas.Utils.SaveConfig() end
     end
     onPlantersChanged()
-  end, nectarCfg, "preset", { Width = 250 })
+  end, nectarCfg, "preset")
 
-  nectarUI.allowedplanters = Atlas.UI.AddDropdown("Allowed Planters", nectarSec, ALL_PLANTERS, nil, onPlantersChanged, nectarCfg, "allowedplanters", { Planter = true, Multiple = true, Width = 250 })
-  nectarUI.blacklistedfields = Atlas.UI.AddDropdown("Allowed Fields", nectarSec, Atlas.State.FieldTokens, true, onPlantersChanged, nectarCfg, "blacklistedfields", { Field = true, Multiple = true, Blacklist = true, Width = 250 })
+  nectarUI.allowedplanters = Atlas.UI.AddDropdown("Allowed Planters", nectarSec, ALL_PLANTERS, nil, onPlantersChanged, nectarCfg, "allowedplanters", { Planter = true, Multiple = true })
+  nectarUI.blacklistedfields = Atlas.UI.AddDropdown("Allowed Fields", nectarSec, Atlas.State.FieldTokens, true, onPlantersChanged, nectarCfg, "blacklistedfields", { Field = true, Multiple = true, Blacklist = true })
   nectarUI.harvestatpercentage = Atlas.UI.AddToggle("Harvest At Percentage", nectarSec, onPlantersChanged, nectarCfg, "harvestatpercentage")
   nectarUI.harvestat = Atlas.UI.AddSlider("Harvest At", nectarSec, onPlantersChanged, 1, 100, nectarCfg, "harvestat", { Left = true })
   nectarUI.harvestaftertime = Atlas.UI.AddToggle("Harvest After Time", nectarSec, onPlantersChanged, nectarCfg, "harvestaftertime")
@@ -525,15 +523,12 @@ return function(Atlas)
     nectarUI[nName .. "min"] = Atlas.UI.AddSlider("Minimum (hours)", nectarSec, onCustomNectarChanged, 1, 24, nectarCfg, lowerName .. "min", { Left = true })
   end
   Atlas.UI.AddLabel("Priority 1 is more important", nectarSec, true, { Muted = true })
-  if isDesktop then
-    Atlas.UI.Controls.ToggleFolder(nectarSec, true)
-  end
 
-  -- === Left Column: Cycles 1..5 ===
+  -- === Sub-Tab 3 (Cycles & Rewards, Col 1): Cycles 1..5 ===
   local cyclesUI = {}
   plantersUI.cycles = cyclesUI
   for cIdx = 1, 5 do
-    local cSec = Atlas.UI.AddSection("Cycle " .. cIdx, leftCol, nil, { Icon = "refresh" })
+    local cSec = Atlas.UI.AddSection("Cycle " .. cIdx, cycCol1, nil, { Icon = "refresh" })
     local cCfg = plantersCfg.cycles["cycle" .. cIdx]
     cyclesUI[cIdx] = cSec
     cyclesUI["harvestatpercentage" .. cIdx] = Atlas.UI.AddToggle("Harvest At Percentage", cSec, onPlantersChanged, cCfg, "harvestatpercentage")
@@ -544,16 +539,16 @@ return function(Atlas)
     for pIdx = 1, 3 do
       local slotCfg = cCfg["planter" .. pIdx]
       Atlas.UI.AddDivider(cSec, 22, { Title = "Planter " .. pIdx })
-      cyclesUI["planter" .. cIdx .. pIdx] = Atlas.UI.AddDropdown("Planter", cSec, CYCLE_PLANTERS, nil, onPlantersChanged, slotCfg, "planter", { Planter = true, Width = 250 })
-      cyclesUI["field" .. cIdx .. pIdx] = Atlas.UI.AddDropdown("Field", cSec, Atlas.State.FieldTokens, true, onPlantersChanged, slotCfg, "field", { Field = true, Width = 250 })
+      cyclesUI["planter" .. cIdx .. pIdx] = Atlas.UI.AddDropdown("Planter", cSec, CYCLE_PLANTERS, nil, onPlantersChanged, slotCfg, "planter", { Planter = true })
+      cyclesUI["field" .. cIdx .. pIdx] = Atlas.UI.AddDropdown("Field", cSec, Atlas.State.FieldTokens, true, onPlantersChanged, slotCfg, "field", { Field = true })
     end
   end
 
-  -- === Right Column: Monthly Rewards ===
+  -- === Sub-Tab 3 (Cycles & Rewards, Col 2): Monthly Rewards ===
   local rewardsUI = {}
   plantersUI.rewards = rewardsUI
   local rewardsCfg = plantersCfg.rewards
-  local rewardsSec = Atlas.UI.AddSection("Monthly Rewards", leftCol, rightCol, { Icon = "gift", Badge = "BETA", BadgeVariant = "warning", BadgeWidth = 52 })
+  local rewardsSec = Atlas.UI.AddSection("Monthly Rewards", cycCol1, cycCol2, { Icon = "gift", Badge = "BETA", BadgeVariant = "warning", BadgeWidth = 52 })
   rewardsUI.enabled = Atlas.UI.AddToggle("Auto Monthly Rewards", rewardsSec, onPlantersChanged, rewardsCfg, "enabled")
   rewardsUI.swirled = Atlas.UI.AddToggle("Farm Swirled Wax", rewardsSec, onPlantersChanged, rewardsCfg, "swirled")
   rewardsUI.swirledp = Atlas.UI.AddDropdown("Swirled Wax Planters", rewardsSec, {

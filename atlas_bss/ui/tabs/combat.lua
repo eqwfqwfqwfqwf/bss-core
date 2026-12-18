@@ -1,6 +1,6 @@
 -- ============================================================================
 -- Atlas BSS :: ui/tabs/combat.lua
--- UI Tab 4: Combat (Demon Mask, Stingers, Star Saw, Boss Timers, Bosses, Mobs, Vicious, Windy, Crab, Mondo, Ant, Snail)
+-- UI Tab 4: Combat — Atlas Glass UI v4 (Sub-Tabs: Timers & Core, Bosses & Mobs, Vicious & Windy, Arenas)
 -- ============================================================================
 
 return function(Atlas)
@@ -9,8 +9,13 @@ return function(Atlas)
 
   local T = Atlas.UI.Theme
   local Icons = Atlas.UI.Icons
-  local leftCol, _, rightCol = Atlas.UI.AddTab("Combat", 4, Icons.Ids.combat, true)
-  local isDesktop = (rightCol ~= nil) or (Atlas._R and Atlas._R[82])
+  local C = Atlas.UI.Components
+  local _, tabRec = Atlas.UI.AddTab("Combat", 4, Icons.Ids.combat, true)
+  local coreCol1, coreCol2 = tabRec.AddSubTab("Timers & Core", "clock", true)
+  local bossCol1, bossCol2 = tabRec.AddSubTab("Bosses & Mobs", "skull", false)
+  local vwCol1, vwCol2 = tabRec.AddSubTab("Vicious & Windy", "wind", false)
+  local arenaCol1, arenaCol2 = tabRec.AddSubTab("Arenas", "shield", false)
+  local isDesktop = (Atlas._R and Atlas._R[82] == true)
 
   local combatCfg = Atlas.Config.combat
   local amuletCfg = Atlas.Config.amulet
@@ -54,8 +59,8 @@ return function(Atlas)
     "Stump Snail",
   }
 
-  -- === Left Column: Combat ===
-  local combatSec = Atlas.UI.AddSection("Combat", leftCol, nil, { Icon = "combat" })
+  -- === Sub-Tab 1 (Timers & Core, Col 1): Combat ===
+  local combatSec = Atlas.UI.AddSection("Combat", coreCol1, nil, { Icon = "combat" })
   combatUI.demonmask = Atlas.UI.AddToggle("Auto Demon Mask", combatSec, function()
     callTimer("mask")
   end, combatCfg, "demonmask", { Tween = true, Tooltip = "Default mask is located in\nconvert settings" })
@@ -66,8 +71,8 @@ return function(Atlas)
   combatUI.starsaw2 = Atlas.UI.AddDropdown("Star Saw Whitelist", combatSec, STARSAW_WHITELIST, nil, nil, combatCfg, "starsaw2", { Multiple = true })
   Atlas.UI.Controls.ToggleFolder(combatSec, true)
 
-  -- === Right Column: Boss Timers (Studio v3 Status Cards — Zero Raw Emoji) ===
-  local timersSec = Atlas.UI.AddSection("Boss Timers", leftCol, rightCol, { Icon = "clock" })
+  -- === Sub-Tab 1 (Timers & Core, Col 2): Boss Timers (Liquid Glass Status Rows) ===
+  local timersSec = Atlas.UI.AddSection("Boss Timers", coreCol1, coreCol2, { Icon = "clock" })
   local function createBossTimerRow(order, bossName, iconKey, iconTint)
     local row = Instance.new("Frame")
     row.Name = "BossTimer_" .. (bossName:gsub("%s+", ""))
@@ -114,9 +119,10 @@ return function(Atlas)
     nameLbl.Size = UDim2.new(1, -(pillW + 48), 1, 0)
     nameLbl.Parent = row
 
-    local pill = T.CreateBadge(row, "--", "neutral", nil, pillW, "Mono")
+    local pill = C.CreateBadge(row, { Text = "--", Variant = "neutral", Width = pillW, FontRole = "Mono" })
     pill.Name = "TimerBadge"
-    pill.Position = UDim2.new(1, -(pillW + 8), 0.5, -10)
+    pill.AnchorPoint = Vector2.new(1, 0.5)
+    pill.Position = UDim2.new(1, -8, 0.5, 0)
     local pillStroke = T.FindChild and T.FindChild(pill, nil, "UIStroke") or nil
 
     return {
@@ -229,12 +235,8 @@ return function(Atlas)
     end
   end)
 
-  if isDesktop then
-    Atlas.UI.Controls.ToggleFolder(timersSec, true)
-  end
-
-  -- === Left Column: Bosses ===
-  local bossesSec = Atlas.UI.AddSection("Bosses", leftCol, nil, { Icon = "skull" })
+  -- === Sub-Tab 2 (Bosses & Mobs, Col 1): Bosses ===
+  local bossesSec = Atlas.UI.AddSection("Bosses", bossCol1, nil, { Icon = "skull" })
   local function onBossBabyLoveChanged()
     callTimer("tunnelbear")
     callTimer("kingbeetle")
@@ -252,8 +254,8 @@ return function(Atlas)
   combatUI.kbamuletold = Atlas.UI.AddToggle("Auto Keep Old", bossesSec, nil, amuletCfg, "kbold")
   openModalButton("Configure Amulet", "King Beetle Amulet", bossesSec, amuletCfg, "kb2")
 
-  -- === Left Column: Monsters ===
-  local monstersSec = Atlas.UI.AddSection("Monsters", leftCol, nil, { Icon = "combat" })
+  -- === Sub-Tab 2 (Bosses & Mobs, Col 2): Monsters ===
+  local monstersSec = Atlas.UI.AddSection("Monsters", bossCol1, bossCol2, { Icon = "combat" })
   combatUI.avoidmobs = Atlas.UI.AddToggle("Auto Avoid Mobs", monstersSec, nil, combatCfg, "avoidmobs")
   combatUI.aphid = Atlas.UI.AddToggle("Auto Kill Aphid", monstersSec, nil, combatCfg, "aphid")
 
@@ -272,8 +274,8 @@ return function(Atlas)
     end, combatCfg, key)
   end
 
-  -- === Left Column: Vicious Bee ===
-  local viciousSec = Atlas.UI.AddSection("Vicious Bee", leftCol, nil, { Icon = "target" })
+  -- === Sub-Tab 3 (Vicious & Windy, Col 1): Vicious Bee ===
+  local viciousSec = Atlas.UI.AddSection("Vicious Bee", vwCol1, nil, { Icon = "target" })
   local function onViciousChanged()
     if Atlas.State and Atlas.State.Trackers then
       Atlas.State.Trackers.viciousold = nil
@@ -304,16 +306,16 @@ return function(Atlas)
   combatUI.viciousmin = Atlas.UI.AddSlider("Min Level", viciousSec, onViciousChanged, 1, 12, combatCfg, "viciousmin", { Left = true })
   combatUI.viciousmax = Atlas.UI.AddSlider("Max Level", viciousSec, onViciousChanged, 1, 12, combatCfg, "viciousmax", { Left = true })
 
-  -- === Left Column: Coconut Crab ===
-  local crabSec = Atlas.UI.AddSection("Coconut Crab", leftCol, nil, { Icon = "skull" })
+  -- === Sub-Tab 4 (Arenas, Col 1): Coconut Crab ===
+  local crabSec = Atlas.UI.AddSection("Coconut Crab", arenaCol1, nil, { Icon = "skull" })
   combatUI.crab = Atlas.UI.AddToggle("Auto Kill Coconut Crab", crabSec, function()
     callTimer("crab")
   end, combatCfg, "crab")
   combatUI.crabmethod = Atlas.UI.AddDropdown("Kill Method", crabSec, { "Walk", "Tween" }, nil, nil, combatCfg, "crabmethod")
   combatUI.craboil = Atlas.UI.AddToggle("Auto Oil", crabSec, nil, combatCfg, "craboil")
 
-  -- === Right Column: Mondo Chick ===
-  local mondoSec = Atlas.UI.AddSection("Mondo Chick", leftCol, rightCol, { Icon = "crown" })
+  -- === Sub-Tab 4 (Arenas, Col 2): Mondo Chick ===
+  local mondoSec = Atlas.UI.AddSection("Mondo Chick", arenaCol1, arenaCol2, { Icon = "crown" })
   local function onMondoChanged()
     callTimer("mondo")
   end
@@ -324,8 +326,8 @@ return function(Atlas)
   combatUI.mondoprep = Atlas.UI.AddToggle("Prepare To Kill Mondo Chick", mondoSec, onMondoChanged, combatCfg, "mondoprep")
   combatUI.mondopreptime = Atlas.UI.AddSlider("Prep Before Spawn (sec)", mondoSec, onMondoChanged, 1, 60, combatCfg, "mondopreptime", { Left = true })
 
-  -- === Right Column: Ant Challenge ===
-  local antSec = Atlas.UI.AddSection("Ant Challenge", leftCol, rightCol, { Icon = "shield" })
+  -- === Sub-Tab 4 (Arenas, Col 2): Ant Challenge ===
+  local antSec = Atlas.UI.AddSection("Ant Challenge", arenaCol1, arenaCol2, { Icon = "shield" })
   local function onAntChanged()
     callTimer("antchallenge")
   end
@@ -336,8 +338,8 @@ return function(Atlas)
   combatUI.antamuletold = Atlas.UI.AddToggle("Auto Keep Old", antSec, nil, amuletCfg, "antold")
   openModalButton("Configure Amulet", "Ant Amulet", antSec, amuletCfg, "ant2")
 
-  -- === Right Column: Stump Snail ===
-  local snailSec = Atlas.UI.AddSection("Stump Snail", leftCol, rightCol, { Icon = "clock" })
+  -- === Sub-Tab 4 (Arenas, Col 1): Stump Snail ===
+  local snailSec = Atlas.UI.AddSection("Stump Snail", arenaCol1, nil, { Icon = "clock" })
   combatUI.snail = Atlas.UI.AddToggle("Train Stump Snail", snailSec, function()
     callTimer("snail")
   end, combatCfg, "snail")
@@ -345,8 +347,8 @@ return function(Atlas)
   combatUI.snailold = Atlas.UI.AddToggle("Auto Keep Old", snailSec, nil, amuletCfg, "snailold")
   openModalButton("Configure Amulet", "Shell Amulet", snailSec, amuletCfg, "snail2")
 
-  -- === Right Column: Windy Bee ===
-  local windySec = Atlas.UI.AddSection("Windy Bee", leftCol, rightCol, { Icon = "wind" })
+  -- === Sub-Tab 3 (Vicious & Windy, Col 2): Windy Bee ===
+  local windySec = Atlas.UI.AddSection("Windy Bee", vwCol1, vwCol2, { Icon = "wind" })
   Atlas.UI.AddLabel("Auto hunts Wild Windy Bee", windySec, true, { Muted = true })
   local function onWindyChanged()
     callTimer("windy")

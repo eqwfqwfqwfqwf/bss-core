@@ -1,6 +1,6 @@
 -- ============================================================================
 -- Atlas BSS :: ui/tabs/rbc.lua
--- UI Tab 8: RBC (Robo Bear Challenge, Toys, Quest/Upgrade/Equipment Settings, Cog Amulet)
+-- UI Tab 8: RBC — Atlas Glass UI v4 (Sub-Tabs: Core & Toys, Quests & Upgrades, Equipment & Amulet)
 -- ============================================================================
 
 return function(Atlas)
@@ -8,8 +8,10 @@ return function(Atlas)
   Atlas.UI.Elements.rbc = rbcUI
 
   local Icons = Atlas.UI.Icons
-  local leftCol, _, rightCol = Atlas.UI.AddTab("RBC", 8, Icons.Ids.rbc, true)
-  local isDesktop = (rightCol ~= nil) or (Atlas._R and Atlas._R[82])
+  local _, tabRec = Atlas.UI.AddTab("RBC", 8, Icons.Ids.rbc, true)
+  local coreCol1, coreCol2 = tabRec.AddSubTab("Core & Toys", "rbc", true)
+  local quCol1, quCol2 = tabRec.AddSubTab("Quests & Upgrades", "sparkles", false)
+  local eqCol1, eqCol2 = tabRec.AddSubTab("Equipment & Amulet", "shield", false)
 
   local amuletCfg = Atlas.Config.amulet
   local rbcCfg = Atlas.Config.rbc
@@ -41,8 +43,8 @@ return function(Atlas)
     end
   end
 
-  -- === Left Column: Robo Bear Challenge ===
-  local rbcSec = Atlas.UI.AddSection("Robo Bear Challenge", leftCol, nil, { Icon = "rbc" })
+  -- === Sub-Tab 1 (Core & Toys, Col 1): Robo Bear Challenge ===
+  local rbcSec = Atlas.UI.AddSection("Robo Bear Challenge", coreCol1, nil, { Icon = "rbc" })
   local driveWarnTs = nil
 
   rbcUI.enabled = Atlas.UI.AddToggle("Auto RBC", rbcSec, function(enabled)
@@ -96,8 +98,8 @@ return function(Atlas)
   rbcUI.beepriority = openModalButton("Configure Bee Priority", "RBC Bee Priority", rbcSec, rbcCfg, "beepriority")
   Atlas.UI.Controls.ToggleFolder(rbcSec, true)
 
-  -- === Left Column: Toys ===
-  local toysSec = Atlas.UI.AddSection("Toys", leftCol, nil, { Icon = "toys" })
+  -- === Sub-Tab 1 (Core & Toys, Col 2): Toys ===
+  local toysSec = Atlas.UI.AddSection("Toys", coreCol1, coreCol2, { Icon = "toys" })
   local function syncRbcBoosters()
     syncRbcState()
     if Atlas.State and Atlas.State.Timers and Atlas.State.Timers.boosters then
@@ -117,14 +119,14 @@ return function(Atlas)
   rbcUI.stackerrbc = Atlas.UI.AddToggle("Stacker Only In RBC", toysSec, syncRbcStacker, rbcCfg, "stackerrbc", { Icon = Icons.Ids.subitem })
   rbcUI.stackerround = Atlas.UI.AddSlider("Stacker Min Round", toysSec, syncRbcStacker, 1, 25, rbcCfg, "stackerround", { Left = true })
 
-  -- === Left Column: Amulet Settings ===
-  local amuletSec = Atlas.UI.AddSection("Amulet Settings", leftCol, nil, { Icon = "award" })
+  -- === Sub-Tab 3 (Equipment & Amulet, Col 2): Amulet Settings ===
+  local amuletSec = Atlas.UI.AddSection("Amulet Settings", eqCol1, eqCol2, { Icon = "award" })
   rbcUI.amulet = Atlas.UI.AddToggle("Auto Cog Amulet", amuletSec, nil, amuletCfg, "cog")
   rbcUI.amuletold = Atlas.UI.AddToggle("Auto Keep Old", amuletSec, nil, amuletCfg, "cogold")
   openModalButton("Configure Amulet", "Cog Amulet", amuletSec, amuletCfg, "cog2")
 
-  -- === Right Column: Quest Settings ===
-  local questSec = Atlas.UI.AddSection("Quest Settings", leftCol, rightCol, { Icon = "quests" })
+  -- === Sub-Tab 2 (Quests & Upgrades, Col 1): Quest Settings ===
+  local questSec = Atlas.UI.AddSection("Quest Settings", quCol1, nil, { Icon = "quests" })
   rbcUI.bestbluefield = Atlas.UI.AddDropdown("Best Blue Field", questSec, Atlas.State.Trackers.bluefields, nil, syncRbcState, rbcCfg, "bestbluefield", { Field = true, FieldColor = "blue" })
   rbcUI.bestredfield = Atlas.UI.AddDropdown("Best Red Field", questSec, Atlas.State.Trackers.redfields, nil, syncRbcState, rbcCfg, "bestredfield", { Field = true, FieldColor = "red" })
   rbcUI.bestwhitefield = Atlas.UI.AddDropdown("Best White Field", questSec, Atlas.State.Trackers.whitefields, nil, syncRbcState, rbcCfg, "bestwhitefield", { Field = true, FieldColor = "white" })
@@ -136,20 +138,16 @@ return function(Atlas)
   rbcUI.highestcogmax = Atlas.UI.AddSlider("Max Round For Cog Quest", questSec, nil, 1, 15, rbcCfg, "highestcogmax", { Left = true })
   rbcUI.rerollquests = Atlas.UI.AddToggle("Reroll If Hive Color Not Met", questSec, nil, rbcCfg, "rerollquests")
   rbcUI.rerollquestsmin = Atlas.UI.AddSlider("Min Round For Reroll", questSec, nil, 4, 25, rbcCfg, "rerollquestsmin", { Left = true })
-  if isDesktop then
-    Atlas.UI.Controls.ToggleFolder(questSec, true)
-  end
-
-  -- === Right Column: Upgrade Settings ===
-  local upgradeSec = Atlas.UI.AddSection("Upgrade Settings", leftCol, rightCol, { Icon = "sparkles" })
+  -- === Sub-Tab 2 (Quests & Upgrades, Col 2): Upgrade Settings ===
+  local upgradeSec = Atlas.UI.AddSection("Upgrade Settings", quCol1, quCol2, { Icon = "sparkles" })
   rbcUI.cogupgrades = Atlas.UI.AddToggle("Buy Cog Upgrades", upgradeSec, nil, rbcCfg, "cogupgrades")
   rbcUI.rerollupgrades = Atlas.UI.AddToggle("Reroll After Buying", upgradeSec, nil, rbcCfg, "rerollupgrades")
   rbcUI.rerollupgradesmax = Atlas.UI.AddSlider("Upgrade Rerolls Max", upgradeSec, nil, 0, 5, rbcCfg, "rerollupgradesmax", { Left = true })
   rbcUI.upgrades = Atlas.UI.AddToggle("Buy Custom Upgrades", upgradeSec, nil, rbcCfg, "upgrades")
   openModalButton("Configure Upgrades", "RBC Upgrades", upgradeSec, rbcCfg, "upgrades2")
 
-  -- === Right Column: Equipment Settings ===
-  local equipSec = Atlas.UI.AddSection("Equipment Settings", leftCol, rightCol, { Icon = "shield" })
+  -- === Sub-Tab 3 (Equipment & Amulet, Col 1): Equipment Settings ===
+  local equipSec = Atlas.UI.AddSection("Equipment Settings", eqCol1, nil, { Icon = "shield" })
   local RBC_MASKS = {
     "Diamond Mask",
     "Bubble Mask",

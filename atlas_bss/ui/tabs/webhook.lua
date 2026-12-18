@@ -1,6 +1,6 @@
 -- ============================================================================
 -- Atlas BSS :: ui/tabs/webhook.lua
--- UI Tab 9: Webhook, Graph Settings & Gumtune Dashboard
+-- UI Tab 9: Webhook — Atlas Glass UI v4 (Sub-Tabs: Discord & Alerts, Graph & Dashboard)
 -- ============================================================================
 
 return function(Atlas)
@@ -46,8 +46,9 @@ return function(Atlas)
   Atlas.UI.Elements.webhook = webhookUI
 
   local Icons = Atlas.UI.Icons
-  local leftCol, _, rightCol = Atlas.UI.AddTab("Webhook", 9, Icons.Ids.webhook, true)
-  local isDesktop = (rightCol ~= nil) or (Atlas._R and Atlas._R[82])
+  local _, tabRec = Atlas.UI.AddTab("Webhook", 9, Icons.Ids.webhook, true)
+  local discCol1, discCol2 = tabRec.AddSubTab("Discord & Alerts", "bell", true)
+  local gdCol1, gdCol2 = tabRec.AddSubTab("Graph & Dashboard", "activity", false)
   local webhookCfg = Atlas.Config.webhook
 
   local function syncMainSocketNeeded()
@@ -93,8 +94,8 @@ return function(Atlas)
     end)
   end
 
-  -- === Left Column: Webhook ===
-  local webhookSec = Atlas.UI.AddSection("Webhook", leftCol, nil, { Icon = "webhook" })
+  -- === Sub-Tab 1 (Discord & Alerts, Col 1): Webhook ===
+  local webhookSec = Atlas.UI.AddSection("Webhook", discCol1, nil, { Icon = "webhook" })
   webhookUI.enabled = Atlas.UI.AddToggle("Enable Webhook", webhookSec, function(enabled)
     syncMainSocketNeeded()
     if enabled then
@@ -146,10 +147,8 @@ return function(Atlas)
       pcall(Atlas.Webhooks.honey, Atlas.Webhooks)
     end
   end, { Variant = "primary", Icon = "send" })
-  Atlas.UI.Controls.ToggleFolder(webhookSec, true)
-
-  -- === Left Column: Graph Settings ===
-  local graphSec = Atlas.UI.AddSection("Graph Settings", leftCol, nil, { Icon = "activity" })
+  -- === Sub-Tab 2 (Graph & Dashboard, Col 1): Graph Settings ===
+  local graphSec = Atlas.UI.AddSection("Graph Settings", gdCol1, nil, { Icon = "activity" })
   webhookUI.graphenabled = Atlas.UI.AddToggle("Enable Graph", graphSec, function(enabled)
     syncMainSocketNeeded()
     if Atlas.Webhooks and Atlas.Webhooks.graphtask then
@@ -190,12 +189,8 @@ return function(Atlas)
       pcall(Atlas.Webhooks.sendgraph, Atlas.Webhooks)
     end
   end, { Variant = "primary", Icon = "send" })
-  if isDesktop then
-    Atlas.UI.Controls.ToggleFolder(graphSec, true)
-  end
-
-  -- === Left Column: Dashboard ===
-  local dashSec = Atlas.UI.AddSection("Dashboard", leftCol, nil, { Icon = "radio" })
+  -- === Sub-Tab 2 (Graph & Dashboard, Col 2): Dashboard ===
+  local dashSec = Atlas.UI.AddSection("Dashboard", gdCol1, gdCol2, { Icon = "radio" })
   webhookUI.dashboard = Atlas.UI.AddToggle("Enable Dashboard", dashSec, function(enabled)
     if Atlas.Webhooks and Atlas.Webhooks.graphtask then
       Atlas.Webhooks:graphtask(enabled)
@@ -233,8 +228,8 @@ return function(Atlas)
     Atlas.UI.Notify("Dashboard", "Copied dashboard link to clipboard")
   end, { Variant = "ghost", Icon = "link" })
 
-  -- === Right Column: Webhook Settings ===
-  local settingsSec = Atlas.UI.AddSection("Webhook Settings", leftCol, rightCol, { Icon = "bell" })
+  -- === Sub-Tab 1 (Discord & Alerts, Col 2): Webhook Settings ===
+  local settingsSec = Atlas.UI.AddSection("Webhook Settings", discCol1, discCol2, { Icon = "bell" })
   webhookUI.balloon = Atlas.UI.AddToggle("Send Balloon Pollen", settingsSec, nil, webhookCfg, "balloon")
   webhookUI.nectars = Atlas.UI.AddToggle("Send Nectars", settingsSec, nil, webhookCfg, "nectars")
   webhookUI.planters = Atlas.UI.AddToggle("Send Planters", settingsSec, nil, webhookCfg, "planters")
@@ -361,8 +356,4 @@ return function(Atlas)
       Atlas.UI.Notify("Webhook", "Invalid ID")
     end
   end, webhookCfg, "disconnectid")
-
-  if isDesktop then
-    Atlas.UI.Controls.ToggleFolder(settingsSec, true)
-  end
 end

@@ -1,6 +1,6 @@
 -- ============================================================================
 -- Atlas BSS :: ui/tabs/quests.lua
--- UI Tab 5: Quests (Auto Complete, Auto Claim, Quest Settings, Bear Toggles, Feed Settings)
+-- UI Tab 5: Quests — Atlas Glass UI v4 (Sub-Tabs: Main & Bears, Quest Actions, Feed & RJ)
 -- ============================================================================
 
 return function(Atlas)
@@ -8,8 +8,10 @@ return function(Atlas)
   Atlas.UI.Elements.quests = questsUI
 
   local Icons = Atlas.UI.Icons
-  local leftCol, _, rightCol = Atlas.UI.AddTab("Quests", 5, Icons.Ids.quests, true)
-  local isDesktop = (rightCol ~= nil) or (Atlas._R and Atlas._R[82])
+  local _, tabRec = Atlas.UI.AddTab("Quests", 5, Icons.Ids.quests, true)
+  local mainCol1, mainCol2 = tabRec.AddSubTab("Main & Bears", "quests", true)
+  local actCol1 = tabRec.AddSubTab("Quest Actions", "sliders", false)
+  local feedCol1 = tabRec.AddSubTab("Feed & RJ", "heart", false)
   local autoquestCfg = Atlas.Config.autoquest
 
   local function openModalButton(btnText, modalTitle, sec, cfgTbl, cfgKey)
@@ -52,8 +54,8 @@ return function(Atlas)
     table.insert(claimBears, 1, "Bee Bear")
   end
 
-  -- === Left Column: Quests ===
-  local questsSec = Atlas.UI.AddSection("Quests", leftCol, nil, { Icon = "quests" })
+  -- === Sub-Tab 1 (Main & Bears, Col 1): Quests ===
+  local questsSec = Atlas.UI.AddSection("Quests", mainCol1, nil, { Icon = "quests" })
   questsUI.enabled = Atlas.UI.AddToggle("Auto Complete Quests", questsSec, onQuestsChanged, autoquestCfg, "enabled")
   questsUI.claim = Atlas.UI.AddDropdown("Auto Claim Quests", questsSec, claimBears, nil, function(selected)
     local active = (type(selected) == "table" and next(selected) ~= nil) and true or nil
@@ -63,8 +65,8 @@ return function(Atlas)
   end, autoquestCfg, "claim", { Multiple = true })
   Atlas.UI.Controls.ToggleFolder(questsSec, true)
 
-  -- === Left Column: Main Quest Toggles ===
-  local mainQuestsSec = Atlas.UI.AddSection("Main Quest Toggles", leftCol, nil, { Icon = "award" })
+  -- === Sub-Tab 1 (Main & Bears, Col 1): Main Quest Toggles ===
+  local mainQuestsSec = Atlas.UI.AddSection("Main Quest Toggles", mainCol1, nil, { Icon = "award" })
   if Atlas.State.IsBeesmas then
     questsUI.beebear = Atlas.UI.AddToggle("Auto Bee Bear", mainQuestsSec, onBearToggle, autoquestCfg, "beebear")
     questsUI.gummybear = Atlas.UI.AddToggle("Auto Gummy Bear", mainQuestsSec, onBearToggle, autoquestCfg, "gummybear")
@@ -84,12 +86,8 @@ return function(Atlas)
     local label, key = entry[1], entry[2]
     questsUI[key] = Atlas.UI.AddToggle(label, mainQuestsSec, onBearToggle, autoquestCfg, key)
   end
-  if isDesktop then
-    Atlas.UI.Controls.ToggleFolder(mainQuestsSec, true)
-  end
-
-  -- === Left Column: Repeatable Quest Toggles ===
-  local repQuestsSec = Atlas.UI.AddSection("Repeatable Quest Toggles", leftCol, nil, { Icon = "refresh" })
+  -- === Sub-Tab 1 (Main & Bears, Col 2): Repeatable Quest Toggles ===
+  local repQuestsSec = Atlas.UI.AddSection("Repeatable Quest Toggles", mainCol1, mainCol2, { Icon = "refresh" })
   local REPEATABLE_BEARS = {
     { "Black Bear (Repeatable)", "blackbear2" },
     { "Auto Brown Bear", "brownbear" },
@@ -102,15 +100,11 @@ return function(Atlas)
     local label, key = entry[1], entry[2]
     questsUI[key] = Atlas.UI.AddToggle(label, repQuestsSec, onBearToggle, autoquestCfg, key)
   end
-  if isDesktop then
-    Atlas.UI.Controls.ToggleFolder(repQuestsSec, true)
-  end
-
-  -- === Right Column: Quest Settings ===
-  local settingsSec = Atlas.UI.AddSection("Quest Settings", leftCol, rightCol, { Icon = "sliders" })
-  questsUI.bestbluefield = Atlas.UI.AddDropdown("Best Blue Field", settingsSec, Atlas.State.Trackers.bluefields, nil, onQuestsChanged, autoquestCfg, "bestbluefield", { Field = true, FieldColor = "blue", Width = 250 })
-  questsUI.bestredfield = Atlas.UI.AddDropdown("Best Red Field", settingsSec, Atlas.State.Trackers.redfields, nil, onQuestsChanged, autoquestCfg, "bestredfield", { Field = true, FieldColor = "red", Width = 250 })
-  questsUI.bestwhitefield = Atlas.UI.AddDropdown("Best White Field", settingsSec, Atlas.State.Trackers.whitefields, nil, onQuestsChanged, autoquestCfg, "bestwhitefield", { Field = true, FieldColor = "white", Width = 250 })
+  -- === Sub-Tab 2 (Quest Actions): Quest Settings ===
+  local settingsSec = Atlas.UI.AddSection("Quest Settings", actCol1, nil, { Icon = "sliders" })
+  questsUI.bestbluefield = Atlas.UI.AddDropdown("Best Blue Field", settingsSec, Atlas.State.Trackers.bluefields, nil, onQuestsChanged, autoquestCfg, "bestbluefield", { Field = true, FieldColor = "blue" })
+  questsUI.bestredfield = Atlas.UI.AddDropdown("Best Red Field", settingsSec, Atlas.State.Trackers.redfields, nil, onQuestsChanged, autoquestCfg, "bestredfield", { Field = true, FieldColor = "red" })
+  questsUI.bestwhitefield = Atlas.UI.AddDropdown("Best White Field", settingsSec, Atlas.State.Trackers.whitefields, nil, onQuestsChanged, autoquestCfg, "bestwhitefield", { Field = true, FieldColor = "white" })
   questsUI.goomethod = Atlas.UI.AddDropdown("Goo Method", settingsSec, { "Passive", "Gumdrops" }, nil, onQuestsChanged, autoquestCfg, "goomethod")
 
   if Atlas.State.IsBeesmas then
@@ -152,15 +146,12 @@ return function(Atlas)
     "Heat-Treated Planter",
     "Hydroponic Planter",
     "The Planter Of Plenty",
-  }, nil, onQuestsChanged, autoquestCfg, "allowedplanters", { Planter = true, Multiple = true, Width = 250 })
+  }, nil, onQuestsChanged, autoquestCfg, "allowedplanters", { Planter = true, Multiple = true })
   questsUI.bearpriority = Atlas.UI.AddToggle("Prioritise Bears", settingsSec, onQuestsChanged, autoquestCfg, "bearpriority")
   openModalButton("Configure Priority", "Bear Priority", settingsSec, autoquestCfg, "bearpriority2")
-  if isDesktop then
-    Atlas.UI.Controls.ToggleFolder(settingsSec, true)
-  end
 
-  -- === Right Column: Feed Settings ===
-  local feedSec = Atlas.UI.AddSection("Feed Settings", leftCol, rightCol, { Icon = "heart" })
+  -- === Sub-Tab 3 (Feed & RJ): Feed Settings ===
+  local feedSec = Atlas.UI.AddSection("Feed Settings", feedCol1, nil, { Icon = "heart" })
   questsUI.feedbees = Atlas.UI.AddToggle("Feed Bees", feedSec, onQuestsChanged, autoquestCfg, "feedbees")
   questsUI.levelbees = Atlas.UI.AddToggle("Level Up Bees", feedSec, onQuestsChanged, autoquestCfg, "levelbees")
   questsUI.treats = Atlas.UI.AddToggle("Purchase Treats To Level Up", feedSec, onQuestsChanged, autoquestCfg, "treats")

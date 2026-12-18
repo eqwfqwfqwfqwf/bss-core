@@ -97,7 +97,7 @@ local function detectBaseDir()
 end
 
 local DEFAULT_REMOTE_BASE = "https://raw.githubusercontent.com/eqwfqwfqwfqwf/bss-core/main/atlas_bss"
-local BUILD_TAG = "20261218-audit52"
+local BUILD_TAG = "20261218-audit53-glass"
 local prefetchAborted = false
 local BASE_DIR = detectBaseDir()
 local REMOTE_BASE = nil
@@ -134,6 +134,7 @@ local PREFETCH_MODULES = {
   "features/misc.lua",
   "features/autoprog.lua",
   "features/autofarm_tasks.lua",
+  "ui/theme.lua",
   "ui/console.lua",
   "ui/library.lua",
   "ui/modals.lua",
@@ -196,7 +197,7 @@ local function ensureCacheDirsFor(safeRel)
   return CACHE_ROOT .. "/" .. safeRel
 end
 
--- Lightweight Obsidian Honey Studio loading pill (shows instant progress on cold/warm boot)
+-- Lightweight Liquid Glass / Frosted Slate loading pill (shows instant progress on cold/warm boot)
 local bootSplashGui, bootSplashCountLbl, bootSplashBarFill = nil, nil, nil
 local bootTotalCount = #PREFETCH_MODULES
 
@@ -242,31 +243,30 @@ local function createBootSplash()
 
     local pill = Instance.new("Frame")
     pill.Name = "BootPill"
-    pill.BackgroundColor3 = Color3.fromRGB(10, 13, 20)
-    pill.BackgroundTransparency = 0.03
+    pill.BackgroundColor3 = Color3.fromRGB(13, 19, 31)
+    pill.BackgroundTransparency = 0.08
     pill.BorderSizePixel = 0
     pill.AnchorPoint = Vector2.new(0.5, 0)
     pill.Position = UDim2.new(0.5, 0, 0, bootTopY)
-    pill.Size = UDim2.fromOffset(292, 50)
+    pill.Size = UDim2.fromOffset(304, 52)
     pill.Parent = sg
 
     local c = Instance.new("UICorner")
-    c.CornerRadius = UDim.new(0, 13)
+    c.CornerRadius = UDim.new(0, 14)
     c.Parent = pill
 
     local st = Instance.new("UIStroke")
     st.Color = Color3.fromRGB(255, 255, 255)
     st.Thickness = 1
-    st.Transparency = 0.20
+    st.Transparency = 0.22
     pcall(function() st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border end)
-    pcall(function() st.BorderStrokePosition = Enum.BorderStrokePosition.Inner end)
     st.Parent = pill
     pcall(function()
       local sgGrad = Instance.new("UIGradient")
       sgGrad.Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 189, 89)),
-        ColorSequenceKeypoint.new(0.45, Color3.fromRGB(245, 166, 35)),
-        ColorSequenceKeypoint.new(1, Color3.fromRGB(45, 56, 84)),
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(165, 198, 245)),
+        ColorSequenceKeypoint.new(0.45, Color3.fromRGB(56, 189, 248)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(99, 102, 241)),
       })
       sgGrad.Rotation = 135
       sgGrad.Parent = st
@@ -274,19 +274,19 @@ local function createBootSplash()
 
     local title = Instance.new("TextLabel")
     title.BackgroundTransparency = 1
-    pcall(function() title.Font = Enum.Font.BuilderSansExtraBold end)
+    pcall(function() title.Font = Enum.Font.BuilderSansBold end)
     pcall(function()
       if type(Font) == "table" or type(Font) == "userdata" then
-        title.FontFace = Font.new("rbxasset://fonts/families/BuilderExtended.json", Enum.FontWeight.Bold)
+        title.FontFace = Font.new("rbxasset://fonts/families/Montserrat.json", Enum.FontWeight.Bold, Enum.FontStyle.Normal)
       end
     end)
-    title.Text = "Atlas Studio"
-    title.TextColor3 = Color3.fromRGB(244, 246, 250)
+    title.Text = "Atlas Glass v4"
+    title.TextColor3 = Color3.fromRGB(248, 250, 252)
     title.TextSize = 14
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextTruncate = Enum.TextTruncate.AtEnd
-    title.Position = UDim2.fromOffset(14, 8)
-    title.Size = UDim2.fromOffset(160, 20)
+    title.Position = UDim2.fromOffset(14, 9)
+    title.Size = UDim2.fromOffset(168, 20)
     title.Parent = pill
 
     local cnt = Instance.new("TextLabel")
@@ -294,27 +294,28 @@ local function createBootSplash()
     pcall(function() cnt.Font = Enum.Font.RobotoMono end)
     pcall(function()
       if type(Font) == "table" or type(Font) == "userdata" then
-        cnt.FontFace = Font.new("rbxasset://fonts/families/BuilderMono.json", Enum.FontWeight.Bold)
+        cnt.FontFace = Font.new("rbxasset://fonts/families/RobotoMono.json", Enum.FontWeight.Bold, Enum.FontStyle.Normal)
       end
     end)
     cnt.Text = "Loading 0/" .. tostring(bootTotalCount)
-    cnt.TextColor3 = Color3.fromRGB(255, 189, 89)
+    cnt.TextColor3 = Color3.fromRGB(125, 211, 252)
     cnt.TextSize = 11
     cnt.TextXAlignment = Enum.TextXAlignment.Right
     cnt.TextTruncate = Enum.TextTruncate.AtEnd
-    cnt.Position = UDim2.new(1, -112, 0, 8)
-    cnt.Size = UDim2.fromOffset(98, 20)
+    cnt.Position = UDim2.new(1, -118, 0, 9)
+    cnt.Size = UDim2.fromOffset(104, 20)
     cnt.Parent = pill
 
     local track = Instance.new("Frame")
-    track.BackgroundColor3 = Color3.fromRGB(22, 28, 42)
+    track.BackgroundColor3 = Color3.fromRGB(10, 15, 25)
+    track.BackgroundTransparency = 0.15
     track.BorderSizePixel = 0
     track.ClipsDescendants = true
-    track.Position = UDim2.fromOffset(14, 34)
-    track.Size = UDim2.new(1, -28, 0, 5)
+    track.Position = UDim2.fromOffset(14, 36)
+    track.Size = UDim2.new(1, -28, 0, 6)
     track.Parent = pill
     local tc = Instance.new("UICorner")
-    tc.CornerRadius = UDim.new(0, 3)
+    tc.CornerRadius = UDim.new(0, 999)
     tc.Parent = track
 
     local fill = Instance.new("Frame")
@@ -323,13 +324,13 @@ local function createBootSplash()
     fill.Size = UDim2.new(0.05, 0, 1, 0)
     fill.Parent = track
     local fc = Instance.new("UICorner")
-    fc.CornerRadius = UDim.new(0, 3)
+    fc.CornerRadius = UDim.new(0, 999)
     fc.Parent = fill
     pcall(function()
       local fg = Instance.new("UIGradient")
       fg.Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0, Color3.fromRGB(191, 125, 22)),
-        ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 189, 89)),
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(56, 189, 248)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(99, 102, 241)),
       })
       fg.Parent = fill
     end)
@@ -683,7 +684,9 @@ local function bootAtlas()
   mod_features_autoprog(Atlas)
   local mod_features_autofarm_tasks = loadModule("features/autofarm_tasks.lua")
   mod_features_autofarm_tasks(Atlas)
-  updateBootSplash(bootTotalCount - 1, bootTotalCount, "Building UI...")
+  updateBootSplash(bootTotalCount - 1, bootTotalCount, "Building Glass UI...")
+  local mod_ui_theme = loadModule("ui/theme.lua")
+  mod_ui_theme(Atlas)
   local mod_ui_console = loadModule("ui/console.lua")
   mod_ui_console(Atlas)
   local mod_ui_library = loadModule("ui/library.lua")

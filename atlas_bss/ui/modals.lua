@@ -1,6 +1,6 @@
 -- ============================================================================
 -- Atlas BSS :: ui/modals.lua
--- Obsidian Honey Studio Configuration Modals
+-- Atlas Glass UI v4 — Liquid Glass Configuration Modals
 -- (BearPriority, Bee, BeequipBuy, BeequipDelete, Materials, Mutations,
 --  Planters, RBCBeePriority, RBCMaterials, RBCUpgrades, SmileyBoosts, Stickers)
 -- ============================================================================
@@ -133,7 +133,7 @@ return function(Atlas)
 
     local gridFrame
     if isRefresh then
-      gridFrame = scrollOrModal.Frame.ScrollingFrame:FindFirstChild("HiveGrid") or scrollOrModal.Frame.ScrollingFrame.Frame
+      gridFrame = scrollOrModal:FindFirstChild("HiveGrid", true) or scrollOrModal:FindFirstChild("Frame", true)
       if not gridFrame then return end
       for _, child in ipairs(gridFrame:GetChildren()) do
         if not child:IsA("UIGridLayout") then
@@ -152,7 +152,7 @@ return function(Atlas)
       if hdr then hdr.Size = UDim2.new(1, 0, 0, 18) end
 
       gridFrame = Instance.new("Frame")
-      gridFrame.Name = "Frame"
+      gridFrame.Name = "HiveGrid"
       gridFrame.LayoutOrder = nextModalOrder(host)
       gridFrame.AutomaticSize = Enum.AutomaticSize.XY
       gridFrame.BackgroundTransparency = 1
@@ -406,7 +406,8 @@ return function(Atlas)
         applyFilter()
       end)
     end
-    Atlas.UI.AddDropdown("Filter", host, { "All", "Enabled", "Disabled" }, nil, applyFilter, filterState, 1, { Width = 150 }).Button.Text = "Filter: All"
+    local filterDd = Atlas.UI.AddDropdown("Filter", host, { "All", "Enabled", "Disabled" }, nil, applyFilter, filterState, 1)
+    Atlas.UI.Controls.SetDropdown(filterDd, "All", true)
 
     local function refreshBqDel()
       if Atlas.Config and Atlas.Config.misc and Atlas.Config.misc.bqdel and Atlas.UI.Elements and Atlas.UI.Elements.toys and Atlas.UI.Elements.toys.bqdel then
@@ -701,7 +702,7 @@ return function(Atlas)
 
     for idx, planterDef in ipairs(PLANTER_REWARDS) do
       local rows = {}
-      local sec = Atlas.UI.AddSection(planterDef[1], scroll)
+      local sec = Atlas.UI.AddSection(planterDef[1], scroll, nil, { Collapsed = true, Icon = "planters" })
       if sec and sec.Instance then sec.Instance.LayoutOrder = idx end
       sectionMap[sec] = rows
       sec.OnFirstOpen = { buildPlanterRewardRows, rows, sec, cfgMap, planterDef[2], planterDef[1] }
@@ -783,7 +784,8 @@ return function(Atlas)
       syncFirstRowSpacer()
     end
 
-    Atlas.UI.AddDropdown("Sort By", host, { "Name", "Priority" }, nil, applySort, sortMode, 1, { Width = 150 }).Button.Text = "Sort By: Name"
+    local sortDd = Atlas.UI.AddDropdown("Sort By", host, { "Name", "Priority" }, nil, applySort, sortMode, 1)
+    Atlas.UI.Controls.SetDropdown(sortDd, "Name", true)
 
     local function applyPreset(presetName)
       if type(presetName) ~= "string" then return end
@@ -803,7 +805,7 @@ return function(Atlas)
         applySort("Priority")
       end
     end
-    Atlas.UI.AddDropdown("Load Preset", host, { "Blue", "Red", "White" }, nil, applyPreset, nil, nil, { Width = 150, Clear = true })
+    Atlas.UI.AddDropdown("Load Preset", host, { "Blue", "Red", "White" }, nil, applyPreset, nil, nil, { Clear = true })
 
     local note = Atlas.UI.AddLabel("Priority 1 is most important | Digital Bee is always prioritized", host, false, {
       Muted = true,
@@ -979,7 +981,7 @@ return function(Atlas)
       cfgMap[groupKey] = groupCfg
     end
     local rows = {}
-    local sec = Atlas.UI.AddSection(groupTitle, scroll)
+    local sec = Atlas.UI.AddSection(groupTitle, scroll, nil, { Collapsed = true, Icon = "layers" })
     if sec and sec.Instance then sec.Instance.LayoutOrder = nextModalOrder(host) end
     Atlas.UI.AddButton("Delete Group", sec, function()
       if not sec then return end
@@ -1002,16 +1004,13 @@ return function(Atlas)
           availRounds[rNum] = true
           Atlas.UI.Controls.AddDropdownItem(groupDd, {}, "Round " .. rNum)
         end
-        if type(groupDd.Items) == "table" then
-          for k, v in pairs(groupDd.Items) do
-            local ord = tonumber(string.match(k, "%d+"))
-            if ord and type(v) == "table" and v[1] then
-              v[1].LayoutOrder = ord
-            end
-          end
+        if type(groupDd.ItemOrder) == "table" then
+          table.sort(groupDd.ItemOrder, function(a, b)
+            return (tonumber(string.match(tostring(a), "%d+")) or 999) < (tonumber(string.match(tostring(b), "%d+")) or 999)
+          end)
         end
       end
-    end, { Variant = "danger" })
+    end, { Variant = "danger", Icon = "trash" })
     sectionMap[sec] = rows
     sec.OnFirstOpen = { buildRBCMaterialRows, rows, sec, groupCfg }
   end
@@ -1075,7 +1074,6 @@ return function(Atlas)
 
     groupDd = Atlas.UI.AddDropdown("Create Group", host, nil, nil, onCreateGroup, nil, nil, {
       Left = true,
-      Width = 150,
       Multiple = true,
       Close = true,
     })
@@ -1282,7 +1280,7 @@ return function(Atlas)
     for idx, tierList in ipairs(upgradeTypes) do
       local rows = {}
       local tierName = UPGRADE_TIERS[idx] or ("Tier " .. tostring(idx))
-      local sec = Atlas.UI.AddSection(tierName .. " Upgrades", scroll)
+      local sec = Atlas.UI.AddSection(tierName .. " Upgrades", scroll, nil, { Collapsed = true, Icon = "sparkles" })
       if sec and sec.Instance then sec.Instance.LayoutOrder = idx end
       sectionMap[sec] = rows
       sec.OnFirstOpen = { buildRBCUpgradeRows, rows, sec, cfgMap, tierList }
@@ -1389,11 +1387,12 @@ return function(Atlas)
     end
 
     local host = { Box = scroll }
-    Atlas.UI.AddDropdown("Filter", host, { "All", "Enabled", "Disabled" }, nil, function(mode)
+    local stFilterDd = Atlas.UI.AddDropdown("Filter", host, { "All", "Enabled", "Disabled" }, nil, function(mode)
       for _, item in ipairs(entries) do
         item[2].Visible = matchesFilter(item, mode)
       end
-    end, filterState, 1, { Width = 150 }).Button.Text = "Filter: All"
+    end, filterState, 1)
+    Atlas.UI.Controls.SetDropdown(stFilterDd, "All", true)
 
     local gridFrame = Instance.new("Frame")
     gridFrame.Name = "StickerGrid"
@@ -1422,9 +1421,6 @@ return function(Atlas)
       if not sharedTooltip then
         local tl = Instance.new("TextLabel")
         tl.Name = "AtlasStickerTooltip"
-        tl.BackgroundColor3 = T.BgCard
-        tl.BackgroundTransparency = 0.03
-        tl.BorderSizePixel = 0
         tl.TextColor3 = T.TextPrimary
         T.ApplyFont(tl, "Medium")
         tl.TextSize = 12
@@ -1433,15 +1429,9 @@ return function(Atlas)
         tl.TextXAlignment = Enum.TextXAlignment.Center
         tl.TextYAlignment = Enum.TextYAlignment.Center
         tl.AnchorPoint = Vector2.new(0.5, 1)
-        tl.ZIndex = 140
-        T.ApplyCorner(tl, 8)
-        T.ApplyRimStroke(tl, nil, nil, 1, 0.2, 135)
-        local pad = Instance.new("UIPadding")
-        pad.PaddingLeft = UDim.new(0, 10)
-        pad.PaddingRight = UDim.new(0, 10)
-        pad.PaddingTop = UDim.new(0, 6)
-        pad.PaddingBottom = UDim.new(0, 6)
-        pad.Parent = tl
+        tl.ZIndex = 195
+        T.ApplyGlass(tl, "popover", { Radius = 10, Alpha = 0.04 })
+        T.ApplyPadding(tl, 7, 10, 7, 10)
         sharedTooltip = tl
       end
       return sharedTooltip
@@ -1544,7 +1534,7 @@ return function(Atlas)
             tl.AnchorPoint = Vector2.new(0.5, 1)
             tl.Position = UDim2.fromOffset(centerX, anchorTopY)
           end
-          tl.Parent = Atlas.UI.ScreenGui
+          tl.Parent = (Atlas.UI._overlayLayer and Atlas.UI._overlayLayer.Parent) and Atlas.UI._overlayLayer or Atlas.UI.ScreenGui
         end)
 
         tile.MouseLeave:Connect(function()
