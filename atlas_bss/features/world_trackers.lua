@@ -946,13 +946,13 @@ return function(Atlas)
     ["Rhino Cave 2"] = 15,
     ["Rhino Cave 3"] = 15,
     PineappleBeetle = 15,
-    ["Spider Cave"] = 50,
+    ["Spider Cave"] = 75,
     PineappleMantis1 = 50,
     ForestMantis1 = 50,
     ForestMantis2 = 50,
     RoseBush = 50,
     RoseBush2 = 50,
-    WerewolfCave = 65,
+    WerewolfCave = 145,
   }
 
   local function normalizeBossKey(s)
@@ -1550,11 +1550,17 @@ return function(Atlas)
     return nil
   end
 
-  local function getSpawnerHuntBuffer(spawnerName)
+  local function getSpawnerHuntBuffer(spawnerName, cdOpt)
     if type(spawnerName) ~= "string" then
       return 0
     end
-    return MOB_HUNT_BUFFERS[spawnerName] or 0
+    local staticBuf = MOB_HUNT_BUFFERS[spawnerName] or 0
+    -- Live 47h telemetry proved ~3.9% server respawn drift across 550+ kills (Spider +60s, Werewolf +122s);
+    -- enforce a 4.8% proportional floor for mob spawners so any CDR (with or without Gifted Vicious) is covered.
+    if not getCanonicalBossKey(spawnerName) and type(cdOpt) == "number" and cdOpt == cdOpt and cdOpt > 0 then
+      return math.max(staticBuf, math.ceil(cdOpt * 0.048))
+    end
+    return staticBuf
   end
   Atlas.Features.GetSpawnerHuntBuffer = getSpawnerHuntBuffer
 
@@ -1736,13 +1742,16 @@ return function(Atlas)
         end
       end
     end
-    local readyBuf = (type(opts) == "table" and opts.readyBufferSec ~= nil) and (tonumber(opts.readyBufferSec) or 0) or getSpawnerHuntBuffer(spawnerName)
+    local sp = resolveLiveBossSpawner(spawnerName)
+    local effCd = resolveSpawnerEffectiveCooldown(spawnerName, sp)
+    local readyBuf = (type(opts) == "table" and opts.readyBufferSec ~= nil) and (tonumber(opts.readyBufferSec) or 0) or getSpawnerHuntBuffer(spawnerName, effCd)
+    if not canon and type(effCd) == "number" and effCd == effCd and effCd > 0 and readyBuf > 0 then
+      readyBuf = math.max(readyBuf, math.ceil(effCd * 0.048))
+    end
     local rem, remSrc = Atlas.Features.GetSpawnerCooldownRemaining(spawnerName, statsOverride, { readyBufferSec = readyBuf })
     if type(rem) == "number" and rem > 0 then
       return false, rem, remSrc or "cooldown"
     end
-    local sp = resolveLiveBossSpawner(spawnerName)
-    local effCd = resolveSpawnerEffectiveCooldown(spawnerName, sp)
     if type(effCd) ~= "number" or effCd ~= effCd or effCd <= 0 then
       return false, 60, "no_cd_meta"
     end
@@ -5476,9 +5485,9 @@ return function(Atlas)
             local cfPart = Atlas.State.CurrentFieldPart
             local cfSz = (cfPart and cfPart.Size) or Atlas.State.CurrentFieldSize
             if cfSz then
-              local halfX = cfSz.X * 0.5 + 10
-              local halfZ = cfSz.Z * 0.5 + 10
-              if math.abs(v6.X - cfPos.X) <= halfX and math.abs(v6.Z - cfPos.Z) <= halfZ and math.abs(v6.Y - cfPos.Y) <= 28 then
+              local halfX = cfSz.X * 0.5 + 3.5
+              local halfZ = cfSz.Z * 0.5 + 3.5
+              if math.abs(v6.X - cfPos.X) <= halfX and math.abs(v6.Z - cfPos.Z) <= halfZ and math.abs(v6.Y - cfPos.Y) <= 24 then
                 v7 = Atlas.State.CurrentField
               end
             end
@@ -5487,9 +5496,9 @@ return function(Atlas)
             local bestName, bestDistSq = nil, math.huge
             for _, b in ipairs(Atlas.Data.FieldBounds) do
               if b and b.name and Atlas.State.Trackers.field[b.name]
-                and v6.X >= (b.min.X - 6) and v6.X <= (b.max.X + 6)
-                and v6.Z >= (b.min.Z - 6) and v6.Z <= (b.max.Z + 6)
-                and v6.Y >= (b.min.Y - 12) and v6.Y <= (b.max.Y + 28) then
+                and v6.X >= (b.min.X - 3.5) and v6.X <= (b.max.X + 3.5)
+                and v6.Z >= (b.min.Z - 3.5) and v6.Z <= (b.max.Z + 3.5)
+                and v6.Y >= (b.min.Y - 12) and v6.Y <= (b.max.Y + 24) then
                 local cx = (b.min.X + b.max.X) * 0.5
                 local cz = (b.min.Z + b.max.Z) * 0.5
                 local dSq = (v6.X - cx) * (v6.X - cx) + (v6.Z - cz) * (v6.Z - cz)
@@ -5524,6 +5533,7 @@ return function(Atlas)
                   Atlas.TaskManager.tasks.rare = true
                   if Atlas.TaskManager.task1 and Atlas.TaskManager.context and Atlas.TaskManager.priority.rare < Atlas.TaskManager.task1.priority then
                     Atlas.TaskManager.context.cancelled = true
+                    Atlas.State._lastCancelReason = "rare"
                   end
                 end
                 v3 = nil
@@ -6258,7 +6268,9 @@ return function(Atlas)
     if p2 ~= Enum.MessageType.MessageError or type(p1) ~= "string" then
       return
     end
-    if Atlas.Telemetry and type(Atlas.Telemetry.RecordError) == "function" then
+    local isAvatarAssetNoise = string.find(p1, "SurfaceAppearance", 1, true) ~= nil
+      or string.find(p1, "PBR textures may not be visible", 1, true) ~= nil
+    if not isAvatarAssetNoise and Atlas.Telemetry and type(Atlas.Telemetry.RecordError) == "function" then
       pcall(Atlas.Telemetry.RecordError, "LogService", p1)
     end
     if not (Atlas.Net and Atlas.Net.MainSocket) or not string.find(p1, "Luraph Script:", 1, true) then

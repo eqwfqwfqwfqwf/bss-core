@@ -2274,6 +2274,7 @@ return function(Atlas)
         end
       else
         local startY = Atlas.Player.HRP.Position.Y
+        local deferredJump = false
         if lbl == "Jump1" and Atlas.Player.Humanoid.WalkSpeed > 55 then
           task.wait(0.1)
           if not Atlas.Player.IsAlive() or (ctx and ctx.cancelled) then
@@ -2281,31 +2282,37 @@ return function(Atlas)
           end
         end
         if lbl == "Jump" or lbl == "Jump1" then
-          local waitStart = os.clock()
-          while Atlas.Player.IsAlive() and not (ctx and ctx.cancelled) do
-            local dx = wp.Position.X - Atlas.Player.HRP.Position.X
-            local dz = wp.Position.Z - Atlas.Player.HRP.Position.Z
-            local distSq = dx * dx + dz * dz
-            if distSq <= 16 then
-              if math.abs(startY - wp.Position.Y) > 2 then
-                Atlas.Movement.JumpHelper()
+          local preDx = wp.Position.X - Atlas.Player.HRP.Position.X
+          local preDz = wp.Position.Z - Atlas.Player.HRP.Position.Z
+          if (preDx * preDx + preDz * preDz) > 144 then
+            deferredJump = true
+          else
+            local waitStart = os.clock()
+            while Atlas.Player.IsAlive() and not (ctx and ctx.cancelled) do
+              local dx = wp.Position.X - Atlas.Player.HRP.Position.X
+              local dz = wp.Position.Z - Atlas.Player.HRP.Position.Z
+              local distSq = dx * dx + dz * dz
+              if distSq <= 16 then
+                if math.abs(startY - wp.Position.Y) > 2 then
+                  Atlas.Movement.JumpHelper()
+                end
+                break
               end
-              break
+              local hum = Atlas.Player.Humanoid
+              local char = Atlas.Player.Character
+              local airborne = hum.Jump
+              if not airborne then
+                local st = getHumanoidStateSafe(hum)
+                airborne = (st == Enum.HumanoidStateType.Freefall)
+                  or (st == Enum.HumanoidStateType.Landed)
+                  or (char and char:FindFirstChild("Glider") ~= nil)
+              end
+              if not airborne or (os.clock() - waitStart) >= 4 then
+                Atlas.Movement.JumpHelper()
+                break
+              end
+              waitHeartbeat()
             end
-            local hum = Atlas.Player.Humanoid
-            local char = Atlas.Player.Character
-            local airborne = hum.Jump
-            if not airborne then
-              local st = getHumanoidStateSafe(hum)
-              airborne = (st == Enum.HumanoidStateType.Freefall)
-                or (st == Enum.HumanoidStateType.Landed)
-                or (char and char:FindFirstChild("Glider") ~= nil)
-            end
-            if not airborne or (os.clock() - waitStart) >= 4 then
-              Atlas.Movement.JumpHelper()
-              break
-            end
-            waitHeartbeat()
           end
         end
 
@@ -2320,6 +2327,7 @@ return function(Atlas)
         local stuckDur = 0
         local stuckFrames = 0
         local jumped = false
+        local jumpAttempts = 0
         local pathBraked = false
         local pathBaseWs = nil
         local pathAppliedWs = nil
@@ -2435,6 +2443,10 @@ return function(Atlas)
           elseif pathBraked then
             clearPathBrake()
           end
+          if deferredJump and distSq <= 144 then
+            deferredJump = false
+            Atlas.Movement.JumpHelper()
+          end
           Atlas.Movement.SafeMove(dx, dz)
           local dt = math.min((waitRenderStep()) or 0.016, 0.1)
           lastDt = dt
@@ -2444,24 +2456,65 @@ return function(Atlas)
           local hdz = curP and (curP.Z - lastPos.Z) or 0
           local safeDt = math.max(dt, 0.004)
           local moveSpdSq = (hdx * hdx + hdz * hdz) / (safeDt * safeDt)
-          if (os.clock() - wpStart) > 0.2 and curP and moveSpdSq < 2.25 then
-            stuckDur = stuckDur + dt
-            stuckFrames = stuckFrames + 1
-            if stuckDur > 0.35 and stuckFrames >= 2 and not jumped then
-              jumped = true
-              Atlas.Movement.JumpHelper()
+          local isClimbWp = (lbl == "Jump" or lbl == "Jump1" or (curP ~= nil and (wp.Position.Y - curP.Y) > 1.5))
+          local isRisingInJump = false
+          if curP and moveSpdSq < 2.25 then
+            local humNow = Atlas.Player and Atlas.Player.Humanoid
+            if humNow then
+              local stNow = getHumanoidStateSafe(humNow)
+              if stNow == Enum.HumanoidStateType.Jumping or stNow == Enum.HumanoidStateType.Climbing then
+                isRisingInJump = true
+              end
             end
-            if stuckDur > 0.9 and stuckFrames >= 4 then
-              clearPathBrake()
-              Atlas.Movement.SafeMove(0, 0)
-              Atlas.Movement.RecordStuckAbort(ctx, wp.Position - curP)
-              return
+            if not isRisingInJump and hrpNow then
+              local okV, velNow = pcall(function() return hrpNow.AssemblyLinearVelocity end)
+              if okV and velNow and velNow.Y > 2.0 then
+                isRisingInJump = true
+              end
+            end
+            if not isRisingInJump and math.abs(curP.Y - lastPos.Y) > 0.35 then
+              isRisingInJump = true
+            end
+          end
+          if (os.clock() - wpStart) > 0.2 and curP and moveSpdSq < 2.25 then
+            if not isRisingInJump then
+              stuckDur = stuckDur + dt
+              stuckFrames = stuckFrames + 1
+              if stuckDur > 0.30 and stuckFrames >= 2 and not jumped then
+                jumped = true
+                jumpAttempts = jumpAttempts + 1
+                Atlas.Movement.JumpHelper()
+              elseif isClimbWp and stuckDur > 0.90 and jumpAttempts < 2 then
+                jumpAttempts = 2
+                local backLen = math.sqrt(dx * dx + dz * dz)
+                if backLen > 0.05 then
+                  local bx = (-dx - dz * 0.35) / backLen
+                  local bz = (-dz + dx * 0.35) / backLen
+                  local stepEnd = os.clock() + 0.15
+                  while os.clock() < stepEnd and Atlas.Player.IsAlive() and not (ctx and ctx.cancelled) do
+                    Atlas.Movement.SafeMove(bx, bz)
+                    waitRenderStep()
+                  end
+                end
+                if Atlas.Player.IsAlive() and not (ctx and ctx.cancelled) then
+                  Atlas.Movement.JumpHelper()
+                  Atlas.Movement.SafeMove(dx, dz)
+                end
+              end
+              local abortThresh = isClimbWp and 1.55 or 1.0
+              if stuckDur > abortThresh and stuckFrames >= 4 then
+                clearPathBrake()
+                Atlas.Movement.SafeMove(0, 0)
+                Atlas.Movement.RecordStuckAbort(ctx, wp.Position - curP)
+                return
+              end
             end
           else
             lastPos = curP or lastPos
             stuckDur = 0
             stuckFrames = 0
             jumped = false
+            jumpAttempts = 0
           end
         end
       end
@@ -2499,6 +2552,44 @@ return function(Atlas)
       if gummyShop and (Atlas.Player.HRP.Position - gummyShop).Magnitude < 500 and (targetPos - gummyShop).Magnitude >= 500 then
         if not Atlas.Movement.TalkToNPC(ctx) then
           return
+        end
+      end
+    end
+
+    do
+      local curHrpAnt = Atlas.Player and Atlas.Player.HRP
+      local function posInAnt(pt)
+        if not pt then
+          return false
+        end
+        return (Atlas.Movement.IsInAntField and Atlas.Movement.IsInAntField(pt) == true)
+          or (Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(pt) == "Ant Field")
+      end
+      if curHrpAnt and posInAnt(curHrpAnt.Position) and label ~= "Ant Field" and not posInAnt(targetPos) then
+        local antWaitStart = os.clock()
+        while Atlas.Player.IsAlive() and not (ctx and ctx.cancelled) and (os.clock() - antWaitStart) < 5.5 do
+          local pAnt = Atlas.Player.HRP and Atlas.Player.HRP.Position
+          if not posInAnt(pAnt) then
+            break
+          end
+          waitHeartbeat()
+        end
+        local pAntAfter = Atlas.Player.HRP and Atlas.Player.HRP.Position
+        if posInAnt(pAntAfter) and not (ctx and ctx.cancelled) then
+          local toysF = workspace and workspace:FindFirstChild("Toys")
+          local antToyObj = toysF and toysF:FindFirstChild("Ant Challenge")
+          local antBusy = antToyObj and antToyObj:FindFirstChild("Busy")
+          if not (antBusy and antBusy.Value == true) then
+            if Atlas.UI and Atlas.UI.Console and Atlas.UI.Console.warn then
+              pcall(Atlas.UI.Console.warn, "[Movement] Trapped inside Ant Field after challenge; resetting character cleanly")
+            end
+            if Atlas.Player.ResetCharacter then
+              Atlas.Player.ResetCharacter(15)
+            end
+            if not Atlas.Player.IsAlive() or (ctx and ctx.cancelled) then
+              return
+            end
+          end
         end
       end
     end

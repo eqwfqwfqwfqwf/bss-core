@@ -2678,6 +2678,44 @@ function M.registerQuestPriority(Atlas)
         end
       end
     end
+
+    -- Auto-clear Coconut Crab when a tracked quest explicitly requires Coconut Field (e.g. Spirit Bear "Tickle The Wind")
+    if cfg.mobs and beeCount >= 35 and isMonsterReady and isMonsterReady("CoconutCrab") then
+      local crabKey = "quest_crab_clear"
+      if (questActionBackoff[crabKey] or 0) <= os.clock() and not (shouldDefer and shouldDefer(25)) then
+        local farmListNow = Atlas.State and Atlas.State.Quests and Atlas.State.Quests.list
+        local blockedQuestTitle = nil
+        if type(farmListNow) == "table" then
+          for _, qf in ipairs(farmListNow) do
+            if type(qf) == "table" and qf.Field == "Coconut Field" then
+              blockedQuestTitle = tostring(qf.Title or qf.Description or "Coconut Field")
+              break
+            end
+          end
+        end
+        if blockedQuestTitle then
+          local crabTaskFn = nil
+          for _, qTask in ipairs((Atlas.TaskManager and Atlas.TaskManager.queue) or {}) do
+            if type(qTask) == "table" and qTask.name == "crab" and type(qTask.fn) == "function" then
+              crabTaskFn = qTask.fn
+              break
+            end
+          end
+          if crabTaskFn then
+            Atlas.UI.Console.status(nil, "Auto Quest: Clearing Coconut Crab for Coconut Field", "(" .. blockedQuestTitle .. ")")
+            local bRes = crabTaskFn(ctx)
+            if bRes == "farm" then
+              return "farm"
+            elseif bRes then
+              Atlas.State.Quests.lastcheck = 0
+              questActionBackoff[crabKey] = os.clock() + 30
+              return true
+            end
+            questActionBackoff[crabKey] = os.clock() + 180
+          end
+        end
+      end
+    end
   end
 
   Atlas.TaskManager:Add("questspriority", task_Questspriority, nil, "questspriority", { "passive" })

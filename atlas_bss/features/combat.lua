@@ -1872,13 +1872,13 @@ function M.registerMobs(Atlas)
     ["Rhino Cave 2"] = 15,
     ["Rhino Cave 3"] = 15,
     PineappleBeetle = 15,
-    ["Spider Cave"] = 50,
+    ["Spider Cave"] = 75,
     PineappleMantis1 = 50,
     ForestMantis1 = 50,
     ForestMantis2 = 50,
     RoseBush = 50,
     RoseBush2 = 50,
-    WerewolfCave = 65,
+    WerewolfCave = 145,
   }
   local mobDiagLastLog = {}
 
@@ -2220,7 +2220,7 @@ function M.registerMobs(Atlas)
           local lastKill = math.max(mtVal, ktVal)
           if lastKill > 0 then
             local effCd = (cdr and (meta[2] * (1 - cdr))) or meta[2]
-            effCd = effCd + (spawnerExtraCd[spName] or 0)
+            effCd = effCd + math.max(spawnerExtraCd[spName] or 0, math.ceil(effCd * 0.048))
             local elapsed = srvNow - lastKill
             if elapsed < effCd then
               local rem = effCd - elapsed
@@ -2556,8 +2556,24 @@ function M.registerMobs(Atlas)
         Atlas.Services.RunService.Heartbeat:Wait()
       end
     end)
+    local function findLiveSpawnerMobInWorkspace()
+      local monstersFolder = workspace and workspace:FindFirstChild("Monsters")
+      if not monstersFolder then
+        return nil, nil
+      end
+      for _, mob in ipairs(monstersFolder:GetChildren()) do
+        local home = mob:FindFirstChild("Home")
+        local spName = home and home.Value and home.Value.Name
+        if spName and target[spName] then
+          local mHrp = mob:FindFirstChild("HumanoidRootPart") or mob.PrimaryPart
+          return mob, (mHrp and mHrp.Position) or nil
+        end
+      end
+      return nil, nil
+    end
     local fightStart = os.clock()
     local preAggroCap = inFieldAvoid and 1.5 or 4.0
+    local liveMobExtApplied = false
     local nextApproachIdx = 2
     local nextApproachAt = fightStart + 1.5
     while not aggroSeen and not ctx.cancelled and not (inFieldAvoid and ctx.cancelled2) and os.clock() - fightStart < preAggroCap do
@@ -2571,6 +2587,19 @@ function M.registerMobs(Atlas)
           end
           if ap.spawner then
             visitedSpawners[ap.spawner] = true
+          end
+        end
+      end
+      if not aggroSeen and not inFieldAvoid and not liveMobExtApplied and (os.clock() - fightStart) >= (preAggroCap - 0.15) then
+        local liveMob, livePos = findLiveSpawnerMobInWorkspace()
+        if liveMob then
+          liveMobExtApplied = true
+          preAggroCap = preAggroCap + 4.0
+          if livePos and Atlas.Player and Atlas.Player.HRP then
+            local chasePos = clampApproachPosToField(livePos, fieldName, pos2)
+            if chasePos and (Atlas.Player.HRP.Position - chasePos).Magnitude > 14 and Atlas.Movement and Atlas.Movement.MoveInField then
+              pcall(Atlas.Movement.MoveInField, nil, ctx, chasePos, 8)
+            end
           end
         end
       end
@@ -2845,7 +2874,7 @@ function M.registerMobs(Atlas)
                 readyNow = isReadyHunt(k, stats, { readyBufferSec = spawnerExtraCd[k] or 8 })
               else
                 local effCd = (cdr and (cd * (1 - cdr))) or cd
-                effCd = effCd + (spawnerExtraCd[k] or 0)
+                effCd = effCd + math.max(spawnerExtraCd[k] or 0, math.ceil(effCd * 0.048))
                 local lastKill = math.max(tonumber(mTimes[k]) or 0, tonumber(killTimes and killTimes[k]) or 0)
                 readyNow = (lastKill <= 0 or (effCd < srvNow - lastKill))
               end
@@ -3000,11 +3029,20 @@ function M.registerAntChallenge(Atlas)
   end
   local function isInAntField(minB, maxB)
     local hrp = Atlas.Player and Atlas.Player.HRP
-    if not (hrp and minB and maxB) then
+    if not hrp then
       return false
     end
     local pos = hrp.Position
-    return pos.X >= minB.X and pos.X <= maxB.X and pos.Y >= minB.Y and pos.Y <= maxB.Y and pos.Z >= minB.Z and pos.Z <= maxB.Z
+    if minB and maxB
+      and pos.X >= minB.X and pos.X <= maxB.X
+      and pos.Y >= minB.Y and pos.Y <= maxB.Y
+      and pos.Z >= minB.Z and pos.Z <= maxB.Z then
+      return true
+    end
+    if Atlas.Movement and Atlas.Movement.RawHelper and Atlas.Movement.RawHelper(pos) == "Ant Field" then
+      return true
+    end
+    return false
   end
 
   Atlas.Features.DoAntChallenge = function(ctx, minB, maxB)
@@ -3146,6 +3184,12 @@ function M.registerAntChallenge(Atlas)
     cleanupAntConns()
     if not okLoop then
       error(loopErr)
+    end
+    if not (ctx and ctx.cancelled) and isInAntField(minB, maxB) then
+      local exitWait = os.clock()
+      while not (ctx and ctx.cancelled) and isInAntField(minB, maxB) and (os.clock() - exitWait) < 6.0 do
+        Atlas.Services.RunService.Heartbeat:Wait()
+      end
     end
     return true
   end

@@ -1231,7 +1231,11 @@ return function(Atlas)
           local convEndPct = getPollenPct()
           local convDur = os.clock() - convStartAt
           local droppedPct = convStartPct - convEndPct
+          local isCancelled = (ctx and (ctx.cancelled or ctx.cancelled2)) == true
           local isNoop = reachedHive and (convDur >= 5) and (convStartPct >= 25) and (droppedPct < 5) and (mode == "honey")
+          local cancelBy = isCancelled and (Atlas.State and Atlas.State._lastCancelReason or "unknown") or nil
+          local dedupK = isNoop and "convert_noop"
+            or ((isCancelled and convDur < 0.5 and convStartPct <= 0.1 and convEndPct <= 0.1) and "convert_cancel_burst" or nil)
           pcall(Atlas.Telemetry.Emit, isNoop and "anomaly" or "convert_result", isNoop and "warn" or "info", {
             type = isNoop and "convert_noop" or nil,
             mode = tostring(mode),
@@ -1239,8 +1243,9 @@ return function(Atlas)
             startPct = math.floor(convStartPct * 10) / 10,
             endPct = math.floor(convEndPct * 10) / 10,
             reachedHive = reachedHive,
-            cancelled = (ctx and (ctx.cancelled or ctx.cancelled2)) == true,
-          }, isNoop and "convert_noop" or nil)
+            cancelled = isCancelled,
+            cancelBy = cancelBy,
+          }, dedupK)
         end
         clearLiveAction()
         return ret
@@ -3193,6 +3198,38 @@ return function(Atlas)
     local bestPrioPos, bestPrioScore, bestPrioBucket, bestPrioKey = nil, nil, nil, nil
     local bestBuffPos, bestBuffScore, bestBuffRatio, bestBuffKey = nil, nil, nil, nil
 
+    local function isOffFieldTokenWallBlocked(tokPos)
+      if not (tokPos and hrp and Atlas.Movement and Atlas.Movement.RawHelper) then
+        return false
+      end
+      if Atlas.Movement.RawHelper(tokPos) == Atlas.State.CurrentField then
+        return false
+      end
+      if not (workspace and type(workspace.Raycast) == "function") then
+        return false
+      end
+      local dir = Vector3.new(tokPos.X - hrp.Position.X, 0, tokPos.Z - hrp.Position.Z)
+      if dir.Magnitude < 2 then
+        return false
+      end
+      local okRp, rp = pcall(RaycastParams.new)
+      if not (okRp and rp) then
+        return false
+      end
+      rp.FilterType = Enum.RaycastFilterType.Exclude
+      local excl = {}
+      if Atlas.Player.Character then table.insert(excl, Atlas.Player.Character) end
+      for _, fN in ipairs({ "Monsters", "Particles", "Collectibles", "FlowerZones" }) do
+        local fO = workspace:FindFirstChild(fN)
+        if fO then table.insert(excl, fO) end
+      end
+      rp.FilterDescendantsInstances = excl
+      pcall(function() rp.RespectCanCollide = true end)
+      rp.IgnoreWater = true
+      local okHit, hit = pcall(workspace.Raycast, workspace, hrp.Position + Vector3.new(0, 1, 0), dir, rp)
+      return (okHit and hit ~= nil and hit.Instance ~= nil)
+    end
+
     if not lootOnly and fBucket.bufftoken then
       local buffTile = Atlas.GameModules and Atlas.GameModules.BuffTile
       local buffEvalCache = {}
@@ -3203,6 +3240,8 @@ return function(Atlas)
         local pos = entry and entry.Position
         if not pos or pruneIfTokenExpired(tokensMap, fBucket.bufftoken, key, nowClock) then
           if not pos then fBucket.bufftoken[key] = nil end
+        elseif isOffFieldTokenWallBlocked(pos) then
+          Atlas.Movement.MarkRecentlyReached(fBucket.bufftoken, key, 8.0)
         elseif not Atlas.Movement.IsRecentlyReached(fBucket.bufftoken, key)
           and isTokenHeightReachable(ctx, pos, hrp.Position) then
           local buffName = entry.Buff
@@ -3276,6 +3315,8 @@ return function(Atlas)
         end
         if not pos or pruneIfTokenExpired(tokensMap, tbl, key, nowClock) then
           if not pos then tbl[key] = nil end
+        elseif isOffFieldTokenWallBlocked(pos) then
+          Atlas.Movement.MarkRecentlyReached(tbl, key, 8.0)
         elseif not Atlas.Movement.IsRecentlyReached(tbl, key)
           and not (bucketName == "priotoken" and fBucket.priotokenloot and Atlas.Movement.IsRecentlyReached(fBucket.priotokenloot, key))
           and not (bucketName == "priotokenloot" and fBucket.priotoken and Atlas.Movement.IsRecentlyReached(fBucket.priotoken, key))

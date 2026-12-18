@@ -1345,6 +1345,7 @@ function M.initRunner(Atlas)
   local NON_BOUNCE_TASKS = {
     convert = true,
     vicious = true,
+    windy = true,
     mondo = true,
     sprouts = true,
     puffshrooms = true,
@@ -1384,6 +1385,7 @@ function M.initRunner(Atlas)
   local NON_FARM_ENTRY_TASKS = {
     mobs = true,
     vicious = true,
+    windy = true,
     mondo = true,
     sprouts = true,
     puffshrooms = true,
@@ -1408,6 +1410,7 @@ function M.initRunner(Atlas)
     if not fieldName then return end
     local fs = ensureFieldSession()
     local now = nowT or os.clock()
+    fs.outsideSince = nil
     if (not fs.onField) or fs.field ~= fieldName then
       fs.field = fieldName
       fs.enteredAt = now
@@ -1427,12 +1430,14 @@ function M.initRunner(Atlas)
     local prevEntryTask = fs.enteredByTask
     local dwellSec = math.max(0, now - (fs.enteredAt or now))
     fs.onField = false
+    fs.outsideSince = nil
     fs.enteredByTask = nil
     fs.lastLeftAt = now
 
     local tName = tostring(interrupterTask or fs.lastTask or "")
     local alive = not (Atlas.Player and Atlas.Player.IsAlive) or Atlas.Player.IsAlive()
-    if not alive or prevField == nil or NON_BOUNCE_TASKS[tName] or (prevEntryTask and NON_FARM_ENTRY_TASKS[prevEntryTask]) then
+    local sameFieldFarmer = (tName == "setfield" and Atlas.State and Atlas.State.CurrentField == prevField)
+    if not alive or prevField == nil or sameFieldFarmer or NON_BOUNCE_TASKS[tName] or (prevEntryTask and NON_FARM_ENTRY_TASKS[prevEntryTask]) then
       return
     end
     local lp = Atlas.Player and Atlas.Player.LocalPlayer
@@ -1786,8 +1791,20 @@ function M.initRunner(Atlas)
         end
         checkStallDiag()
       else
-        if Atlas.State.FieldSession and Atlas.State.FieldSession.onField then
-          recordFieldExit(task1Name or _lastActiveTask, nowT)
+        local fsNow = Atlas.State.FieldSession
+        if fsNow and fsNow.onField then
+          local sameFieldEdgeSlip = (curField ~= nil and curField == fsNow.field)
+            and (task1Name == nil or task1Name == "setfield" or task1Name == "quests")
+          if sameFieldEdgeSlip then
+            if not fsNow.outsideSince then
+              fsNow.outsideSince = nowT
+            end
+            if (nowT - fsNow.outsideSince) >= 2.0 then
+              recordFieldExit(task1Name or _lastActiveTask, nowT)
+            end
+          else
+            recordFieldExit(task1Name or _lastActiveTask, nowT)
+          end
         end
         ft.travelTime = ft.travelTime + dt
         ft.smoothFieldStreak = 0
@@ -2248,12 +2265,20 @@ function M.registerSproutsAndPuffs(Atlas)
             and not isFieldBlockedByBoss(Atlas, spField)
             and not (spCfg and spCfg.fieldsbl and spCfg.fieldsbl[spField])
             and not (spCfg and spCfg.raritybl and rarName and spCfg.raritybl[rarName])
-          if spEligible then
+          local isConvertingHive = (Atlas.TaskManager.status == "convert")
+            or (Atlas.TaskManager.task2 and Atlas.TaskManager.task2.name == "convert")
+          if spEligible and not isConvertingHive then
             if (t1.name ~= "sprouts" or not Atlas.State.Trackers.sproutold) and Atlas.TaskManager.priority.sprouts < t1.priority then
-              if Atlas.TaskManager.context then Atlas.TaskManager.context.cancelled = true end
+              if Atlas.TaskManager.context then
+                Atlas.TaskManager.context.cancelled = true
+                Atlas.State._lastCancelReason = "sprouts"
+              end
             elseif t1.name == "sprouts" and Atlas.State.Trackers.sproutold and Atlas.State.Trackers.sproutold[2] and Atlas.State.Trackers.sproutold[2].Rarity < rarity then
               Atlas.State.Trackers.sproutold = nil
-              if Atlas.TaskManager.context then Atlas.TaskManager.context.cancelled = true end
+              if Atlas.TaskManager.context then
+                Atlas.TaskManager.context.cancelled = true
+                Atlas.State._lastCancelReason = "sprouts_upgrade"
+              end
             end
           end
         end
@@ -2766,15 +2791,22 @@ function M.registerSproutsAndPuffs(Atlas)
           return
         end
         local t1 = Atlas.TaskManager.task1
+        local isConvertingHive = (Atlas.TaskManager.status == "convert")
+          or (Atlas.TaskManager.task2 and Atlas.TaskManager.task2.name == "convert")
+        if isConvertingHive then
+          return
+        end
         if (t1.name ~= "puffshrooms" or not Atlas.State.Trackers.puffold)
           and Atlas.TaskManager.priority.puffshrooms < t1.priority then
           Atlas.TaskManager.context.cancelled = true
+          Atlas.State._lastCancelReason = "puffshrooms"
           return
         end
         if t1.name == "puffshrooms" and Atlas.State.Trackers.puffold
           and Atlas.State.Trackers.puffold[2] and Atlas.State.Trackers.puffold[2].rarity < rarity then
           Atlas.State.Trackers.puffold = nil
           Atlas.TaskManager.context.cancelled = true
+          Atlas.State._lastCancelReason = "puffshrooms_upgrade"
         end
       end))
 

@@ -177,7 +177,20 @@ def analyze(meta: dict[str, Any], events: list[dict[str, Any]], malformed: int) 
     if not err_groups:
         lines.append("- None recorded.")
     else:
-        for _, g in sorted(err_groups.items(), key=lambda kv: -kv[1]["count"]):
+        def _is_roblox_internal(g: dict[str, Any]) -> bool:
+            if g.get("source") != "LogService":
+                return False
+            m = str(g.get("message") or "")
+            return (
+                "ReplicatedStorage." in m
+                or "SurfaceAppearance" in m
+                or "PBR textures may not be visible" in m
+            )
+
+        atlas_errs = [g for g in err_groups.values() if not _is_roblox_internal(g)]
+        rbx_errs = [g for g in err_groups.values() if _is_roblox_internal(g)]
+
+        def _emit_err_group(g: dict[str, Any]) -> None:
             lines.append(
                 f"- **[{g['count']}x]** `{g['source']}` (field=`{g['field']}`, t1=`{g['task1']}`, `{g['first']}`..`{g['last']}`): `{g['message']}`"
             )
@@ -187,6 +200,17 @@ def analyze(meta: dict[str, Any], events: list[dict[str, Any]], malformed: int) 
                 for tl in tb_lines:
                     lines.append("  " + tl)
                 lines.append("  ```")
+
+        if atlas_errs:
+            lines.append(f"### Atlas Script Errors ({len(atlas_errs)})")
+            for g in sorted(atlas_errs, key=lambda x: -x["count"]):
+                _emit_err_group(g)
+        else:
+            lines.append("- **Atlas Script Errors:** None recorded.")
+        if rbx_errs:
+            lines.append(f"### Roblox/BSS Internal LogService Errors ({len(rbx_errs)})")
+            for g in sorted(rbx_errs, key=lambda x: -x["count"]):
+                _emit_err_group(g)
     lines.append("")
 
     # 4. Mob & Boss timer mismatches
@@ -300,6 +324,10 @@ def analyze(meta: dict[str, Any], events: list[dict[str, Any]], malformed: int) 
     c_warns = [e for e in events if e.get("kind") == "console_warn"]
     jb_throws = [e for e in events if e.get("kind") == "share_beans_throw"]
     jb_skips = [e for e in events if e.get("kind") == "share_beans_skip"]
+    conv_cancels = [
+        e for e in events
+        if e.get("kind") == "convert_result" and (e.get("data") or {}).get("cancelled") is True
+    ]
 
     lines.append("## 6. Silent Feature Failures (Quests, AutoProg, Convert, Console Warnings)")
     any_silent = False
@@ -319,12 +347,45 @@ def analyze(meta: dict[str, Any], events: list[dict[str, Any]], malformed: int) 
             )
     if q_stalls:
         any_silent = True
+        qs_agg: dict[tuple[str, tuple[str, ...]], dict[str, Any]] = {}
         for qs in q_stalls:
             d = qs.get("data") or {}
+            q_name = str(d.get("quest") or "?")
+            left_list = [str(x) for x in (d.get("left") or [])]
+            key = (q_name, tuple(left_list))
+            sec = float(d.get("stalledSec") or 0)
+            rec = qs_agg.get(key)
+            if rec is None:
+                qs_agg[key] = {
+                    "quest": q_name,
+                    "pct": d.get("pct"),
+                    "maxSec": sec,
+                    "count": 1,
+                    "field": d.get("curField"),
+                    "left": left_list,
+                }
+            else:
+                rec["count"] += 1
+                if sec > rec["maxSec"]:
+                    rec["maxSec"] = sec
+                rec["pct"] = d.get("pct")
+                rec["field"] = d.get("curField")
+        for rec in sorted(qs_agg.values(), key=lambda r: (-r["maxSec"], -r["count"]))[:20]:
+            cnt_tag = f", {rec['count']}x" if rec["count"] > 1 else ""
             lines.append(
-                f"- **Quest Stalled:** `{d.get('quest')}` ({d.get('pct')}% for {fmt_dur(d.get('stalledSec', 0))}) "
-                f"| field=`{d.get('curField')}` | left=`{d.get('left')}`"
+                f"- **Quest Stalled:** `{rec['quest']}` ({rec['pct']}% for {fmt_dur(rec['maxSec'])}{cnt_tag}) "
+                f"| field=`{rec['field']}` | left=`{rec['left']}`"
             )
+    if conv_cancels:
+        any_silent = True
+        by_cc = collections.Counter(
+            f"{(e.get('data') or {}).get('mode')}:{(e.get('data') or {}).get('cancelBy') or 'unknown'}"
+            for e in conv_cancels
+        )
+        lines.append(
+            f"- **Cancelled Converts ({len(conv_cancels)}):** "
+            + ", ".join(f"`{k}` ({v}x)" for k, v in by_cc.most_common(6))
+        )
     if q_fails:
         any_silent = True
         by_qf = collections.Counter(f"{e.get('kind')}:{(e.get('data') or {}).get('npc')}:{(e.get('data') or {}).get('reason') or (e.get('data') or {}).get('fails')}" for e in q_fails)

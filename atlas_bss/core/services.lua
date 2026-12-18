@@ -168,11 +168,17 @@ return function(Atlas)
             if p3 then
               if reqPrio ~= nil and curPrio ~= nil and reqPrio <= curPrio then
                 p1.context[p5] = true
+                if Atlas.State then
+                  Atlas.State._lastCancelReason = tostring(p2 or "unknown")
+                end
               end
               return
             end
             if p4.name == p2 then
               p1.context[p5] = true
+              if Atlas.State then
+                Atlas.State._lastCancelReason = tostring(p2 or "unknown")
+              end
             end
           end
           return
