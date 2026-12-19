@@ -1095,6 +1095,13 @@ export class HopRoom extends DurableObject {
           }
           toast = next ? "Скрипт запущен" : "Скрипт на паузе";
           rendered = renderHome({ accounts: this._listCtrlAccounts(now), selectedUid, roomStats: await getRoomSummary(), notice: toast });
+        } else if (sub === "role_cyc") {
+          const roles = ["Main", "Scout (Twink)", "Solo"];
+          const curRole = String((refAcc.cfg && refAcc.cfg.autohop && refAcc.cfg.autohop.mode) || refAcc.role || "Solo");
+          const nextRole = roles[(roles.indexOf(curRole) + 1) % roles.length];
+          applyCfgMutation("autohop", "mode", nextRole);
+          toast = `Роль -> ${nextRole}`;
+          rendered = renderHome({ accounts: this._listCtrlAccounts(now), selectedUid, roomStats: await getRoomSummary(), notice: toast });
         } else if (sub === "role" && parts[2]) {
           const newRole = parts.slice(2).join(":");
           applyCfgMutation("autohop", "mode", newRole);

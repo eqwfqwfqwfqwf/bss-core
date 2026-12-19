@@ -1,45 +1,52 @@
 // Atlas BSS :: Cloudflare Worker Telegram Inline UI Renderer (Bot API 9.4)
-// Visually verified Premium custom emojis from user's packs:
-//   - AdaptivePixelEmoji (clean monochrome adaptive pixel UI icons)
-//   - ApplicationEmojiCheapLuxuryAIBot (#10 Honeycomb, #13 4-Leaf Clover, #82 Green Check Shield, #83 Sparkle)
-// 100% Inline UI (editMessageText in-place, zero ReplyKeyboard, zero truncated buttons).
+// 100% unified native Telegram iOS icon set from `tgiosicons` (visually verified from contact sheets).
+// Compact, logical 6-row Home layout, zero duplicate rows, zero truncated buttons, 100% inline editMessageText.
 
 export const EMOJI = {
-  hive:    { id: "6237954339718044833", fb: "🍯" }, // p1#10 Golden Honeycomb
-  clover:  { id: "6240279222695239844", fb: "🍀" }, // p1#13 4-Leaf Clover (Farming / Fields)
-  shield:  { id: "6238038095875283480", fb: "✅" }, // p1#82 Green Check Shield (Online / Active)
-  sparkle: { id: "6237632496343719408", fb: "✨" }, // p1#83 Sparkle
-  quest:   { id: "5237868881267153432", fb: "🔖" }, // p3#0  Bookmark (Quests)
-  star:    { id: "5460980668378931880", fb: "⭐" }, // p3#1  Star (AutoProg)
-  heart:   { id: "5296372434692234934", fb: "❤️" }, // p3#2  Heart
-  fire:    { id: "5303040337059543238", fb: "🔥" }, // p3#3  Fire (Active Status)
-  thumb:   { id: "5339256974473199519", fb: "👍" }, // p3#4  Thumbs Up (Confirm Notice)
-  crown:   { id: "5373346752671804066", fb: "👑" }, // p3#6  Crown (Main Account)
-  trophy:  { id: "5312160339335347417", fb: "🏆" }, // p3#7  Trophy #1 (Sprouts Popped)
-  gift:    { id: "5235695112419303615", fb: "🎁" }, // p3#8  Gift Box (Drops / World)
-  dino:    { id: "5303059389534466718", fb: "🦖" }, // p3#9  Dino (Combat / Bosses)
-  alert:   { id: "5258382581375723416", fb: "⚠️" }, // p3#10 Warning Triangle
-  hop:     { id: "5296587908906511469", fb: "➡️" }, // p3#11 Right Arrow (AutoHop / Hop Now)
-  news:    { id: "5373318693650458620", fb: "📰" }, // p3#12 Newspaper (Room Log)
-  ok:      { id: "5294436345039577067", fb: "🆗" }, // p3#13 OK Box (Toggle ON)
-  off:     { id: "5339428493992162714", fb: "🚫" }, // p3#14 Prohibited Sign (Toggle OFF)
-  tg:      { id: "5314310000531766389", fb: "✈️" }, // p3#16 Paper Plane (Telegram Report)
-  cash:    { id: "5372874186010158207", fb: "💵" }, // p3#17 Cash Bill (Honey)
-  info:    { id: "5296258510684712098", fb: "💬" }, // p3#18 Info Bubble
-  save:    { id: "5373342633798167891", fb: "💾" }, // p3#20 Floppy Disk (Configs / Save)
-  diamond: { id: "5307554373457440075", fb: "💎" }, // p3#21 Diamond (All Accounts / Rare)
-  bell:    { id: "5373136788900571050", fb: "🔔" }, // p3#22 Bell
-  car:     { id: "5375055874777702206", fb: "🚗" }, // p3#23 Car (Scout / Twink Hopper)
-  edit:    { id: "5301173701323028420", fb: "✏️" }, // p3#25 Pencil (Cycle / Edit)
-  timer:   { id: "5296482716567495148", fb: "⏳" }, // p3#26 Hourglass (Timer / Refresh)
-  cool:    { id: "5343978724079467577", fb: "😎" }, // p3#27 Sunglasses (Solo Mode)
-  folder:  { id: "5298853345241358103", fb: "📁" }, // p3#28 Folder (Settings Hub)
-  coin:    { id: "5318972874726339331", fb: "🪙" }, // p3#31 Coin (Convert / Masks)
-  trash:   { id: "5235927882466876283", fb: "🗑" }, // p3#32 Trash Bin (Reset)
-  plus:    { id: "5343584360182349563", fb: "➕" }, // p3#34 +1 (New Preset)
-  home:    { id: "5305757775752620395", fb: "🏠" }, // p3#35 House (Home / Room)
-  battery: { id: "5318941109148219631", fb: "🔋" }, // p3#38 Battery (Bag % / Movement)
-  sleep:   { id: "5319193000390194359", fb: "💤" }, // p3#39 Zzz (Pause)
+  deck:       { id: "6035162669948867129", fb: "⌘" },  // #5   Command Hub (Header)
+  crown:      { id: "5805553606635559688", fb: "👑" }, // #382 Crown (Main Account)
+  bot:        { id: "6030400221232501136", fb: "🤖" }, // #70  Robot (Twink / Scout)
+  solo:       { id: "6035084557378654059", fb: "👤" }, // #185 Single User (Solo)
+  users:      { id: "6032609071373226027", fb: "👥" }, // #191 Group (All Accounts)
+  verified:   { id: "5938252440926163756", fb: "✅" }, // #398 Verified Badge (Online)
+  moon:       { id: "5938342819922973434", fb: "🌙" }, // #272 Moon (Offline)
+  play:       { id: "5773626993010546707", fb: "▶️" }, // #61  Play Circle (Resume)
+  power:      { id: "6030537007350944596", fb: "⏻" },  // #93  Power Shield (Pause)
+  ok:         { id: "5774022692642492953", fb: "✓" },  // #64  Check Circle (Toggle ON)
+  off:        { id: "5774077015388852135", fb: "✕" },  // #63  Cross Circle (Toggle OFF)
+  alert:      { id: "6030563507299160824", fb: "⚠️" }, // #60  Exclamation Circle (Warning)
+  thumb:      { id: "6041720006973067267", fb: "👍" }, // #224 Thumbs Up (Notice)
+  autohop:    { id: "5769248574499983619", fb: "⚡" }, // #266 Cycle Lightning (AutoHop)
+  jump:       { id: "5904650558127478452", fb: "➤" },  // #243 Navigation Arrow (Hop Now)
+  sparkle:    { id: "5890925363067886150", fb: "✨" }, // #363 Sparkles (Autofarm)
+  pin:        { id: "6042011682497106307", fb: "📍" }, // #241 Location Pin (Field Picker)
+  convert:    { id: "5902206159095339799", fb: "💱" }, // #344 Convert Coin Arrows (Convert)
+  combat:     { id: "6032949275732742941", fb: "🎯" }, // #197 Target Reticle (Combat)
+  quest:      { id: "6030425896546996257", fb: "🔖" }, // #71  Bookmark (AutoQuests)
+  prog:       { id: "6028205772117118673", fb: "⬆️" }, // #65  Level-Up Badge (AutoProg)
+  world:      { id: "5776233299424843260", fb: "🌐" }, // #333 Globe (World / Planters / Toys)
+  speed:      { id: "6030537810509828330", fb: "⏱" },  // #359 Speedometer (Move & Anti-Lag / Bag)
+  gear:       { id: "6032742198179532882", fb: "⚙️" }, // #8   Gear (Settings)
+  sliders:    { id: "5776424837786374634", fb: "🎛" }, // #14  Sliders (Settings Hub Header)
+  folder:     { id: "6039630677182254664", fb: "📁" }, // #96  Folder (Configs / Preset)
+  folderOk:   { id: "6039348811363520645", fb: "📂" }, // #99  Folder Check (Active Preset)
+  folderPlus: { id: "5805648413743651862", fb: "➕" }, // #385 Folder+ (New Preset)
+  save:       { id: "6032745346390560408", fb: "💾" }, // #87  Save Box (Save Config)
+  userOk:     { id: "5891207662678317861", fb: "👤" }, // #189 User Check (Personal Profile)
+  list:       { id: "5766994197705921104", fb: "📋" }, // #23  List (Room Log)
+  chart:      { id: "5936143551854285132", fb: "📊" }, // #332 Bar Chart (Report / Stats)
+  refresh:    { id: "6030657343744644592", fb: "🔄" }, // #27  Refresh Arrows (Refresh)
+  home:       { id: "5938537205847822613", fb: "🏠" }, // #245 House (Home)
+  back:       { id: "5960671702059848143", fb: "←" },  // #26  Left Arrow (Back)
+  edit:       { id: "6039614175917903752", fb: "✏️" }, // #30  Pencil (Cycle / Edit)
+  trash:      { id: "6039522349517115015", fb: "🗑" }, // #76  Trash Bin (Reset)
+  gift:       { id: "6032644646587338669", fb: "🎁" }, // #201 Gift Box (Sprout Drops)
+  wallet:     { id: "5769126056262898415", fb: "💼" }, // #357 Wallet (Honey Balance)
+  pulse:      { id: "6044117517847236354", fb: "〰" }, // #291 Live Pulse (Room Status)
+  timer:      { id: "6037268453759389862", fb: "⏱" },  // #139 Stopwatch (Period / Time)
+  diamond:    { id: "6037083366438737901", fb: "💎" }, // #338 Diamond (Sprouts Popped)
+  star:       { id: "6034923938486684992", fb: "⭐" }, // #203 Star (Session Summary)
+  tg:         { id: "6028346797368283073", fb: "✈️" }, // #0   Telegram Plane
 };
 
 export function em(key) {
@@ -112,6 +119,18 @@ export function shortFieldName(f) {
     .replace(" Forest", "");
 }
 
+function shortRoleName(role) {
+  if (role === "Main") return "Main";
+  if (role === "Scout (Twink)") return "Twink";
+  return "Solo";
+}
+
+function roleIconKey(role) {
+  if (role === "Main") return "crown";
+  if (role === "Scout (Twink)") return "bot";
+  return "solo";
+}
+
 // Declarative schema for ALL 8 remote-controllable settings categories
 // Every sec/key maps 1:1 to Atlas.Config[sec][key] in atlas_bss/core/config.lua!
 // Labels sized <= 11 chars so 2-col buttons NEVER truncate in Telegram.
@@ -119,7 +138,7 @@ export const SETTINGS_CATEGORIES = {
   hop: {
     title: "AutoHop",
     fullTitle: "AutoHop (Спрауты)",
-    icon: "hop",
+    icon: "autohop",
     items: [
       { id: "en",   sec: "autohop", key: "enabled",           label: "AutoHop",    type: "bool" },
       { id: "mode", sec: "autohop", key: "mode",              label: "Роль",       type: "cycle", opts: ["Solo", "Scout (Twink)", "Main"] },
@@ -132,14 +151,14 @@ export const SETTINGS_CATEGORIES = {
       { id: "tgi",  sec: "autohop", key: "tg_interval",       label: "Интервал",   type: "cycle", opts: ["5 min", "10 min", "15 min", "30 min"] },
     ],
     actions: [
-      { label: "Hop сейчас", cb: "act:hop",     icon: "hop",   style: "primary" },
+      { label: "Hop сейчас",  cb: "act:hop",     icon: "jump",  style: "primary" },
       { label: "Сброс статы", cb: "act:rst_hop", icon: "trash", style: "danger" },
     ],
   },
   farm: {
     title: "Фарм и Поля",
     fullTitle: "Фарм и Поля",
-    icon: "clover",
+    icon: "sparkle",
     items: [
       { id: "en",   sec: "autofarm", key: "enabled",        label: "Autofarm",   type: "bool" },
       { id: "f1",   sec: "autofarm", key: "field1",         label: "Поле 1",     type: "field" },
@@ -166,7 +185,7 @@ export const SETTINGS_CATEGORIES = {
   conv: {
     title: "Конверт",
     fullTitle: "Конверт и Маски",
-    icon: "coin",
+    icon: "convert",
     items: [
       { id: "hon",  sec: "convert", key: "honey",        label: "Convert",    type: "bool" },
       { id: "hat",  sec: "convert", key: "honeyat",      label: "Honey %",    type: "cycle", opts: [80, 90, 95, 100] },
@@ -183,7 +202,7 @@ export const SETTINGS_CATEGORIES = {
   comb: {
     title: "Бой и Боссы",
     fullTitle: "Бой, Боссы и Мобы",
-    icon: "dino",
+    icon: "combat",
     items: [
       { id: "avd",  sec: "combat", key: "avoidmobs",  label: "AvoidMobs",  type: "bool" },
       { id: "vic",  sec: "combat", key: "vicious",    label: "Vicious",    type: "bool" },
@@ -243,7 +262,7 @@ export const SETTINGS_CATEGORIES = {
   prog: {
     title: "AutoProg",
     fullTitle: "AutoProg (Прогрессия)",
-    icon: "star",
+    icon: "prog",
     items: [
       { id: "en",   sec: "autoprog", key: "enabled",               label: "AutoProg",   type: "bool" },
       { id: "clr",  sec: "autoprog", key: "hive_color",            label: "Улей",       type: "cycle", opts: ["Blue", "Red"] },
@@ -260,7 +279,7 @@ export const SETTINGS_CATEGORIES = {
   wrld: {
     title: "Мир и Игрушки",
     fullTitle: "Мир: Плантеры / Игрушки / RBC",
-    icon: "gift",
+    icon: "world",
     items: [
       { id: "ple",  sec: "planters",    key: "enabled",        label: "Planters",   type: "bool" },
       { id: "plm",  sec: "planters",    key: "method",         label: "Режим",      type: "cycle", opts: ["Manual", "Nectar", "Cycles"] },
@@ -287,7 +306,7 @@ export const SETTINGS_CATEGORIES = {
   move: {
     title: "Ход и AntiLag",
     fullTitle: "Движение и Anti-Lag",
-    icon: "battery",
+    icon: "speed",
     items: [
       { id: "mov",  sec: "vars",    key: "movement",      label: "Ход",        type: "cycle", opts: ["Walk", "Tween"] },
       { id: "wse",  sec: "vars",    key: "wsenabled",     label: "WalkSpeed",  type: "bool" },
@@ -331,17 +350,13 @@ export function accDisplayLabel(acc) {
 
 export function accIconKey(acc) {
   const role = acc && (acc.role || (acc.cfg && acc.cfg.autohop && acc.cfg.autohop.mode));
-  if (role === "Main") return "crown";
-  if (role === "Scout (Twink)") return "car";
-  return "cool";
+  return roleIconKey(role);
 }
 
 function buildAccountSwitcherRows(accounts, selectedUid) {
   if (!accounts || accounts.length === 0) return [];
-  // Short <=5 char labels so 3-button row NEVER truncates in Telegram!
-  const list = accounts.slice(0, 2);
   const row = [];
-  for (const acc of list) {
+  for (const acc of accounts.slice(0, 2)) {
     const isSel = selectedUid === acc.uid;
     const baseTag = acc.role === "Main"
       ? "Main"
@@ -349,13 +364,13 @@ function buildAccountSwitcherRows(accounts, selectedUid) {
       ? "Twink"
       : String(acc.shortName || acc.uid.slice(-4)).slice(0, 5);
     const label = accounts.length === 1
-      ? `${baseTag}${acc.online ? " · ON" : " · OFF"}`
+      ? `${baseTag} · ${acc.online ? "ON" : "OFF"}`
       : baseTag;
     const style = isSel ? "primary" : (acc.online ? "success" : undefined);
     row.push(btn(label, `acc:${acc.uid}`, accIconKey(acc), style));
   }
   if (accounts.length > 1) {
-    row.push(btn("Все", "acc:all", "diamond", selectedUid === "all" ? "primary" : undefined));
+    row.push(btn("Все", "acc:all", "users", selectedUid === "all" ? "primary" : undefined));
   }
   return [row];
 }
@@ -370,57 +385,59 @@ export function renderHome({ accounts, selectedUid, roomStats, notice }) {
   const acc = resolveTargetAccount(accounts, selectedUid);
   const lines = [];
 
-  lines.push(`${em("hive")} <b>Atlas BSS · Пульт управления</b>`);
+  lines.push(`${em("deck")} <b>Atlas BSS · Пульт</b>`);
   if (notice) {
     lines.push(`${em("thumb")} <i>${escHtml(notice)}</i>`);
   }
 
   if (accounts.length === 0) {
     lines.push("");
-    lines.push(`<blockquote>${em("alert")} <b>Аккаунты не подключены</b>\nЗапусти скрипт через <code>loader.lua</code> — аккаунты появятся здесь через ~3 сек.</blockquote>`);
+    lines.push(`<blockquote>${em("alert")} <b>Аккаунты не подключены</b>\nЗапусти <code>loader.lua</code> в игре — аккаунты появятся здесь за 3 сек.</blockquote>`);
   } else if (isAll) {
     lines.push("");
     const accLines = accounts.map((a) => {
-      const stIcon = a.online ? em("shield") : em("sleep");
-      const stTxt = a.online ? "Онлайн" : `Офлайн (${fmtAgo(a.seenAgoSec)})`;
-      return `${stIcon} <b>${escHtml(accDisplayLabel(a))}</b> · ${stTxt}`;
+      const ico = a.online ? em("verified") : em("moon");
+      const st = a.online ? "Онлайн" : `Офлайн · ${fmtAgo(a.seenAgoSec)}`;
+      return `${ico} <b>${escHtml(accDisplayLabel(a))}</b> — ${st}`;
     });
-    lines.push(`<blockquote>${em("diamond")} <b>Режим: Все аккаунты (${accounts.length})</b>\n${accLines.join("\n")}</blockquote>`);
+    lines.push(`<blockquote>${em("users")} <b>Все аккаунты (${accounts.length})</b>\n${accLines.join("\n")}</blockquote>`);
   } else if (acc) {
-    const statusLine = acc.online
-      ? `${em("shield")} <b>Онлайн</b>`
-      : `${em("sleep")} Офлайн (${fmtAgo(acc.seenAgoSec)} назад)`;
+    const statusChip = acc.online
+      ? `${em("verified")} <b>Онлайн</b>`
+      : `${em("moon")} Офлайн · ${fmtAgo(acc.seenAgoSec)}`;
     const runTxt = acc.isRunning === false ? "На паузе" : (acc.phase || acc.curField || "Активен");
     const ahOn = getCfgVal(acc, "autohop", "enabled") === true;
-    const ahMode = getCfgVal(acc, "autohop", "mode") || acc.role || "Solo";
+    const ahMode = String(getCfgVal(acc, "autohop", "mode") || acc.role || "Solo");
     const f1 = shortFieldName(getCfgVal(acc, "autofarm", "field1") || acc.curField || "");
-    const cardLines = [
-      `${em(accIconKey(acc))} <b>${escHtml(accDisplayLabel(acc))}</b> · ${statusLine}`,
-      `${em("fire")} Статус: <code>${escHtml(String(runTxt).slice(0, 38))}</code>`,
+
+    const card = [
+      `${em(accIconKey(acc))} <b>${escHtml(accDisplayLabel(acc))}</b> — ${statusChip}`,
     ];
     if (acc.isTurboScout) {
-      cardLines.push(`${em("hop")} AutoHop: <b>${ahOn ? "ON (Scout)" : "OFF"}</b> · Серв: <b>${Number(acc.scanned) || 0}</b>`);
+      card.push(`${em("autohop")} AutoHop: <b>${ahOn ? "Scout" : "OFF"}</b> · ${em("chart")} Серв. <b>${Number(acc.scanned) || 0}</b>`);
+      card.push(`${em("pulse")} <code>${escHtml(String(runTxt).slice(0, 36))}</code>`);
     } else if (acc.hasCtrlSync) {
-      cardLines.push(`${em("cash")} Мёд: <b>${fmtNum(acc.honey)}</b> · ${em("battery")} Сумка: <b>${Math.round(Number(acc.bagPct) || 0)}%</b>`);
-      cardLines.push(`${em("hop")} AutoHop: <b>${ahOn ? `ON (${escHtml(ahMode)})` : "OFF"}</b>${f1 && f1 !== "Нет" ? ` · ${em("clover")} ${escHtml(f1)}` : ""}`);
-      cardLines.push(`${em("save")} Пресет: <code>${escHtml(acc.configName || "Preset 1")}</code>`);
+      card.push(`${em("wallet")} <b>${fmtNum(acc.honey)}</b> · ${em("speed")} <b>${Math.round(Number(acc.bagPct) || 0)}%</b>${f1 && f1 !== "Нет" ? ` · ${em("pin")} ${escHtml(f1)}` : ""}`);
+      card.push(`${em("pulse")} <code>${escHtml(String(runTxt).slice(0, 34))}</code>`);
+      card.push(`${em("folderOk")} <code>${escHtml(acc.configName || "Preset 1")}</code> · ${em(roleIconKey(ahMode))} <b>${shortRoleName(ahMode)}</b>`);
     } else {
-      cardLines.push(`${em("trophy")} Лопнуто: <b>${Number(acc.popped) || 0}</b> · AutoHop: <b>${escHtml(ahMode)}</b>`);
-      cardLines.push(`${em("alert")} <i>Билд <code>${escHtml(acc.build || "old")}</code> — перезапусти loader.lua для управления</i>`);
+      card.push(`${em("diamond")} Лопнуто: <b>${Number(acc.popped) || 0}</b> · ${em(roleIconKey(ahMode))} <b>${shortRoleName(ahMode)}</b>`);
+      card.push(`${em("alert")} <i>Билд <code>${escHtml(acc.build || "old")}</code> — перезапусти loader.lua</i>`);
     }
     lines.push("");
-    lines.push(`<blockquote>${cardLines.join("\n")}</blockquote>`);
+    lines.push(`<blockquote>${card.join("\n")}</blockquote>`);
   }
 
   if (roomStats) {
     lines.push(
-      `${em("home")} <b>${escHtml(roomStats.room || "atlas1")}</b>: ` +
-      `Основы <b>${roomStats.mainsOnline || 0}</b> · Твинки <b>${roomStats.scoutsOnline || 0}</b> · ` +
-      `Очередь <b>${roomStats.queueSize || 0}</b> · Лопнуто <b>${roomStats.sproutsPoppedTotal || 0}</b>`
+      `${em("pulse")} <b>${escHtml(roomStats.room || "atlas1")}</b>: ` +
+      `Осн. <b>${roomStats.mainsOnline || 0}</b> · Тв. <b>${roomStats.scoutsOnline || 0}</b> · ` +
+      `Оч. <b>${roomStats.queueSize || 0}</b> · Лопн. <b>${roomStats.sproutsPoppedTotal || 0}</b>`
     );
   }
 
   const kb = [];
+  // Row 1: Account Switcher (Main | Twink | Все)
   for (const r of buildAccountSwitcherRows(accounts, selectedUid)) kb.push(r);
 
   if (acc) {
@@ -430,37 +447,38 @@ export function renderHome({ accounts, selectedUid, roomStats, notice }) {
     const apOn = getCfgVal(acc, "autoprog", "enabled") === true;
     const running = acc.isRunning !== false;
     const ahMode = String(getCfgVal(acc, "autohop", "mode") || acc.role || "Solo");
+    const f1Short = shortFieldName(getCfgVal(acc, "autofarm", "field1") || "Dandelion Field").slice(0, 8);
 
-    // 2 wide buttons per row -> ZERO truncation on mobile & desktop!
+    // Row 2: Primary Modes (mutually exclusive)
     kb.push([
-      btn(`Autofarm: ${afOn ? "ON" : "OFF"}`, "q:af", afOn ? "clover" : "off", afOn ? "success" : "danger"),
-      btn(`AutoHop: ${ahOn ? "ON" : "OFF"}`,  "q:ah", ahOn ? "hop" : "off",    ahOn ? "success" : "danger"),
+      btn(`Фарм: ${afOn ? "ON" : "OFF"}`,    "q:af", afOn ? "sparkle" : "off", afOn ? "success" : "danger"),
+      btn(`AutoHop: ${ahOn ? "ON" : "OFF"}`, "q:ah", ahOn ? "autohop" : "off", ahOn ? "success" : "danger"),
     ]);
+    // Row 3: Auxiliary Automation
     kb.push([
-      btn(`Quests: ${aqOn ? "ON" : "OFF"}`,   "q:aq", "quest", aqOn ? "success" : undefined),
-      btn(`AutoProg: ${apOn ? "ON" : "OFF"}`, "q:ap", "star",  apOn ? "success" : undefined),
+      btn(`Квесты: ${aqOn ? "ON" : "OFF"}`, "q:aq", "quest", aqOn ? "success" : undefined),
+      btn(`Прог: ${apOn ? "ON" : "OFF"}`,   "q:ap", "prog",  apOn ? "success" : undefined),
     ]);
-    // 3 ultra-short role buttons (<=5 chars each -> ZERO truncation!)
+    // Row 4: Master Power + Smart Context Action (Role cycle in AutoHop, Field 1 picker in Farm!)
+    const contextBtn = ahOn
+      ? btn(`Роль: ${shortRoleName(ahMode)}`, "q:role_cyc", roleIconKey(ahMode), "primary")
+      : btn(`Поле: ${f1Short}`, "fpk:field1", "pin", "primary");
     kb.push([
-      btn("Main",  "q:role:Main",          "crown", ahMode === "Main" ? "primary" : undefined),
-      btn("Twink", "q:role:Scout (Twink)", "car",   ahMode === "Scout (Twink)" ? "primary" : undefined),
-      btn("Solo",  "q:role:Solo",          "cool",  ahMode === "Solo" ? "primary" : undefined),
-    ]);
-    kb.push([
-      btn(running ? "Пауза" : "Запуск", "q:run", running ? "sleep" : "shield", running ? "danger" : "success"),
-      btn("Hop сейчас", "act:hop", "hop"),
+      btn(running ? "Пауза" : "Запуск", "q:run", running ? "power" : "play", running ? "danger" : "success"),
+      contextBtn,
     ]);
   }
 
+  // Row 5: Deep Navigation
   kb.push([
-    btn("Все настройки", "nav:hub",     "folder", "primary"),
-    btn("Конфиги",       "nav:presets", "save"),
+    btn("Настройки", "nav:hub",     "gear",   "primary"),
+    btn("Конфиги",   "nav:presets", "folder"),
   ]);
-  // 3 ultra-short utility buttons (3, 5, 4 chars -> ZERO truncation!)
+  // Row 6: Live Telemetry & Refresh (3, 5, 4 chars -> ZERO truncation!)
   kb.push([
-    btn("Лог",   "nav:log",  "news"),
-    btn("Отчёт", "act:rpt",  "tg"),
-    btn("Обн.",  "nav:home", "timer"),
+    btn("Лог",   "nav:log",  "list"),
+    btn("Отчёт", "act:rpt",  "chart"),
+    btn("Обн.",  "nav:home", "refresh"),
   ]);
 
   return { text: lines.join("\n"), reply_markup: { inline_keyboard: kb } };
@@ -471,8 +489,8 @@ export function renderSettingsHub({ accounts, selectedUid, notice }) {
   const acc = resolveTargetAccount(accounts, selectedUid);
   const targetLbl = isAll ? `Все аккаунты (${accounts.length})` : accDisplayLabel(acc);
   const lines = [
-    `${em("folder")} <b>Все настройки Atlas BSS</b>`,
-    `<blockquote>${em(isAll ? "diamond" : accIconKey(acc))} Аккаунт: <b>${escHtml(targetLbl)}</b>\nВыбери раздел — изменения улетят в игру сразу.</blockquote>`,
+    `${em("sliders")} <b>Все настройки Atlas BSS</b>`,
+    `<blockquote>${em(isAll ? "users" : accIconKey(acc))} <b>${escHtml(targetLbl)}</b>\nВыбери раздел — изменения применятся в игре за 2–3с.</blockquote>`,
   ];
   if (notice) lines.push(`${em("thumb")} <i>${escHtml(notice)}</i>`);
 
@@ -488,7 +506,7 @@ export function renderSettingsHub({ accounts, selectedUid, notice }) {
     kb.push(row);
   }
   kb.push([
-    btn("Конфиги", "nav:presets", "save", "primary"),
+    btn("Конфиги", "nav:presets", "folder", "primary"),
     btn("Главная", "nav:home",    "home"),
   ]);
   return { text: lines.join("\n"), reply_markup: { inline_keyboard: kb } };
@@ -509,7 +527,7 @@ export function renderCategory({ accounts, selectedUid, catKey, page = 0, notice
 
   const lines = [
     `${em(cat.icon)} <b>${escHtml(cat.fullTitle || cat.title)}</b>${totalPages > 1 ? ` <i>(${curPage + 1}/${totalPages})</i>` : ""}`,
-    `<blockquote>${em(isAll ? "diamond" : accIconKey(acc))} Аккаунт: <b>${escHtml(targetLbl)}</b>${acc && !acc.online ? " (офлайн, в очереди)" : ""}</blockquote>`,
+    `<blockquote>${em(isAll ? "users" : accIconKey(acc))} <b>${escHtml(targetLbl)}</b>${acc && !acc.online ? " · офлайн (в очереди)" : ""}</blockquote>`,
   ];
   if (notice) lines.push(`${em("thumb")} <i>${escHtml(notice)}</i>`);
 
@@ -540,7 +558,7 @@ export function renderCategory({ accounts, selectedUid, catKey, page = 0, notice
         row.push(btn(
           `${it.label}: ${shortFieldName(val)}`,
           `fpk:${it.key}`,
-          "clover",
+          "pin",
           "primary"
         ));
       }
@@ -562,7 +580,7 @@ export function renderCategory({ accounts, selectedUid, catKey, page = 0, notice
   }
 
   kb.push([
-    btn("Разделы", "nav:hub",  "folder"),
+    btn("Разделы", "nav:hub",  "back"),
     btn("Главная", "nav:home", "home"),
   ]);
 
@@ -576,8 +594,8 @@ export function renderFieldPicker({ accounts, selectedUid, fieldKey, notice }) {
   const allowNone = fieldKey !== "field1";
 
   const lines = [
-    `${em("clover")} <b>Выбор поля — Поле ${slotNum}</b>`,
-    `<blockquote>Аккаунт: <b>${escHtml(accDisplayLabel(acc))}</b>\nТекущее: <b>${escHtml(curField)}</b></blockquote>`,
+    `${em("pin")} <b>Выбор поля — Поле ${slotNum}</b>`,
+    `<blockquote>${em(accIconKey(acc))} <b>${escHtml(accDisplayLabel(acc))}</b>\nТекущее: <b>${escHtml(curField)}</b></blockquote>`,
   ];
   if (notice) lines.push(`${em("thumb")} <i>${escHtml(notice)}</i>`);
 
@@ -593,14 +611,14 @@ export function renderFieldPicker({ accounts, selectedUid, fieldKey, notice }) {
       row.push(btn(
         shortFieldName(f),
         `fset:${fieldKey}:${j}`,
-        isCur ? "ok" : "clover",
+        isCur ? "ok" : "pin",
         isCur ? "success" : undefined
       ));
     }
     kb.push(row);
   }
   kb.push([
-    btn("Назад",   "cat:farm:0", "folder"),
+    btn("Назад",   "cat:farm:0", "back"),
     btn("Главная", "nav:home",   "home"),
   ]);
   return { text: lines.join("\n"), reply_markup: { inline_keyboard: kb } };
@@ -612,8 +630,8 @@ export function renderPresets({ accounts, selectedUid, notice }) {
   const cur = (acc && acc.configName) || "Preset 1";
 
   const lines = [
-    `${em("save")} <b>Конфиги и Пресеты</b>`,
-    `<blockquote>${em(accIconKey(acc))} Аккаунт: <b>${escHtml(accDisplayLabel(acc))}</b>\nАктивный: <code>${escHtml(cur)}</code>\n<i>При правке настроек из TG общий <code>Preset 1</code> сам изолируется в личный профиль аккаунта.</i></blockquote>`,
+    `${em("folder")} <b>Конфиги и Пресеты</b>`,
+    `<blockquote>${em(accIconKey(acc))} <b>${escHtml(accDisplayLabel(acc))}</b>\nАктивный: <code>${escHtml(cur)}</code>\n<i>Общий <code>Preset 1</code> сам изолируется в личный профиль при правках из TG.</i></blockquote>`,
   ];
   if (notice) lines.push(`${em("thumb")} <i>${escHtml(notice)}</i>`);
 
@@ -627,15 +645,15 @@ export function renderPresets({ accounts, selectedUid, notice }) {
       row.push(btn(
         pName.slice(0, 14),
         `prs:load:${j}`,
-        isCur ? "ok" : "save",
+        isCur ? "folderOk" : "folder",
         isCur ? "success" : undefined
       ));
     }
     kb.push(row);
   }
   kb.push([
-    btn("Личный",  "prs:isolate", "crown", "primary"),
-    btn("Новый",   "prs:new",     "plus"),
+    btn("Личный",  "prs:isolate", "userOk",     "primary"),
+    btn("Новый",   "prs:new",     "folderPlus"),
   ]);
   kb.push([
     btn("Сохранить", "prs:save", "save", "success"),
@@ -650,13 +668,13 @@ export function renderRoomLog({ roomDebug, notice }) {
   const q = (roomDebug && Array.isArray(roomDebug.queue)) ? roomDebug.queue : [];
 
   const lines = [
-    `${em("news")} <b>Лог комнаты <code>${escHtml(roomDebug?.room || "atlas1")}</code></b>`,
-    `<blockquote>${em("home")} Основы: <b>${roomDebug?.mainsOnline || 0}</b> · Твинки: <b>${roomDebug?.scoutsOnline || 0}</b> · Очередь: <b>${roomDebug?.queueSize || 0}</b>\n` +
-    `${em("trophy")} Серв: <b>${st.serversScanned || 0}</b> · Найдено: <b>${st.sproutsFound || 0}</b> · Лопнуто: <b>${st.sproutsPoppedTotal || 0}</b></blockquote>`,
+    `${em("list")} <b>Лог комнаты <code>${escHtml(roomDebug?.room || "atlas1")}</code></b>`,
+    `<blockquote>${em("pulse")} Осн.: <b>${roomDebug?.mainsOnline || 0}</b> · Тв.: <b>${roomDebug?.scoutsOnline || 0}</b> · Очередь: <b>${roomDebug?.queueSize || 0}</b>\n` +
+    `${em("diamond")} Серв.: <b>${st.serversScanned || 0}</b> · Найдено: <b>${st.sproutsFound || 0}</b> · Лопнуто: <b>${st.sproutsPoppedTotal || 0}</b></blockquote>`,
   ];
   if (q.length > 0) {
     const qLines = q.slice(0, 4).map((it) => `• <b>${escHtml(it.rarityName)}</b> @ ${escHtml(shortFieldName(it.field))} (${it.players}/${it.maxPlayers}p, ${it.ageSec}с)`);
-    lines.push(`${em("hop")} <b>В очереди:</b>\n${qLines.join("\n")}`);
+    lines.push(`${em("autohop")} <b>В очереди:</b>\n${qLines.join("\n")}`);
   }
   if (evs.length > 0) {
     const evLines = evs.map((e) => `<code>${fmtAgo(e.agoSec)}</code> · ${escHtml(e.msg)}`);
@@ -670,7 +688,7 @@ export function renderRoomLog({ roomDebug, notice }) {
     text: lines.join("\n"),
     reply_markup: {
       inline_keyboard: [
-        [btn("Обновить", "nav:log", "timer", "primary"), btn("Главная", "nav:home", "home")],
+        [btn("Обновить", "nav:log", "refresh", "primary"), btn("Главная", "nav:home", "home")],
       ],
     },
   };
@@ -682,21 +700,21 @@ export function renderSproutReport(data) {
     ? "Ручной отчёт"
     : `За последние ~${Math.max(1, Math.floor(Number(data.periodMin) || 5))} мин`;
   const lines = [
-    `${em("clover")} <b>Atlas AutoHop (${escHtml(mode)}) — Спрауты</b>`,
+    `${em("autohop")} <b>Atlas AutoHop (${escHtml(shortRoleName(mode))}) — Спрауты</b>`,
     `${em("timer")} <i>${escHtml(headerTag)}</i>`,
   ];
 
   const rarStr = data.periodRarityStr ? ` (${escHtml(data.periodRarityStr)})` : "";
   if (mode === "Main") {
     lines.push(
-      `<blockquote>${em("car")} Твинков: <b>${Math.floor(Number(data.scoutsOnline) || 0)}</b> · ` +
+      `<blockquote>${em("bot")} Твинков: <b>${Math.floor(Number(data.scoutsOnline) || 0)}</b> · ` +
       `Комната: <b>${Math.floor(Number(data.roomScanned) || 0)}</b> серв.\n` +
-      `${em("trophy")} Лопнуто: <b>${Math.floor(Number(data.periodSprouts) || 0)}</b>${rarStr}</blockquote>`
+      `${em("diamond")} Лопнуто: <b>${Math.floor(Number(data.periodSprouts) || 0)}</b>${rarStr}</blockquote>`
     );
   } else {
     lines.push(
-      `<blockquote>${em("home")} Серверов: <b>${Math.floor(Number(data.periodServers) || 0)}</b> (~${Math.floor(Number(data.ratePer10m) || 0)}/10м)\n` +
-      `${em("trophy")} Спраутов: <b>${Math.floor(Number(data.periodSprouts) || 0)}</b>${rarStr}</blockquote>`
+      `<blockquote>${em("pulse")} Серверов: <b>${Math.floor(Number(data.periodServers) || 0)}</b> (~${Math.floor(Number(data.ratePer10m) || 0)}/10м)\n` +
+      `${em("diamond")} Спраутов: <b>${Math.floor(Number(data.periodSprouts) || 0)}</b>${rarStr}</blockquote>`
     );
   }
 
@@ -710,7 +728,7 @@ export function renderSproutReport(data) {
   }
 
   if ((Number(data.periodHoney) || 0) > 0) {
-    lines.push(`${em("cash")} Мёд со спраутов: <b>+${fmtNum(data.periodHoney)}</b>`);
+    lines.push(`${em("wallet")} Мёд со спраутов: <b>+${fmtNum(data.periodHoney)}</b>`);
   }
 
   const totRarStr = data.totalRarityStr ? ` (${escHtml(data.totalRarityStr)})` : "";
@@ -734,9 +752,9 @@ export function renderSproutReport(data) {
     reply_markup: {
       inline_keyboard: [
         [
-          btn("Пульт", "nav:home", "hive", "primary"),
-          btn("Лог",   "nav:log",  "news"),
-          btn("Отчёт", "act:rpt",  "tg"),
+          btn("Пульт", "nav:home", "deck",  "primary"),
+          btn("Лог",   "nav:log",  "list"),
+          btn("Отчёт", "act:rpt",  "chart"),
         ],
       ],
     },
