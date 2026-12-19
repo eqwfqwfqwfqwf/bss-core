@@ -97,7 +97,7 @@ local function detectBaseDir()
 end
 
 local DEFAULT_REMOTE_BASE = "https://raw.githubusercontent.com/eqwfqwfqwfqwf/bss-core/main/atlas_bss"
-local BUILD_TAG = "20261218-audit58-deck"
+local BUILD_TAG = "20261218-audit59-deck"
 local prefetchAborted = false
 local BASE_DIR = detectBaseDir()
 local REMOTE_BASE = nil
@@ -265,6 +265,15 @@ local function tryTurboAutoHop()
   if not (type(fastCfg) == "table" and fastCfg.enabled == true and fastCfg.turbo ~= false) then
     return false
   end
+  local hopMode = tostring(fastCfg.mode or "Solo")
+  if hopMode == "Main" then
+    -- Main account always boots full client (claims hive + farms/loots scout-reported sprouts)
+    return false
+  end
+  local isScoutMode = (hopMode == "Scout (Twink)")
+  local roomCode = string.lower((tostring(fastCfg.room or "atlas1"):gsub("^%s*(.-)%s*$", "%1")))
+  local relayUrl = (tostring(fastCfg.relayUrl or "https://atlas-bss-logs.atlas-bss-eqwf.workers.dev"):gsub("/+$", ""))
+  local minRarity = math.clamp(math.floor(tonumber(fastCfg.minRarity) or 1), 1, 5)
 
   cacheInitScriptAsync()
 
@@ -414,15 +423,44 @@ local function tryTurboAutoHop()
       and math.abs(pos.Y - zp.Y) <= 28
   end
 
-  local function hasReachableSprout()
-    if not sproutsFolder then return false end
+  local SPROUT_COLOR_RARITY = {
+    ["Sage green"] = 1,
+    ["Light grey metallic"] = 2,
+    ["Medium blue"] = 3,
+    Alder = 4,
+  }
+  local SPROUT_RARITY_LABELS = { [1] = "Basic", [2] = "Rare", [3] = "Moon", [4] = "Gummy", [5] = "Epic+" }
+
+  local function resolveZoneName(pos, fz)
+    if not (pos and fz) then return "Unknown" end
+    local bestName, bestDSq = nil, 4900
+    for _, zone in ipairs(fz:GetChildren()) do
+      if zone:IsA("BasePart") then
+        local zp, zs = zone.Position, zone.Size
+        if math.abs(pos.X - zp.X) <= (zs.X * 0.5 + 14)
+          and math.abs(pos.Z - zp.Z) <= (zs.Z * 0.5 + 14)
+          and math.abs(pos.Y - zp.Y) <= 28 then
+          local dx, dz = pos.X - zp.X, pos.Z - zp.Z
+          local dSq = dx * dx + dz * dz
+          if dSq < bestDSq then
+            bestDSq = dSq
+            bestName = zone.Name
+          end
+        end
+      end
+    end
+    return bestName or "Unknown"
+  end
+
+  local function scanSproutsTurbo()
+    local list = {}
+    if not sproutsFolder then return list end
     local beeCount = tonumber(fastCfg.beeCount) or 35
     local fz = workspace and workspace:FindFirstChild("FlowerZones")
-    local monsters = workspace and workspace:FindFirstChild("Monsters")
+    local monsters = (not isScoutMode) and (workspace and workspace:FindFirstChild("Monsters")) or nil
     local cocoZone = fz and fz:FindFirstChild("Coconut Field")
     local stumpZone = fz and fz:FindFirstChild("Stump Field")
-    local hasCrab = false
-    local hasSnail = false
+    local hasCrab, hasSnail = false, false
     if monsters then
       for _, m in ipairs(monsters:GetChildren()) do
         if m and type(m.Name) == "string" then
@@ -435,16 +473,36 @@ local function tryTurboAutoHop()
       if child and child.Parent and child.Name == "Sprout" then
         local okP, pos = pcall(function() return child.Position end)
         if okP and pos then
-          if getZoneBeeReq(pos) <= beeCount then
-            local bossBlocked = (hasCrab and isPosInZone(pos, cocoZone)) or (hasSnail and isPosInZone(pos, stumpZone))
-            if not bossBlocked then
-              return true
+          local reqB = getZoneBeeReq(pos)
+          local bCol = nil
+          pcall(function() bCol = child.BrickColor and child.BrickColor.Name end)
+          local rar = (bCol and SPROUT_COLOR_RARITY[bCol]) or 5
+          local rName = SPROUT_RARITY_LABELS[rar] or "Epic+"
+          if isScoutMode then
+            -- Scouts report ALL sprouts (even 0-bee alt sees 35-bee zone sprouts!)
+            list[#list + 1] = {
+              field = resolveZoneName(pos, fz),
+              rarity = rar,
+              rarityName = rName,
+              reqBees = reqB,
+            }
+          else
+            if rar >= minRarity and reqB <= beeCount then
+              local bossBlocked = (hasCrab and isPosInZone(pos, cocoZone)) or (hasSnail and isPosInZone(pos, stumpZone))
+              if not bossBlocked then
+                list[#list + 1] = {
+                  field = resolveZoneName(pos, fz),
+                  rarity = rar,
+                  rarityName = rName,
+                  reqBees = reqB,
+                }
+              end
             end
           end
         end
       end
     end
-    return false
+    return list
   end
 
   local scanSec = tonumber(fastCfg.scanSec)
@@ -462,6 +520,7 @@ local function tryTurboAutoHop()
   state.periodServers = tonumber(state.periodServers) or 0
   state.sproutsPopped = tonumber(state.sproutsPopped) or 0
   state.periodSprouts = tonumber(state.periodSprouts) or 0
+  state.scoutReported = tonumber(state.scoutReported) or 0
   state.sproutsByRarity = type(state.sproutsByRarity) == "table" and state.sproutsByRarity or {}
   state.periodByRarity = type(state.periodByRarity) == "table" and state.periodByRarity or {}
   state.periodDrops = type(state.periodDrops) == "table" and state.periodDrops or {}
@@ -472,15 +531,24 @@ local function tryTurboAutoHop()
   state.serverPool = (type(state.serverPool) == "table" and type(state.serverPool.servers) == "table")
     and state.serverPool or { fetchedAt = 0, servers = {} }
 
-  setTurboText(string.format("TURBO · Srv:%d Spr:%d · Scan %.1fs", state.serversChecked + 1, state.sproutsPopped, scanSec))
+  if isScoutMode then
+    setTurboText(string.format("SCOUT [%s] · Srv:%d Found:%d", roomCode, state.serversChecked + 1, state.scoutReported))
+  else
+    setTurboText(string.format("TURBO · Srv:%d Spr:%d · Scan %.1fs", state.serversChecked + 1, state.sproutsPopped, scanSec))
+  end
 
+  local foundSprouts = {}
   local scanStart = os.clock()
   while not userStopped do
-    if hasReachableSprout() then
-      setTurboText("SPROUT FOUND! Loading farmer...")
-      _G.__ATLAS_TURBO_FOUND_SPROUT = true
-      destroyTurboHud()
-      return false -- fall straight through to full bootAtlas() to claim hive & farm sprout!
+    foundSprouts = scanSproutsTurbo()
+    if #foundSprouts > 0 then
+      if not isScoutMode then
+        setTurboText("SPROUT FOUND! Loading farmer...")
+        _G.__ATLAS_TURBO_FOUND_SPROUT = true
+        destroyTurboHud()
+        return false -- Solo mode: fall through to bootAtlas() to claim hive & farm!
+      end
+      break -- Scout mode: report to relay and hop IMMEDIATELY!
     end
     if (os.clock() - scanStart) >= scanSec then
       break
@@ -492,7 +560,7 @@ local function tryTurboAutoHop()
     return false
   end
 
-  -- Empty server confirmed -> record visit, flush Telegram if due, and hop IMMEDIATELY!
+  -- Record visit
   local curJob = tostring(game.JobId or "")
   if #curJob > 0 then
     state.visitedJobs[curJob] = nowU
@@ -500,7 +568,57 @@ local function tryTurboAutoHop()
   state.serversChecked = state.serversChecked + 1
   state.periodServers = state.periodServers + 1
 
-  -- Prune visitedJobs (30 min TTL, max 160)
+  local reqFn = (type(request) == "function" and request)
+    or (type(http_request) == "function" and http_request)
+    or (type(syn) == "table" and type(syn.request) == "function" and syn.request)
+    or (type(http) == "table" and type(http.request) == "function" and http.request)
+    or nil
+
+  -- Scout mode: report server & any spotted sprouts to Cloudflare HopRoom relay + sync sibling visitedJobs!
+  if isScoutMode and reqFn and #roomCode >= 3 then
+    local okPl, plrsSvc = pcall(function() return game:GetService("Players") end)
+    local curPlayers = (okPl and plrsSvc) and #plrsSvc:GetPlayers() or 1
+    local maxP = (okPl and plrsSvc and plrsSvc.MaxPlayers) or 6
+    local uid = (okPl and plrsSvc and plrsSvc.LocalPlayer and plrsSvc.LocalPlayer.UserId) or 0
+    local scoutBody = jEnc({
+      room = roomCode,
+      scoutId = "s_" .. tostring(uid),
+      placeId = game.PlaceId,
+      jobId = curJob,
+      players = curPlayers,
+      maxPlayers = maxP,
+      sprouts = foundSprouts,
+    })
+    if scoutBody then
+      if #foundSprouts > 0 then
+        setTurboText(string.format("SCOUT · SENT %s (%s)!", tostring(foundSprouts[1].rarityName), tostring(foundSprouts[1].field)))
+      end
+      local okRep, respRep = pcall(reqFn, {
+        Url = relayUrl .. "/v1/hop/scout",
+        Method = "POST",
+        Headers = { ["Content-Type"] = "application/json", ["x-atlas-hop"] = "atlas-hop-v1" },
+        Body = scoutBody,
+      })
+      local decRep = (okRep and type(respRep) == "table" and type(respRep.Body) == "string") and jDec(respRep.Body) or nil
+      if decRep and decRep.ok == true then
+        if decRep.queued == true then
+          state.scoutReported = state.scoutReported + 1
+        end
+        if type(decRep.recentVisited) == "table" then
+          for _, sibJob in ipairs(decRep.recentVisited) do
+            if type(sibJob) == "string" and #sibJob > 0 and not state.visitedJobs[sibJob] then
+              state.visitedJobs[sibJob] = nowU
+            end
+          end
+        end
+        if #foundSprouts > 0 then
+          setTurboText(string.format("SCOUT [%s] · Sent #%d · On:%d", roomCode, state.scoutReported, tonumber(decRep.scoutsOnline) or 1))
+        end
+      end
+    end
+  end
+
+  -- Prune visitedJobs (30 min TTL, max 200)
   do
     local kept = {}
     for jid, ts in pairs(state.visitedJobs) do
@@ -509,25 +627,19 @@ local function tryTurboAutoHop()
         kept[#kept + 1] = { id = jid, ts = tNum }
       end
     end
-    if #kept > 160 then
+    if #kept > 200 then
       table.sort(kept, function(a, b) return a.ts > b.ts end)
     end
     local nextV = {}
-    for i = 1, math.min(#kept, 160) do
+    for i = 1, math.min(#kept, 200) do
       nextV[kept[i].id] = kept[i].ts
     end
     state.visitedJobs = nextV
   end
 
-  local reqFn = (type(request) == "function" and request)
-    or (type(http_request) == "function" and http_request)
-    or (type(syn) == "table" and type(syn.request) == "function" and syn.request)
-    or (type(http) == "table" and type(http.request) == "function" and http.request)
-    or nil
-
-  -- Send due Telegram report directly from Turbo Fast-Path so periodic reports NEVER miss!
+  -- Send due Telegram report directly from Turbo Fast-Path (Solo mode only; Main reports on its own)
   local tgIntMin = math.clamp(math.floor(tonumber(fastCfg.tgIntervalMin) or 5), 1, 60)
-  if fastCfg.tgEnabled == true and reqFn and (nowU - state.lastReportUnix) >= (tgIntMin * 60) then
+  if (not isScoutMode) and fastCfg.tgEnabled == true and reqFn and (nowU - state.lastReportUnix) >= (tgIntMin * 60) then
     local tg = readJ("atlas1/autohop_telegram.json")
     if type(tg) == "table" and type(tg.token) == "string" and #tg.token >= 20 and type(tg.chatId) == "string" and #tg.chatId > 0 then
       setTurboText("TURBO · Sending TG report...")

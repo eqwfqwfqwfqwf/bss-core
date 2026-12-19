@@ -677,6 +677,9 @@ return function(Atlas)
   }
   Atlas.Config.autohop = {
     enabled = false,
+    mode = "Solo",
+    room = "atlas1",
+    min_rarity = "Any",
     turbo = true,
     hop_delay = 1,
     auto_convert = true,

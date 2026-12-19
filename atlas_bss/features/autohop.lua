@@ -10,8 +10,11 @@ return function(Atlas)
   local STATE_PATH = "atlas1/autohop_state.json"
   local TG_PATH = "atlas1/autohop_telegram.json"
   local FAST_PATH = "atlas1/autohop_fast.json"
+  local DEFAULT_RELAY_URL = "https://atlas-bss-logs.atlas-bss-eqwf.workers.dev"
+  local RELAY_HEADER_KEY = "x-atlas-hop"
+  local RELAY_HEADER_VAL = "atlas-hop-v1"
   local VISITED_TTL_SEC = 1800 -- 30 min memory of visited servers
-  local VISITED_MAX = 160
+  local VISITED_MAX = 200
   local POOL_TTL_SEC = 300 -- 5 min cache for Roblox public server list
   local MAX_SPROUT_SEC = 240 -- safety cap per sprout
   local LOOT_MAX_SEC = 22
@@ -33,6 +36,31 @@ return function(Atlas)
     [4] = "Gummy",
     [5] = "Epic+",
   }
+
+  local MIN_RARITY_MAP = {
+    ["Any"] = 1,
+    ["Rare+"] = 2,
+    ["Moon+"] = 3,
+    ["Gummy+"] = 4,
+    ["Epic+"] = 5,
+  }
+
+  local function parseMinRarity(raw)
+    if type(raw) == "number" then
+      return math.clamp(math.floor(raw), 1, 5)
+    end
+    return MIN_RARITY_MAP[tostring(raw or "Any")] or 1
+  end
+
+  local function sanitizeRoomCode(raw)
+    local s = string.lower(tostring(raw or ""))
+    s = (string.match(s, "^%s*(.-)%s*$") or "")
+    s = string.gsub(s, "[^%w_%-]", "")
+    if #s < 3 then
+      return "atlas1"
+    end
+    return string.sub(s, 1, 40)
+  end
 
   local function trimStr(s)
     if type(s) ~= "string" then
@@ -213,6 +241,11 @@ return function(Atlas)
     tgLastOk = nil,
     lastReportAt = 0,
     running = false,
+    scoutsOnline = 0,
+    queueSize = 0,
+    roomScanned = 0,
+    roomSprouts = 0,
+    roomStatusText = "",
   }
   local _statusListeners = {}
   local _countedJobId = nil
@@ -317,15 +350,55 @@ return function(Atlas)
     local scanVal = tonumber(cfg.hop_delay)
     local scanSec = (type(scanVal) == "number" and scanVal <= 0) and 0.6 or math.clamp(scanVal or 1, 0.5, 15)
     local bees = tonumber(Atlas.Player and Atlas.Player.BeeCount) or 35
+    local mode = tostring(cfg.mode or "Solo")
+    if mode ~= "Solo" and mode ~= "Scout (Twink)" and mode ~= "Main" then
+      mode = "Solo"
+    end
     return writeJsonFile(FAST_PATH, {
       enabled = isOn,
+      mode = mode,
+      room = sanitizeRoomCode(cfg.room),
+      minRarity = parseMinRarity(cfg.min_rarity),
       turbo = (cfg.turbo ~= false),
       scanSec = scanSec,
       tgEnabled = (cfg.tg_enabled == true),
       tgIntervalMin = parseIntervalMin(cfg.tg_interval),
       beeCount = bees,
+      relayUrl = DEFAULT_RELAY_URL,
       userStopped = false,
     })
+  end
+
+  local function relayRequest(method, path, payloadTbl)
+    if not (Atlas.Utils and type(Atlas.Utils.HttpRequestRaw) == "function") then
+      return false, nil, "HTTP unavailable"
+    end
+    local req = {
+      Url = DEFAULT_RELAY_URL .. path,
+      Method = method,
+      Headers = { [RELAY_HEADER_KEY] = RELAY_HEADER_VAL },
+    }
+    if payloadTbl then
+      local body = jsonEncodeSafe(payloadTbl)
+      if not body then
+        return false, nil, "JSON encode failed"
+      end
+      req.Headers["Content-Type"] = "application/json"
+      req.Body = body
+    end
+    local resp = Atlas.Utils.HttpRequestRaw(req)
+    if not resp then
+      return false, nil, "Empty response"
+    end
+    local dec = type(resp.body) == "string" and jsonDecodeSafe(resp.body) or nil
+    if resp.ok and dec and dec.ok == true then
+      if dec.scoutsOnline ~= nil then runtimeStatus.scoutsOnline = tonumber(dec.scoutsOnline) or 0 end
+      if dec.queueSize ~= nil then runtimeStatus.queueSize = tonumber(dec.queueSize) or 0 end
+      if dec.serversScanned ~= nil then runtimeStatus.roomScanned = tonumber(dec.serversScanned) or 0 end
+      if dec.sproutsFound ~= nil then runtimeStatus.roomSprouts = tonumber(dec.sproutsFound) or 0 end
+      return true, dec, nil
+    end
+    return false, dec, tostring((dec and dec.error) or resp.err or ("HTTP " .. tostring(resp.status)))
   end
 
   local function consumeUserStopFlag()
@@ -585,16 +658,27 @@ return function(Atlas)
       or ("За последние ~" .. tostring(math.max(periodMin, tonumber(intervalMin) or 5)) .. " мин")
 
     local lines = {}
+    local ahModeNow = tostring((Atlas.Config and Atlas.Config.autohop and Atlas.Config.autohop.mode) or "Solo")
     local rate10m = math.floor(((tonumber(state.serversChecked) or 0) / math.max(1, elapsedSec)) * 600 + 0.5)
-    lines[#lines + 1] = "🌱 <b>Atlas AutoHop — Спрауты</b>"
+    lines[#lines + 1] = "🌱 <b>Atlas AutoHop (" .. escapeHtml(ahModeNow) .. ") — Спрауты</b>"
     lines[#lines + 1] = "⏱ <i>" .. escapeHtml(headerTag) .. "</i>"
-    lines[#lines + 1] = string.format(
-      "🌐 Серверов: <b>%d</b> (~%d/10м) | Спраутов: <b>%d</b>%s",
-      math.floor(tonumber(state.periodServers) or 0),
-      rate10m,
-      math.floor(tonumber(state.periodSprouts) or 0),
-      escapeHtml(formatRarityBreakdown(state.periodByRarity))
-    )
+    if ahModeNow == "Main" then
+      lines[#lines + 1] = string.format(
+        "🛰 Твинков онлайн: <b>%d</b> | Проверено комнатой: <b>%d</b> | Спраутов: <b>%d</b>%s",
+        math.floor(tonumber(runtimeStatus.scoutsOnline) or 0),
+        math.floor(tonumber(runtimeStatus.roomScanned) or 0),
+        math.floor(tonumber(state.periodSprouts) or 0),
+        escapeHtml(formatRarityBreakdown(state.periodByRarity))
+      )
+    else
+      lines[#lines + 1] = string.format(
+        "🌐 Серверов: <b>%d</b> (~%d/10м) | Спраутов: <b>%d</b>%s",
+        math.floor(tonumber(state.periodServers) or 0),
+        rate10m,
+        math.floor(tonumber(state.periodSprouts) or 0),
+        escapeHtml(formatRarityBreakdown(state.periodByRarity))
+      )
+    end
 
     local periodList = sortedDropEntries(state.periodDrops)
     if #periodList > 0 then
@@ -766,11 +850,41 @@ return function(Atlas)
     return true
   end
 
+  local function findAllSproutsForScout()
+    local sproutsFolder = workspace and workspace:FindFirstChild("Sprouts")
+    local list = {}
+    if not sproutsFolder then
+      return list
+    end
+    for _, child in ipairs(sproutsFolder:GetChildren()) do
+      if child and child.Parent and child.Name == "Sprout" then
+        local okP, pos = pcall(function() return child.Position end)
+        if okP and pos then
+          local fieldName = resolveFieldAtPos(pos) or "Unknown"
+          local bColorName = nil
+          pcall(function() bColorName = child.BrickColor and child.BrickColor.Name end)
+          local rarity = (bColorName and SPROUT_RARITY_BY_COLOR[bColorName]) or 5
+          local rarityName = SPROUT_RARITY_NAMES[rarity] or "Epic+"
+          local reqB = (Atlas.Movement and type(Atlas.Movement.GetZoneBeeRequirement) == "function")
+            and (tonumber(Atlas.Movement.GetZoneBeeRequirement(pos)) or 0) or 0
+          list[#list + 1] = {
+            field = fieldName,
+            rarity = rarity,
+            rarityName = rarityName,
+            reqBees = reqB,
+          }
+        end
+      end
+    end
+    return list
+  end
+
   local function findBestSprout(skipSet)
     local sproutsFolder = workspace and workspace:FindFirstChild("Sprouts")
     if not sproutsFolder then
       return nil, nil
     end
+    local minRar = parseMinRarity(Atlas.Config and Atlas.Config.autohop and Atlas.Config.autohop.min_rarity)
     local hrpPos = Atlas.Player and Atlas.Player.HRP and Atlas.Player.HRP.Position
     local bestObj, bestInfo, bestDistSq = nil, nil, math.huge
     for _, child in ipairs(sproutsFolder:GetChildren()) do
@@ -784,21 +898,23 @@ return function(Atlas)
               bColorName = child.BrickColor and child.BrickColor.Name
             end)
             local rarity = (bColorName and SPROUT_RARITY_BY_COLOR[bColorName]) or 5
-            local rarityName = SPROUT_RARITY_NAMES[rarity] or "Epic+"
-            local distSq = 0
-            if hrpPos then
-              local dx, dz = pos.X - hrpPos.X, pos.Z - hrpPos.Z
-              distSq = dx * dx + dz * dz
-            end
-            if not bestObj or rarity > bestInfo.Rarity or (rarity == bestInfo.Rarity and distSq < bestDistSq) then
-              bestObj = child
-              bestInfo = {
-                Rarity = rarity,
-                RarityName = rarityName,
-                Field = fieldName,
-                Position = pos,
-              }
-              bestDistSq = distSq
+            if rarity >= minRar then
+              local rarityName = SPROUT_RARITY_NAMES[rarity] or "Epic+"
+              local distSq = 0
+              if hrpPos then
+                local dx, dz = pos.X - hrpPos.X, pos.Z - hrpPos.Z
+                distSq = dx * dx + dz * dz
+              end
+              if not bestObj or rarity > bestInfo.Rarity or (rarity == bestInfo.Rarity and distSq < bestDistSq) then
+                bestObj = child
+                bestInfo = {
+                  Rarity = rarity,
+                  RarityName = rarityName,
+                  Field = fieldName,
+                  Position = pos,
+                }
+                bestDistSq = distSq
+              end
             end
           end
         end
@@ -1365,6 +1481,60 @@ return function(Atlas)
   -- --------------------------------------------------------------------------
   -- Main Standalone AutoHop Loop
   -- --------------------------------------------------------------------------
+  local function teleportToTargetServer(ctx, placeId, targetJobId, label)
+    local ts = Atlas.Services and Atlas.Services.TeleportService
+    local lp = Atlas.Player and Atlas.Player.LocalPlayer
+    if not (ts and lp and type(targetJobId) == "string" and #targetJobId >= 8) then
+      return false
+    end
+    pcall(maybeSendPeriodicReport, false)
+    syncFastConfig(false)
+    if Atlas.State then
+      Atlas.State._autoHopTeleporting = true
+    end
+    Atlas.Movement.SafeMove(0, 0)
+    saveStateToDisk()
+
+    local tpFailedLocal = false
+    local tpErrMsg = nil
+    local failConn = nil
+    if ts.TeleportInitFailed then
+      failConn = ts.TeleportInitFailed:Connect(function(plr, tpRes, msg)
+        if plr == lp then
+          tpFailedLocal = true
+          tpErrMsg = tostring(tpRes) .. " " .. tostring(msg or "")
+        end
+      end)
+    end
+
+    queueBootstrapForHop()
+    pcall(function() ts:TeleportCancel() end)
+    setPhase("Joining " .. tostring(label or "sprout"))
+    setLiveAction("AutoHop Main: Joining " .. tostring(label or "sprout") .. "...", "move")
+    consoleLog("[AutoHop Main] Joining server", string.sub(targetJobId, 1, 8), "(" .. tostring(label or "") .. ")")
+    local okTp, errTp = pcall(function()
+      ts:TeleportToPlaceInstance(tonumber(placeId) or game.PlaceId, targetJobId, lp)
+    end)
+    if not okTp then
+      consoleWarn("[AutoHop Main] TeleportToPlaceInstance error:", tostring(errTp))
+      tpFailedLocal = true
+    end
+
+    local wStart = os.clock()
+    while not (ctx and ctx.cancelled) and (os.clock() - wStart) < 9.0 do
+      if tpFailedLocal then
+        consoleWarn("[AutoHop Main] Join failed:", tostring(tpErrMsg))
+        break
+      end
+      task.wait(0.15)
+    end
+    if failConn then pcall(function() failConn:Disconnect() end) end
+    if Atlas.State then
+      Atlas.State._autoHopTeleporting = nil
+    end
+    return false
+  end
+
   local function disableMainAutofarmIfNeeded()
     if Atlas.Config and Atlas.Config.autofarm and Atlas.Config.autofarm.enabled then
       Atlas.Config.autofarm.enabled = false
@@ -1477,41 +1647,120 @@ return function(Atlas)
           continue
         end
 
-        -- Scan server for sprouts of ANY rarity (0s extra wait when Turbo already spotted one!)
-        local turboSpotted = (_G.__ATLAS_TURBO_FOUND_SPROUT == true)
-        if turboSpotted then
-          _G.__ATLAS_TURBO_FOUND_SPROUT = nil
-        end
-        local rawDelay = tonumber(ahCfg.hop_delay)
-        local scanWait = turboSpotted and 0 or ((type(rawDelay) == "number" and rawDelay <= 0) and 0.6 or math.clamp(rawDelay or 1, 0.5, 15))
-        setPhase(turboSpotted and "Locking sprout..." or ("Scanning sprouts (" .. tostring(scanWait) .. "s)..."))
-        setLiveAction("AutoHop: Scanning server for sprouts...", "farm")
+        local ahMode = tostring(ahCfg.mode or "Solo")
+        local roomCode = sanitizeRoomCode(ahCfg.room)
 
-        local foundObj, foundInfo = findBestSprout(skippedSprouts)
-        local scanStart = os.clock()
-        while not foundObj and not ctx.cancelled and Atlas.State.IsRunning and (os.clock() - scanStart) < scanWait do
-          task.wait(0.15)
-          foundObj, foundInfo = findBestSprout(skippedSprouts)
-        end
-        if ctx.cancelled then
-          break
-        end
-        if not Atlas.State.IsRunning then
-          continue
-        end
-
-        if foundObj and foundInfo then
-          local okFarm = farmAndLootSprout(ctx, foundObj, foundInfo)
-          if not okFarm and foundObj and foundObj.Parent then
-            -- Avoid infinite retry on an unreachable/bugged sprout on this server
-            skippedSprouts[foundObj] = true
+        if ahMode == "Scout (Twink)" then
+          -- First-hop Scout handler before Turbo Fast-Path takes over on subsequent servers
+          local rawDelay = tonumber(ahCfg.hop_delay)
+          local scanWait = (type(rawDelay) == "number" and rawDelay <= 0) and 0.6 or math.clamp(rawDelay or 1, 0.5, 15)
+          setPhase("Scout [" .. roomCode .. "] scanning...")
+          local scoutSprouts = findAllSproutsForScout()
+          local sStart = os.clock()
+          while #scoutSprouts == 0 and not ctx.cancelled and Atlas.State.IsRunning and (os.clock() - sStart) < scanWait do
+            task.wait(0.15)
+            scoutSprouts = findAllSproutsForScout()
           end
-          -- Loop immediately to check if another sprout exists on this same server!
+          if ctx.cancelled then break end
+          local lp = Atlas.Player and Atlas.Player.LocalPlayer
+          local uid = (lp and lp.UserId) or 0
+          local plrsSvc = Atlas.Services and Atlas.Services.Players
+          local okRep, resRep = relayRequest("POST", "/v1/hop/scout", {
+            room = roomCode,
+            scoutId = "s_" .. tostring(uid),
+            placeId = game.PlaceId,
+            jobId = tostring(game.JobId or ""),
+            players = plrsSvc and #plrsSvc:GetPlayers() or 1,
+            maxPlayers = (plrsSvc and plrsSvc.MaxPlayers) or 6,
+            sprouts = scoutSprouts,
+          })
+          if okRep and type(resRep) == "table" and type(resRep.recentVisited) == "table" then
+            local nowU = os.time()
+            for _, sibJob in ipairs(resRep.recentVisited) do
+              if type(sibJob) == "string" and #sibJob > 0 and not state.visitedJobs[sibJob] then
+                state.visitedJobs[sibJob] = nowU
+              end
+            end
+            saveStateToDisk()
+          end
+          if #scoutSprouts > 0 then
+            consoleLog("[AutoHop Scout] Reported", scoutSprouts[1].rarityName, "in", scoutSprouts[1].field, "-> hopping!")
+          end
+          hopToRandomServer(ctx, "scout hop")
+          task.wait(1.5)
+        elseif ahMode == "Main" then
+          -- Main Account Sniper: farm any local sprout first, then poll HopRoom every 2s for Scout targets!
+          local foundObj, foundInfo = findBestSprout(skippedSprouts)
+          if foundObj and foundInfo then
+            local okFarm = farmAndLootSprout(ctx, foundObj, foundInfo)
+            if not okFarm and foundObj and foundObj.Parent then
+              skippedSprouts[foundObj] = true
+            end
+          else
+            local lp = Atlas.Player and Atlas.Player.LocalPlayer
+            local uid = (lp and lp.UserId) or 0
+            local okCl, resCl, errCl = relayRequest("POST", "/v1/hop/claim", {
+              room = roomCode,
+              mainId = "m_" .. tostring(uid),
+              curJobId = tostring(game.JobId or ""),
+              minRarity = parseMinRarity(ahCfg.min_rarity),
+              beeCount = tonumber(Atlas.Player and Atlas.Player.BeeCount) or 50,
+            })
+            if okCl and type(resCl) == "table" and resCl.found == true and type(resCl.target) == "table" then
+              local tgt = resCl.target
+              local lbl = tostring(tgt.rarityName or "Sprout") .. " (" .. tostring(tgt.field or "?") .. ", " .. tostring(tgt.ageSec or 0) .. "s)"
+              teleportToTargetServer(ctx, tgt.placeId, tgt.jobId, lbl)
+              task.wait(1.0)
+            else
+              local scOn = tonumber(runtimeStatus.scoutsOnline) or 0
+              local qSz = tonumber(runtimeStatus.queueSize) or 0
+              local statusTxt = okCl
+                and string.format("Main [%s] · Waiting · Scouts:%d Q:%d", roomCode, scOn, qSz)
+                or ("Main [" .. roomCode .. "] · Relay err: " .. tostring(errCl))
+              setPhase(statusTxt)
+              setLiveAction("AutoHop " .. statusTxt, "farm")
+              local wEnd = os.clock() + 2.0
+              while not ctx.cancelled and Atlas.State.IsRunning and os.clock() < wEnd do
+                if findBestSprout(skippedSprouts) ~= nil then
+                  break
+                end
+                task.wait(0.25)
+              end
+            end
+          end
         else
-          -- No more reachable sprouts on this server -> hop to a random public server
-          hopToRandomServer(ctx, "no sprouts")
-          -- If hop returned without leaving server, pause briefly before retrying
-          task.wait(2.0)
+          -- Solo Mode: scan server (0s extra wait when Turbo already spotted one!) -> farm or hop
+          local turboSpotted = (_G.__ATLAS_TURBO_FOUND_SPROUT == true)
+          if turboSpotted then
+            _G.__ATLAS_TURBO_FOUND_SPROUT = nil
+          end
+          local rawDelay = tonumber(ahCfg.hop_delay)
+          local scanWait = turboSpotted and 0 or ((type(rawDelay) == "number" and rawDelay <= 0) and 0.6 or math.clamp(rawDelay or 1, 0.5, 15))
+          setPhase(turboSpotted and "Locking sprout..." or ("Scanning sprouts (" .. tostring(scanWait) .. "s)..."))
+          setLiveAction("AutoHop: Scanning server for sprouts...", "farm")
+
+          local foundObj, foundInfo = findBestSprout(skippedSprouts)
+          local scanStart = os.clock()
+          while not foundObj and not ctx.cancelled and Atlas.State.IsRunning and (os.clock() - scanStart) < scanWait do
+            task.wait(0.15)
+            foundObj, foundInfo = findBestSprout(skippedSprouts)
+          end
+          if ctx.cancelled then
+            break
+          end
+          if not Atlas.State.IsRunning then
+            continue
+          end
+
+          if foundObj and foundInfo then
+            local okFarm = farmAndLootSprout(ctx, foundObj, foundInfo)
+            if not okFarm and foundObj and foundObj.Parent then
+              skippedSprouts[foundObj] = true
+            end
+          else
+            hopToRandomServer(ctx, "no sprouts")
+            task.wait(2.0)
+          end
         end
       end
 
@@ -1530,6 +1779,26 @@ return function(Atlas)
       syncFastConfig(false)
     end,
     ConsumeUserStopFlag = consumeUserStopFlag,
+    TestRoom = function()
+      local rm = sanitizeRoomCode(Atlas.Config and Atlas.Config.autohop and Atlas.Config.autohop.room)
+      local ok, res, err = relayRequest("GET", "/v1/hop/status?room=" .. rm, nil)
+      if ok and type(res) == "table" then
+        local txt = string.format(
+          "Room [%s] OK · Scouts:%d · Queue:%d · Scanned:%d",
+          rm,
+          tonumber(res.scoutsOnline) or 0,
+          tonumber(res.queueSize) or 0,
+          tonumber(res.serversScanned) or 0
+        )
+        runtimeStatus.roomStatusText = txt
+        notifyUiStatus()
+        return true, txt
+      end
+      local errTxt = "Room [" .. rm .. "] err: " .. tostring(err)
+      runtimeStatus.roomStatusText = errTxt
+      notifyUiStatus()
+      return false, errTxt
+    end,
     HopNow = function()
       task.spawn(function()
         local hopCtx = _activeCtx or { cancelled = false }
@@ -1598,10 +1867,16 @@ return function(Atlas)
       return {
         running = runtimeStatus.running,
         phase = runtimeStatus.phase,
+        mode = tostring((Atlas.Config and Atlas.Config.autohop and Atlas.Config.autohop.mode) or "Solo"),
+        room = sanitizeRoomCode(Atlas.Config and Atlas.Config.autohop and Atlas.Config.autohop.room),
         serversChecked = srvCount,
         ratePer10m = rate10m,
         sproutsPopped = math.floor(tonumber(state.sproutsPopped) or 0),
         periodSprouts = math.floor(tonumber(state.periodSprouts) or 0),
+        scoutsOnline = math.floor(tonumber(runtimeStatus.scoutsOnline) or 0),
+        queueSize = math.floor(tonumber(runtimeStatus.queueSize) or 0),
+        roomScanned = math.floor(tonumber(runtimeStatus.roomScanned) or 0),
+        roomStatusText = runtimeStatus.roomStatusText,
         tgLastStatus = runtimeStatus.tgLastStatus,
         tgLastOk = runtimeStatus.tgLastOk,
         hasToken = isValidBotToken(tgCfg.token),

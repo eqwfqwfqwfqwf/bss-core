@@ -306,6 +306,9 @@ return function(Atlas)
             ahCfg.enabled = false
           end
           Controls.ToggleSwitch(ui.autohop_enabled, ahCfg.enabled, true)
+          Controls.SetDropdown(ui.autohop_mode, ahCfg.mode or "Solo")
+          Controls.SetDropdown(ui.autohop_min_rarity, ahCfg.min_rarity or "Any")
+          Controls.SetTextBox(ui.autohop_room, ahCfg.room or "atlas1")
           Controls.ToggleSwitch(ui.autohop_turbo, ahCfg.turbo ~= false, true)
           Controls.ToggleSwitch(ui.autohop_convert, ahCfg.auto_convert ~= false, true)
           Controls.SetSlider(ui.autohop_delay, (ahCfg.hop_delay ~= nil) and ahCfg.hop_delay or 1)

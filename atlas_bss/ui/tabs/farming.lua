@@ -519,13 +519,25 @@ return function(Atlas)
     local st = ah.GetStatus()
     if hopStatusLbl then
       pcall(function()
-        hopStatusLbl.Text = string.format(
-          "%s\nServers: %d (~%d/10m) | Sprouts: %d",
-          tostring(st.phase or "Idle"),
-          tonumber(st.serversChecked) or 0,
-          tonumber(st.ratePer10m) or 0,
-          tonumber(st.sproutsPopped) or 0
-        )
+        local modeStr = tostring(st.mode or "Solo")
+        if modeStr == "Main" or modeStr == "Scout (Twink)" then
+          hopStatusLbl.Text = string.format(
+            "%s\nScouts: %d | Q: %d | Room Srv: %d | Popped: %d",
+            tostring(st.phase or "Idle"),
+            tonumber(st.scoutsOnline) or 0,
+            tonumber(st.queueSize) or 0,
+            tonumber(st.roomScanned) or 0,
+            tonumber(st.sproutsPopped) or 0
+          )
+        else
+          hopStatusLbl.Text = string.format(
+            "%s\nServers: %d (~%d/10m) | Sprouts: %d",
+            tostring(st.phase or "Idle"),
+            tonumber(st.serversChecked) or 0,
+            tonumber(st.ratePer10m) or 0,
+            tonumber(st.sproutsPopped) or 0
+          )
+        end
       end)
     end
     if tgStatusLbl then
@@ -548,18 +560,63 @@ return function(Atlas)
       ah.Stop()
     end
     refreshAutoHopUi()
-  end, autohopCfg, "enabled", { FullWidth = true, Desc = "Standalone sprout hopper (any rarity); honors Walk/Tween mode" })
+  end, autohopCfg, "enabled", { FullWidth = true, Desc = "Solo, Scout (Twink) or Main Sniper; honors Walk/Tween" })
+
+  farmingUI.autohop_mode = Atlas.UI.AddDropdown("Role Mode", hopSec, { "Solo", "Scout (Twink)", "Main" }, nil, function()
+    local ah = Atlas.Features and Atlas.Features.AutoHop
+    if ah then
+      if ah.SyncFastConfig then ah.SyncFastConfig() end
+      if autohopCfg and autohopCfg.enabled and ah.Stop and ah.Start then
+        ah.Stop()
+        ah.Start()
+      end
+    end
+    refreshAutoHopUi()
+  end, autohopCfg, "mode")
+
+  farmingUI.autohop_min_rarity = Atlas.UI.AddDropdown("Min Rarity", hopSec, { "Any", "Rare+", "Moon+", "Gummy+", "Epic+" }, nil, function()
+    local ah = Atlas.Features and Atlas.Features.AutoHop
+    if ah and ah.SyncFastConfig then ah.SyncFastConfig() end
+    refreshAutoHopUi()
+  end, autohopCfg, "min_rarity")
+
+  farmingUI.autohop_room = Atlas.UI.AddTextBox("Room Code (same on Twinks & Main)", 0, hopSec, function(rawVal)
+    local s = string.lower(tostring(rawVal or ""))
+    s = (string.match(s, "^%s*(.-)%s*$") or "")
+    s = string.gsub(s, "[^%w_%-]", "")
+    if #s < 3 then s = "atlas1" end
+    s = string.sub(s, 1, 40)
+    autohopCfg.room = s
+    if Atlas.Utils and Atlas.Utils.SaveConfig then Atlas.Utils.SaveConfig() end
+    local ah = Atlas.Features and Atlas.Features.AutoHop
+    if ah and ah.SyncFastConfig then ah.SyncFastConfig() end
+    refreshAutoHopUi()
+  end, autohopCfg, "room", { Caption = "ROOM" })
 
   farmingUI.autohop_turbo = Atlas.UI.AddToggle("Turbo Fast-Hop", hopSec, function()
     local ah = Atlas.Features and Atlas.Features.AutoHop
     if ah and ah.SyncFastConfig then ah.SyncFastConfig() end
     refreshAutoHopUi()
-  end, autohopCfg, "turbo", { Desc = "Skips hive claim & UI on empty servers (2x+ faster)" })
+  end, autohopCfg, "turbo", { Desc = "Skips hive claim & UI on empty/Scout servers (2x+ faster)" })
   farmingUI.autohop_convert = Atlas.UI.AddToggle("Convert Full Bag", hopSec, nil, autohopCfg, "auto_convert", { Desc = "Convert at hive at 100% bag during big sprouts" })
   farmingUI.autohop_delay = Atlas.UI.AddSlider("Scan Wait (sec)", hopSec, function()
     local ah = Atlas.Features and Atlas.Features.AutoHop
     if ah and ah.SyncFastConfig then ah.SyncFastConfig() end
   end, 0, 15, autohopCfg, "hop_delay", { Left = true })
+
+  Atlas.UI.AddButton("Test Room Sync", hopSec, function()
+    task.spawn(function()
+      local ah = Atlas.Features and Atlas.Features.AutoHop
+      if not (ah and ah.TestRoom) then return end
+      local okR, msgR = ah.TestRoom()
+      if Atlas.UI and Atlas.UI.Notify then
+        Atlas.UI.Notify("Hop Room", tostring(msgR))
+      end
+      if hopStatusLbl then
+        pcall(function() hopStatusLbl.Text = tostring(msgR) end)
+      end
+    end)
+  end, { Variant = "secondary", Icon = "radio" })
 
   Atlas.UI.AddButton("Hop Server Now", hopSec, function()
     local ah = Atlas.Features and Atlas.Features.AutoHop
