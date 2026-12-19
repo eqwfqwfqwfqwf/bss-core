@@ -131,6 +131,91 @@ function roleIconKey(role) {
   return "solo";
 }
 
+const RARITY_RU = {
+  Basic: "Обычный",
+  Rare: "Редкий",
+  Moon: "Лунный",
+  Gummy: "Мармелад",
+  "Epic+": "Эпик+",
+};
+
+function ruRarity(r) {
+  return RARITY_RU[String(r || "")] || String(r || "Спраут");
+}
+
+function prettifyPhase(raw) {
+  const s = String(raw || "").trim();
+  if (!s || s === "Idle") return "Ожидание";
+  if (s === "Paused" || s.startsWith("Paused")) return "На паузе";
+  if (s.includes("Waiting 6/6")) return "Ждёт слот на сервере";
+  if (s.includes("Waiting")) return "Ждёт спраут от твинков";
+  const scM = s.match(/Turbo Scout\s*·\s*Srv\s*#(\d+)/i);
+  if (scM) return `Ищет спрауты (серв. #${scM[1]})`;
+  if (s.startsWith("Turbo Scout")) return "Твинк ищет спрауты";
+  if (s.startsWith("Farming ")) return `Фармит: ${shortFieldName(s.slice(8))}`;
+  if (s.startsWith("Scanning")) return "Сканирует сервер...";
+  return s.slice(0, 34);
+}
+
+function formatLogEvent(ev, includeVerbose) {
+  const t = String(ev.type || "");
+  const ago = fmtAgo(ev.agoSec);
+  const m = ev.meta || {};
+  const msg = String(ev.msg || "");
+
+  if (t === "main_sprout_popped") {
+    const rar = ruRarity(m.rarityName || (msg.match(/^Popped\s+([^\s@]+)/) || [])[1]);
+    const fld = shortFieldName(m.field || (msg.match(/@\s*([^(]+)/) || [])[1] || "");
+    const dropsMatch = msg.match(/\(([^)]+)\)$/);
+    const drops = dropsMatch
+      ? dropsMatch[1].split(",").map((x) => x.trim()).slice(0, 3).join(", ")
+      : "";
+    return `${em("ok")} <code>${ago}</code> · Лопнул <b>${escHtml(rar)}</b> (${escHtml(fld)})${drops ? `\n   <i>└ ${escHtml(drops)}</i>` : ""}`;
+  }
+  if (t === "scout_sprout") {
+    const first = Array.isArray(m.sprouts) && m.sprouts[0] ? String(m.sprouts[0]) : "";
+    const spParts = first.split(":");
+    const rar = ruRarity(spParts[0] || (msg.match(/^Found\s+([^\s@]+)/) || [])[1]);
+    const fld = shortFieldName((spParts[1] || (msg.match(/@\s*([^(]+)/) || [])[1] || "").replace("(mondo)", ""));
+    return `${em("autohop")} <code>${ago}</code> · Твинк нашёл <b>${escHtml(rar)}</b> (${escHtml(fld)})`;
+  }
+  if (t === "main_arrived_gone") {
+    const rar = ruRarity(m.rarityName);
+    const fld = shortFieldName(m.field);
+    return `${em("alert")} <code>${ago}</code> · <b>${escHtml(rar)}</b> (${escHtml(fld)}) пропал до прилёта`;
+  }
+  if (t === "main_join_fail") {
+    return `${em("off")} <code>${ago}</code> · Не удалось зайти на сервер`;
+  }
+  if (t === "main_walk_fail" || t === "main_sprout_timeout") {
+    const fld = shortFieldName(m.field || "");
+    return `${em("alert")} <code>${ago}</code> · Проблема на поле ${escHtml(fld || "спраута")}`;
+  }
+  if (t === "scout_hop_fail") {
+    return `${em("alert")} <code>${ago}</code> · Твинк не смог сменить сервер`;
+  }
+
+  if (!includeVerbose) return null;
+
+  if (t === "main_claim") {
+    const rar = ruRarity(m.rarityName);
+    const fld = shortFieldName(m.field);
+    return `${em("jump")} <code>${ago}</code> · Основа летит на <b>${escHtml(rar)}</b> (${escHtml(fld)})`;
+  }
+  if (t === "main_farm_start") {
+    const rar = ruRarity(m.rarityName);
+    const fld = shortFieldName(m.field);
+    return `${em("sparkle")} <code>${ago}</code> · Фармит <b>${escHtml(rar)}</b> (${escHtml(fld)})`;
+  }
+  if (t === "main_boot") {
+    return `${em("crown")} <code>${ago}</code> · Основа зашла на сервер (${Number(m.bees) || 0} пчёл)`;
+  }
+  if (t === "scout_empty") {
+    return `${em("bot")} <code>${ago}</code> · Твинк: пустой сервер`;
+  }
+  return `${em("pulse")} <code>${ago}</code> · ${escHtml(msg.slice(0, 60))}`;
+}
+
 // Declarative schema for ALL 8 remote-controllable settings categories
 // Every sec/key maps 1:1 to Atlas.Config[sec][key] in atlas_bss/core/config.lua!
 // Labels sized <= 11 chars so 2-col buttons NEVER truncate in Telegram.
@@ -405,7 +490,7 @@ export function renderHome({ accounts, selectedUid, roomStats, notice }) {
     const statusChip = acc.online
       ? `${em("verified")} <b>Онлайн</b>`
       : `${em("moon")} Офлайн · ${fmtAgo(acc.seenAgoSec)}`;
-    const runTxt = acc.isRunning === false ? "На паузе" : (acc.phase || acc.curField || "Активен");
+    const runTxt = acc.isRunning === false ? "На паузе" : prettifyPhase(acc.phase || acc.curField || "Ожидание");
     const ahOn = getCfgVal(acc, "autohop", "enabled") === true;
     const ahMode = String(getCfgVal(acc, "autohop", "mode") || acc.role || "Solo");
     const f1 = shortFieldName(getCfgVal(acc, "autofarm", "field1") || acc.curField || "");
@@ -414,11 +499,11 @@ export function renderHome({ accounts, selectedUid, roomStats, notice }) {
       `${em(accIconKey(acc))} <b>${escHtml(accDisplayLabel(acc))}</b> — ${statusChip}`,
     ];
     if (acc.isTurboScout) {
-      card.push(`${em("autohop")} AutoHop: <b>${ahOn ? "Scout" : "OFF"}</b> · ${em("chart")} Серв. <b>${Number(acc.scanned) || 0}</b>`);
-      card.push(`${em("pulse")} <code>${escHtml(String(runTxt).slice(0, 36))}</code>`);
+      card.push(`${em("autohop")} AutoHop: <b>${ahOn ? "Твинк" : "Выкл"}</b> · ${em("chart")} Серв. <b>${Number(acc.scanned) || 0}</b>`);
+      card.push(`${em("pulse")} ${escHtml(runTxt)}`);
     } else if (acc.hasCtrlSync) {
       card.push(`${em("wallet")} <b>${fmtNum(acc.honey)}</b> · ${em("speed")} <b>${Math.round(Number(acc.bagPct) || 0)}%</b>${f1 && f1 !== "Нет" ? ` · ${em("pin")} ${escHtml(f1)}` : ""}`);
-      card.push(`${em("pulse")} <code>${escHtml(String(runTxt).slice(0, 34))}</code>`);
+      card.push(`${em("pulse")} ${escHtml(runTxt)}`);
       card.push(`${em("folderOk")} <code>${escHtml(acc.configName || "Preset 1")}</code> · ${em(roleIconKey(ahMode))} <b>${shortRoleName(ahMode)}</b>`);
     } else {
       card.push(`${em("diamond")} Лопнуто: <b>${Number(acc.popped) || 0}</b> · ${em(roleIconKey(ahMode))} <b>${shortRoleName(ahMode)}</b>`);
@@ -429,10 +514,11 @@ export function renderHome({ accounts, selectedUid, roomStats, notice }) {
   }
 
   if (roomStats) {
+    const qPart = (roomStats.queueSize || 0) > 0 ? ` · Оч. <b>${roomStats.queueSize}</b>` : "";
     lines.push(
       `${em("pulse")} <b>${escHtml(roomStats.room || "atlas1")}</b>: ` +
-      `Осн. <b>${roomStats.mainsOnline || 0}</b> · Тв. <b>${roomStats.scoutsOnline || 0}</b> · ` +
-      `Оч. <b>${roomStats.queueSize || 0}</b> · Лопн. <b>${roomStats.sproutsPoppedTotal || 0}</b>`
+      `Основы <b>${roomStats.mainsOnline || 0}</b> · Твинки <b>${roomStats.scoutsOnline || 0}</b> · ` +
+      `Лопнуто <b>${roomStats.sproutsPoppedTotal || 0}</b>${qPart}`
     );
   }
 
@@ -662,25 +748,40 @@ export function renderPresets({ accounts, selectedUid, notice }) {
   return { text: lines.join("\n"), reply_markup: { inline_keyboard: kb } };
 }
 
-export function renderRoomLog({ roomDebug, notice }) {
+export function renderRoomLog({ roomDebug, logMode = "sprouts", notice }) {
+  const isAll = logMode === "all";
   const st = (roomDebug && roomDebug.stats) || {};
-  const evs = (roomDebug && Array.isArray(roomDebug.events)) ? roomDebug.events.slice(0, 12) : [];
+  const rawEvs = (roomDebug && Array.isArray(roomDebug.events)) ? roomDebug.events : [];
   const q = (roomDebug && Array.isArray(roomDebug.queue)) ? roomDebug.queue : [];
 
+  const qSuffix = (roomDebug?.queueSize || 0) > 0 ? ` · Очередь: <b>${roomDebug.queueSize}</b>` : "";
   const lines = [
     `${em("list")} <b>Лог комнаты <code>${escHtml(roomDebug?.room || "atlas1")}</code></b>`,
-    `<blockquote>${em("pulse")} Осн.: <b>${roomDebug?.mainsOnline || 0}</b> · Тв.: <b>${roomDebug?.scoutsOnline || 0}</b> · Очередь: <b>${roomDebug?.queueSize || 0}</b>\n` +
-    `${em("diamond")} Серв.: <b>${st.serversScanned || 0}</b> · Найдено: <b>${st.sproutsFound || 0}</b> · Лопнуто: <b>${st.sproutsPoppedTotal || 0}</b></blockquote>`,
+    `<blockquote>${em("pulse")} Основы: <b>${roomDebug?.mainsOnline || 0}</b> · Твинки: <b>${roomDebug?.scoutsOnline || 0}</b>${qSuffix}\n` +
+    `${em("diamond")} Серв. <b>${st.serversScanned || 0}</b> · Найдено <b>${st.sproutsFound || 0}</b> · Лопн. <b>${st.sproutsPoppedTotal || 0}</b></blockquote>`,
   ];
+
   if (q.length > 0) {
-    const qLines = q.slice(0, 4).map((it) => `• <b>${escHtml(it.rarityName)}</b> @ ${escHtml(shortFieldName(it.field))} (${it.players}/${it.maxPlayers}p, ${it.ageSec}с)`);
-    lines.push(`${em("autohop")} <b>В очереди:</b>\n${qLines.join("\n")}`);
+    const qLines = q.slice(0, 4).map((it) => `• <b>${escHtml(ruRarity(it.rarityName))}</b> (${escHtml(shortFieldName(it.field))}) — ${it.players}/${it.maxPlayers} игр., ${it.ageSec}с`);
+    lines.push(`${em("autohop")} <b>Сейчас в очереди:</b>\n<blockquote>${qLines.join("\n")}</blockquote>`);
   }
-  if (evs.length > 0) {
-    const evLines = evs.map((e) => `<code>${fmtAgo(e.agoSec)}</code> · ${escHtml(e.msg)}`);
-    lines.push(`<blockquote expandable>${evLines.join("\n")}</blockquote>`);
+
+  const formatted = [];
+  const limit = isAll ? 12 : 8;
+  for (const ev of rawEvs) {
+    const line = formatLogEvent(ev, isAll);
+    if (line) {
+      formatted.push(line);
+      if (formatted.length >= limit) break;
+    }
+  }
+
+  if (formatted.length > 0) {
+    const header = isAll ? `${em("list")} <b>Все события:</b>` : `${em("diamond")} <b>Последние спрауты:</b>`;
+    const tag = formatted.length > 6 ? "<blockquote expandable>" : "<blockquote>";
+    lines.push(`${header}\n${tag}${formatted.join("\n")}</blockquote>`);
   } else {
-    lines.push(`<i>Событий пока нет.</i>`);
+    lines.push(`<i>Событий по спраутам пока нет.</i>`);
   }
   if (notice) lines.push(`${em("thumb")} <i>${escHtml(notice)}</i>`);
 
@@ -688,7 +789,14 @@ export function renderRoomLog({ roomDebug, notice }) {
     text: lines.join("\n"),
     reply_markup: {
       inline_keyboard: [
-        [btn("Обновить", "nav:log", "refresh", "primary"), btn("Главная", "nav:home", "home")],
+        [
+          btn("Спрауты",  "nav:log",     "diamond", !isAll ? "primary" : undefined),
+          btn("Подробно", "nav:log:all", "list",    isAll  ? "primary" : undefined),
+        ],
+        [
+          btn("Обновить", isAll ? "nav:log:all" : "nav:log", "refresh"),
+          btn("Главная",  "nav:home",                        "home"),
+        ],
       ],
     },
   };

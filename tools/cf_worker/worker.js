@@ -1046,7 +1046,8 @@ export class HopRoom extends DurableObject {
           rendered = renderPresets({ accounts, selectedUid });
         } else if (dest === "log") {
           const dbg = await this.getDebug();
-          rendered = renderRoomLog({ roomDebug: { ...dbg, room: DEFAULT_CTRL_ROOM } });
+          const logMode = parts[2] === "all" ? "all" : "sprouts";
+          rendered = renderRoomLog({ roomDebug: { ...dbg, room: DEFAULT_CTRL_ROOM }, logMode });
         } else {
           rendered = renderHome({ accounts, selectedUid, roomStats: await getRoomSummary() });
         }
