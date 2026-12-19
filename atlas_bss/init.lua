@@ -97,7 +97,7 @@ local function detectBaseDir()
 end
 
 local DEFAULT_REMOTE_BASE = "https://raw.githubusercontent.com/eqwfqwfqwfqwf/bss-core/main/atlas_bss"
-local BUILD_TAG = "20261218-audit59-deck"
+local BUILD_TAG = "20261218-audit60-deck"
 local prefetchAborted = false
 local BASE_DIR = detectBaseDir()
 local REMOTE_BASE = nil
@@ -230,7 +230,7 @@ local function tryTurboAutoHop()
   if _G.__ATLAS_SKIP_TURBO_HOP == true or type(__ATLAS_LOADFILE) == "function" then
     return false
   end
-  if type(readfile) ~= "function" or type(writefile) ~= "function" or not safeIsFile("atlas1/autohop_fast.json") then
+  if type(readfile) ~= "function" or type(writefile) ~= "function" then
     return false
   end
   if not (game and game.GetService) then
@@ -261,7 +261,59 @@ local function tryTurboAutoHop()
     return pcall(writefile, path, enc) == true
   end
 
-  local fastCfg = readJ("atlas1/autohop_fast.json")
+  -- Resolve per-account LocalPlayer.UserId so multi-account autoexecute never clashes!
+  local okPlrs0, plrs0 = pcall(function() return game:GetService("Players") end)
+  local lp0 = (okPlrs0 and plrs0) and plrs0.LocalPlayer or nil
+  local lpWait0 = os.clock()
+  while not lp0 and okPlrs0 and plrs0 and (os.clock() - lpWait0) < 4.0 do
+    lp0 = plrs0.LocalPlayer
+    if lp0 then break end
+    task.wait(0.05)
+  end
+  local uidStr = (lp0 and lp0.UserId and lp0.UserId ~= 0) and tostring(lp0.UserId) or nil
+  local accPath = uidStr and ("atlas1/autohop_acc_" .. uidStr .. ".json") or "atlas1/autohop_fast.json"
+  local statePath = uidStr and ("atlas1/autohop_state_" .. uidStr .. ".json") or "atlas1/autohop_state.json"
+
+  local fastCfg = readJ(accPath)
+  if type(fastCfg) ~= "table" then
+    -- No per-account config yet: check cluster auto-scout policy written by Main account!
+    local cluster = readJ("atlas1/autohop_cluster.json")
+    if type(cluster) == "table" and cluster.active == true and cluster.autoScoutOthers == true
+      and uidStr and tostring(cluster.mainUserId or "") ~= uidStr then
+      fastCfg = {
+        enabled = true,
+        mode = "Scout (Twink)",
+        room = tostring(cluster.room or "atlas1"),
+        minRarity = 1,
+        turbo = true,
+        scanSec = tonumber(cluster.scanSec) or 0.6,
+        tgEnabled = false,
+        tgIntervalMin = 5,
+        beeCount = 0,
+        relayUrl = tostring(cluster.relayUrl or "https://atlas-bss-logs.atlas-bss-eqwf.workers.dev"),
+        autoAssigned = true,
+      }
+    else
+      fastCfg = readJ("atlas1/autohop_fast.json")
+    end
+  elseif fastCfg.manual ~= true and fastCfg.userStopped ~= true and fastCfg.mode ~= "Main" then
+    -- Allow cluster active state to start/stop non-manual auto-scout alts automatically
+    local cluster = readJ("atlas1/autohop_cluster.json")
+    if type(cluster) == "table" and cluster.autoScoutOthers == true
+      and uidStr and tostring(cluster.mainUserId or "") ~= uidStr then
+      if cluster.active == true then
+        fastCfg.enabled = true
+        fastCfg.mode = "Scout (Twink)"
+        fastCfg.room = tostring(cluster.room or fastCfg.room or "atlas1")
+        fastCfg.turbo = true
+        fastCfg.scanSec = tonumber(cluster.scanSec) or fastCfg.scanSec or 0.6
+        fastCfg.relayUrl = tostring(cluster.relayUrl or fastCfg.relayUrl or "https://atlas-bss-logs.atlas-bss-eqwf.workers.dev")
+      elseif fastCfg.autoAssigned == true then
+        fastCfg.enabled = false
+      end
+    end
+  end
+
   if not (type(fastCfg) == "table" and fastCfg.enabled == true and fastCfg.turbo ~= false) then
     return false
   end
@@ -356,7 +408,8 @@ local function tryTurboAutoHop()
       userStopped = true
       fastCfg.enabled = false
       fastCfg.userStopped = true
-      writeJ("atlas1/autohop_fast.json", fastCfg)
+      fastCfg.manual = true
+      writeJ(accPath, fastCfg)
       _G.__ATLAS_AUTOHOP_USER_STOP = true
       pcall(function() lbl.Text = "Stopping Turbo -> Loading UI..." end)
     end)
@@ -512,7 +565,7 @@ local function tryTurboAutoHop()
     scanSec = math.clamp(scanSec, 0.5, 15.0)
   end
 
-  local state = readJ("atlas1/autohop_state.json") or {}
+  local state = readJ(statePath) or {}
   local nowU = os.time()
   state.sessionStartUnix = tonumber(state.sessionStartUnix) or nowU
   state.lastReportUnix = tonumber(state.lastReportUnix) or nowU
@@ -841,7 +894,7 @@ local function tryTurboAutoHop()
       return false
     end
     local targetId = pickNextServerTurbo()
-    writeJ("atlas1/autohop_state.json", state)
+    writeJ(statePath, state)
     tpFailed = false
     if type(clearTpQ) == "function" then pcall(clearTpQ) end
     if type(queueOnTp) == "function" then pcall(queueOnTp, payload) end

@@ -73,8 +73,9 @@ return function(Atlas)
         if farmingUI.autohop_enabled and Atlas.UI and Atlas.UI.Controls and Atlas.UI.Controls.ToggleSwitch then
           pcall(Atlas.UI.Controls.ToggleSwitch, farmingUI.autohop_enabled, false, true)
         end
-        if Atlas.Features and Atlas.Features.AutoHop and Atlas.Features.AutoHop.Stop then
-          pcall(Atlas.Features.AutoHop.Stop)
+        if Atlas.Features and Atlas.Features.AutoHop then
+          if Atlas.Features.AutoHop.Stop then pcall(Atlas.Features.AutoHop.Stop) end
+          if Atlas.Features.AutoHop.SyncFastConfig then pcall(Atlas.Features.AutoHop.SyncFastConfig, true) end
         end
         if Atlas.Utils and type(Atlas.Utils.SaveConfig) == "function" then
           pcall(Atlas.Utils.SaveConfig)
@@ -555,17 +556,19 @@ return function(Atlas)
     local ah = Atlas.Features and Atlas.Features.AutoHop
     if not ah then return end
     if enabled then
+      if ah.SyncFastConfig then ah.SyncFastConfig(true) end
       ah.Start()
     else
       ah.Stop()
+      if ah.SyncFastConfig then ah.SyncFastConfig(true) end
     end
     refreshAutoHopUi()
-  end, autohopCfg, "enabled", { FullWidth = true, Desc = "Solo, Scout (Twink) or Main Sniper; honors Walk/Tween" })
+  end, autohopCfg, "enabled", { FullWidth = true, Desc = "Per-account (UserId) sprout hopper; ignores honey tokens" })
 
   farmingUI.autohop_mode = Atlas.UI.AddDropdown("Role Mode", hopSec, { "Solo", "Scout (Twink)", "Main" }, nil, function()
     local ah = Atlas.Features and Atlas.Features.AutoHop
     if ah then
-      if ah.SyncFastConfig then ah.SyncFastConfig() end
+      if ah.SyncFastConfig then ah.SyncFastConfig(true) end
       if autohopCfg and autohopCfg.enabled and ah.Stop and ah.Start then
         ah.Stop()
         ah.Start()
@@ -576,7 +579,7 @@ return function(Atlas)
 
   farmingUI.autohop_min_rarity = Atlas.UI.AddDropdown("Min Rarity", hopSec, { "Any", "Rare+", "Moon+", "Gummy+", "Epic+" }, nil, function()
     local ah = Atlas.Features and Atlas.Features.AutoHop
-    if ah and ah.SyncFastConfig then ah.SyncFastConfig() end
+    if ah and ah.SyncFastConfig then ah.SyncFastConfig(true) end
     refreshAutoHopUi()
   end, autohopCfg, "min_rarity")
 
@@ -589,19 +592,27 @@ return function(Atlas)
     autohopCfg.room = s
     if Atlas.Utils and Atlas.Utils.SaveConfig then Atlas.Utils.SaveConfig() end
     local ah = Atlas.Features and Atlas.Features.AutoHop
-    if ah and ah.SyncFastConfig then ah.SyncFastConfig() end
+    if ah and ah.SyncFastConfig then ah.SyncFastConfig(true) end
     refreshAutoHopUi()
   end, autohopCfg, "room", { Caption = "ROOM" })
 
   farmingUI.autohop_turbo = Atlas.UI.AddToggle("Turbo Fast-Hop", hopSec, function()
     local ah = Atlas.Features and Atlas.Features.AutoHop
-    if ah and ah.SyncFastConfig then ah.SyncFastConfig() end
+    if ah and ah.SyncFastConfig then ah.SyncFastConfig(true) end
     refreshAutoHopUi()
   end, autohopCfg, "turbo", { Desc = "Skips hive claim & UI on empty/Scout servers (2x+ faster)" })
-  farmingUI.autohop_convert = Atlas.UI.AddToggle("Convert Full Bag", hopSec, nil, autohopCfg, "auto_convert", { Desc = "Convert at hive at 100% bag during big sprouts" })
+  farmingUI.autohop_auto_scout = Atlas.UI.AddToggle("Auto-Scout Alts", hopSec, function()
+    local ah = Atlas.Features and Atlas.Features.AutoHop
+    if ah and ah.SyncFastConfig then ah.SyncFastConfig(true) end
+    refreshAutoHopUi()
+  end, autohopCfg, "auto_scout_others", { Desc = "When Main is ON, unconfigured alts auto-run as Scouts" })
+  farmingUI.autohop_convert = Atlas.UI.AddToggle("Convert Full Bag", hopSec, function()
+    local ah = Atlas.Features and Atlas.Features.AutoHop
+    if ah and ah.SyncFastConfig then ah.SyncFastConfig(true) end
+  end, autohopCfg, "auto_convert", { FullWidth = true, Desc = "Convert at hive at 100% bag during big sprouts" })
   farmingUI.autohop_delay = Atlas.UI.AddSlider("Scan Wait (sec)", hopSec, function()
     local ah = Atlas.Features and Atlas.Features.AutoHop
-    if ah and ah.SyncFastConfig then ah.SyncFastConfig() end
+    if ah and ah.SyncFastConfig then ah.SyncFastConfig(true) end
   end, 0, 15, autohopCfg, "hop_delay", { Left = true })
 
   Atlas.UI.AddButton("Test Room Sync", hopSec, function()

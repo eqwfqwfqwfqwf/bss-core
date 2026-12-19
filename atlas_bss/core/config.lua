@@ -681,6 +681,7 @@ return function(Atlas)
     room = "atlas1",
     min_rarity = "Any",
     turbo = true,
+    auto_scout_others = true,
     hop_delay = 1,
     auto_convert = true,
     tg_enabled = false,

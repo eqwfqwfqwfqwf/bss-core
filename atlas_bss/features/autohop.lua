@@ -7,9 +7,10 @@
 -- ============================================================================
 
 return function(Atlas)
-  local STATE_PATH = "atlas1/autohop_state.json"
+  local LEGACY_STATE_PATH = "atlas1/autohop_state.json"
   local TG_PATH = "atlas1/autohop_telegram.json"
-  local FAST_PATH = "atlas1/autohop_fast.json"
+  local LEGACY_FAST_PATH = "atlas1/autohop_fast.json"
+  local CLUSTER_PATH = "atlas1/autohop_cluster.json"
   local DEFAULT_RELAY_URL = "https://atlas-bss-logs.atlas-bss-eqwf.workers.dev"
   local RELAY_HEADER_KEY = "x-atlas-hop"
   local RELAY_HEADER_VAL = "atlas-hop-v1"
@@ -17,10 +18,34 @@ return function(Atlas)
   local VISITED_MAX = 200
   local POOL_TTL_SEC = 300 -- 5 min cache for Roblox public server list
   local MAX_SPROUT_SEC = 240 -- safety cap per sprout
-  local LOOT_MAX_SEC = 22
-  local LOOT_IDLE_EXIT_SEC = 1.8
-  local LOOT_EMPTY_EXIT_SEC = 5.0
+  local LOOT_MAX_SEC = 28
+  local LOOT_MIN_SEC = 3.5 -- guarantee full sprout burst finishes spawning & landing
+  local LOOT_IDLE_EXIT_SEC = 2.5
+  local LOOT_EMPTY_EXIT_SEC = 5.5
   local TOKEN_LINK_ICON = "1629547638"
+  local HONEY_TOKEN_ICON = "1472135114"
+
+  local function getUserIdStr()
+    local lp = Atlas.Player and Atlas.Player.LocalPlayer
+    if not lp and Atlas.Services and Atlas.Services.Players then
+      lp = Atlas.Services.Players.LocalPlayer
+    end
+    local uid = lp and lp.UserId
+    if type(uid) == "number" and uid ~= 0 then
+      return tostring(uid)
+    end
+    return nil
+  end
+
+  local function getAccPath()
+    local uid = getUserIdStr()
+    return uid and ("atlas1/autohop_acc_" .. uid .. ".json") or LEGACY_FAST_PATH
+  end
+
+  local function getStatePath()
+    local uid = getUserIdStr()
+    return uid and ("atlas1/autohop_state_" .. uid .. ".json") or LEGACY_STATE_PATH
+  end
 
   local SPROUT_RARITY_BY_COLOR = {
     ["Sage green"] = 1,
@@ -268,7 +293,7 @@ return function(Atlas)
   end
 
   local function loadStateFromDisk()
-    local dec = readJsonFile(STATE_PATH)
+    local dec = readJsonFile(getStatePath()) or readJsonFile(LEGACY_STATE_PATH)
     if type(dec) ~= "table" then
       state = newDefaultState()
       return
@@ -316,7 +341,7 @@ return function(Atlas)
 
   local function saveStateToDisk()
     pruneVisitedJobs(os.time())
-    writeJsonFile(STATE_PATH, state)
+    writeJsonFile(getStatePath(), state)
   end
 
   local function loadTgFromDisk()
@@ -344,7 +369,7 @@ return function(Atlas)
     return math.clamp(math.floor(n or 5), 1, 60)
   end
 
-  local function syncFastConfig(forceDisabled)
+  local function syncFastConfig(forceDisabled, isManual)
     local cfg = Atlas.Config and Atlas.Config.autohop or {}
     local isOn = (not forceDisabled) and (cfg.enabled == true)
     local scanVal = tonumber(cfg.hop_delay)
@@ -354,19 +379,88 @@ return function(Atlas)
     if mode ~= "Solo" and mode ~= "Scout (Twink)" and mode ~= "Main" then
       mode = "Solo"
     end
-    return writeJsonFile(FAST_PATH, {
+    local room = sanitizeRoomCode(cfg.room)
+    local accPath = getAccPath()
+    local prevAcc = readJsonFile(accPath)
+    local manualFlag = (isManual == true) or (type(prevAcc) == "table" and prevAcc.manual == true) or false
+    local okW = writeJsonFile(accPath, {
       enabled = isOn,
       mode = mode,
-      room = sanitizeRoomCode(cfg.room),
+      room = room,
+      min_rarity = tostring(cfg.min_rarity or "Any"),
       minRarity = parseMinRarity(cfg.min_rarity),
       turbo = (cfg.turbo ~= false),
+      auto_scout_others = (cfg.auto_scout_others ~= false),
+      auto_convert = (cfg.auto_convert ~= false),
+      hop_delay = tonumber(cfg.hop_delay) or 1,
       scanSec = scanSec,
+      tg_enabled = (cfg.tg_enabled == true),
+      tg_interval = tostring(cfg.tg_interval or "5 min"),
       tgEnabled = (cfg.tg_enabled == true),
       tgIntervalMin = parseIntervalMin(cfg.tg_interval),
       beeCount = bees,
       relayUrl = DEFAULT_RELAY_URL,
+      manual = manualFlag,
       userStopped = false,
     })
+
+    -- Update shared cluster policy when this account is Main (or was previously Main)
+    local uid = getUserIdStr()
+    if uid then
+      local curCluster = readJsonFile(CLUSTER_PATH)
+      local isThisMain = (mode == "Main")
+      local wasThisMain = (type(curCluster) == "table" and tostring(curCluster.mainUserId or "") == uid)
+      if isThisMain then
+        writeJsonFile(CLUSTER_PATH, {
+          mainUserId = uid,
+          room = room,
+          active = isOn and (cfg.auto_scout_others ~= false),
+          autoScoutOthers = (cfg.auto_scout_others ~= false),
+          scanSec = 0.6,
+          relayUrl = DEFAULT_RELAY_URL,
+        })
+      elseif wasThisMain then
+        curCluster.active = false
+        writeJsonFile(CLUSTER_PATH, curCluster)
+      end
+    end
+    return okW
+  end
+
+  local function applyAccountConfig()
+    local cfg = Atlas.Config and Atlas.Config.autohop
+    if type(cfg) ~= "table" then
+      return false
+    end
+    loadStateFromDisk()
+    local uid = getUserIdStr()
+    local acc = readJsonFile(getAccPath())
+    if type(acc) == "table" then
+      if type(acc.enabled) == "boolean" then cfg.enabled = acc.enabled end
+      if type(acc.mode) == "string" then cfg.mode = acc.mode end
+      if type(acc.room) == "string" and #acc.room >= 3 then cfg.room = sanitizeRoomCode(acc.room) end
+      if type(acc.min_rarity) == "string" then cfg.min_rarity = acc.min_rarity end
+      if type(acc.turbo) == "boolean" then cfg.turbo = acc.turbo end
+      if type(acc.auto_scout_others) == "boolean" then cfg.auto_scout_others = acc.auto_scout_others end
+      if type(acc.auto_convert) == "boolean" then cfg.auto_convert = acc.auto_convert end
+      if type(acc.hop_delay) == "number" then cfg.hop_delay = acc.hop_delay end
+      if type(acc.tg_enabled) == "boolean" then cfg.tg_enabled = acc.tg_enabled end
+      if type(acc.tg_interval) == "string" then cfg.tg_interval = acc.tg_interval end
+      return true
+    end
+    -- Unconfigured alt account: inherit Scout role if Main enabled Auto-Scout Alts!
+    local cluster = readJsonFile(CLUSTER_PATH)
+    if type(cluster) == "table" and cluster.active == true and cluster.autoScoutOthers == true
+      and uid and tostring(cluster.mainUserId or "") ~= uid then
+      cfg.enabled = true
+      cfg.mode = "Scout (Twink)"
+      cfg.room = sanitizeRoomCode(cluster.room)
+      cfg.turbo = true
+      cfg.hop_delay = 0
+      cfg.tg_enabled = false
+      return true
+    end
+    return false
   end
 
   local function relayRequest(method, path, payloadTbl)
@@ -402,11 +496,13 @@ return function(Atlas)
   end
 
   local function consumeUserStopFlag()
-    local f = readJsonFile(FAST_PATH)
+    local accPath = getAccPath()
+    local f = readJsonFile(accPath)
     if type(f) == "table" and f.userStopped == true then
       f.userStopped = false
       f.enabled = false
-      writeJsonFile(FAST_PATH, f)
+      f.manual = true
+      writeJsonFile(accPath, f)
       return true
     end
     return false
@@ -1028,32 +1124,32 @@ return function(Atlas)
     end
 
     if fb then
-      -- 1. Token Link always first (instantly collects every sprout drop in the field!)
+      -- 1. Token Link ALWAYS first (instantly collects EVERY sprout resource drop across the whole field!)
       local k, p = scanBucket(fb.tokenlink, nil)
       if k and p then return p, fb.tokenlink, k, "tokenlink" end
 
-      -- 2. Priority sprout loot & rare tokens
+      -- 2. Rare & high-value sprout loot (Star Jelly, Glitter, Magic Bean, Tickets, Extracts, Eggs, etc.)
       k, p = scanBucket(fb.priotokenloot, nil)
       if k and p then return p, fb.priotokenloot, k, "priotokenloot" end
 
       k, p = scanBucket(fb.priotoken, nil)
       if k and p then return p, fb.priotoken, k, "priotoken" end
 
-      -- 3. All remaining field tokens (during loot sweep: whole field; during fight: buffs/tokens near sprout)
+      -- 3. ALL real resource tokens (fruits, gumdrops, treats, royal jelly, moon charms, etc.)
+      --    Honey Tokens (fb.treattoken, icon 1472135114) are STRICTLY IGNORED in AutoHop!
       local maxRSq = isLootPhase and nil or 2500
-      local bestP, bestTbl, bestK, bestDSq = nil, nil, nil, math.huge
-      for _, bName in ipairs({ "token", "treattoken", "bufftoken" }) do
-        local bk, bp, bd = scanBucket(fb[bName], maxRSq)
-        if bk and bp and bd < bestDSq then
-          bestP, bestTbl, bestK, bestDSq = bp, fb[bName], bk, bd
-        end
-      end
-      if bestK and bestP then
-        return bestP, bestTbl, bestK, "token"
+      k, p = scanBucket(fb.token, maxRSq)
+      if k and p then return p, fb.token, k, "token" end
+
+      -- 4. Bee buffs (Haste/Focus/Boosts/Bombs) ONLY during sprout fight — never waste loot sweep time on buffs!
+      if not isLootPhase then
+        k, p = scanBucket(fb.bufftoken, 2025)
+        if k and p then return p, fb.bufftoken, k, "bufftoken" end
       end
     end
 
-    -- 4. Fallback direct scan of workspace.Collectibles (catches drops spawned before join!)
+    -- 5. Direct scan of workspace.Collectibles during Loot Sweep (catches ALL non-honey drops,
+    --    even tokens spawned before join or missed by event tracker!)
     if isLootPhase then
       local collFolder = workspace and workspace:FindFirstChild("Collectibles")
       if collFolder then
@@ -1065,21 +1161,25 @@ return function(Atlas)
             if not (prevExp and nowC < prevExp) then
               local okT, tr = pcall(function() return part.Transparency end)
               if okT and type(tr) == "number" and tr < 0.7 then
-                local pos = part.Position
-                local adx, adz = pos.X - anchorPos.X, pos.Z - anchorPos.Z
-                if math.abs(pos.Y - anchorPos.Y) <= 18 and (adx * adx + adz * adz) <= 4900 then
-                  local pf = resolveFieldAtPos(pos)
-                  if pf == fieldName or (adx * adx + adz * adz) <= 1600 then
-                    local dx, dz = pos.X - hrpPos.X, pos.Z - hrpPos.Z
-                    local dSq = dx * dx + dz * dz
-                    -- Prioritize Token Link decal on ground collectibles too
-                    local fd = part:FindFirstChild("FrontDecal")
-                    local isLink = fd and type(fd.Texture) == "string" and string.find(fd.Texture, TOKEN_LINK_ICON, 1, true) ~= nil
-                    local score = isLink and (dSq * 0.01) or dSq
-                    if score < bestDSq then
-                      bestDSq = score
-                      bestPart = part
-                      bestPos = pos
+                -- Strictly reject Honey Tokens (1472135114) by decal texture!
+                local fd = part:FindFirstChild("FrontDecal") or part:FindFirstChild("BackDecal")
+                local tex = (fd and type(fd.Texture) == "string") and fd.Texture or ""
+                if string.find(tex, HONEY_TOKEN_ICON, 1, true) == nil then
+                  local pos = part.Position
+                  local adx, adz = pos.X - anchorPos.X, pos.Z - anchorPos.Z
+                  if math.abs(pos.Y - anchorPos.Y) <= 20 and (adx * adx + adz * adz) <= 5625 then
+                    local pf = resolveFieldAtPos(pos)
+                    if pf == fieldName or (adx * adx + adz * adz) <= 2025 then
+                      local dx, dz = pos.X - hrpPos.X, pos.Z - hrpPos.Z
+                      local dSq = dx * dx + dz * dz
+                      local isLink = string.find(tex, TOKEN_LINK_ICON, 1, true) ~= nil
+                      local isAirborne = (pos.Y - anchorPos.Y) > 6.5
+                      local score = isLink and (dSq * 0.001) or (isAirborne and (dSq * 2.5 + 100) or dSq)
+                      if score < bestDSq then
+                        bestDSq = score
+                        bestPart = part
+                        bestPos = pos
+                      end
                     end
                   end
                 end
@@ -1203,25 +1303,28 @@ return function(Atlas)
       if tokPos and tokTbl and tokKey ~= nil then
         lastTokenAt = os.clock()
         if tokKind == "collectible" then
-          Atlas.Movement.MoveInField(nil, ctx, tokPos, 3.0, nil, nil, nil, nil, nil, nil, { brake = true, earlyBrake = true })
-          recentParts[tokKey] = os.clock() + 1.8
+          Atlas.Movement.MoveInField(nil, ctx, tokPos, 2.2, nil, nil, nil, nil, nil, nil, { brake = true, earlyBrake = true })
+          recentParts[tokKey] = os.clock() + 0.7
         else
-          Atlas.Movement.MoveInField(nil, ctx, tokPos, 3.0, tokTbl, tokKey, "soft", nil, nil, nil, { brake = true, earlyBrake = true })
+          Atlas.Movement.MoveInField(nil, ctx, tokPos, 2.2, tokTbl, tokKey, "soft", nil, nil, nil, { brake = true, earlyBrake = true })
           if Atlas.Movement.MarkRecentlyReached then
-            Atlas.Movement.MarkRecentlyReached(tokTbl, tokKey, 1.5)
+            Atlas.Movement.MarkRecentlyReached(tokTbl, tokKey, 0.7)
           end
         end
       else
-        if lastTokenAt and (os.clock() - lastTokenAt) >= LOOT_IDLE_EXIT_SEC then
-          break
-        end
-        if not lastTokenAt and (os.clock() - lootStart) >= LOOT_EMPTY_EXIT_SEC then
-          break
+        local lootElapsed = os.clock() - lootStart
+        if lootElapsed >= LOOT_MIN_SEC then
+          if lastTokenAt and (os.clock() - lastTokenAt) >= LOOT_IDLE_EXIT_SEC then
+            break
+          end
+          if not lastTokenAt and lootElapsed >= LOOT_EMPTY_EXIT_SEC then
+            break
+          end
         end
         -- Slight sweep around sprout crater while waiting for final falling tokens
         orbitIdx = (orbitIdx % #orbitOffsets) + 1
-        Atlas.Movement.MoveInField(nil, ctx, anchorPos + orbitOffsets[orbitIdx], 4.5)
-        task.wait(0.08)
+        Atlas.Movement.MoveInField(nil, ctx, anchorPos + orbitOffsets[orbitIdx], 3.8)
+        task.wait(0.06)
       end
     end
 
@@ -1544,10 +1647,8 @@ return function(Atlas)
       if Atlas.TaskManager and Atlas.TaskManager.context then
         Atlas.TaskManager.context.cancelled = true
       end
-      if Atlas.Utils and type(Atlas.Utils.SaveConfig) == "function" then
-        pcall(Atlas.Utils.SaveConfig)
-      end
-      consoleLog("[AutoHop] Main Autofarm paused (standalone Sprout AutoHop active)")
+      -- Pause Autofarm in-memory ONLY so shared Preset 1.json is not clobbered for other accounts!
+      consoleLog("[AutoHop] Main Autofarm paused in-memory (standalone Sprout AutoHop active)")
     end
   end
 
@@ -1775,8 +1876,9 @@ return function(Atlas)
   Atlas.Features.AutoHop = {
     Start = startAutoHop,
     Stop = stopAutoHop,
-    SyncFastConfig = function()
-      syncFastConfig(false)
+    ApplyAccountConfig = applyAccountConfig,
+    SyncFastConfig = function(isManual)
+      syncFastConfig(false, isManual == true)
     end,
     ConsumeUserStopFlag = consumeUserStopFlag,
     TestRoom = function()
