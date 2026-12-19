@@ -97,7 +97,7 @@ local function detectBaseDir()
 end
 
 local DEFAULT_REMOTE_BASE = "https://raw.githubusercontent.com/eqwfqwfqwfqwf/bss-core/main/atlas_bss"
-local BUILD_TAG = "20261218-audit57-deck"
+local BUILD_TAG = "20261218-audit58-deck"
 local prefetchAborted = false
 local BASE_DIR = detectBaseDir()
 local REMOTE_BASE = nil
@@ -196,6 +196,575 @@ local function ensureCacheDirsFor(safeRel)
     ensureDir(acc)
   end
   return CACHE_ROOT .. "/" .. safeRel
+end
+
+local function cacheInitScriptAsync()
+  if not (CAN_DISK_CACHE and CACHE_ROOT and REMOTE_BASE and type(task) == "table" and type(task.spawn) == "function") then
+    return
+  end
+  local initCachePath = CACHE_ROOT .. "/init.lua"
+  if safeIsFile(initCachePath) then
+    return
+  end
+  task.spawn(function()
+    pcall(function()
+      ensureCacheDirsFor("init.lua")
+      local src = game:HttpGet(REMOTE_BASE .. "/init.lua")
+      if type(src) == "string" and #src > 1000 then
+        local head = string.match(string.sub(src, 1, 64), "^%s*(.-)$") or ""
+        if string.sub(head, 1, 1) ~= "<" and string.sub(head, 1, 14) ~= "404: Not Found" then
+          writefile(initCachePath, src)
+        end
+      end
+    end)
+  end)
+end
+
+-- ============================================================================
+-- Turbo Fast-Path AutoHop (runs BEFORE loading 39 modules / nav_graph / hive / UI)
+-- On empty servers (~90% of hops): scans workspace.Sprouts in ~0.8s, sends due
+-- Telegram reports, and hops immediately via cached init.lua + smart server pool.
+-- If a reachable sprout exists (or user taps [STOP]), falls through to bootAtlas().
+-- ============================================================================
+local function tryTurboAutoHop()
+  if _G.__ATLAS_SKIP_TURBO_HOP == true or type(__ATLAS_LOADFILE) == "function" then
+    return false
+  end
+  if type(readfile) ~= "function" or type(writefile) ~= "function" or not safeIsFile("atlas1/autohop_fast.json") then
+    return false
+  end
+  if not (game and game.GetService) then
+    return false
+  end
+  local okHttpSvc, httpSvc = pcall(function() return game:GetService("HttpService") end)
+  if not (okHttpSvc and httpSvc) then
+    return false
+  end
+  local function jDec(raw)
+    if type(raw) ~= "string" or #raw == 0 then return nil end
+    local ok, res = pcall(httpSvc.JSONDecode, httpSvc, raw)
+    return (ok and type(res) == "table") and res or nil
+  end
+  local function jEnc(tbl)
+    local ok, res = pcall(httpSvc.JSONEncode, httpSvc, tbl)
+    return (ok and type(res) == "string") and res or nil
+  end
+  local function readJ(path)
+    if not safeIsFile(path) then return nil end
+    local ok, raw = pcall(readfile, path)
+    return (ok and type(raw) == "string") and jDec(raw) or nil
+  end
+  local function writeJ(path, tbl)
+    local enc = jEnc(tbl)
+    if not enc then return false end
+    ensureDir("atlas1")
+    return pcall(writefile, path, enc) == true
+  end
+
+  local fastCfg = readJ("atlas1/autohop_fast.json")
+  if not (type(fastCfg) == "table" and fastCfg.enabled == true and fastCfg.turbo ~= false) then
+    return false
+  end
+
+  cacheInitScriptAsync()
+
+  -- Tiny non-blocking top pill with 1-tap [STOP] so user can always halt Turbo hopping
+  local userStopped = false
+  local turboGui, turboLbl = nil, nil
+  pcall(function()
+    local parent = nil
+    if type(gethui) == "function" then
+      local okH, rH = pcall(gethui)
+      if okH and rH then parent = rH end
+    end
+    if not parent then
+      local okC, rC = pcall(function() return game:GetService("CoreGui") end)
+      if okC and rC then parent = rC end
+    end
+    if not parent then
+      local okP, plrs = pcall(function() return game:GetService("Players") end)
+      if okP and plrs and plrs.LocalPlayer then
+        parent = plrs.LocalPlayer:FindFirstChildOfClass("PlayerGui")
+      end
+    end
+    if not parent then return end
+
+    local sg = Instance.new("ScreenGui")
+    sg.Name = "AtlasTurboHopGui"
+    sg.ResetOnSpawn = false
+    sg.DisplayOrder = 260
+    pcall(function() sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling end)
+    pcall(function() sg.ScreenInsets = Enum.ScreenInsets.None end)
+    sg.Parent = parent
+
+    local pill = Instance.new("Frame")
+    pill.Name = "TurboPill"
+    pill.AnchorPoint = Vector2.new(0.5, 0)
+    pill.Position = UDim2.new(0.5, 0, 0, 12)
+    pill.Size = UDim2.fromOffset(296, 36)
+    pill.BackgroundColor3 = Color3.fromRGB(16, 19, 26)
+    pill.BackgroundTransparency = 0.04
+    pill.BorderSizePixel = 0
+    pill.Parent = sg
+    local cor = Instance.new("UICorner")
+    cor.CornerRadius = UDim.new(0, 10)
+    cor.Parent = pill
+    local st = Instance.new("UIStroke")
+    st.Color = Color3.fromRGB(245, 158, 11)
+    st.Thickness = 1.4
+    st.Parent = pill
+
+    local lbl = Instance.new("TextLabel")
+    lbl.BackgroundTransparency = 1
+    lbl.Position = UDim2.fromOffset(10, 0)
+    lbl.Size = UDim2.new(1, -74, 1, 0)
+    lbl.Font = Enum.Font.RobotoMono
+    lbl.TextSize = 11
+    lbl.TextColor3 = Color3.fromRGB(243, 244, 246)
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.TextTruncate = Enum.TextTruncate.AtEnd
+    lbl.Text = "TURBO HOP · Scanning..."
+    lbl.Parent = pill
+
+    local stopBtn = Instance.new("TextButton")
+    stopBtn.Name = "StopTurboBtn"
+    stopBtn.AnchorPoint = Vector2.new(1, 0.5)
+    stopBtn.Position = UDim2.new(1, -6, 0.5, 0)
+    stopBtn.Size = UDim2.fromOffset(56, 24)
+    stopBtn.BackgroundColor3 = Color3.fromRGB(220, 38, 38)
+    stopBtn.BorderSizePixel = 0
+    stopBtn.AutoButtonColor = true
+    stopBtn.Font = Enum.Font.SourceSansBold
+    stopBtn.TextSize = 12
+    stopBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    stopBtn.Text = "STOP"
+    stopBtn.Parent = pill
+    local bCor = Instance.new("UICorner")
+    bCor.CornerRadius = UDim.new(0, 6)
+    bCor.Parent = stopBtn
+
+    stopBtn.MouseButton1Click:Connect(function()
+      userStopped = true
+      fastCfg.enabled = false
+      fastCfg.userStopped = true
+      writeJ("atlas1/autohop_fast.json", fastCfg)
+      _G.__ATLAS_AUTOHOP_USER_STOP = true
+      pcall(function() lbl.Text = "Stopping Turbo -> Loading UI..." end)
+    end)
+
+    turboGui = sg
+    turboLbl = lbl
+  end)
+
+  local function setTurboText(txt)
+    if turboLbl then
+      pcall(function() turboLbl.Text = txt end)
+    end
+  end
+  local function destroyTurboHud()
+    if turboGui then
+      pcall(function() turboGui:Destroy() end)
+      turboGui = nil
+      turboLbl = nil
+    end
+  end
+
+  -- Wait minimally for initial world & Sprouts container (NO hive claim, NO nav_graph!)
+  local tWait = os.clock()
+  while not userStopped and (os.clock() - tWait) < 6.0 do
+    local okL, loaded = pcall(function() return game:IsLoaded() end)
+    if okL and loaded then break end
+    task.wait(0.05)
+  end
+  if userStopped then
+    destroyTurboHud()
+    return false
+  end
+
+  local sproutsFolder = workspace and workspace:FindFirstChild("Sprouts")
+  local spWaitT = os.clock()
+  while not userStopped and not sproutsFolder and (os.clock() - spWaitT) < 3.5 do
+    sproutsFolder = workspace and workspace:FindFirstChild("Sprouts")
+    task.wait(0.08)
+  end
+  if userStopped then
+    destroyTurboHud()
+    return false
+  end
+
+  -- Exact same bee-gate bounds as core/movement.lua GetZoneBeeRequirement
+  local function getZoneBeeReq(p)
+    local x, y, z = p.X, p.Y, p.Z
+    if y >= 38 and ((x <= -175 and z >= 355) or (x <= -100 and z >= 440)) then return 35 end
+    if y >= 200 or (z <= -290 and x < 250) then return 30 end
+    if y >= 135 and x > -100 and x < 235 and z > -265 and z < -45 then return 25 end
+    if x >= -10 and x <= 230 and z >= 400 then return 20 end
+    if y >= 14 and x <= -245 and z >= 45 and z <= 255 then return 15 end
+    if y >= 50 and x <= -125 and z <= 125 then return 15 end
+    if y >= 55 and x >= 75 and z <= -35 then return 10 end
+    if y >= 17 and z <= 82 and x >= -245 and x <= 215 then return 5 end
+    return 0
+  end
+
+  local function isPosInZone(pos, zonePart)
+    if not (pos and zonePart and zonePart:IsA("BasePart")) then return false end
+    local zp, zs = zonePart.Position, zonePart.Size
+    return math.abs(pos.X - zp.X) <= (zs.X * 0.5 + 14)
+      and math.abs(pos.Z - zp.Z) <= (zs.Z * 0.5 + 14)
+      and math.abs(pos.Y - zp.Y) <= 28
+  end
+
+  local function hasReachableSprout()
+    if not sproutsFolder then return false end
+    local beeCount = tonumber(fastCfg.beeCount) or 35
+    local fz = workspace and workspace:FindFirstChild("FlowerZones")
+    local monsters = workspace and workspace:FindFirstChild("Monsters")
+    local cocoZone = fz and fz:FindFirstChild("Coconut Field")
+    local stumpZone = fz and fz:FindFirstChild("Stump Field")
+    local hasCrab = false
+    local hasSnail = false
+    if monsters then
+      for _, m in ipairs(monsters:GetChildren()) do
+        if m and type(m.Name) == "string" then
+          if string.find(m.Name, "Coconut Crab", 1, true) then hasCrab = true end
+          if string.find(m.Name, "Stump Snail", 1, true) then hasSnail = true end
+        end
+      end
+    end
+    for _, child in ipairs(sproutsFolder:GetChildren()) do
+      if child and child.Parent and child.Name == "Sprout" then
+        local okP, pos = pcall(function() return child.Position end)
+        if okP and pos then
+          if getZoneBeeReq(pos) <= beeCount then
+            local bossBlocked = (hasCrab and isPosInZone(pos, cocoZone)) or (hasSnail and isPosInZone(pos, stumpZone))
+            if not bossBlocked then
+              return true
+            end
+          end
+        end
+      end
+    end
+    return false
+  end
+
+  local scanSec = tonumber(fastCfg.scanSec)
+  if type(scanSec) ~= "number" or scanSec <= 0 then
+    scanSec = 0.6
+  else
+    scanSec = math.clamp(scanSec, 0.5, 15.0)
+  end
+
+  local state = readJ("atlas1/autohop_state.json") or {}
+  local nowU = os.time()
+  state.sessionStartUnix = tonumber(state.sessionStartUnix) or nowU
+  state.lastReportUnix = tonumber(state.lastReportUnix) or nowU
+  state.serversChecked = tonumber(state.serversChecked) or 0
+  state.periodServers = tonumber(state.periodServers) or 0
+  state.sproutsPopped = tonumber(state.sproutsPopped) or 0
+  state.periodSprouts = tonumber(state.periodSprouts) or 0
+  state.sproutsByRarity = type(state.sproutsByRarity) == "table" and state.sproutsByRarity or {}
+  state.periodByRarity = type(state.periodByRarity) == "table" and state.periodByRarity or {}
+  state.periodDrops = type(state.periodDrops) == "table" and state.periodDrops or {}
+  state.totalDrops = type(state.totalDrops) == "table" and state.totalDrops or {}
+  state.periodHoney = tonumber(state.periodHoney) or 0
+  state.totalHoney = tonumber(state.totalHoney) or 0
+  state.visitedJobs = type(state.visitedJobs) == "table" and state.visitedJobs or {}
+  state.serverPool = (type(state.serverPool) == "table" and type(state.serverPool.servers) == "table")
+    and state.serverPool or { fetchedAt = 0, servers = {} }
+
+  setTurboText(string.format("TURBO · Srv:%d Spr:%d · Scan %.1fs", state.serversChecked + 1, state.sproutsPopped, scanSec))
+
+  local scanStart = os.clock()
+  while not userStopped do
+    if hasReachableSprout() then
+      setTurboText("SPROUT FOUND! Loading farmer...")
+      _G.__ATLAS_TURBO_FOUND_SPROUT = true
+      destroyTurboHud()
+      return false -- fall straight through to full bootAtlas() to claim hive & farm sprout!
+    end
+    if (os.clock() - scanStart) >= scanSec then
+      break
+    end
+    task.wait(0.1)
+  end
+  if userStopped then
+    destroyTurboHud()
+    return false
+  end
+
+  -- Empty server confirmed -> record visit, flush Telegram if due, and hop IMMEDIATELY!
+  local curJob = tostring(game.JobId or "")
+  if #curJob > 0 then
+    state.visitedJobs[curJob] = nowU
+  end
+  state.serversChecked = state.serversChecked + 1
+  state.periodServers = state.periodServers + 1
+
+  -- Prune visitedJobs (30 min TTL, max 160)
+  do
+    local kept = {}
+    for jid, ts in pairs(state.visitedJobs) do
+      local tNum = tonumber(ts) or 0
+      if type(jid) == "string" and #jid > 0 and (nowU - tNum) < 1800 then
+        kept[#kept + 1] = { id = jid, ts = tNum }
+      end
+    end
+    if #kept > 160 then
+      table.sort(kept, function(a, b) return a.ts > b.ts end)
+    end
+    local nextV = {}
+    for i = 1, math.min(#kept, 160) do
+      nextV[kept[i].id] = kept[i].ts
+    end
+    state.visitedJobs = nextV
+  end
+
+  local reqFn = (type(request) == "function" and request)
+    or (type(http_request) == "function" and http_request)
+    or (type(syn) == "table" and type(syn.request) == "function" and syn.request)
+    or (type(http) == "table" and type(http.request) == "function" and http.request)
+    or nil
+
+  -- Send due Telegram report directly from Turbo Fast-Path so periodic reports NEVER miss!
+  local tgIntMin = math.clamp(math.floor(tonumber(fastCfg.tgIntervalMin) or 5), 1, 60)
+  if fastCfg.tgEnabled == true and reqFn and (nowU - state.lastReportUnix) >= (tgIntMin * 60) then
+    local tg = readJ("atlas1/autohop_telegram.json")
+    if type(tg) == "table" and type(tg.token) == "string" and #tg.token >= 20 and type(tg.chatId) == "string" and #tg.chatId > 0 then
+      setTurboText("TURBO · Sending TG report...")
+      local function escH(s)
+        return (tostring(s or ""):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
+      end
+      local function fmtItems(m, limitN)
+        local arr = {}
+        for k, v in pairs(m) do
+          local c = math.floor(tonumber(v) or 0)
+          if c > 0 then
+            local disp = (type(k) == "string") and (k:gsub("(%l)(%u)", "%1 %2")) or tostring(k)
+            arr[#arr + 1] = { n = disp, c = c }
+          end
+        end
+        table.sort(arr, function(a, b) return (a.c ~= b.c) and (a.c > b.c) or (a.n < b.n) end)
+        return arr
+      end
+      local elapsed = math.max(1, nowU - state.sessionStartUnix)
+      local rate10m = math.floor((state.serversChecked / elapsed) * 600 + 0.5)
+      local pMin = math.max(1, math.floor(((nowU - state.lastReportUnix) / 60) + 0.5))
+      local lines = {
+        "🌱 <b>Atlas AutoHop Turbo — Спрауты</b>",
+        "⏱ <i>За последние ~" .. tostring(math.max(pMin, tgIntMin)) .. " мин</i>",
+        string.format("🌐 Серверов: <b>%d</b> (~%d/10м) | Спраутов: <b>%d</b>", state.periodServers, rate10m, state.periodSprouts),
+      }
+      local pList = fmtItems(state.periodDrops)
+      if #pList > 0 then
+        lines[#lines + 1] = ""
+        lines[#lines + 1] = "📦 <b>Добыто за период:</b>"
+        for i = 1, math.min(#pList, 25) do
+          lines[#lines + 1] = string.format("• %s: <b>+%d</b>", escH(pList[i].n), pList[i].c)
+        end
+      else
+        lines[#lines + 1] = ""
+        lines[#lines + 1] = "📦 За период ресурсов со спраутов пока не было."
+      end
+      lines[#lines + 1] = ""
+      lines[#lines + 1] = string.format("📊 <b>Всего (%dм):</b> Серверов <b>%d</b> | Спраутов <b>%d</b>", math.floor(elapsed / 60), state.serversChecked, state.sproutsPopped)
+      local tList = fmtItems(state.totalDrops)
+      if #tList > 0 then
+        local chunks = {}
+        for i = 1, math.min(#tList, 15) do
+          chunks[#chunks + 1] = escH(tList[i].n) .. " +" .. tostring(tList[i].c)
+        end
+        lines[#lines + 1] = "<code>" .. table.concat(chunks, " | ") .. "</code>"
+      end
+      local body = jEnc({
+        chat_id = tg.chatId,
+        text = table.concat(lines, "\n"),
+        parse_mode = "HTML",
+        disable_web_page_preview = true,
+      })
+      if body then
+        local okR, resp = pcall(reqFn, {
+          Url = "https://api.telegram.org/bot" .. tg.token .. "/sendMessage",
+          Method = "POST",
+          Headers = { ["Content-Type"] = "application/json" },
+          Body = body,
+        })
+        local dec = (okR and type(resp) == "table" and type(resp.Body) == "string") and jDec(resp.Body) or nil
+        if dec and dec.ok == true then
+          state.lastReportUnix = nowU
+          state.periodDrops = {}
+          state.periodHoney = 0
+          state.periodServers = 0
+          state.periodSprouts = 0
+          state.periodByRarity = {}
+        end
+      end
+    end
+  end
+
+  -- Smart 3-tier server pool fetcher (prioritizes 2..4-player low-ping servers with >=2 open slots!)
+  local function fetchPoolTurbo()
+    local placeId = tostring(game.PlaceId)
+    local tier1, tier2, tier3 = {}, {}, {}
+    local seen = {}
+    local urls = {
+      "https://games.roblox.com/v1/games/" .. placeId .. "/servers/Public?sortOrder=Asc&limit=100&excludeFullGames=true",
+      "https://games.roblox.com/v1/games/" .. placeId .. "/servers/Public?sortOrder=Desc&limit=100&excludeFullGames=true",
+    }
+    for _, url in ipairs(urls) do
+      local rawBody = nil
+      if reqFn then
+        local okR, resp = pcall(reqFn, { Url = url, Method = "GET" })
+        if okR and type(resp) == "table" and (tonumber(resp.StatusCode) or 0) == 200 and type(resp.Body) == "string" then
+          rawBody = resp.Body
+        elseif okR and type(resp) == "table" and tonumber(resp.StatusCode) == 429 then
+          break
+        end
+      end
+      if not rawBody then
+        local okG, bG = pcall(function() return game:HttpGet(url) end)
+        if okG and type(bG) == "string" then rawBody = bG end
+      end
+      local dec = rawBody and jDec(rawBody) or nil
+      if dec and type(dec.data) == "table" then
+        for _, srv in ipairs(dec.data) do
+          if type(srv) == "table" and type(srv.id) == "string" and #srv.id > 0 then
+            local sid = srv.id
+            local playing = tonumber(srv.playing) or 0
+            local maxP = tonumber(srv.maxPlayers) or 6
+            local ping = tonumber(srv.ping) or 999
+            if sid ~= curJob and playing < maxP and not state.visitedJobs[sid] and not seen[sid] then
+              seen[sid] = true
+              local openSlots = maxP - playing
+              if openSlots >= 2 and playing >= 1 and ping <= 220 then
+                tier1[#tier1 + 1] = sid
+              elseif openSlots >= 2 then
+                tier2[#tier2 + 1] = sid
+              else
+                tier3[#tier3 + 1] = sid
+              end
+            end
+          end
+        end
+      end
+    end
+    -- Shuffle within each tier, concat best-first so we always pick low-ping non-full servers first!
+    local function shuffle(arr)
+      for i = #arr, 2, -1 do
+        local j = math.random(1, i)
+        arr[i], arr[j] = arr[j], arr[i]
+      end
+    end
+    shuffle(tier1); shuffle(tier2); shuffle(tier3)
+    local merged = {}
+    for _, list in ipairs({ tier1, tier2, tier3 }) do
+      for _, sid in ipairs(list) do merged[#merged + 1] = sid end
+    end
+    if #merged > 0 then
+      state.serverPool = { fetchedAt = nowU, servers = merged }
+    end
+    return merged
+  end
+
+  local function pickNextServerTurbo()
+    local pool = state.serverPool
+    local fresh = (type(pool) == "table" and type(pool.servers) == "table" and (nowU - (tonumber(pool.fetchedAt) or 0)) < 300)
+    local cands = {}
+    if fresh then
+      for _, sid in ipairs(pool.servers) do
+        if type(sid) == "string" and #sid > 0 and sid ~= curJob and not state.visitedJobs[sid] then
+          cands[#cands + 1] = sid
+        end
+      end
+    end
+    if #cands == 0 then
+      cands = fetchPoolTurbo()
+    end
+    if #cands == 0 then return nil end
+    -- Take from front (already shuffled within tier1 -> tier2 -> tier3)
+    local picked = table.remove(cands, 1)
+    state.serverPool = { fetchedAt = (state.serverPool and state.serverPool.fetchedAt) or nowU, servers = cands }
+    state.visitedJobs[picked] = nowU
+    return picked
+  end
+
+  local function buildFastQueuePayload()
+    if REMOTE_BASE and CACHE_ROOT then
+      local initCache = CACHE_ROOT .. "/init.lua"
+      return string.format(
+        "local f=%q; local s=(type(isfile)=='function' and isfile(f) and type(readfile)=='function' and readfile(f)) or nil; if s and #s>1000 then local c=loadstring(s,'@init.lua'); if c then return c(%q) end end; loadstring(game:HttpGet(%q))(%q)",
+        initCache, REMOTE_BASE, REMOTE_BASE .. "/init.lua", REMOTE_BASE
+      )
+    end
+    if REMOTE_BASE then
+      return string.format("loadstring(game:HttpGet(%q))(%q)", REMOTE_BASE .. "/init.lua", REMOTE_BASE)
+    end
+    local bd = BASE_DIR or "bss/atlas_bss"
+    return string.format("local f=loadfile(%q); if f then f(%q) end", bd .. "/init.lua", bd)
+  end
+
+  local clearTpQ = clear_teleport_queue or clearteleportqueue or clearqueueonteleport
+  local queueOnTp = queue_on_teleport or queueonteleport or queueteleport
+  local okTs, ts = pcall(function() return game:GetService("TeleportService") end)
+  local okPlrs, plrs = pcall(function() return game:GetService("Players") end)
+  local lp = (okPlrs and plrs) and plrs.LocalPlayer or nil
+  if not (okTs and ts and lp) then
+    destroyTurboHud()
+    return false
+  end
+
+  local tpFailed = false
+  local failConn = nil
+  if ts.TeleportInitFailed then
+    failConn = ts.TeleportInitFailed:Connect(function(plr)
+      if plr == lp then tpFailed = true end
+    end)
+  end
+
+  local payload = buildFastQueuePayload()
+  for attempt = 1, 4 do
+    if userStopped then
+      pcall(function() ts:TeleportCancel() end)
+      if failConn then pcall(function() failConn:Disconnect() end) end
+      destroyTurboHud()
+      return false
+    end
+    local targetId = pickNextServerTurbo()
+    writeJ("atlas1/autohop_state.json", state)
+    tpFailed = false
+    if type(clearTpQ) == "function" then pcall(clearTpQ) end
+    if type(queueOnTp) == "function" then pcall(queueOnTp, payload) end
+    pcall(function() ts:TeleportCancel() end)
+
+    if targetId then
+      setTurboText(string.format("TURBO · Hop #%d (%s)", state.serversChecked, string.sub(targetId, 1, 6)))
+      local okTp = pcall(function() ts:TeleportToPlaceInstance(game.PlaceId, targetId, lp) end)
+      if not okTp then tpFailed = true end
+    else
+      setTurboText("TURBO · Fallback Teleport...")
+      pcall(function() ts:Teleport(game.PlaceId, lp) end)
+    end
+
+    local wStart = os.clock()
+    while not userStopped and (os.clock() - wStart) < 8.5 do
+      if tpFailed then break end
+      task.wait(0.10)
+    end
+    task.wait(0.20)
+  end
+
+  if failConn then pcall(function() failConn:Disconnect() end) end
+  if userStopped then
+    pcall(function() ts:TeleportCancel() end)
+    destroyTurboHud()
+    return false
+  end
+
+  -- Final fallback teleport
+  if type(clearTpQ) == "function" then pcall(clearTpQ) end
+  if type(queueOnTp) == "function" then pcall(queueOnTp, payload) end
+  pcall(function() ts:TeleportCancel() end)
+  pcall(function() ts:Teleport(game.PlaceId, lp) end)
+  return true
 end
 
 -- Compact Atlas Deck v5 loading pill (warm Honey Carbon matte + ExtraBold Montserrat)
@@ -573,6 +1142,7 @@ end
 _G.__ATLAS_LOADING = _nowLoad
 
 local function bootAtlas()
+  cacheInitScriptAsync()
   local bootT0 = (type(os) == "table" and type(os.clock) == "function") and os.clock() or 0
   if REMOTE_BASE and type(__ATLAS_LOADFILE) ~= "function" then
     createBootSplash()
@@ -583,6 +1153,7 @@ local function bootAtlas()
   local Atlas = RuntimeMod.createContext()
   Atlas.BaseDir = BASE_DIR
   Atlas.RemoteBase = REMOTE_BASE
+  Atlas.CacheRoot = CACHE_ROOT
   Atlas.LoadModule = loadModule
   Atlas.BootMetrics = bootStats
   Atlas.BUILD_TAG = BUILD_TAG
@@ -722,6 +1293,12 @@ local function bootAtlas()
   end
   pruneStaleDiskCaches()
   return Atlas
+end
+
+local _okTurbo, _turboHandled = pcall(tryTurboAutoHop)
+if _okTurbo and _turboHandled == true then
+  _G.__ATLAS_LOADING = nil
+  return nil
 end
 
 local _bootPacked = table.pack(pcall(bootAtlas))

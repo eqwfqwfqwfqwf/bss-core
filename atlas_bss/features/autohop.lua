@@ -9,8 +9,9 @@
 return function(Atlas)
   local STATE_PATH = "atlas1/autohop_state.json"
   local TG_PATH = "atlas1/autohop_telegram.json"
+  local FAST_PATH = "atlas1/autohop_fast.json"
   local VISITED_TTL_SEC = 1800 -- 30 min memory of visited servers
-  local VISITED_MAX = 120
+  local VISITED_MAX = 160
   local POOL_TTL_SEC = 300 -- 5 min cache for Roblox public server list
   local MAX_SPROUT_SEC = 240 -- safety cap per sprout
   local LOOT_MAX_SEC = 22
@@ -302,6 +303,42 @@ return function(Atlas)
     return writeJsonFile(TG_PATH, tgCfg)
   end
 
+  local function parseIntervalMin(rawVal)
+    if type(rawVal) == "number" then
+      return math.clamp(math.floor(rawVal), 1, 60)
+    end
+    local n = tonumber(string.match(tostring(rawVal or "5"), "%d+"))
+    return math.clamp(math.floor(n or 5), 1, 60)
+  end
+
+  local function syncFastConfig(forceDisabled)
+    local cfg = Atlas.Config and Atlas.Config.autohop or {}
+    local isOn = (not forceDisabled) and (cfg.enabled == true)
+    local scanVal = tonumber(cfg.hop_delay)
+    local scanSec = (type(scanVal) == "number" and scanVal <= 0) and 0.6 or math.clamp(scanVal or 1, 0.5, 15)
+    local bees = tonumber(Atlas.Player and Atlas.Player.BeeCount) or 35
+    return writeJsonFile(FAST_PATH, {
+      enabled = isOn,
+      turbo = (cfg.turbo ~= false),
+      scanSec = scanSec,
+      tgEnabled = (cfg.tg_enabled == true),
+      tgIntervalMin = parseIntervalMin(cfg.tg_interval),
+      beeCount = bees,
+      userStopped = false,
+    })
+  end
+
+  local function consumeUserStopFlag()
+    local f = readJsonFile(FAST_PATH)
+    if type(f) == "table" and f.userStopped == true then
+      f.userStopped = false
+      f.enabled = false
+      writeJsonFile(FAST_PATH, f)
+      return true
+    end
+    return false
+  end
+
   loadStateFromDisk()
   loadTgFromDisk()
 
@@ -548,11 +585,13 @@ return function(Atlas)
       or ("За последние ~" .. tostring(math.max(periodMin, tonumber(intervalMin) or 5)) .. " мин")
 
     local lines = {}
+    local rate10m = math.floor(((tonumber(state.serversChecked) or 0) / math.max(1, elapsedSec)) * 600 + 0.5)
     lines[#lines + 1] = "🌱 <b>Atlas AutoHop — Спрауты</b>"
     lines[#lines + 1] = "⏱ <i>" .. escapeHtml(headerTag) .. "</i>"
     lines[#lines + 1] = string.format(
-      "🌐 Серверов: <b>%d</b> | Спраутов: <b>%d</b>%s",
+      "🌐 Серверов: <b>%d</b> (~%d/10м) | Спраутов: <b>%d</b>%s",
       math.floor(tonumber(state.periodServers) or 0),
+      rate10m,
       math.floor(tonumber(state.periodSprouts) or 0),
       escapeHtml(formatRarityBreakdown(state.periodByRarity))
     )
@@ -634,14 +673,6 @@ return function(Atlas)
     runtimeStatus.tgLastStatus = "Sent OK (" .. ((#tgCfg.chatLabel > 0) and tgCfg.chatLabel or ("ID " .. tgCfg.chatId)) .. ")"
     notifyUiStatus()
     return true, "OK"
-  end
-
-  local function parseIntervalMin(rawVal)
-    if type(rawVal) == "number" then
-      return math.clamp(math.floor(rawVal), 1, 60)
-    end
-    local n = tonumber(string.match(tostring(rawVal or "5"), "%d+"))
-    return math.clamp(math.floor(n or 5), 1, 60)
   end
 
   local function maybeSendPeriodicReport(forceManual)
@@ -1102,6 +1133,13 @@ return function(Atlas)
   -- --------------------------------------------------------------------------
   local function buildRejoinPayload()
     if type(Atlas.RemoteBase) == "string" and #Atlas.RemoteBase > 0 then
+      if type(Atlas.CacheRoot) == "string" and #Atlas.CacheRoot > 0 then
+        local initCache = Atlas.CacheRoot .. "/init.lua"
+        return string.format(
+          "local f=%q; local s=(type(isfile)=='function' and isfile(f) and type(readfile)=='function' and readfile(f)) or nil; if s and #s>1000 then local c=loadstring(s,'@init.lua'); if c then return c(%q) end end; loadstring(game:HttpGet(%q))(%q)",
+          initCache, Atlas.RemoteBase, Atlas.RemoteBase .. "/init.lua", Atlas.RemoteBase
+        )
+      end
       return string.format("loadstring(game:HttpGet(%q))(%q)", Atlas.RemoteBase .. "/init.lua", Atlas.RemoteBase)
     end
     local baseDir = (type(Atlas.BaseDir) == "string" and #Atlas.BaseDir > 0) and Atlas.BaseDir or "bss/atlas_bss"
@@ -1131,14 +1169,14 @@ return function(Atlas)
     local nowU = os.time()
     pruneVisitedJobs(nowU)
 
-    local collected = {}
+    local tier1, tier2, tier3 = {}, {}, {}
     local seen = {}
-    local cursor = ""
-    local pagesToFetch = 2
-    local baseUrl = "https://games.roblox.com/v1/games/" .. placeId .. "/servers/Public?sortOrder=Asc&limit=100&excludeFullGames=true"
+    local urls = {
+      "https://games.roblox.com/v1/games/" .. placeId .. "/servers/Public?sortOrder=Asc&limit=100&excludeFullGames=true",
+      "https://games.roblox.com/v1/games/" .. placeId .. "/servers/Public?sortOrder=Desc&limit=100&excludeFullGames=true",
+    }
 
-    for page = 1, pagesToFetch do
-      local url = baseUrl .. ((#cursor > 0) and ("&cursor=" .. cursor) or "")
+    for _, url in ipairs(urls) do
       local rawBody = nil
       if Atlas.Utils and type(Atlas.Utils.HttpRequestRaw) == "function" then
         local resp = Atlas.Utils.HttpRequestRaw({ Url = url, Method = "GET" })
@@ -1156,25 +1194,40 @@ return function(Atlas)
         end
       end
       local dec = rawBody and jsonDecodeSafe(rawBody) or nil
-      if not (dec and type(dec.data) == "table") then
-        break
-      end
-      for _, srv in ipairs(dec.data) do
-        if type(srv) == "table" and type(srv.id) == "string" and #srv.id > 0 then
-          local sid = srv.id
-          local playing = tonumber(srv.playing) or 0
-          local maxP = tonumber(srv.maxPlayers) or 6
-          if sid ~= curJob and playing < maxP and not state.visitedJobs[sid] and not seen[sid] then
-            seen[sid] = true
-            collected[#collected + 1] = sid
+      if dec and type(dec.data) == "table" then
+        for _, srv in ipairs(dec.data) do
+          if type(srv) == "table" and type(srv.id) == "string" and #srv.id > 0 then
+            local sid = srv.id
+            local playing = tonumber(srv.playing) or 0
+            local maxP = tonumber(srv.maxPlayers) or 6
+            local ping = tonumber(srv.ping) or 999
+            if sid ~= curJob and playing < maxP and not state.visitedJobs[sid] and not seen[sid] then
+              seen[sid] = true
+              local openSlots = maxP - playing
+              if openSlots >= 2 and playing >= 1 and ping <= 220 then
+                tier1[#tier1 + 1] = sid
+              elseif openSlots >= 2 then
+                tier2[#tier2 + 1] = sid
+              else
+                tier3[#tier3 + 1] = sid
+              end
+            end
           end
         end
       end
-      local nextCur = dec.nextPageCursor
-      if type(nextCur) == "string" and #nextCur > 0 and page < pagesToFetch then
-        cursor = nextCur
-      else
-        break
+    end
+
+    local function shuffle(arr)
+      for i = #arr, 2, -1 do
+        local j = math.random(1, i)
+        arr[i], arr[j] = arr[j], arr[i]
+      end
+    end
+    shuffle(tier1); shuffle(tier2); shuffle(tier3)
+    local collected = {}
+    for _, list in ipairs({ tier1, tier2, tier3 }) do
+      for _, sid in ipairs(list) do
+        collected[#collected + 1] = sid
       end
     end
 
@@ -1208,9 +1261,8 @@ return function(Atlas)
     if #candidates == 0 then
       return nil
     end
-    local idx = math.random(1, #candidates)
-    local picked = candidates[idx]
-    table.remove(candidates, idx)
+    -- Front of list is already shuffled within Tier 1 (low-ping, >=2 open slots) -> Tier 2 -> Tier 3
+    local picked = table.remove(candidates, 1)
     state.serverPool = { fetchedAt = (state.serverPool and state.serverPool.fetchedAt) or nowU, servers = candidates }
     state.visitedJobs[picked] = nowU
     saveStateToDisk()
@@ -1226,6 +1278,7 @@ return function(Atlas)
 
     -- Flush pending Telegram report right before leaving server if interval is due
     pcall(maybeSendPeriodicReport, false)
+    syncFastConfig(false)
 
     if Atlas.State then
       Atlas.State._autoHopTeleporting = true
@@ -1253,7 +1306,7 @@ return function(Atlas)
       end
     end
 
-    for attempt = 1, 3 do
+    for attempt = 1, 4 do
       if ctx and ctx.cancelled then
         cleanupHop()
         return false
@@ -1284,7 +1337,7 @@ return function(Atlas)
       end
 
       local waitStart = os.clock()
-      while (os.clock() - waitStart) < 10.0 do
+      while (os.clock() - waitStart) < 8.5 do
         if ctx and ctx.cancelled then
           cleanupHop()
           return false
@@ -1293,9 +1346,9 @@ return function(Atlas)
           consoleWarn("[AutoHop] Hop failed:", tostring(_tpFailedMsg), "-> trying another server")
           break
         end
-        task.wait(0.25)
+        task.wait(0.10)
       end
-      task.wait(1.2)
+      task.wait(0.20)
     end
 
     -- Final fallback if 3 targeted instances failed
@@ -1355,6 +1408,7 @@ return function(Atlas)
     if Atlas.Movement and Atlas.Movement.SafeMove then
       pcall(Atlas.Movement.SafeMove, 0, 0)
     end
+    syncFastConfig(true)
     clearLiveAction()
     setPhase("Idle")
   end
@@ -1366,10 +1420,12 @@ return function(Atlas)
       return
     end
     if runtimeStatus.running and Atlas.ThreadManager and Atlas.ThreadManager:Get("autohop") then
+      syncFastConfig(false)
       return
     end
     disableMainAutofarmIfNeeded()
     stopAutoHop()
+    syncFastConfig(false)
 
     local ctx = { cancelled = false }
     _activeCtx = ctx
@@ -1421,19 +1477,21 @@ return function(Atlas)
           continue
         end
 
-        -- Scan server for sprouts of ANY rarity
-        local scanWait = math.clamp(tonumber(ahCfg.hop_delay) or 3, 1, 15)
-        setPhase("Scanning sprouts (" .. tostring(scanWait) .. "s)...")
+        -- Scan server for sprouts of ANY rarity (0s extra wait when Turbo already spotted one!)
+        local turboSpotted = (_G.__ATLAS_TURBO_FOUND_SPROUT == true)
+        if turboSpotted then
+          _G.__ATLAS_TURBO_FOUND_SPROUT = nil
+        end
+        local rawDelay = tonumber(ahCfg.hop_delay)
+        local scanWait = turboSpotted and 0 or ((type(rawDelay) == "number" and rawDelay <= 0) and 0.6 or math.clamp(rawDelay or 1, 0.5, 15))
+        setPhase(turboSpotted and "Locking sprout..." or ("Scanning sprouts (" .. tostring(scanWait) .. "s)..."))
         setLiveAction("AutoHop: Scanning server for sprouts...", "farm")
 
-        local foundObj, foundInfo = nil, nil
+        local foundObj, foundInfo = findBestSprout(skippedSprouts)
         local scanStart = os.clock()
-        while not ctx.cancelled and Atlas.State.IsRunning and (os.clock() - scanStart) < scanWait do
+        while not foundObj and not ctx.cancelled and Atlas.State.IsRunning and (os.clock() - scanStart) < scanWait do
+          task.wait(0.15)
           foundObj, foundInfo = findBestSprout(skippedSprouts)
-          if foundObj then
-            break
-          end
-          task.wait(0.25)
         end
         if ctx.cancelled then
           break
@@ -1468,6 +1526,10 @@ return function(Atlas)
   Atlas.Features.AutoHop = {
     Start = startAutoHop,
     Stop = stopAutoHop,
+    SyncFastConfig = function()
+      syncFastConfig(false)
+    end,
+    ConsumeUserStopFlag = consumeUserStopFlag,
     HopNow = function()
       task.spawn(function()
         local hopCtx = _activeCtx or { cancelled = false }
@@ -1530,10 +1592,14 @@ return function(Atlas)
       return maybeSendPeriodicReport(true)
     end,
     GetStatus = function()
+      local elapsed = math.max(1, os.time() - (tonumber(state.sessionStartUnix) or os.time()))
+      local srvCount = math.floor(tonumber(state.serversChecked) or 0)
+      local rate10m = math.floor((srvCount / elapsed) * 600 + 0.5)
       return {
         running = runtimeStatus.running,
         phase = runtimeStatus.phase,
-        serversChecked = math.floor(tonumber(state.serversChecked) or 0),
+        serversChecked = srvCount,
+        ratePer10m = rate10m,
         sproutsPopped = math.floor(tonumber(state.sproutsPopped) or 0),
         periodSprouts = math.floor(tonumber(state.periodSprouts) or 0),
         tgLastStatus = runtimeStatus.tgLastStatus,

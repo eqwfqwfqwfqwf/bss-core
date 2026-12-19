@@ -520,11 +520,11 @@ return function(Atlas)
     if hopStatusLbl then
       pcall(function()
         hopStatusLbl.Text = string.format(
-          "%s\nServers: %d | Sprouts: %d (period: %d)",
+          "%s\nServers: %d (~%d/10m) | Sprouts: %d",
           tostring(st.phase or "Idle"),
           tonumber(st.serversChecked) or 0,
-          tonumber(st.sproutsPopped) or 0,
-          tonumber(st.periodSprouts) or 0
+          tonumber(st.ratePer10m) or 0,
+          tonumber(st.sproutsPopped) or 0
         )
       end)
     end
@@ -550,8 +550,16 @@ return function(Atlas)
     refreshAutoHopUi()
   end, autohopCfg, "enabled", { FullWidth = true, Desc = "Standalone sprout hopper (any rarity); honors Walk/Tween mode" })
 
-  farmingUI.autohop_convert = Atlas.UI.AddToggle("Convert Full Bag", hopSec, nil, autohopCfg, "auto_convert", { FullWidth = true, Desc = "Convert at hive at 100% bag during big sprouts" })
-  farmingUI.autohop_delay = Atlas.UI.AddSlider("Scan Wait (sec)", hopSec, nil, 1, 15, autohopCfg, "hop_delay", { Left = true })
+  farmingUI.autohop_turbo = Atlas.UI.AddToggle("Turbo Fast-Hop", hopSec, function()
+    local ah = Atlas.Features and Atlas.Features.AutoHop
+    if ah and ah.SyncFastConfig then ah.SyncFastConfig() end
+    refreshAutoHopUi()
+  end, autohopCfg, "turbo", { Desc = "Skips hive claim & UI on empty servers (2x+ faster)" })
+  farmingUI.autohop_convert = Atlas.UI.AddToggle("Convert Full Bag", hopSec, nil, autohopCfg, "auto_convert", { Desc = "Convert at hive at 100% bag during big sprouts" })
+  farmingUI.autohop_delay = Atlas.UI.AddSlider("Scan Wait (sec)", hopSec, function()
+    local ah = Atlas.Features and Atlas.Features.AutoHop
+    if ah and ah.SyncFastConfig then ah.SyncFastConfig() end
+  end, 0, 15, autohopCfg, "hop_delay", { Left = true })
 
   Atlas.UI.AddButton("Hop Server Now", hopSec, function()
     local ah = Atlas.Features and Atlas.Features.AutoHop
@@ -574,10 +582,14 @@ return function(Atlas)
 
   -- Right column: Telegram Bot Reports
   farmingUI.autohop_tg_enabled = Atlas.UI.AddToggle("Enable Telegram", tgSec, function()
+    local ah = Atlas.Features and Atlas.Features.AutoHop
+    if ah and ah.SyncFastConfig then ah.SyncFastConfig() end
     refreshAutoHopUi()
   end, autohopCfg, "tg_enabled", { FullWidth = true, Desc = "Sends sprout resource summary on interval across hops" })
 
   farmingUI.autohop_tg_interval = Atlas.UI.AddDropdown("Report Interval", tgSec, { "5 min", "10 min", "15 min", "30 min" }, nil, function()
+    local ah = Atlas.Features and Atlas.Features.AutoHop
+    if ah and ah.SyncFastConfig then ah.SyncFastConfig() end
     refreshAutoHopUi()
   end, autohopCfg, "tg_interval")
 

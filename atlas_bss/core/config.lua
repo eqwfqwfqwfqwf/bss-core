@@ -677,7 +677,8 @@ return function(Atlas)
   }
   Atlas.Config.autohop = {
     enabled = false,
-    hop_delay = 3,
+    turbo = true,
+    hop_delay = 1,
     auto_convert = true,
     tg_enabled = false,
     tg_interval = "5 min",

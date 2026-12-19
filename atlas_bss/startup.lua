@@ -299,9 +299,16 @@ return function(Atlas)
         Controls.SetDropdown(ui.badgesp, afCfg.badgesp)
         Controls.ToggleSwitch(ui.badgesclaim, afCfg.badgesclaim)
         if ahCfg then
+          local userStoppedTurbo = (_G.__ATLAS_AUTOHOP_USER_STOP == true)
+            or (Atlas.Features and Atlas.Features.AutoHop and Atlas.Features.AutoHop.ConsumeUserStopFlag and Atlas.Features.AutoHop.ConsumeUserStopFlag() == true)
+          if userStoppedTurbo then
+            _G.__ATLAS_AUTOHOP_USER_STOP = nil
+            ahCfg.enabled = false
+          end
           Controls.ToggleSwitch(ui.autohop_enabled, ahCfg.enabled, true)
+          Controls.ToggleSwitch(ui.autohop_turbo, ahCfg.turbo ~= false, true)
           Controls.ToggleSwitch(ui.autohop_convert, ahCfg.auto_convert ~= false, true)
-          Controls.SetSlider(ui.autohop_delay, ahCfg.hop_delay or 3)
+          Controls.SetSlider(ui.autohop_delay, (ahCfg.hop_delay ~= nil) and ahCfg.hop_delay or 1)
           Controls.ToggleSwitch(ui.autohop_tg_enabled, ahCfg.tg_enabled == true, true)
           Controls.SetDropdown(ui.autohop_tg_interval, ahCfg.tg_interval or "5 min")
         end
