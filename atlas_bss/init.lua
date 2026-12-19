@@ -97,7 +97,7 @@ local function detectBaseDir()
 end
 
 local DEFAULT_REMOTE_BASE = "https://raw.githubusercontent.com/eqwfqwfqwfqwf/bss-core/main/atlas_bss"
-local BUILD_TAG = "20261218-audit62-deck"
+local BUILD_TAG = "20261218-audit63-deck"
 local prefetchAborted = false
 local BASE_DIR = detectBaseDir()
 local REMOTE_BASE = nil
@@ -135,6 +135,7 @@ local PREFETCH_MODULES = {
   "features/autoprog.lua",
   "features/autofarm_tasks.lua",
   "features/autohop.lua",
+  "features/tg_remote.lua",
   "ui/theme.lua",
   "ui/console.lua",
   "ui/library.lua",
@@ -640,13 +641,16 @@ local function tryTurboAutoHop()
     local curPlayers = (okPl and plrsSvc) and #plrsSvc:GetPlayers() or 1
     local maxP = (okPl and plrsSvc and plrsSvc.MaxPlayers) or 6
     local uid = (okPl and plrsSvc and plrsSvc.LocalPlayer and plrsSvc.LocalPlayer.UserId) or 0
+    local plrName = (okPl and plrsSvc and plrsSvc.LocalPlayer and tostring(plrsSvc.LocalPlayer.Name or "")) or ""
     local scoutBody = jEnc({
       room = roomCode,
       scoutId = "s_" .. tostring(uid),
+      name = (#plrName > 0) and plrName or nil,
       placeId = game.PlaceId,
       jobId = curJob,
       players = curPlayers,
       maxPlayers = maxP,
+      beeCount = tonumber(fastCfg.beeCount) or 0,
       build = BUILD_TAG,
       sprouts = foundSprouts,
     })
@@ -670,6 +674,59 @@ local function tryTurboAutoHop()
             if type(sibJob) == "string" and #sibJob > 0 and not state.visitedJobs[sibJob] then
               state.visitedJobs[sibJob] = nowU
             end
+          end
+        end
+        -- Handle remote Telegram commands pushed to this Turbo Scout!
+        if type(decRep.commands) == "table" and #decRep.commands > 0 then
+          local needWake = false
+          for _, cmd in ipairs(decRep.commands) do
+            if type(cmd) == "table" then
+              local ct = tostring(cmd.type or "")
+              if ct == "set_cfg" and cmd.sec == "autohop" then
+                if cmd.key == "enabled" then
+                  fastCfg.enabled = (cmd.val == true)
+                  if not fastCfg.enabled then needWake = true end
+                elseif cmd.key == "mode" then
+                  fastCfg.mode = tostring(cmd.val or "Solo")
+                  if fastCfg.mode ~= "Scout (Twink)" then needWake = true end
+                elseif cmd.key == "turbo" then
+                  fastCfg.turbo = (cmd.val == true)
+                  if not fastCfg.turbo then needWake = true end
+                elseif cmd.key == "min_rarity" then
+                  fastCfg.min_rarity = tostring(cmd.val or "Any")
+                elseif cmd.key == "hop_delay" then
+                  local hd = tonumber(cmd.val) or 0
+                  fastCfg.hop_delay = hd
+                  fastCfg.scanSec = (hd <= 0) and 0.6 or math.clamp(hd, 0.5, 15)
+                elseif cmd.key == "tg_enabled" then
+                  fastCfg.tg_enabled = (cmd.val == true)
+                  fastCfg.tgEnabled = fastCfg.tg_enabled
+                elseif cmd.key == "tg_interval" then
+                  fastCfg.tg_interval = tostring(cmd.val or "5 min")
+                elseif cmd.key == "auto_convert" then
+                  fastCfg.auto_convert = (cmd.val == true)
+                elseif cmd.key == "auto_scout_others" then
+                  fastCfg.auto_scout_others = (cmd.val == true)
+                end
+              elseif ct ~= "hop_now" then
+                -- Any non-autohop config edit, pause, preset, report, or Autofarm ON wakes full UI!
+                if ct == "set_cfg" and cmd.sec == "autofarm" and cmd.key == "enabled" and cmd.val == true then
+                  fastCfg.enabled = false
+                end
+                needWake = true
+              end
+            end
+          end
+          fastCfg.manual = true
+          writeJ(accPath, fastCfg)
+          if needWake then
+            _G.__ATLAS_PENDING_TG_COMMANDS = decRep.commands
+            if fastCfg.mode == "Main" and fastCfg.enabled == true then
+              _G.__ATLAS_AUTOHOP_TWEEN_BOOT = true
+            end
+            setTurboText("TG CMD -> Loading Full Atlas...")
+            destroyTurboHud()
+            return false
           end
         end
         if #foundSprouts > 0 then
@@ -698,41 +755,79 @@ local function tryTurboAutoHop()
     state.visitedJobs = nextV
   end
 
-  -- Send due Telegram report directly from Turbo Fast-Path (Solo mode only; Main reports on its own)
+  -- Send due Telegram report directly from Turbo Fast-Path (Solo mode only; Cloud Bot primary -> deduped!)
   local tgIntMin = math.clamp(math.floor(tonumber(fastCfg.tgIntervalMin) or 5), 1, 60)
   if (not isScoutMode) and fastCfg.tgEnabled == true and reqFn and (nowU - state.lastReportUnix) >= (tgIntMin * 60) then
+    setTurboText("TURBO · Sending TG report...")
+    local function fmtItems(m)
+      local arr = {}
+      for k, v in pairs(m) do
+        local c = math.floor(tonumber(v) or 0)
+        if c > 0 then
+          local disp = (type(k) == "string") and (k:gsub("(%l)(%u)", "%1 %2")) or tostring(k)
+          arr[#arr + 1] = { name = disp, count = c }
+        end
+      end
+      table.sort(arr, function(a, b) return (a.count ~= b.count) and (a.count > b.count) or (a.name < b.name) end)
+      return arr
+    end
+    local function fmtDur(sec)
+      local s = math.max(0, math.floor(tonumber(sec) or 0))
+      local h = math.floor(s / 3600)
+      local m = math.floor((s % 3600) / 60)
+      return (h > 0) and string.format("%dч %02dм", h, m) or string.format("%dм %02dс", m, s % 60)
+    end
+    local elapsed = math.max(1, nowU - state.sessionStartUnix)
+    local rate10m = math.floor((state.serversChecked / elapsed) * 600 + 0.5)
+    local pMin = math.max(1, math.floor(((nowU - state.lastReportUnix) / 60) + 0.5))
+    local pList = fmtItems(state.periodDrops)
+    local tList = fmtItems(state.totalDrops)
     local tg = readJ("atlas1/autohop_telegram.json")
-    if type(tg) == "table" and type(tg.token) == "string" and #tg.token >= 20 and type(tg.chatId) == "string" and #tg.chatId > 0 then
-      setTurboText("TURBO · Sending TG report...")
+    local sentOk = false
+
+    if not (type(tg) == "table" and tg.customOverride == true and type(tg.token) == "string" and #tg.token >= 20 and type(tg.chatId) == "string" and #tg.chatId > 0) then
+      local cloudBody = jEnc({
+        room = "atlas1",
+        uid = uidStr or "0",
+        mode = "Solo",
+        isManual = false,
+        periodMin = math.max(pMin, tgIntMin),
+        periodServers = state.periodServers,
+        ratePer10m = rate10m,
+        periodSprouts = state.periodSprouts,
+        periodDrops = pList,
+        periodHoney = math.floor(tonumber(state.periodHoney) or 0),
+        elapsedStr = fmtDur(elapsed),
+        totalServers = state.serversChecked,
+        totalSprouts = state.sproutsPopped,
+        totalDrops = tList,
+      })
+      if cloudBody then
+        local okR, resp = pcall(reqFn, {
+          Url = relayUrl .. "/v1/tg/report",
+          Method = "POST",
+          Headers = { ["Content-Type"] = "application/json", ["x-atlas-hop"] = "atlas-hop-v1" },
+          Body = cloudBody,
+        })
+        local dec = (okR and type(resp) == "table" and type(resp.Body) == "string") and jDec(resp.Body) or nil
+        if dec and dec.ok == true then
+          sentOk = true
+        end
+      end
+    elseif type(tg) == "table" and type(tg.token) == "string" and #tg.token >= 20 and type(tg.chatId) == "string" and #tg.chatId > 0 then
       local function escH(s)
         return (tostring(s or ""):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
       end
-      local function fmtItems(m, limitN)
-        local arr = {}
-        for k, v in pairs(m) do
-          local c = math.floor(tonumber(v) or 0)
-          if c > 0 then
-            local disp = (type(k) == "string") and (k:gsub("(%l)(%u)", "%1 %2")) or tostring(k)
-            arr[#arr + 1] = { n = disp, c = c }
-          end
-        end
-        table.sort(arr, function(a, b) return (a.c ~= b.c) and (a.c > b.c) or (a.n < b.n) end)
-        return arr
-      end
-      local elapsed = math.max(1, nowU - state.sessionStartUnix)
-      local rate10m = math.floor((state.serversChecked / elapsed) * 600 + 0.5)
-      local pMin = math.max(1, math.floor(((nowU - state.lastReportUnix) / 60) + 0.5))
       local lines = {
         "🌱 <b>Atlas AutoHop Turbo — Спрауты</b>",
         "⏱ <i>За последние ~" .. tostring(math.max(pMin, tgIntMin)) .. " мин</i>",
         string.format("🌐 Серверов: <b>%d</b> (~%d/10м) | Спраутов: <b>%d</b>", state.periodServers, rate10m, state.periodSprouts),
       }
-      local pList = fmtItems(state.periodDrops)
       if #pList > 0 then
         lines[#lines + 1] = ""
         lines[#lines + 1] = "📦 <b>Добыто за период:</b>"
         for i = 1, math.min(#pList, 25) do
-          lines[#lines + 1] = string.format("• %s: <b>+%d</b>", escH(pList[i].n), pList[i].c)
+          lines[#lines + 1] = string.format("• %s: <b>+%d</b>", escH(pList[i].name), pList[i].count)
         end
       else
         lines[#lines + 1] = ""
@@ -740,11 +835,10 @@ local function tryTurboAutoHop()
       end
       lines[#lines + 1] = ""
       lines[#lines + 1] = string.format("📊 <b>Всего (%dм):</b> Серверов <b>%d</b> | Спраутов <b>%d</b>", math.floor(elapsed / 60), state.serversChecked, state.sproutsPopped)
-      local tList = fmtItems(state.totalDrops)
       if #tList > 0 then
         local chunks = {}
         for i = 1, math.min(#tList, 15) do
-          chunks[#chunks + 1] = escH(tList[i].n) .. " +" .. tostring(tList[i].c)
+          chunks[#chunks + 1] = escH(tList[i].name) .. " +" .. tostring(tList[i].count)
         end
         lines[#lines + 1] = "<code>" .. table.concat(chunks, " | ") .. "</code>"
       end
@@ -763,14 +857,18 @@ local function tryTurboAutoHop()
         })
         local dec = (okR and type(resp) == "table" and type(resp.Body) == "string") and jDec(resp.Body) or nil
         if dec and dec.ok == true then
-          state.lastReportUnix = nowU
-          state.periodDrops = {}
-          state.periodHoney = 0
-          state.periodServers = 0
-          state.periodSprouts = 0
-          state.periodByRarity = {}
+          sentOk = true
         end
       end
+    end
+
+    if sentOk then
+      state.lastReportUnix = nowU
+      state.periodDrops = {}
+      state.periodHoney = 0
+      state.periodServers = 0
+      state.periodSprouts = 0
+      state.periodByRarity = {}
     end
   end
 
@@ -1457,6 +1555,8 @@ local function bootAtlas()
   mod_features_autofarm_tasks(Atlas)
   local mod_features_autohop = loadModule("features/autohop.lua")
   mod_features_autohop(Atlas)
+  local mod_features_tg_remote = loadModule("features/tg_remote.lua")
+  mod_features_tg_remote(Atlas)
   updateBootSplash(bootTotalCount - 1, bootTotalCount, "Building Atlas Deck...")
   local mod_ui_theme = loadModule("ui/theme.lua")
   mod_ui_theme(Atlas)

@@ -510,7 +510,7 @@ return function(Atlas)
     BadgeWidth = 58,
     ToggleGrid = true,
   })
-  local tgStatusLbl = Atlas.UI.AddLabel("Paste Bot Token, send /start to your bot, tap Test", tgSec, true, { Muted = true, Size = 11, FontRole = "Mono" })
+  local tgStatusLbl = Atlas.UI.AddLabel("Cloud Bot: @hermeememef_bot (send /start to bind)", tgSec, true, { Muted = true, Size = 11, FontRole = "Mono" })
 
   local function refreshAutoHopUi(extraTgNote)
     local ah = Atlas.Features and Atlas.Features.AutoHop
@@ -543,10 +543,15 @@ return function(Atlas)
       end)
     end
     if tgStatusLbl then
-      local chatInfo = (type(st.chatLabel) == "string" and #st.chatLabel > 0) and st.chatLabel
-        or ((type(st.chatId) == "string" and #st.chatId > 0) and ("ID " .. st.chatId) or "Auto (send /start)")
-      local tokInfo = st.hasToken and "Token: OK" or "Token: missing"
-      local line = string.format("%s | Chat: %s\n%s", tokInfo, chatInfo, tostring(extraTgNote or st.tgLastStatus or "Idle"))
+      local line
+      if st.cloudBot ~= false then
+        line = string.format("Cloud Bot: @hermeememef_bot (Remote + Reports)\n%s", tostring(extraTgNote or st.tgLastStatus or "Ready"))
+      else
+        local chatInfo = (type(st.chatLabel) == "string" and #st.chatLabel > 0) and st.chatLabel
+          or ((type(st.chatId) == "string" and #st.chatId > 0) and ("ID " .. st.chatId) or "Auto (send /start)")
+        local tokInfo = st.hasToken and "Custom Token: OK" or "Token: missing"
+        line = string.format("%s | Chat: %s\n%s", tokInfo, chatInfo, tostring(extraTgNote or st.tgLastStatus or "Idle"))
+      end
       pcall(function()
         tgStatusLbl.Text = line
       end)
@@ -665,20 +670,22 @@ return function(Atlas)
   local ahMod = Atlas.Features and Atlas.Features.AutoHop
   local savedTg = (ahMod and ahMod.GetTelegramConfig) and ahMod.GetTelegramConfig() or {}
 
-  local tgTokenBox = Atlas.UI.AddTextBox("Telegram Bot Token (from @BotFather)", 0, tgSec, function(raw)
+  local tgTokenBox = Atlas.UI.AddTextBox("Custom Bot Token Override (optional; blank = Cloud Bot)", 0, tgSec, function(raw)
     local s = type(raw) == "string" and (string.match(raw, "^%s*(.-)%s*$") or "") or ""
-    if s == "" or string.sub(s, 1, 7) == "<saved:" then
+    if string.sub(s, 1, 7) == "<saved:" then
       return
     end
     if Atlas.Features and Atlas.Features.AutoHop and Atlas.Features.AutoHop.SetTelegramToken then
       Atlas.Features.AutoHop.SetTelegramToken(s)
       if tgTokenBox and tgTokenBox.Instance then
-        pcall(function() tgTokenBox.Instance.Text = "<saved: " .. string.sub(s, 1, 6) .. "...>" end)
+        pcall(function()
+          tgTokenBox.Instance.Text = (#s > 0) and ("<saved: " .. string.sub(s, 1, 6) .. "...>") or ""
+        end)
       end
-      refreshAutoHopUi("Token saved locally (press Test)")
+      refreshAutoHopUi((#s > 0) and "Custom token saved (press Test)" or "Switched back to Cloud Bot @hermeememef_bot")
     end
   end, nil, nil, { Caption = "TOKEN" })
-  if tgTokenBox and tgTokenBox.Instance and type(savedTg.token) == "string" and #savedTg.token > 0 then
+  if tgTokenBox and tgTokenBox.Instance and savedTg.customOverride == true and type(savedTg.token) == "string" and #savedTg.token > 0 then
     pcall(function() tgTokenBox.Instance.Text = "<saved: " .. string.sub(savedTg.token, 1, 6) .. "...>" end)
   end
 

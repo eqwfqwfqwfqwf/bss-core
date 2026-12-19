@@ -259,7 +259,11 @@ return function(Atlas)
     chatId = "",
     chatLabel = "",
     botUsername = "",
+    customOverride = false,
   }
+  local CTRL_ROOM = "atlas1"
+  local _sendingReport = false
+  local _lastPeriodicSentClk = -1000
 
   local runtimeStatus = {
     phase = "Idle",
@@ -361,6 +365,7 @@ return function(Atlas)
     end
     if type(dec.chatLabel) == "string" then tgCfg.chatLabel = trimStr(dec.chatLabel) end
     if type(dec.botUsername) == "string" then tgCfg.botUsername = trimStr(dec.botUsername) end
+    tgCfg.customOverride = (dec.customOverride == true)
   end
 
   local function saveTgToDisk()
@@ -818,7 +823,7 @@ return function(Atlas)
     return list
   end
 
-  local function formatRarityBreakdown(rMap)
+  local function formatRarityInner(rMap)
     if type(rMap) ~= "table" then
       return ""
     end
@@ -829,7 +834,71 @@ return function(Atlas)
         parts[#parts + 1] = rName .. ": " .. tostring(c)
       end
     end
-    return (#parts > 0) and (" (" .. table.concat(parts, ", ") .. ")") or ""
+    return table.concat(parts, ", ")
+  end
+
+  local function formatRarityBreakdown(rMap)
+    local inner = formatRarityInner(rMap)
+    return (#inner > 0) and (" (" .. inner .. ")") or ""
+  end
+
+  local function sendCloudReport(intervalMin, isManual)
+    local nowU = os.time()
+    local elapsedSec = math.max(0, nowU - (tonumber(state.sessionStartUnix) or nowU))
+    local periodMin = math.max(1, math.floor(((nowU - (tonumber(state.lastReportUnix) or nowU)) / 60) + 0.5))
+    local ahModeNow = tostring((Atlas.Config and Atlas.Config.autohop and Atlas.Config.autohop.mode) or "Solo")
+    local rate10m = math.floor(((tonumber(state.serversChecked) or 0) / math.max(1, elapsedSec)) * 600 + 0.5)
+
+    local pDrops = {}
+    local periodList = sortedDropEntries(state.periodDrops)
+    for i = 1, math.min(#periodList, 30) do
+      pDrops[#pDrops + 1] = { name = periodList[i].name, count = periodList[i].count }
+    end
+    local tDrops = {}
+    local totalList = sortedDropEntries(state.totalDrops)
+    for i = 1, math.min(#totalList, 20) do
+      tDrops[#tDrops + 1] = { name = totalList[i].name, count = totalList[i].count }
+    end
+
+    local payload = {
+      room = CTRL_ROOM,
+      uid = getUserIdStr() or "0",
+      mode = ahModeNow,
+      isManual = (isManual == true),
+      periodMin = math.max(periodMin, tonumber(intervalMin) or 5),
+      periodServers = math.floor(tonumber(state.periodServers) or 0),
+      ratePer10m = rate10m,
+      periodSprouts = math.floor(tonumber(state.periodSprouts) or 0),
+      periodRarityStr = formatRarityInner(state.periodByRarity),
+      periodDrops = pDrops,
+      periodHoney = math.floor(tonumber(state.periodHoney) or 0),
+      elapsedStr = formatDurationHM(elapsedSec),
+      totalServers = math.floor(tonumber(state.serversChecked) or 0),
+      totalSprouts = math.floor(tonumber(state.sproutsPopped) or 0),
+      totalRarityStr = formatRarityInner(state.sproutsByRarity),
+      totalDrops = tDrops,
+    }
+
+    local ok, res, err = relayRequest("POST", "/v1/tg/report", payload)
+    if ok then
+      runtimeStatus.tgLastOk = true
+      runtimeStatus.lastReportAt = os.time()
+      if type(res) == "table" and res.dedup == true then
+        runtimeStatus.tgLastStatus = "Cloud Bot: dedup (" .. tostring(res.reason or "ok") .. ")"
+      else
+        runtimeStatus.tgLastStatus = "Cloud Bot @hermeememef_bot OK"
+      end
+      notifyUiStatus()
+      return true, "OK"
+    end
+    local errStr = tostring(err or "cloud_report_failed")
+    if errStr == "send_start_to_bot" then
+      errStr = "Напиши /start боту @hermeememef_bot в Telegram"
+    end
+    runtimeStatus.tgLastOk = false
+    runtimeStatus.tgLastStatus = errStr
+    notifyUiStatus()
+    return false, errStr
   end
 
   local function formatReportHtml(intervalMin, isManual)
@@ -943,23 +1012,44 @@ return function(Atlas)
   end
 
   local function maybeSendPeriodicReport(forceManual)
+    if _sendingReport then
+      return false, "in_flight"
+    end
     local cfg = Atlas.Config and Atlas.Config.autohop
     local intervalMin = parseIntervalMin(cfg and cfg.tg_interval)
+    local ahModeNow = tostring((cfg and cfg.mode) or "Solo")
+    local useCustom = (tgCfg.customOverride == true and isValidBotToken(tgCfg.token))
+
     if not forceManual then
+      if ahModeNow == "Scout (Twink)" then
+        return false, "scout_skipped"
+      end
       if not (cfg and cfg.tg_enabled == true) then
         return false, "disabled"
       end
-      if not isValidBotToken(tgCfg.token) then
-        return false, "no_token"
+      if (os.clock() - _lastPeriodicSentClk) < 25 then
+        return false, "local_cooldown"
       end
       local nowU = os.time()
       if (nowU - (tonumber(state.lastReportUnix) or nowU)) < (intervalMin * 60) then
         return false, "not_due"
       end
     end
-    local htmlText = formatReportHtml(intervalMin, forceManual == true)
-    local ok, err = sendTelegramText(htmlText)
+
+    _sendingReport = true
+    local ok, err
+    if useCustom then
+      local htmlText = formatReportHtml(intervalMin, forceManual == true)
+      ok, err = sendTelegramText(htmlText)
+    else
+      ok, err = sendCloudReport(intervalMin, forceManual == true)
+    end
+    _sendingReport = false
+
     if ok then
+      if not forceManual then
+        _lastPeriodicSentClk = os.clock()
+      end
       state.lastReportUnix = os.time()
       state.periodDrops = {}
       state.periodHoney = 0
@@ -2200,15 +2290,21 @@ return function(Atlas)
         chatId = tgCfg.chatId,
         chatLabel = tgCfg.chatLabel,
         botUsername = tgCfg.botUsername,
+        customOverride = tgCfg.customOverride == true,
       }
     end,
     SetTelegramToken = function(rawTok)
       local clean = trimStr(rawTok)
-      if clean ~= tgCfg.token then
+      if #clean == 0 then
+        tgCfg.token = ""
+        tgCfg.botUsername = ""
+        tgCfg.chatLabel = ""
+        tgCfg.customOverride = false
+      elseif clean ~= tgCfg.token or not tgCfg.customOverride then
         tgCfg.token = clean
         tgCfg.botUsername = ""
-        -- Clear previously auto-detected chatId if token changed
         tgCfg.chatLabel = ""
+        tgCfg.customOverride = isValidBotToken(clean)
       end
       saveTgToDisk()
       notifyUiStatus()
@@ -2222,6 +2318,25 @@ return function(Atlas)
       notifyUiStatus()
     end,
     TestTelegram = function()
+      if not (tgCfg.customOverride == true and isValidBotToken(tgCfg.token)) then
+        local okSt, resSt, errSt = relayRequest("GET", "/v1/hop/status?room=" .. CTRL_ROOM, nil)
+        if not okSt then
+          runtimeStatus.tgLastOk = false
+          runtimeStatus.tgLastStatus = "Cloud err: " .. tostring(errSt)
+          notifyUiStatus()
+          return false, "Ошибка Cloud Bot: " .. tostring(errSt)
+        end
+        if type(resSt) == "table" and resSt.ownerBound == true then
+          runtimeStatus.tgLastOk = true
+          runtimeStatus.tgLastStatus = "Cloud Bot @hermeememef_bot OK"
+          notifyUiStatus()
+          return true, "Cloud Bot @hermeememef_bot подключён (Remote Control активен)"
+        end
+        runtimeStatus.tgLastOk = false
+        runtimeStatus.tgLastStatus = "Send /start to @hermeememef_bot"
+        notifyUiStatus()
+        return false, "Напиши /start боту @hermeememef_bot в Telegram и нажми Test снова"
+      end
       local okDet, resDet = detectChatId(not isValidChatId(tgCfg.chatId))
       if not okDet then
         return false, resDet
@@ -2261,6 +2376,7 @@ return function(Atlas)
         tgLastStatus = runtimeStatus.tgLastStatus,
         tgLastOk = runtimeStatus.tgLastOk,
         hasToken = isValidBotToken(tgCfg.token),
+        cloudBot = not (tgCfg.customOverride == true and isValidBotToken(tgCfg.token)),
         chatId = tgCfg.chatId,
         chatLabel = tgCfg.chatLabel,
       }

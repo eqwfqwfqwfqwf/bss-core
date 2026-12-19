@@ -1,14 +1,30 @@
-// Atlas BSS Telemetry Ingest + Multi-Account Sprout Hop Relay Worker (v3)
+// Atlas BSS Telemetry Ingest + Multi-Account Sprout Hop Relay + Telegram Remote Control Hub (v4)
 // Endpoints:
-//   GET  /health            -> health check (version: 3, relay: true, debug: true)
+//   GET  /health            -> health check (version: 4, relay: true, debug: true, tgBot: true)
 //   POST /ingest            -> immutable telemetry chunk ingest (LOGS_KV, 14-day TTL)
-//   POST /v1/hop/scout      -> Scout/Twink reports server visit & any spotted sprouts
+//   POST /v1/hop/scout      -> Scout/Twink reports server visit, sprouts & receives pending remote commands
 //   POST /v1/hop/claim      -> Main account atomically claims highest-rarity eligible sprout
-//   POST /v1/hop/event      -> Live lifecycle events from Main/Scout (boot, join_fail, farm, popped, err)
-//   GET  /v1/hop/status     -> Live room summary (scouts, mains, queue, scanned, claims, popped)
-//   GET  /v1/hop/debug      -> Full live room diagnostics (accounts, queue entries, 80-event timeline)
+//   POST /v1/hop/event      -> Live lifecycle events from Main/Scout
+//   GET  /v1/hop/status     -> Live room summary
+//   GET  /v1/hop/debug      -> Full live room diagnostics
+//   POST /v1/ctrl/sync      -> Roblox client pushes config/status snapshot & pops pending Telegram commands
+//   POST /v1/tg/report      -> Deduplicated Premium-emoji AutoHop report routed through Worker secret TG_BOT_TOKEN
+//   POST /tg/webhook        -> Telegram Bot API webhook (protected by X-Telegram-Bot-Api-Secret-Token)
 
 import { DurableObject } from "cloudflare:workers";
+import {
+  BSS_FIELDS,
+  SETTINGS_CATEGORIES,
+  findSettingItem,
+  renderHome,
+  renderSettingsHub,
+  renderCategory,
+  renderFieldPicker,
+  renderPresets,
+  renderRoomLog,
+  renderSproutReport,
+  tgApi,
+} from "./tg_ui.js";
 
 const MAX_BODY_BYTES = 98304;
 const MAX_CONTENT_CHARS = 85000;
@@ -21,14 +37,20 @@ const JOB_RE = /^[A-Za-z0-9_-]{8,80}$/;
 
 const SPROUT_TTL_MS = 120 * 1000;
 const CLAIM_TTL_MS = 180 * 1000;
-const SCOUT_ONLINE_MS = 150 * 1000;   // 2.5 min: tolerates 50-90s mobile Roblox server loads
-const MAIN_ONLINE_MS = 180 * 1000;    // 3.0 min: covers long sprout fight + server load
+const SCOUT_ONLINE_MS = 150 * 1000;
+const MAIN_ONLINE_MS = 180 * 1000;
+const CTRL_ONLINE_MS = 45 * 1000;
+const CTRL_TURBO_ONLINE_MS = 150 * 1000;
 const ACCOUNT_PRUNE_MS = 30 * 60 * 1000;
-const FULL_SERVER_HOLD_MS = 6000;     // 6s grace so Scout exits slot 6/6 before Main joins
+const CTRL_PRUNE_MS = 24 * 60 * 60 * 1000;
+const CMD_TTL_MS = 5 * 60 * 1000;
+const FULL_SERVER_HOLD_MS = 6000;
+const REPORT_DEDUP_MS = 30 * 1000;
 const VISITED_TTL_MS = 25 * 60 * 1000;
 const VISITED_MAX = 320;
 const QUEUE_MAX = 40;
 const EVENT_LOG_MAX = 80;
+const DEFAULT_CTRL_ROOM = "atlas1";
 
 async function readBoundedText(request, maxBytes) {
   const cl = Number(request.headers.get("content-length") || "0");
@@ -69,15 +91,23 @@ function safeShort(val, maxLen) {
   return String(val).slice(0, maxLen);
 }
 
+function extractUidFromActor(actorId) {
+  const s = String(actorId || "");
+  const m = s.match(/(\d{4,20})$/);
+  return m ? m[1] : s.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 32);
+}
+
 export class HopRoom extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    this.scouts = new Map();       // scoutId -> state object
-    this.mains = new Map();        // mainId -> state object
-    this.visited = new Map();      // jobId -> seenAtMs (shared anti-collision across scouts)
-    this.claimed = new Map();      // jobId -> claimedAtMs
-    this.queue = new Map();        // jobId -> sprout entry
-    this.events = [];              // newest-last ring buffer (max EVENT_LOG_MAX)
+    this.scouts = new Map();
+    this.mains = new Map();
+    this.ctrlAccounts = new Map(); // uid -> account state + cfg snapshot
+    this.botState = new Map();     // k -> v
+    this.visited = new Map();
+    this.claimed = new Map();
+    this.queue = new Map();
+    this.events = [];
     this.serversScanned = 0;
     this.sproutsFound = 0;
     this.claimsTotal = 0;
@@ -109,15 +139,28 @@ export class HopRoom extends DurableObject {
           msg TEXT NOT NULL,
           meta TEXT
         );
+        CREATE TABLE IF NOT EXISTS ctrl_accounts (
+          uid TEXT PRIMARY KEY,
+          payload TEXT NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS ctrl_commands (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          target_uid TEXT NOT NULL,
+          payload TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS bot_state (
+          k TEXT PRIMARY KEY,
+          v TEXT NOT NULL
+        );
       `);
       const now = Date.now();
       for (const row of this.ctx.storage.sql.exec("SELECT job_id, payload, reported_at FROM sprout_queue")) {
         if (now - Number(row.reported_at) < SPROUT_TTL_MS) {
           try {
             const parsed = JSON.parse(String(row.payload));
-            if (parsed && parsed.jobId) {
-              this.queue.set(String(row.job_id), parsed);
-            }
+            if (parsed && parsed.jobId) this.queue.set(String(row.job_id), parsed);
           } catch (_) {}
         }
       }
@@ -139,6 +182,17 @@ export class HopRoom extends DurableObject {
             }
           } catch (_) {}
         }
+      }
+      for (const row of this.ctx.storage.sql.exec("SELECT uid, payload, updated_at FROM ctrl_accounts")) {
+        if (now - Number(row.updated_at) < CTRL_PRUNE_MS) {
+          try {
+            const parsed = JSON.parse(String(row.payload));
+            if (parsed && parsed.uid) this.ctrlAccounts.set(String(row.uid), parsed);
+          } catch (_) {}
+        }
+      }
+      for (const row of this.ctx.storage.sql.exec("SELECT k, v FROM bot_state")) {
+        this.botState.set(String(row.k), String(row.v));
       }
       const evRows = [];
       for (const row of this.ctx.storage.sql.exec(
@@ -171,6 +225,16 @@ export class HopRoom extends DurableObject {
     );
   }
 
+  _persistBotState(k, v) {
+    const valStr = String(v ?? "");
+    this.botState.set(k, valStr);
+    this.ctx.storage.sql.exec(
+      "INSERT INTO bot_state (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v",
+      k,
+      valStr
+    );
+  }
+
   _persistAccount(role, rec) {
     const key = `${role}:${rec.id}`;
     this.ctx.storage.sql.exec(
@@ -180,6 +244,51 @@ export class HopRoom extends DurableObject {
       JSON.stringify(rec),
       rec.lastSeen
     );
+  }
+
+  _persistCtrlAccount(rec) {
+    this.ctrlAccounts.set(rec.uid, rec);
+    this.ctx.storage.sql.exec(
+      "INSERT INTO ctrl_accounts (uid, payload, updated_at) VALUES (?, ?, ?) ON CONFLICT(uid) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at",
+      rec.uid,
+      JSON.stringify(rec),
+      rec.lastSeen
+    );
+  }
+
+  _enqueueCommand(targetUid, cmdObj, now) {
+    this.ctx.storage.sql.exec(
+      "INSERT INTO ctrl_commands (target_uid, payload, created_at) VALUES (?, ?, ?)",
+      String(targetUid),
+      JSON.stringify(cmdObj),
+      now
+    );
+    // Prune stale commands older than CMD_TTL_MS
+    this.ctx.storage.sql.exec("DELETE FROM ctrl_commands WHERE created_at < ?", now - CMD_TTL_MS);
+  }
+
+  _popCommandsFor(uid, now) {
+    const cutoff = now - CMD_TTL_MS;
+    const cmds = [];
+    const ids = [];
+    for (const row of this.ctx.storage.sql.exec(
+      "SELECT id, payload, created_at FROM ctrl_commands WHERE target_uid = ? ORDER BY id ASC LIMIT 25",
+      String(uid)
+    )) {
+      ids.push(Number(row.id));
+      if (Number(row.created_at) >= cutoff) {
+        try {
+          const parsed = JSON.parse(String(row.payload));
+          if (parsed && typeof parsed === "object") cmds.push(parsed);
+        } catch (_) {}
+      }
+    }
+    if (ids.length > 0) {
+      for (const id of ids) {
+        this.ctx.storage.sql.exec("DELETE FROM ctrl_commands WHERE id = ?", id);
+      }
+    }
+    return cmds;
   }
 
   _appendEvent(now, evType, actor, msg, meta) {
@@ -264,11 +373,34 @@ export class HopRoom extends DurableObject {
     }
   }
 
+  _listCtrlAccounts(now) {
+    const out = [];
+    for (const rec of this.ctrlAccounts.values()) {
+      const ttl = rec.isTurboScout ? CTRL_TURBO_ONLINE_MS : CTRL_ONLINE_MS;
+      const seenAgoSec = Math.max(0, Math.floor((now - (rec.lastSeen || 0)) / 1000));
+      out.push({
+        ...rec,
+        online: (now - (rec.lastSeen || 0)) <= ttl,
+        seenAgoSec,
+      });
+    }
+    // Sort: Main first, then online, then highest beeCount, then newest
+    out.sort((a, b) => {
+      const aMain = a.role === "Main" ? 1 : 0;
+      const bMain = b.role === "Main" ? 1 : 0;
+      if (aMain !== bMain) return bMain - aMain;
+      if (a.online !== b.online) return a.online ? -1 : 1;
+      return (Number(b.beeCount) || 0) - (Number(a.beeCount) || 0);
+    });
+    return out;
+  }
+
   async reportScout(data) {
     const now = Date.now();
     this._prune(now);
 
     const scoutId = safeShort(data.scoutId || "scout", 48);
+    const uid = extractUidFromActor(scoutId);
     const jobId = safeShort(data.jobId || "", 80);
     const placeId = Number(data.placeId) || 1537690962;
     const players = Math.max(0, Math.min(100, Math.floor(Number(data.players) || 0)));
@@ -305,8 +437,6 @@ export class HopRoom extends DurableObject {
       const best = cleanSprouts[0];
       bestSummary = `${best.rarityName} @ ${best.field}`;
       const existing = this.queue.get(jobId);
-      // If Scout itself is holding the final player slot (players >= maxPlayers), hold claim for 6s
-      // so Scout has time to teleport OUT before Main tries to TeleportToPlaceInstance into it!
       const isFullNow = players >= maxPlayers;
       const readyAt = isFullNow ? (now + FULL_SERVER_HOLD_MS) : now;
       const entry = {
@@ -362,6 +492,33 @@ export class HopRoom extends DurableObject {
     this.scouts.set(scoutId, scRec);
     this._persistAccount("scout", scRec);
 
+    // Mirror Turbo Scout into ctrl_accounts so Telegram panel ALWAYS sees online Twinks!
+    if (uid) {
+      const prevCtrl = this.ctrlAccounts.get(uid) || { uid, cfg: {}, presets: ["Preset 1"] };
+      const nextCfg = { ...(prevCtrl.cfg || {}) };
+      nextCfg.autohop = {
+        ...(nextCfg.autohop || {}),
+        enabled: true,
+        mode: "Scout (Twink)",
+        turbo: true,
+      };
+      this._persistCtrlAccount({
+        ...prevCtrl,
+        uid,
+        name: safeShort(data.name || prevCtrl.name || "Twink", 32),
+        shortName: safeShort(data.shortName || data.name || prevCtrl.shortName || "Twink", 14),
+        role: "Scout (Twink)",
+        isTurboScout: true,
+        isRunning: true,
+        lastSeen: now,
+        jobId: jobId.slice(0, 12),
+        beeCount: Number(data.beeCount) || Number(prevCtrl.beeCount) || 0,
+        phase: bestSummary ? `Turbo Scout · ${bestSummary}` : `Turbo Scout · Srv #${scRec.scanned}`,
+        build: build || prevCtrl.build || "",
+        cfg: nextCfg,
+      });
+    }
+
     if (queued && bestSummary) {
       this._appendEvent(now, "scout_sprout", scoutId, `Found ${bestSummary} (${players}/${maxPlayers}p, job ${jobId.slice(0, 8)})`, {
         jobId: jobId.slice(0, 12),
@@ -378,25 +535,26 @@ export class HopRoom extends DurableObject {
       });
     }
 
+    // Pop any remote Telegram commands queued for this Scout (e.g. wake_full_ui / stop / change role!)
+    const commands = uid ? this._popCommandsFor(uid, now) : [];
+
     const recentVisited = Array.from(this.visited.entries())
       .sort((a, b) => b[1] - a[1])
       .slice(0, 80)
       .map(([jid]) => jid);
 
-    const scoutsOnline = this._countOnline(this.scouts, SCOUT_ONLINE_MS, now);
-    const mainsOnline = this._countOnline(this.mains, MAIN_ONLINE_MS, now);
-
     return {
       ok: true,
       queued,
       isNewServer,
-      scoutsOnline,
-      mainsOnline,
+      scoutsOnline: this._countOnline(this.scouts, SCOUT_ONLINE_MS, now),
+      mainsOnline: this._countOnline(this.mains, MAIN_ONLINE_MS, now),
       queueSize: this.queue.size,
       serversScanned: this.serversScanned,
       sproutsFound: this.sproutsFound,
       claimsTotal: this.claimsTotal,
       recentVisited,
+      commands,
     };
   }
 
@@ -459,14 +617,13 @@ export class HopRoom extends DurableObject {
     if (candidates.length === 0) {
       this.mains.set(mainId, mainRec);
       this._persistAccount("main", mainRec);
-      const mainsOnline = this._countOnline(this.mains, MAIN_ONLINE_MS, now);
       return {
         ok: true,
         found: false,
         heldCount,
         filteredCount: filteredByBossOrBees,
         scoutsOnline,
-        mainsOnline,
+        mainsOnline: this._countOnline(this.mains, MAIN_ONLINE_MS, now),
         queueSize: this.queue.size,
         serversScanned: this.serversScanned,
         sproutsFound: this.sproutsFound,
@@ -474,7 +631,6 @@ export class HopRoom extends DurableObject {
       };
     }
 
-    // Prefer non-full servers first, then highest rarity, then freshest report
     candidates.sort((a, b) => {
       const aFull = (a.entry.players || 0) >= (a.entry.maxPlayers || 6) ? 1 : 0;
       const bFull = (b.entry.players || 0) >= (b.entry.maxPlayers || 6) ? 1 : 0;
@@ -512,7 +668,6 @@ export class HopRoom extends DurableObject {
       }
     );
 
-    const mainsOnline = this._countOnline(this.mains, MAIN_ONLINE_MS, now);
     return {
       ok: true,
       found: true,
@@ -528,7 +683,7 @@ export class HopRoom extends DurableObject {
         scoutId: chosen.entry.scoutId,
       },
       scoutsOnline,
-      mainsOnline,
+      mainsOnline: this._countOnline(this.mains, MAIN_ONLINE_MS, now),
       queueSize: this.queue.size,
       serversScanned: this.serversScanned,
       sproutsFound: this.sproutsFound,
@@ -600,6 +755,382 @@ export class HopRoom extends DurableObject {
     };
   }
 
+  // --- Remote Control Sync from Roblox Full Client (features/tg_remote.lua) ---
+  async syncClient(data) {
+    const now = Date.now();
+    this._prune(now);
+
+    const uid = extractUidFromActor(data.uid || data.userId || "");
+    if (!uid) return { ok: false, error: "missing_uid" };
+
+    const prev = this.ctrlAccounts.get(uid) || { uid, cfg: {}, presets: ["Preset 1"] };
+    const incomingCfg = (data.cfg && typeof data.cfg === "object") ? data.cfg : null;
+    const mergedCfg = incomingCfg ? { ...(prev.cfg || {}), ...incomingCfg } : (prev.cfg || {});
+    const ahMode = (mergedCfg.autohop && mergedCfg.autohop.mode) || data.role || prev.role || "Solo";
+
+    const rec = {
+      uid,
+      name: safeShort(data.name || prev.name || `Acc_${uid.slice(-4)}`, 32),
+      shortName: safeShort(data.shortName || data.name || prev.shortName || `Acc_${uid.slice(-4)}`, 14),
+      role: safeShort(ahMode, 24),
+      isTurboScout: false,
+      isRunning: data.isRunning !== false,
+      beeCount: Number(data.beeCount) || Number(prev.beeCount) || 0,
+      honey: Number(data.honey) || 0,
+      bagPct: Number(data.bagPct) || 0,
+      curField: safeShort(data.curField || "", 40),
+      phase: safeShort(data.phase || data.lastStatus || "", 64),
+      configName: safeShort(data.configName || prev.configName || "Preset 1", 40),
+      presets: Array.isArray(data.presets) ? data.presets.slice(0, 20).map((x) => safeShort(x, 40)) : (prev.presets || ["Preset 1"]),
+      jobId: safeShort(data.jobId || "", 12),
+      build: safeShort(data.build || prev.build || "", 40),
+      lastSeen: now,
+      cfg: mergedCfg,
+    };
+    this._persistCtrlAccount(rec);
+
+    const commands = this._popCommandsFor(uid, now);
+    return {
+      ok: true,
+      ownerBound: this.botState.has("owner_chat_id"),
+      commands,
+    };
+  }
+
+  // --- Deduplicated Premium AutoHop Report (POST /v1/tg/report) ---
+  async sendCloudReport(data) {
+    const now = Date.now();
+    const ownerChatId = this.botState.get("owner_chat_id");
+    if (!ownerChatId) {
+      return { ok: false, error: "send_start_to_bot" };
+    }
+    const isManual = data.isManual === true;
+    const mode = String(data.mode || "Main");
+    const uid = extractUidFromActor(data.uid || data.userId || "global");
+
+    if (!isManual) {
+      if (mode === "Scout (Twink)") {
+        return { ok: true, dedup: true, reason: "scout_skipped" };
+      }
+      const dedupKey = `last_rpt_${uid}`;
+      const lastSent = Number(this.botState.get(dedupKey) || "0");
+      if (now - lastSent < REPORT_DEDUP_MS) {
+        return { ok: true, dedup: true, reason: "cooldown_30s" };
+      }
+      const lastGlobal = Number(this.botState.get("last_rpt_global") || "0");
+      if (now - lastGlobal < 15000) {
+        return { ok: true, dedup: true, reason: "global_15s" };
+      }
+      this._persistBotState(dedupKey, String(now));
+      this._persistBotState("last_rpt_global", String(now));
+    }
+
+    const rendered = renderSproutReport({
+      ...data,
+      scoutsOnline: this._countOnline(this.scouts, SCOUT_ONLINE_MS, now),
+      roomScanned: this.serversScanned,
+    });
+    const res = await tgApi(this.env.TG_BOT_TOKEN, "sendMessage", {
+      chat_id: ownerChatId,
+      text: rendered.text,
+      parse_mode: "HTML",
+      disable_web_page_preview: true,
+      reply_markup: rendered.reply_markup,
+    });
+    if (!res || !res.ok) {
+      return { ok: false, error: String((res && res.description) || "telegram_send_failed") };
+    }
+    return { ok: true, messageId: res.result && res.result.message_id };
+  }
+
+  // --- Telegram Webhook Handler (100% Inline UI) ---
+  async handleTelegramUpdate(update) {
+    const now = Date.now();
+    this._prune(now);
+    const token = this.env.TG_BOT_TOKEN;
+    if (!token) return { ok: false, error: "no_bot_token" };
+
+    const msg = update.message;
+    const cbq = update.callback_query;
+    const chatId = String((msg && msg.chat && msg.chat.id) || (cbq && cbq.message && cbq.message.chat && cbq.message.chat.id) || "");
+    const chatType = (msg && msg.chat && msg.chat.type) || (cbq && cbq.message && cbq.message.chat && cbq.message.chat.type) || "";
+    if (!chatId) return { ok: true, ignored: true };
+
+    // Security: single-owner private-chat binding on first /start
+    let ownerId = this.botState.get("owner_chat_id");
+    if (!ownerId) {
+      if (msg && chatType === "private" && typeof msg.text === "string" && msg.text.trim().startsWith("/start")) {
+        this._persistBotState("owner_chat_id", chatId);
+        ownerId = chatId;
+      } else {
+        if (cbq) {
+          await tgApi(token, "answerCallbackQuery", { callback_query_id: cbq.id, text: "Сначала напиши /start боту", show_alert: true });
+        }
+        return { ok: true, unbound: true };
+      }
+    }
+    if (chatId !== ownerId) {
+      if (cbq) {
+        await tgApi(token, "answerCallbackQuery", { callback_query_id: cbq.id, text: "Доступ закрыт", show_alert: true });
+      } else if (msg && chatType === "private") {
+        await tgApi(token, "sendMessage", { chat_id: chatId, text: "Доступ к этому пульту закрыт." });
+      }
+      return { ok: true, denied: true };
+    }
+
+    const accounts = this._listCtrlAccounts(now);
+    let selectedUid = this.botState.get("selected_uid") || (accounts[0] && accounts[0].uid) || "none";
+    if (selectedUid !== "all" && accounts.length > 0 && !accounts.some((a) => a.uid === selectedUid)) {
+      selectedUid = accounts[0].uid;
+      this._persistBotState("selected_uid", selectedUid);
+    }
+
+    const getTargets = () => {
+      if (selectedUid === "all") return accounts;
+      const one = accounts.find((a) => a.uid === selectedUid) || accounts[0];
+      return one ? [one] : [];
+    };
+
+    const getRoomSummary = async () => ({
+      room: DEFAULT_CTRL_ROOM,
+      scoutsOnline: this._countOnline(this.scouts, SCOUT_ONLINE_MS, now),
+      mainsOnline: this._countOnline(this.mains, MAIN_ONLINE_MS, now),
+      queueSize: this.queue.size,
+      serversScanned: this.serversScanned,
+      sproutsFound: this.sproutsFound,
+      claimsTotal: this.claimsTotal,
+      sproutsPoppedTotal: this.sproutsPoppedTotal,
+    });
+
+    const editOrSend = async (chat, messageId, rendered) => {
+      if (messageId) {
+        const ed = await tgApi(token, "editMessageText", {
+          chat_id: chat,
+          message_id: messageId,
+          text: rendered.text,
+          parse_mode: "HTML",
+          disable_web_page_preview: true,
+          reply_markup: rendered.reply_markup,
+        });
+        if (ed && ed.ok) return ed;
+        if (ed && typeof ed.description === "string" && ed.description.toLowerCase().includes("message is not modified")) {
+          return { ok: true, unchanged: true };
+        }
+      }
+      return tgApi(token, "sendMessage", {
+        chat_id: chat,
+        text: rendered.text,
+        parse_mode: "HTML",
+        disable_web_page_preview: true,
+        reply_markup: rendered.reply_markup,
+      });
+    };
+
+    // --- Slash Commands (/start, /menu, /status, /report) ---
+    if (msg && typeof msg.text === "string") {
+      const cmd = msg.text.trim().split(/\s+/)[0].toLowerCase().replace(/@.*$/, "");
+      if (cmd === "/status" || cmd === "/log") {
+        const dbg = await this.getDebug();
+        await editOrSend(chatId, null, renderRoomLog({ roomDebug: { ...dbg, room: DEFAULT_CTRL_ROOM } }));
+        return { ok: true };
+      }
+      if (cmd === "/report") {
+        const targets = getTargets();
+        for (const t of targets) {
+          this._enqueueCommand(t.uid, { type: "send_report" }, now);
+        }
+        const rendered = renderHome({
+          accounts: this._listCtrlAccounts(now),
+          selectedUid,
+          roomStats: await getRoomSummary(),
+          notice: targets.length > 0 ? "Запросил свежий отчёт у клиента (~2-3 сек)..." : "Нет подключённых аккаунтов",
+        });
+        await editOrSend(chatId, null, rendered);
+        return { ok: true };
+      }
+      const rendered = renderHome({
+        accounts,
+        selectedUid,
+        roomStats: await getRoomSummary(),
+        notice: cmd === "/start" ? "Пульт привязан к твоему аккаунту Telegram!" : undefined,
+      });
+      await editOrSend(chatId, null, rendered);
+      return { ok: true };
+    }
+
+    // --- Inline Callback Query Handling ---
+    if (cbq) {
+      const dataStr = String(cbq.data || "");
+      const msgId = cbq.message && cbq.message.message_id;
+      const parts = dataStr.split(":");
+      const action = parts[0];
+      let toast = "";
+      let rendered = null;
+
+      const applyCfgMutation = (sec, key, val, extraCmd) => {
+        const targets = getTargets();
+        for (const t of targets) {
+          const nextCfg = { ...(t.cfg || {}) };
+          nextCfg[sec] = { ...(nextCfg[sec] || {}), [key]: val };
+          if (sec === "autofarm" && key === "enabled" && val === true) {
+            nextCfg.autohop = { ...(nextCfg.autohop || {}), enabled: false };
+          } else if (sec === "autohop" && key === "enabled" && val === true) {
+            nextCfg.autofarm = { ...(nextCfg.autofarm || {}), enabled: false };
+          }
+          const updated = { ...t, cfg: nextCfg };
+          if (sec === "autohop" && key === "mode") updated.role = String(val);
+          this._persistCtrlAccount(updated);
+          this._enqueueCommand(t.uid, extraCmd || { type: "set_cfg", sec, key, val }, now);
+        }
+        return targets.length;
+      };
+
+      if (action === "acc" && parts[1]) {
+        selectedUid = parts[1];
+        this._persistBotState("selected_uid", selectedUid);
+        toast = selectedUid === "all" ? "Выбраны все аккаунты" : "Аккаунт переключён";
+        rendered = renderHome({ accounts: this._listCtrlAccounts(now), selectedUid, roomStats: await getRoomSummary() });
+      } else if (action === "nav") {
+        const dest = parts[1] || "home";
+        if (dest === "hub") {
+          rendered = renderSettingsHub({ accounts, selectedUid });
+        } else if (dest === "presets") {
+          rendered = renderPresets({ accounts, selectedUid });
+        } else if (dest === "log") {
+          const dbg = await this.getDebug();
+          rendered = renderRoomLog({ roomDebug: { ...dbg, room: DEFAULT_CTRL_ROOM } });
+        } else {
+          rendered = renderHome({ accounts, selectedUid, roomStats: await getRoomSummary() });
+        }
+      } else if (action === "cat" && parts[1]) {
+        rendered = renderCategory({ accounts, selectedUid, catKey: parts[1], page: Number(parts[2]) || 0 });
+      } else if (action === "fpk" && parts[1]) {
+        rendered = renderFieldPicker({ accounts, selectedUid, fieldKey: parts[1] });
+      } else if (action === "fset" && parts[1]) {
+        const fKey = parts[1];
+        const idx = Number(parts[2]);
+        const newField = idx < 0 ? "None" : (BSS_FIELDS[idx] || "Dandelion Field");
+        applyCfgMutation("autofarm", fKey, newField);
+        toast = `${fKey} -> ${newField}`;
+        rendered = renderCategory({ accounts: this._listCtrlAccounts(now), selectedUid, catKey: "farm", page: 0, notice: `${fKey}: ${newField}` });
+      } else if (action === "q") {
+        const sub = parts[1];
+        const refAcc = getTargets()[0];
+        if (!refAcc) {
+          toast = "Нет аккаунтов";
+          rendered = renderHome({ accounts, selectedUid, roomStats: await getRoomSummary(), notice: "Нет подключённых аккаунтов" });
+        } else if (sub === "af") {
+          const next = !(refAcc.cfg && refAcc.cfg.autofarm && refAcc.cfg.autofarm.enabled === true);
+          applyCfgMutation("autofarm", "enabled", next);
+          toast = `Autofarm -> ${next ? "ON" : "OFF"}`;
+          rendered = renderHome({ accounts: this._listCtrlAccounts(now), selectedUid, roomStats: await getRoomSummary(), notice: toast });
+        } else if (sub === "ah") {
+          const next = !(refAcc.cfg && refAcc.cfg.autohop && refAcc.cfg.autohop.enabled === true);
+          applyCfgMutation("autohop", "enabled", next);
+          toast = `AutoHop -> ${next ? "ON" : "OFF"}`;
+          rendered = renderHome({ accounts: this._listCtrlAccounts(now), selectedUid, roomStats: await getRoomSummary(), notice: toast });
+        } else if (sub === "aq") {
+          const next = !(refAcc.cfg && refAcc.cfg.autoquest && refAcc.cfg.autoquest.enabled === true);
+          applyCfgMutation("autoquest", "enabled", next);
+          toast = `AutoQuest -> ${next ? "ON" : "OFF"}`;
+          rendered = renderHome({ accounts: this._listCtrlAccounts(now), selectedUid, roomStats: await getRoomSummary(), notice: toast });
+        } else if (sub === "ap") {
+          const next = !(refAcc.cfg && refAcc.cfg.autoprog && refAcc.cfg.autoprog.enabled === true);
+          applyCfgMutation("autoprog", "enabled", next);
+          toast = `AutoProg -> ${next ? "ON" : "OFF"}`;
+          rendered = renderHome({ accounts: this._listCtrlAccounts(now), selectedUid, roomStats: await getRoomSummary(), notice: toast });
+        } else if (sub === "run") {
+          const next = !(refAcc.isRunning !== false);
+          for (const t of getTargets()) {
+            this._persistCtrlAccount({ ...t, isRunning: next });
+            this._enqueueCommand(t.uid, { type: "set_running", val: next }, now);
+          }
+          toast = next ? "Скрипт запущен" : "Скрипт на паузе";
+          rendered = renderHome({ accounts: this._listCtrlAccounts(now), selectedUid, roomStats: await getRoomSummary(), notice: toast });
+        } else if (sub === "role" && parts[2]) {
+          const newRole = parts.slice(2).join(":");
+          applyCfgMutation("autohop", "mode", newRole);
+          toast = `Роль -> ${newRole}`;
+          rendered = renderHome({ accounts: this._listCtrlAccounts(now), selectedUid, roomStats: await getRoomSummary(), notice: toast });
+        }
+      } else if ((action === "tog" || action === "cyc") && parts[1] && parts[2]) {
+        const catKey = parts[1];
+        const itemId = parts[2];
+        const page = Number(parts[3]) || 0;
+        const item = findSettingItem(catKey, itemId);
+        const refAcc = getTargets()[0];
+        if (item && refAcc) {
+          const curVal = refAcc.cfg && refAcc.cfg[item.sec] ? refAcc.cfg[item.sec][item.key] : undefined;
+          let nextVal;
+          if (item.type === "bool") {
+            nextVal = !(curVal === true);
+          } else if (item.type === "cycle" && Array.isArray(item.opts)) {
+            const idx = item.opts.findIndex((o) => String(o) === String(curVal));
+            nextVal = item.opts[(idx + 1) % item.opts.length];
+          }
+          applyCfgMutation(item.sec, item.key, nextVal);
+          toast = `${item.label} -> ${nextVal}`;
+          rendered = renderCategory({
+            accounts: this._listCtrlAccounts(now),
+            selectedUid,
+            catKey,
+            page,
+            notice: `${item.label}: ${nextVal}`,
+          });
+        } else {
+          toast = "Настройка недоступна";
+          rendered = renderCategory({ accounts, selectedUid, catKey, page });
+        }
+      } else if (action === "act" && parts[1]) {
+        const act = parts[1];
+        const targets = getTargets();
+        if (act === "hop") {
+          for (const t of targets) this._enqueueCommand(t.uid, { type: "hop_now" }, now);
+          toast = "Команда Hop Now отправлена";
+        } else if (act === "rpt") {
+          for (const t of targets) this._enqueueCommand(t.uid, { type: "send_report" }, now);
+          toast = "Запросил отчёт (~2-3с)";
+        } else if (act === "rst_hop") {
+          for (const t of targets) this._enqueueCommand(t.uid, { type: "reset_hop_stats" }, now);
+          toast = "Статистика AutoHop сброшена";
+        }
+        rendered = renderHome({ accounts: this._listCtrlAccounts(now), selectedUid, roomStats: await getRoomSummary(), notice: toast });
+      } else if (action === "prs" && parts[1]) {
+        const sub = parts[1];
+        const targets = getTargets();
+        const refAcc = targets[0];
+        if (sub === "load" && refAcc) {
+          const pIdx = Number(parts[2]) || 0;
+          const pName = (Array.isArray(refAcc.presets) && refAcc.presets[pIdx]) || "Preset 1";
+          for (const t of targets) {
+            this._persistCtrlAccount({ ...t, configName: pName });
+            this._enqueueCommand(t.uid, { type: "load_preset", name: pName }, now);
+          }
+          toast = `Загружаю пресет: ${pName}`;
+        } else if (sub === "new") {
+          for (const t of targets) this._enqueueCommand(t.uid, { type: "create_preset" }, now);
+          toast = "Создаю новый пресет...";
+        } else if (sub === "save") {
+          for (const t of targets) this._enqueueCommand(t.uid, { type: "save_preset" }, now);
+          toast = "Конфиг сохранён";
+        } else if (sub === "isolate") {
+          for (const t of targets) this._enqueueCommand(t.uid, { type: "isolate_preset" }, now);
+          toast = "Создаю и привязываю личный профиль...";
+        }
+        rendered = renderPresets({ accounts: this._listCtrlAccounts(now), selectedUid, notice: toast });
+      }
+
+      if (!rendered) {
+        rendered = renderHome({ accounts, selectedUid, roomStats: await getRoomSummary() });
+      }
+      await tgApi(token, "answerCallbackQuery", { callback_query_id: cbq.id, text: toast || undefined });
+      await editOrSend(chatId, msgId, rendered);
+      return { ok: true };
+    }
+
+    return { ok: true };
+  }
+
   async getStatus() {
     const now = Date.now();
     this._prune(now);
@@ -623,6 +1154,8 @@ export class HopRoom extends DurableObject {
       claimsTotal: this.claimsTotal,
       joinFailsTotal: this.joinFailsTotal,
       sproutsPoppedTotal: this.sproutsPoppedTotal,
+      ctrlAccounts: this.ctrlAccounts.size,
+      ownerBound: this.botState.has("owner_chat_id"),
       lastScoutAgoSec,
       lastMainAgoSec,
     };
@@ -677,6 +1210,17 @@ export class HopRoom extends DurableObject {
       scoutsOnline: scouts.filter((s) => s.online).length,
       mainsOnline: mains.filter((m) => m.online).length,
       queueSize: queue.length,
+      ownerBound: this.botState.has("owner_chat_id"),
+      ctrlAccounts: this._listCtrlAccounts(now).map((a) => ({
+        uid: a.uid,
+        name: a.name,
+        role: a.role,
+        online: a.online,
+        seenAgoSec: a.seenAgoSec,
+        beeCount: a.beeCount,
+        configName: a.configName,
+        phase: a.phase,
+      })),
       stats: {
         serversScanned: this.serversScanned,
         sproutsFound: this.sproutsFound,
@@ -697,7 +1241,31 @@ export default {
     const url = new URL(request.url);
 
     if (request.method === "GET" && url.pathname === "/health") {
-      return Response.json({ ok: true, service: "atlas-bss-logs", version: 3, relay: true, debug: true });
+      return Response.json({
+        ok: true,
+        service: "atlas-bss-logs",
+        version: 4,
+        relay: true,
+        debug: true,
+        tgBot: Boolean(env.TG_BOT_TOKEN),
+      });
+    }
+
+    // --- Telegram Bot Webhook (X-Telegram-Bot-Api-Secret-Token verified) ---
+    if (request.method === "POST" && url.pathname === "/tg/webhook") {
+      const expectedSec = env.TG_WEBHOOK_SECRET || "";
+      const gotSec = request.headers.get("x-telegram-bot-api-secret-token") || "";
+      if (!expectedSec || gotSec !== expectedSec) {
+        return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      }
+      const { tooLarge, text } = await readBoundedText(request, 65536);
+      if (tooLarge) return Response.json({ ok: false, error: "payload_too_large" }, { status: 413 });
+      let update;
+      try { update = JSON.parse(text); } catch (_) { return Response.json({ ok: false, error: "invalid_json" }, { status: 400 }); }
+      if (!update || typeof update !== "object") return Response.json({ ok: false, error: "invalid_update" }, { status: 400 });
+      const stub = env.HOP_ROOM.getByName(DEFAULT_CTRL_ROOM);
+      await stub.handleTelegramUpdate(update);
+      return Response.json({ ok: true }, { status: 200 });
     }
 
     if (request.method === "POST" && url.pathname === "/ingest") {
@@ -705,91 +1273,77 @@ export default {
         return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
       }
       const { tooLarge, text } = await readBoundedText(request, MAX_BODY_BYTES);
-      if (tooLarge) {
-        return Response.json({ ok: false, error: "payload_too_large" }, { status: 413 });
-      }
+      if (tooLarge) return Response.json({ ok: false, error: "payload_too_large" }, { status: 413 });
       let body;
-      try {
-        body = JSON.parse(text);
-      } catch (_) {
-        return Response.json({ ok: false, error: "invalid_json" }, { status: 400 });
-      }
-      if (!body || typeof body !== "object") {
-        return Response.json({ ok: false, error: "invalid_payload" }, { status: 400 });
-      }
+      try { body = JSON.parse(text); } catch (_) { return Response.json({ ok: false, error: "invalid_json" }, { status: 400 }); }
+      if (!body || typeof body !== "object") return Response.json({ ok: false, error: "invalid_payload" }, { status: 400 });
+
       const sessionDate = String(body.sessionDate || "");
       const sessionId = String(body.sessionId || "");
       const fileName = String(body.fileName || "");
       const content = typeof body.content === "string" ? body.content : "";
-
       if (!DATE_RE.test(sessionDate) || !SID_RE.test(sessionId) || !FILE_RE.test(fileName)) {
         return Response.json({ ok: false, error: "invalid_metadata" }, { status: 400 });
       }
       if (content.length === 0 || content.length > MAX_CONTENT_CHARS) {
         return Response.json({ ok: false, error: "invalid_content_length" }, { status: 400 });
       }
-
       const key = `sessions/${sessionDate}/${sessionId}/${fileName}`;
       const existing = await env.LOGS_KV.get(key);
-      if (existing !== null) {
-        return Response.json({ ok: true, dedup: true, key }, { status: 200 });
-      }
-
-      await env.LOGS_KV.put(key, content, {
-        expirationTtl: TTL_SECONDS,
-      });
-
+      if (existing !== null) return Response.json({ ok: true, dedup: true, key }, { status: 200 });
+      await env.LOGS_KV.put(key, content, { expirationTtl: TTL_SECONDS });
       return Response.json({ ok: true, key, bytes: content.length }, { status: 200 });
     }
 
-    // --- Multi-Account Sprout Hop Relay + Live Diagnostics Endpoints ---
+    // --- Remote Control Sync & Cloud Telegram Reports ---
+    if (request.method === "POST" && (url.pathname === "/v1/ctrl/sync" || url.pathname === "/v1/tg/report")) {
+      if (request.headers.get("x-atlas-hop") !== "atlas-hop-v1") {
+        return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
+      }
+      const { tooLarge, text } = await readBoundedText(request, 65536);
+      if (tooLarge) return Response.json({ ok: false, error: "payload_too_large" }, { status: 413 });
+      let body;
+      try { body = JSON.parse(text); } catch (_) { return Response.json({ ok: false, error: "invalid_json" }, { status: 400 }); }
+      if (!body || typeof body !== "object") return Response.json({ ok: false, error: "invalid_payload" }, { status: 400 });
+      const room = ROOM_RE.test(String(body.room || "").trim().toLowerCase())
+        ? String(body.room).trim().toLowerCase()
+        : DEFAULT_CTRL_ROOM;
+      const stub = env.HOP_ROOM.getByName(room);
+      if (url.pathname === "/v1/ctrl/sync") {
+        const res = await stub.syncClient(body);
+        return Response.json(res, { status: 200 });
+      }
+      const res = await stub.sendCloudReport(body);
+      return Response.json(res, { status: 200 });
+    }
+
+    // --- Multi-Account Sprout Hop Relay + Live Diagnostics ---
     if (url.pathname.startsWith("/v1/hop/")) {
       if (request.headers.get("x-atlas-hop") !== "atlas-hop-v1") {
         return Response.json({ ok: false, error: "forbidden" }, { status: 403 });
       }
-
       if (request.method === "GET" && (url.pathname === "/v1/hop/status" || url.pathname === "/v1/hop/debug")) {
         const room = String(url.searchParams.get("room") || "").trim().toLowerCase();
-        if (!ROOM_RE.test(room)) {
-          return Response.json({ ok: false, error: "invalid_room" }, { status: 400 });
-        }
+        if (!ROOM_RE.test(room)) return Response.json({ ok: false, error: "invalid_room" }, { status: 400 });
         const stub = env.HOP_ROOM.getByName(room);
         const st = url.pathname === "/v1/hop/debug" ? await stub.getDebug() : await stub.getStatus();
         return Response.json({ ...st, room }, { status: 200 });
       }
-
       if (
         request.method === "POST" &&
         (url.pathname === "/v1/hop/scout" || url.pathname === "/v1/hop/claim" || url.pathname === "/v1/hop/event")
       ) {
         const { tooLarge, text } = await readBoundedText(request, 16384);
-        if (tooLarge) {
-          return Response.json({ ok: false, error: "payload_too_large" }, { status: 413 });
-        }
+        if (tooLarge) return Response.json({ ok: false, error: "payload_too_large" }, { status: 413 });
         let body;
-        try {
-          body = JSON.parse(text);
-        } catch (_) {
-          return Response.json({ ok: false, error: "invalid_json" }, { status: 400 });
-        }
-        if (!body || typeof body !== "object") {
-          return Response.json({ ok: false, error: "invalid_payload" }, { status: 400 });
-        }
+        try { body = JSON.parse(text); } catch (_) { return Response.json({ ok: false, error: "invalid_json" }, { status: 400 }); }
+        if (!body || typeof body !== "object") return Response.json({ ok: false, error: "invalid_payload" }, { status: 400 });
         const room = String(body.room || "").trim().toLowerCase();
-        if (!ROOM_RE.test(room)) {
-          return Response.json({ ok: false, error: "invalid_room" }, { status: 400 });
-        }
+        if (!ROOM_RE.test(room)) return Response.json({ ok: false, error: "invalid_room" }, { status: 400 });
         const stub = env.HOP_ROOM.getByName(room);
-        if (url.pathname === "/v1/hop/scout") {
-          const res = await stub.reportScout(body);
-          return Response.json(res, { status: 200 });
-        }
-        if (url.pathname === "/v1/hop/event") {
-          const res = await stub.recordEvent(body);
-          return Response.json(res, { status: 200 });
-        }
-        const res = await stub.claimSprout(body);
-        return Response.json(res, { status: 200 });
+        if (url.pathname === "/v1/hop/scout") return Response.json(await stub.reportScout(body), { status: 200 });
+        if (url.pathname === "/v1/hop/event") return Response.json(await stub.recordEvent(body), { status: 200 });
+        return Response.json(await stub.claimSprout(body), { status: 200 });
       }
     }
 

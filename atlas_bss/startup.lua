@@ -945,6 +945,9 @@ return function(Atlas)
   if Atlas.Telemetry and type(Atlas.Telemetry.Start) == "function" then
     pcall(Atlas.Telemetry.Start)
   end
+  if Atlas.Features and Atlas.Features.TgRemote and type(Atlas.Features.TgRemote.Start) == "function" then
+    pcall(Atlas.Features.TgRemote.Start)
+  end
   if Atlas.UI and Atlas.UI.MainFrame then
     Atlas.UI.MainFrame.Visible = true
   end
