@@ -3,31 +3,31 @@
 // Compact, logical 6-row Home layout, zero duplicate rows, zero truncated buttons, 100% inline editMessageText.
 
 export const EMOJI = {
-  deck:       { id: "6035162669948867129", fb: "⌘" },  // #5   Command Hub (Header)
+  deck:       { id: "6035162669948867129", fb: "🔮" }, // #5   Command Hub (Header)
   crown:      { id: "5805553606635559688", fb: "👑" }, // #382 Crown (Main Account)
   bot:        { id: "6030400221232501136", fb: "🤖" }, // #70  Robot (Twink / Scout)
   solo:       { id: "6035084557378654059", fb: "👤" }, // #185 Single User (Solo)
   users:      { id: "6032609071373226027", fb: "👥" }, // #191 Group (All Accounts)
   verified:   { id: "5938252440926163756", fb: "✅" }, // #398 Verified Badge (Online)
   moon:       { id: "5938342819922973434", fb: "🌙" }, // #272 Moon (Offline)
-  play:       { id: "5773626993010546707", fb: "▶️" }, // #61  Play Circle (Resume)
-  power:      { id: "6030537007350944596", fb: "⏻" },  // #93  Power Shield (Pause)
-  ok:         { id: "5774022692642492953", fb: "✓" },  // #64  Check Circle (Toggle ON)
-  off:        { id: "5774077015388852135", fb: "✕" },  // #63  Cross Circle (Toggle OFF)
-  alert:      { id: "6030563507299160824", fb: "⚠️" }, // #60  Exclamation Circle (Warning)
+  play:       { id: "5773626993010546707", fb: "🟢" }, // #61  Play Circle (Resume)
+  power:      { id: "6030537007350944596", fb: "🔴" }, // #93  Power Shield (Pause)
+  ok:         { id: "5774022692642492953", fb: "✅" }, // #64  Check Circle (Toggle ON)
+  off:        { id: "5774077015388852135", fb: "❌" }, // #63  Cross Circle (Toggle OFF)
+  alert:      { id: "6030563507299160824", fb: "🚨" }, // #60  Exclamation Circle (Warning)
   thumb:      { id: "6041720006973067267", fb: "👍" }, // #224 Thumbs Up (Notice)
   autohop:    { id: "5769248574499983619", fb: "⚡" }, // #266 Cycle Lightning (AutoHop)
-  jump:       { id: "5904650558127478452", fb: "➤" },  // #243 Navigation Arrow (Hop Now)
+  jump:       { id: "5904650558127478452", fb: "🚀" }, // #243 Navigation Arrow (Hop Now)
   sparkle:    { id: "5890925363067886150", fb: "✨" }, // #363 Sparkles (Autofarm)
   pin:        { id: "6042011682497106307", fb: "📍" }, // #241 Location Pin (Field Picker)
   convert:    { id: "5902206159095339799", fb: "💱" }, // #344 Convert Coin Arrows (Convert)
   combat:     { id: "6032949275732742941", fb: "🎯" }, // #197 Target Reticle (Combat)
   quest:      { id: "6030425896546996257", fb: "🔖" }, // #71  Bookmark (AutoQuests)
-  prog:       { id: "6028205772117118673", fb: "⬆️" }, // #65  Level-Up Badge (AutoProg)
+  prog:       { id: "6028205772117118673", fb: "📈" }, // #65  Level-Up Badge (AutoProg)
   world:      { id: "5776233299424843260", fb: "🌐" }, // #333 Globe (World / Planters / Toys)
-  speed:      { id: "6030537810509828330", fb: "⏱" },  // #359 Speedometer (Move & Anti-Lag / Bag)
-  gear:       { id: "6032742198179532882", fb: "⚙️" }, // #8   Gear (Settings)
-  sliders:    { id: "5776424837786374634", fb: "🎛" }, // #14  Sliders (Settings Hub Header)
+  speed:      { id: "6030537810509828330", fb: "🔋" }, // #359 Speedometer (Move & Anti-Lag / Bag)
+  gear:       { id: "6032742198179532882", fb: "🔧" }, // #8   Gear (Settings)
+  sliders:    { id: "5776424837786374634", fb: "🔧" }, // #14  Sliders (Settings Hub Header)
   folder:     { id: "6039630677182254664", fb: "📁" }, // #96  Folder (Configs / Preset)
   folderOk:   { id: "6039348811363520645", fb: "📂" }, // #99  Folder Check (Active Preset)
   folderPlus: { id: "5805648413743651862", fb: "➕" }, // #385 Folder+ (New Preset)
@@ -37,16 +37,16 @@ export const EMOJI = {
   chart:      { id: "5936143551854285132", fb: "📊" }, // #332 Bar Chart (Report / Stats)
   refresh:    { id: "6030657343744644592", fb: "🔄" }, // #27  Refresh Arrows (Refresh)
   home:       { id: "5938537205847822613", fb: "🏠" }, // #245 House (Home)
-  back:       { id: "5960671702059848143", fb: "←" },  // #26  Left Arrow (Back)
-  edit:       { id: "6039614175917903752", fb: "✏️" }, // #30  Pencil (Cycle / Edit)
-  trash:      { id: "6039522349517115015", fb: "🗑" }, // #76  Trash Bin (Reset)
+  back:       { id: "5960671702059848143", fb: "🔙" }, // #26  Left Arrow (Back)
+  edit:       { id: "6039614175917903752", fb: "📝" }, // #30  Pencil (Cycle / Edit)
+  trash:      { id: "6039522349517115015", fb: "🔥" }, // #76  Trash Bin (Reset)
   gift:       { id: "6032644646587338669", fb: "🎁" }, // #201 Gift Box (Sprout Drops)
   wallet:     { id: "5769126056262898415", fb: "💼" }, // #357 Wallet (Honey Balance)
-  pulse:      { id: "6044117517847236354", fb: "〰" }, // #291 Live Pulse (Room Status)
-  timer:      { id: "6037268453759389862", fb: "⏱" },  // #139 Stopwatch (Period / Time)
+  pulse:      { id: "6044117517847236354", fb: "📡" }, // #291 Live Pulse (Room Status)
+  timer:      { id: "6037268453759389862", fb: "⏳" }, // #139 Stopwatch (Period / Time)
   diamond:    { id: "6037083366438737901", fb: "💎" }, // #338 Diamond (Sprouts Popped)
   star:       { id: "6034923938486684992", fb: "⭐" }, // #203 Star (Session Summary)
-  tg:         { id: "6028346797368283073", fb: "✈️" }, // #0   Telegram Plane
+  tg:         { id: "6028346797368283073", fb: "🚀" }, // #0   Telegram Plane
 };
 
 export function em(key) {
@@ -789,14 +789,23 @@ export async function tgApi(token, method, payload) {
   };
 
   let out = await sendOnce(payload);
-  if (!out.ok && payload && payload.reply_markup) {
+  if (!out.ok) {
     const desc = String(out.description || "").toLowerCase();
-    if (desc.includes("emoji") || desc.includes("style") || desc.includes("button") || desc.includes("entity")) {
-      const fallback = { ...payload, reply_markup: stripPremiumButtonProps(payload.reply_markup) };
-      if (typeof fallback.text === "string" && desc.includes("emoji")) {
-        fallback.text = fallback.text.replace(/<tg-emoji[^>]*>([^<]*)<\/tg-emoji>/g, "$1");
+    if (!desc.includes("message is not modified")) {
+      console.error("tgApi_fail_1", method, out.error_code, out.description);
+    }
+    if (desc.includes("emoji") || desc.includes("style") || desc.includes("button") || desc.includes("entit") || desc.includes("document")) {
+      const fb1 = { ...payload };
+      if (fb1.reply_markup) fb1.reply_markup = stripPremiumButtonProps(fb1.reply_markup);
+      if (typeof fb1.text === "string" && (desc.includes("emoji") || desc.includes("entit") || desc.includes("document"))) {
+        fb1.text = fb1.text.replace(/<tg-emoji[^>]*>([^<]*)<\/tg-emoji>/g, "$1");
       }
-      out = await sendOnce(fallback);
+      out = await sendOnce(fb1);
+      if (!out.ok && typeof fb1.text === "string" && fb1.text.includes("<tg-emoji")) {
+        console.error("tgApi_fail_2", method, out.error_code, out.description);
+        const fb2 = { ...fb1, text: fb1.text.replace(/<tg-emoji[^>]*>([^<]*)<\/tg-emoji>/g, "$1") };
+        out = await sendOnce(fb2);
+      }
     }
   }
   return out;
