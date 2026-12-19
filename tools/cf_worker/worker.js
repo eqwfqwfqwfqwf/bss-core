@@ -37,10 +37,10 @@ const JOB_RE = /^[A-Za-z0-9_-]{8,80}$/;
 
 const SPROUT_TTL_MS = 120 * 1000;
 const CLAIM_TTL_MS = 180 * 1000;
-const SCOUT_ONLINE_MS = 150 * 1000;
-const MAIN_ONLINE_MS = 180 * 1000;
-const CTRL_ONLINE_MS = 45 * 1000;
-const CTRL_TURBO_ONLINE_MS = 150 * 1000;
+const SCOUT_ONLINE_MS = 45 * 1000;
+const MAIN_ONLINE_MS = 45 * 1000;
+const CTRL_ONLINE_MS = 30 * 1000;
+const CTRL_TURBO_ONLINE_MS = 45 * 1000;
 const ACCOUNT_PRUNE_MS = 30 * 60 * 1000;
 const CTRL_PRUNE_MS = 24 * 60 * 60 * 1000;
 const CMD_TTL_MS = 5 * 60 * 1000;
@@ -373,10 +373,45 @@ export class HopRoom extends DurableObject {
     }
   }
 
+  _mirrorMainToCtrl(mainId, mainRec, now) {
+    const uid = extractUidFromActor(mainId);
+    if (!uid) return;
+    const prevCtrl = this.ctrlAccounts.get(uid) || { uid, cfg: {}, presets: ["Preset 1"] };
+    const nextCfg = { ...(prevCtrl.cfg || {}) };
+    nextCfg.autohop = {
+      ...(nextCfg.autohop || {}),
+      enabled: prevCtrl.hasCtrlSync ? (nextCfg.autohop && nextCfg.autohop.enabled) : true,
+      mode: prevCtrl.hasCtrlSync ? ((nextCfg.autohop && nextCfg.autohop.mode) || "Main") : "Main",
+    };
+    this._persistCtrlAccount({
+      ...prevCtrl,
+      uid,
+      name: prevCtrl.name || "Main",
+      shortName: prevCtrl.shortName || "Main",
+      role: prevCtrl.hasCtrlSync ? (prevCtrl.role || "Main") : "Main",
+      isTurboScout: false,
+      isRunning: prevCtrl.isRunning !== false,
+      lastSeen: Math.max(now, Number(prevCtrl.lastSeen) || 0),
+      jobId: mainRec.jobId || prevCtrl.jobId || "",
+      beeCount: Number(mainRec.beeCount) || Number(prevCtrl.beeCount) || 0,
+      popped: Math.max(Number(mainRec.popped) || 0, Number(prevCtrl.popped) || 0),
+      phase: prevCtrl.hasCtrlSync ? (prevCtrl.phase || mainRec.phase || "") : (mainRec.phase || prevCtrl.phase || "Main"),
+      build: mainRec.build || prevCtrl.build || "",
+      cfg: nextCfg,
+    });
+  }
+
   _listCtrlAccounts(now) {
+    // Ensure any live Main accounts in this.mains are mirrored into ctrlAccounts immediately
+    for (const [mid, mRec] of this.mains.entries()) {
+      const uid = extractUidFromActor(mid);
+      if (uid && !this.ctrlAccounts.has(uid)) {
+        this._mirrorMainToCtrl(mid, mRec, Number(mRec.lastSeen) || now);
+      }
+    }
     const out = [];
     for (const rec of this.ctrlAccounts.values()) {
-      const ttl = rec.isTurboScout ? CTRL_TURBO_ONLINE_MS : CTRL_ONLINE_MS;
+      const ttl = rec.isTurboScout ? CTRL_TURBO_ONLINE_MS : (rec.hasCtrlSync ? CTRL_ONLINE_MS : MAIN_ONLINE_MS);
       const seenAgoSec = Math.max(0, Math.floor((now - (rec.lastSeen || 0)) / 1000));
       out.push({
         ...rec,
@@ -384,12 +419,12 @@ export class HopRoom extends DurableObject {
         seenAgoSec,
       });
     }
-    // Sort: Main first, then online, then highest beeCount, then newest
+    // Sort: Online FIRST, then Main before Twink/Solo, then highest beeCount
     out.sort((a, b) => {
+      if (a.online !== b.online) return a.online ? -1 : 1;
       const aMain = a.role === "Main" ? 1 : 0;
       const bMain = b.role === "Main" ? 1 : 0;
       if (aMain !== bMain) return bMain - aMain;
-      if (a.online !== b.online) return a.online ? -1 : 1;
       return (Number(b.beeCount) || 0) - (Number(a.beeCount) || 0);
     });
     return out;
@@ -513,6 +548,7 @@ export class HopRoom extends DurableObject {
         lastSeen: now,
         jobId: jobId.slice(0, 12),
         beeCount: Number(data.beeCount) || Number(prevCtrl.beeCount) || 0,
+        scanned: Number(scRec.scanned) || Number(prevCtrl.scanned) || 0,
         phase: bestSummary ? `Turbo Scout · ${bestSummary}` : `Turbo Scout · Srv #${scRec.scanned}`,
         build: build || prevCtrl.build || "",
         cfg: nextCfg,
@@ -617,6 +653,7 @@ export class HopRoom extends DurableObject {
     if (candidates.length === 0) {
       this.mains.set(mainId, mainRec);
       this._persistAccount("main", mainRec);
+      this._mirrorMainToCtrl(mainId, mainRec, now);
       return {
         ok: true,
         found: false,
@@ -652,6 +689,7 @@ export class HopRoom extends DurableObject {
     mainRec.lastEvent = "claimed";
     this.mains.set(mainId, mainRec);
     this._persistAccount("main", mainRec);
+    this._mirrorMainToCtrl(mainId, mainRec, now);
 
     this._appendEvent(
       now,
@@ -727,6 +765,7 @@ export class HopRoom extends DurableObject {
       if (evType === "main_sprout_popped") rec.popped = (prev.popped || 0) + 1;
       this.mains.set(actorId, rec);
       this._persistAccount("main", rec);
+      this._mirrorMainToCtrl(actorId, rec, now);
     } else {
       const prev = this.scouts.get(actorId) || { id: actorId, scanned: 0, found: 0 };
       const rec = {
@@ -774,6 +813,7 @@ export class HopRoom extends DurableObject {
       shortName: safeShort(data.shortName || data.name || prev.shortName || `Acc_${uid.slice(-4)}`, 14),
       role: safeShort(ahMode, 24),
       isTurboScout: false,
+      hasCtrlSync: true,
       isRunning: data.isRunning !== false,
       beeCount: Number(data.beeCount) || Number(prev.beeCount) || 0,
       honey: Number(data.honey) || 0,
@@ -880,9 +920,17 @@ export class HopRoom extends DurableObject {
 
     const accounts = this._listCtrlAccounts(now);
     let selectedUid = this.botState.get("selected_uid") || (accounts[0] && accounts[0].uid) || "none";
-    if (selectedUid !== "all" && accounts.length > 0 && !accounts.some((a) => a.uid === selectedUid)) {
-      selectedUid = accounts[0].uid;
-      this._persistBotState("selected_uid", selectedUid);
+    const explicitAccSwitch = cbq && String(cbq.data || "").startsWith("acc:");
+    if (selectedUid !== "all" && accounts.length > 0) {
+      const selObj = accounts.find((a) => a.uid === selectedUid);
+      if (!selObj) {
+        selectedUid = accounts[0].uid;
+        this._persistBotState("selected_uid", selectedUid);
+      } else if (!explicitAccSwitch && !selObj.online && accounts[0].online && (msg || (cbq && String(cbq.data || "") === "nav:home"))) {
+        // Auto-focus an online account when opening /start, /menu, or refreshing Home
+        selectedUid = accounts[0].uid;
+        this._persistBotState("selected_uid", selectedUid);
+      }
     }
 
     const getTargets = () => {
