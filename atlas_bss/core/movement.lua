@@ -2659,11 +2659,13 @@ return function(Atlas)
     return true
   end
 
-  Atlas.Movement.WalkTo = function(ctx, targetPos, label, precomputedPath, skipGummyCheck, isHive)
+  Atlas.Movement.WalkTo = function(ctx, targetPos, label, precomputedPath, skipGummyCheck, isHive, forceTween)
     if not targetPos or not (Atlas.Player and Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
       return
     end
-    local moveMode = Atlas.Config and Atlas.Config.vars and Atlas.Config.vars.movement
+    local moveMode = (forceTween == true or (Atlas.State and Atlas.State._forceTweenOnce == true))
+      and "Tween"
+      or (Atlas.Config and Atlas.Config.vars and Atlas.Config.vars.movement)
     local tweenTarget = targetPos
     if isHive and moveMode == "Tween" then
       local lp = Atlas.Player and Atlas.Player.LocalPlayer

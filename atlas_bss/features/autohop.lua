@@ -3,7 +3,7 @@
 -- Standalone Sprout AutoHop (any rarity) + Persistent Telegram Bot Loot Reports
 -- Isolated from main Autofarm: runs independently, survives server hops via
 -- disk state (atlas1/autohop_state.json + atlas1/autohop_telegram.json), and
--- honors Walk / Tween movement modes via Atlas.Movement.WalkTo.
+-- always flies via standalone Tween mode without touching Setup -> Movement.
 -- ============================================================================
 
 return function(Atlas)
@@ -1195,7 +1195,7 @@ return function(Atlas)
     end
     setPhase("Converting full bag")
     setLiveAction("AutoHop: Converting full bag at Hive", "convert")
-    if not Atlas.Movement.WalkTo(ctx, hiveSpawn, "Hive", nil, nil, true) then
+    if not Atlas.Movement.WalkTo(ctx, hiveSpawn, "Hive", nil, nil, true, true) then
       return false
     end
     if ctx.cancelled or not (Atlas.Player.IsAlive and Atlas.Player.IsAlive()) then
@@ -1337,8 +1337,9 @@ return function(Atlas)
     local fieldName = info.Field
     local rarityName = info.RarityName
     local anchorPos = info.Position
-    local moveMode = Atlas.Config and Atlas.Config.vars and Atlas.Config.vars.movement or "Walk"
-    local verb = (moveMode == "Tween") and "Flying" or "Walking"
+    -- AutoHop is fully independent of Setup -> Movement and always flies via Tween
+    local moveMode = "Tween"
+    local verb = "Flying"
 
     setPhase(verb .. " -> " .. rarityName .. " (" .. fieldName .. ")")
     consoleStatus("AutoHop:", verb, "to", rarityName, "Sprout in", fieldName)
@@ -1355,8 +1356,8 @@ return function(Atlas)
 
     local beforeSnap = snapshotInventory()
 
-    -- Travel directly to sprout (WalkTo uses TweenTo in Tween mode and FindPath in Walk mode!)
-    local arrived = Atlas.Movement.WalkTo(ctx, anchorPos, fieldName)
+    -- Always fly directly to sprout via Tween (independent of Setup -> Movement)
+    local arrived = Atlas.Movement.WalkTo(ctx, anchorPos, fieldName, nil, nil, nil, true)
     if ctx.cancelled or not Atlas.State.IsRunning or not Atlas.Player.IsAlive() then
       return false
     end
@@ -1388,7 +1389,7 @@ return function(Atlas)
       if Atlas.Player.HRP then
         local curF = resolveFieldAtPos(Atlas.Player.HRP.Position)
         if curF ~= fieldName then
-          Atlas.Movement.WalkTo(ctx, anchorPos, fieldName)
+          Atlas.Movement.WalkTo(ctx, anchorPos, fieldName, nil, nil, nil, true)
           if ctx.cancelled or not sproutObj.Parent then
             break
           end
@@ -1399,7 +1400,7 @@ return function(Atlas)
         if ctx.cancelled or not Atlas.State.IsRunning or not Atlas.Player.IsAlive() then
           return false
         end
-        Atlas.Movement.WalkTo(ctx, anchorPos, fieldName)
+        Atlas.Movement.WalkTo(ctx, anchorPos, fieldName, nil, nil, nil, true)
         setPhase("Farming " .. rarityName .. " (" .. fieldName .. ")")
       end
 
@@ -1444,7 +1445,7 @@ return function(Atlas)
       if Atlas.Player.HRP then
         local curF = resolveFieldAtPos(Atlas.Player.HRP.Position)
         if curF ~= fieldName then
-          Atlas.Movement.WalkTo(ctx, anchorPos, fieldName)
+          Atlas.Movement.WalkTo(ctx, anchorPos, fieldName, nil, nil, nil, true)
         end
       end
 
@@ -2004,11 +2005,10 @@ return function(Atlas)
             reportHopEvent(
               "main_boot",
               string.format(
-                "Main online (bees:%d, claimedMatch:%s, rawSpr:%d, move:%s)",
+                "Main online (bees:%d, claimedMatch:%s, rawSpr:%d, move:Tween)",
                 bCnt,
                 tostring(claimedMatch),
-                rawCnt,
-                tostring(Atlas.Config and Atlas.Config.vars and Atlas.Config.vars.movement or "Walk")
+                rawCnt
               ),
               {
                 bees = bCnt,

@@ -97,7 +97,7 @@ local function detectBaseDir()
 end
 
 local DEFAULT_REMOTE_BASE = "https://raw.githubusercontent.com/eqwfqwfqwfqwf/bss-core/main/atlas_bss"
-local BUILD_TAG = "20261218-audit61-deck"
+local BUILD_TAG = "20261218-audit62-deck"
 local prefetchAborted = false
 local BASE_DIR = detectBaseDir()
 local REMOTE_BASE = nil
@@ -319,7 +319,8 @@ local function tryTurboAutoHop()
   end
   local hopMode = tostring(fastCfg.mode or "Solo")
   if hopMode == "Main" then
-    -- Main account always boots full client (claims hive + farms/loots scout-reported sprouts)
+    -- Main account always boots full client (claims hive via standalone Tween + farms/loots scout-reported sprouts)
+    _G.__ATLAS_AUTOHOP_TWEEN_BOOT = true
     return false
   end
   local isScoutMode = (hopMode == "Scout (Twink)")
@@ -603,8 +604,9 @@ local function tryTurboAutoHop()
       if not isScoutMode then
         setTurboText("SPROUT FOUND! Loading farmer...")
         _G.__ATLAS_TURBO_FOUND_SPROUT = true
+        _G.__ATLAS_AUTOHOP_TWEEN_BOOT = true
         destroyTurboHud()
-        return false -- Solo mode: fall through to bootAtlas() to claim hive & farm!
+        return false -- Solo mode: fall through to bootAtlas() to claim hive via Tween & farm!
       end
       break -- Scout mode: report to relay and hop IMMEDIATELY!
     end
@@ -1401,7 +1403,15 @@ local function bootAtlas()
   local mod_core_movement = loadModule("core/movement.lua")
   mod_core_movement(Atlas)
   local mod_data_nav_graph = loadModule("data/nav_graph.lua")
-  mod_data_nav_graph(Atlas)
+  if _G.__ATLAS_AUTOHOP_TWEEN_BOOT == true then
+    _G.__ATLAS_AUTOHOP_TWEEN_BOOT = nil
+    Atlas.State._forceTweenOnce = true
+    local okNav, errNav = pcall(mod_data_nav_graph, Atlas)
+    Atlas.State._forceTweenOnce = nil
+    if not okNav then error(errNav, 0) end
+  else
+    mod_data_nav_graph(Atlas)
+  end
   local mod_data_prog_profiles = loadModule("data/prog_profiles.lua")
   mod_data_prog_profiles(Atlas)
   local mod_features_world_trackers = loadModule("features/world_trackers.lua")
