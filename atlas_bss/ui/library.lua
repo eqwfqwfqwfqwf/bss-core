@@ -1889,22 +1889,22 @@ return function(Atlas)
     }
   end
 
-  Atlas.UI.Controls.SetTextBox = function(obj, val)
+  Atlas.UI.Controls.SetTextBox = function(obj, val, skipCallback)
     if not (obj and obj.Instance) then return end
     if not val then val = "" end
     if obj.Number then
       local num = tonumber(val)
       if num and num == num and math.abs(num) ~= math.huge then
         if not obj.Clear then obj.Instance.Text = tostring(val) end
-        if type(obj.Callback) == "function" then obj.Callback(num) end
+        if not skipCallback and type(obj.Callback) == "function" then obj.Callback(num) end
       else
         obj.Instance.Text = ""
-        if type(obj.Callback) == "function" then obj.Callback(nil) end
+        if not skipCallback and type(obj.Callback) == "function" then obj.Callback(nil) end
       end
     else
       local s = tostring(val)
       if not obj.Clear then obj.Instance.Text = s end
-      if type(obj.Callback) == "function" then obj.Callback(s) end
+      if not skipCallback and type(obj.Callback) == "function" then obj.Callback(s) end
     end
   end
 

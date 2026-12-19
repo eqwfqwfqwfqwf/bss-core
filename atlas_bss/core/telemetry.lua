@@ -1184,7 +1184,7 @@ return function(Atlas)
     end)
     Atlas.ThreadManager:Add("telemetry_github", function()
       while not unloading and Atlas.State and Atlas.State.SyncCounter ~= nil do
-        task.wait(15)
+        task.wait((lastUploadAt == 0) and 6 or 15)
         if not unloading and cfg.enabled and isRemoteUploadEnabled() and Atlas.State and Atlas.State.SyncCounter ~= nil then
           local nowClk = os.clock()
           local interval = math.clamp(tonumber(cfg.flushIntervalSec) or 240, 30, 900)

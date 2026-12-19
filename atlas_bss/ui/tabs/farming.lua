@@ -523,9 +523,10 @@ return function(Atlas)
         local modeStr = tostring(st.mode or "Solo")
         if modeStr == "Main" or modeStr == "Scout (Twink)" then
           hopStatusLbl.Text = string.format(
-            "%s\nScouts: %d | Q: %d | Room Srv: %d | Popped: %d",
+            "%s\nScouts: %d | Mains: %d | Q: %d | Srv: %d | Pop: %d",
             tostring(st.phase or "Idle"),
             tonumber(st.scoutsOnline) or 0,
+            tonumber(st.mainsOnline) or 0,
             tonumber(st.queueSize) or 0,
             tonumber(st.roomScanned) or 0,
             tonumber(st.sproutsPopped) or 0

@@ -97,7 +97,7 @@ local function detectBaseDir()
 end
 
 local DEFAULT_REMOTE_BASE = "https://raw.githubusercontent.com/eqwfqwfqwfqwf/bss-core/main/atlas_bss"
-local BUILD_TAG = "20261218-audit60-deck"
+local BUILD_TAG = "20261218-audit61-deck"
 local prefetchAborted = false
 local BASE_DIR = detectBaseDir()
 local REMOTE_BASE = nil
@@ -510,15 +510,18 @@ local function tryTurboAutoHop()
     if not sproutsFolder then return list end
     local beeCount = tonumber(fastCfg.beeCount) or 35
     local fz = workspace and workspace:FindFirstChild("FlowerZones")
-    local monsters = (not isScoutMode) and (workspace and workspace:FindFirstChild("Monsters")) or nil
+    local monsters = workspace and workspace:FindFirstChild("Monsters") or nil
     local cocoZone = fz and fz:FindFirstChild("Coconut Field")
     local stumpZone = fz and fz:FindFirstChild("Stump Field")
-    local hasCrab, hasSnail = false, false
+    local hasCrab, hasSnail, hasMondo = false, false, false
     if monsters then
       for _, m in ipairs(monsters:GetChildren()) do
         if m and type(m.Name) == "string" then
-          if string.find(m.Name, "Coconut Crab", 1, true) then hasCrab = true end
-          if string.find(m.Name, "Stump Snail", 1, true) then hasSnail = true end
+          if string.find(m.Name, "Mondo Chick", 1, true) then hasMondo = true end
+          if not isScoutMode then
+            if string.find(m.Name, "Coconut Crab", 1, true) then hasCrab = true end
+            if string.find(m.Name, "Stump Snail", 1, true) then hasSnail = true end
+          end
         end
       end
     end
@@ -533,11 +536,13 @@ local function tryTurboAutoHop()
           local rName = SPROUT_RARITY_LABELS[rar] or "Epic+"
           if isScoutMode then
             -- Scouts report ALL sprouts (even 0-bee alt sees 35-bee zone sprouts!)
+            local fName = resolveZoneName(pos, fz)
             list[#list + 1] = {
-              field = resolveZoneName(pos, fz),
+              field = fName,
               rarity = rar,
               rarityName = rName,
               reqBees = reqB,
+              mondo = (fName == "Mountain Top Field" and hasMondo) or false,
             }
           else
             if rar >= minRarity and reqB <= beeCount then
@@ -640,6 +645,7 @@ local function tryTurboAutoHop()
       jobId = curJob,
       players = curPlayers,
       maxPlayers = maxP,
+      build = BUILD_TAG,
       sprouts = foundSprouts,
     })
     if scoutBody then
@@ -821,7 +827,9 @@ local function tryTurboAutoHop()
     end
     shuffle(tier1); shuffle(tier2); shuffle(tier3)
     local merged = {}
-    for _, list in ipairs({ tier1, tier2, tier3 }) do
+    -- In Scout mode, prefer servers with >=2 open slots so Scout does not fill 5/6 -> 6/6 and block Main!
+    local tierLists = (isScoutMode and (#tier1 + #tier2) > 0) and { tier1, tier2 } or { tier1, tier2, tier3 }
+    for _, list in ipairs(tierLists) do
       for _, sid in ipairs(list) do merged[#merged + 1] = sid end
     end
     if #merged > 0 then
@@ -878,10 +886,14 @@ local function tryTurboAutoHop()
   end
 
   local tpFailed = false
+  local tpFailReason = nil
   local failConn = nil
   if ts.TeleportInitFailed then
-    failConn = ts.TeleportInitFailed:Connect(function(plr)
-      if plr == lp then tpFailed = true end
+    failConn = ts.TeleportInitFailed:Connect(function(plr, tpRes, errMsg)
+      if plr == lp then
+        tpFailed = true
+        tpFailReason = tostring(tpRes) .. " " .. tostring(errMsg or "")
+      end
     end)
   end
 
@@ -924,7 +936,26 @@ local function tryTurboAutoHop()
     return false
   end
 
-  -- Final fallback teleport
+  -- Final fallback teleport (report consecutive hop failure to HopRoom in Scout mode)
+  if isScoutMode and reqFn and #roomCode >= 3 then
+    local evBody = jEnc({
+      room = roomCode,
+      role = "scout",
+      actorId = "s_" .. tostring(lp.UserId or 0),
+      type = "scout_hop_fail",
+      msg = "4 hop attempts failed (" .. tostring(tpFailReason or "timeout") .. ") -> fallback Teleport",
+      jobId = curJob,
+      build = BUILD_TAG,
+    })
+    if evBody then
+      pcall(reqFn, {
+        Url = relayUrl .. "/v1/hop/event",
+        Method = "POST",
+        Headers = { ["Content-Type"] = "application/json", ["x-atlas-hop"] = "atlas-hop-v1" },
+        Body = evBody,
+      })
+    end
+  end
   if type(clearTpQ) == "function" then pcall(clearTpQ) end
   if type(queueOnTp) == "function" then pcall(queueOnTp, payload) end
   pcall(function() ts:TeleportCancel() end)

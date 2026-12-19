@@ -246,6 +246,8 @@ return function(Atlas)
       totalDrops = {},
       periodHoney = 0,
       totalHoney = 0,
+      lastKnownBeeCount = 0,
+      pendingClaim = nil,
       visitedJobs = {},
       serverPool = { fetchedAt = 0, servers = {} },
     }
@@ -267,9 +269,11 @@ return function(Atlas)
     lastReportAt = 0,
     running = false,
     scoutsOnline = 0,
+    mainsOnline = 0,
     queueSize = 0,
     roomScanned = 0,
     roomSprouts = 0,
+    claimsTotal = 0,
     roomStatusText = "",
   }
   local _statusListeners = {}
@@ -312,6 +316,8 @@ return function(Atlas)
       totalDrops = type(dec.totalDrops) == "table" and dec.totalDrops or {},
       periodHoney = tonumber(dec.periodHoney) or 0,
       totalHoney = tonumber(dec.totalHoney) or 0,
+      lastKnownBeeCount = tonumber(dec.lastKnownBeeCount) or 0,
+      pendingClaim = (type(dec.pendingClaim) == "table" and type(dec.pendingClaim.jobId) == "string") and dec.pendingClaim or nil,
       visitedJobs = type(dec.visitedJobs) == "table" and dec.visitedJobs or {},
       serverPool = (type(dec.serverPool) == "table" and type(dec.serverPool.servers) == "table")
         and { fetchedAt = tonumber(dec.serverPool.fetchedAt) or 0, servers = dec.serverPool.servers }
@@ -369,12 +375,49 @@ return function(Atlas)
     return math.clamp(math.floor(n or 5), 1, 60)
   end
 
+  local function getSafeBeeCount()
+    local b = tonumber(Atlas.Player and Atlas.Player.BeeCount) or 0
+    if b <= 0 and Atlas.ClientStatCache and Atlas.GameModules and Atlas.GameModules.ClientStatCache
+      and Atlas.Modules and Atlas.Modules.StatTools and type(Atlas.Modules.StatTools.CountBees) == "function" then
+      local okS, stData = pcall(Atlas.ClientStatCache, Atlas.GameModules.ClientStatCache.Get)
+      if okS and type(stData) == "table" then
+        local okC, cnt = pcall(Atlas.ClientStatCache, Atlas.Modules.StatTools.CountBees, stData)
+        if okC and type(cnt) == "number" and cnt > 0 then
+          b = cnt
+          if Atlas.Player then Atlas.Player.BeeCount = cnt end
+        end
+      end
+    end
+    if b > 0 then
+      if (tonumber(state.lastKnownBeeCount) or 0) ~= b then
+        state.lastKnownBeeCount = b
+      end
+      return b
+    end
+    local cached = tonumber(state.lastKnownBeeCount) or 0
+    return (cached > 0) and cached or 0
+  end
+
+  local function getBlockedFieldsList()
+    local blocked = {}
+    if Atlas.Features and type(Atlas.Features.IsFieldBlockedByBoss) == "function" then
+      for _, fName in ipairs({ "Stump Field", "Coconut Field" }) do
+        local okB, isB = pcall(Atlas.Features.IsFieldBlockedByBoss, fName)
+        if okB and isB == true then
+          blocked[#blocked + 1] = fName
+        end
+      end
+    end
+    return blocked
+  end
+
   local function syncFastConfig(forceDisabled, isManual)
     local cfg = Atlas.Config and Atlas.Config.autohop or {}
     local isOn = (not forceDisabled) and (cfg.enabled == true)
     local scanVal = tonumber(cfg.hop_delay)
     local scanSec = (type(scanVal) == "number" and scanVal <= 0) and 0.6 or math.clamp(scanVal or 1, 0.5, 15)
-    local bees = tonumber(Atlas.Player and Atlas.Player.BeeCount) or 35
+    local bees = getSafeBeeCount()
+    if bees <= 0 then bees = 35 end
     local mode = tostring(cfg.mode or "Solo")
     if mode ~= "Solo" and mode ~= "Scout (Twink)" and mode ~= "Main" then
       mode = "Solo"
@@ -487,12 +530,56 @@ return function(Atlas)
     local dec = type(resp.body) == "string" and jsonDecodeSafe(resp.body) or nil
     if resp.ok and dec and dec.ok == true then
       if dec.scoutsOnline ~= nil then runtimeStatus.scoutsOnline = tonumber(dec.scoutsOnline) or 0 end
+      if dec.mainsOnline ~= nil then runtimeStatus.mainsOnline = tonumber(dec.mainsOnline) or 0 end
       if dec.queueSize ~= nil then runtimeStatus.queueSize = tonumber(dec.queueSize) or 0 end
       if dec.serversScanned ~= nil then runtimeStatus.roomScanned = tonumber(dec.serversScanned) or 0 end
       if dec.sproutsFound ~= nil then runtimeStatus.roomSprouts = tonumber(dec.sproutsFound) or 0 end
+      if dec.claimsTotal ~= nil then runtimeStatus.claimsTotal = tonumber(dec.claimsTotal) or 0 end
       return true, dec, nil
     end
     return false, dec, tostring((dec and dec.error) or resp.err or ("HTTP " .. tostring(resp.status)))
+  end
+
+  local function reportHopEvent(evType, msg, meta, roleOverride, syncCall)
+    local cfg = Atlas.Config and Atlas.Config.autohop
+    local roomCode = sanitizeRoomCode(cfg and cfg.room)
+    local ahMode = tostring((cfg and cfg.mode) or "Solo")
+    if Atlas.Telemetry and type(Atlas.Telemetry.Emit) == "function" then
+      pcall(Atlas.Telemetry.Emit, "autohop", (string.find(tostring(evType), "fail", 1, true) or string.find(tostring(evType), "err", 1, true)) and "warn" or "info", {
+        type = tostring(evType),
+        mode = ahMode,
+        room = roomCode,
+        msg = tostring(msg or ""),
+        meta = meta,
+      })
+    end
+    if ahMode ~= "Main" and ahMode ~= "Scout (Twink)" and not roleOverride then
+      return
+    end
+    local role = roleOverride or ((ahMode == "Scout (Twink)") and "scout" or "main")
+    local uid = getUserIdStr() or "0"
+    local payload = {
+      room = roomCode,
+      role = role,
+      actorId = ((role == "scout") and "s_" or "m_") .. uid,
+      type = tostring(evType or "info"),
+      msg = tostring(msg or ""),
+      jobId = tostring(game.JobId or ""),
+      build = tostring(Atlas.BUILD_TAG or ""),
+      phase = tostring(runtimeStatus.phase or ""),
+      beeCount = getSafeBeeCount(),
+      popped = math.floor(tonumber(state.sproutsPopped) or 0),
+      meta = meta,
+    }
+    if syncCall then
+      pcall(relayRequest, "POST", "/v1/hop/event", payload)
+    elseif type(task) == "table" and type(task.spawn) == "function" then
+      task.spawn(function()
+        pcall(relayRequest, "POST", "/v1/hop/event", payload)
+      end)
+    else
+      pcall(relayRequest, "POST", "/v1/hop/event", payload)
+    end
   end
 
   local function consumeUserStopFlag()
@@ -932,7 +1019,7 @@ return function(Atlas)
     end
     if Atlas.Movement and type(Atlas.Movement.GetZoneBeeRequirement) == "function" then
       local req = tonumber(Atlas.Movement.GetZoneBeeRequirement(pos)) or 0
-      local bees = tonumber(Atlas.Player and Atlas.Player.BeeCount) or 0
+      local bees = getSafeBeeCount()
       if req > bees then
         return false
       end
@@ -946,11 +1033,60 @@ return function(Atlas)
     return true
   end
 
+  local function diagnoseLocalSprouts()
+    local sproutsFolder = workspace and workspace:FindFirstChild("Sprouts")
+    local minRar = parseMinRarity(Atlas.Config and Atlas.Config.autohop and Atlas.Config.autohop.min_rarity)
+    local bees = getSafeBeeCount()
+    local rawCount = 0
+    local reasons = {}
+    if sproutsFolder then
+      for _, child in ipairs(sproutsFolder:GetChildren()) do
+        if child and child.Parent and child.Name == "Sprout" then
+          rawCount = rawCount + 1
+          local okP, pos = pcall(function() return child.Position end)
+          if okP and pos then
+            local fName = resolveFieldAtPos(pos)
+            local bCol = nil
+            pcall(function() bCol = child.BrickColor and child.BrickColor.Name end)
+            local rar = (bCol and SPROUT_RARITY_BY_COLOR[bCol]) or 5
+            local rName = SPROUT_RARITY_NAMES[rar] or "Epic+"
+            if not fName then
+              reasons[#reasons + 1] = "unmapped_field"
+            elseif not (Atlas.State and Atlas.State.FieldTokens and Atlas.State.FieldTokens[fName]) then
+              reasons[#reasons + 1] = "no_field_token:" .. fName
+            elseif Atlas.Movement and type(Atlas.Movement.GetZoneBeeRequirement) == "function" and (tonumber(Atlas.Movement.GetZoneBeeRequirement(pos)) or 0) > bees then
+              reasons[#reasons + 1] = "bee_req:" .. fName .. "(" .. tostring(Atlas.Movement.GetZoneBeeRequirement(pos)) .. ">" .. tostring(bees) .. ")"
+            elseif Atlas.Features and type(Atlas.Features.IsFieldBlockedByBoss) == "function" and Atlas.Features.IsFieldBlockedByBoss(fName) == true then
+              reasons[#reasons + 1] = "boss_blocked:" .. fName
+            elseif rar < minRar then
+              reasons[#reasons + 1] = "min_rarity:" .. rName .. "<" .. tostring(minRar)
+            else
+              reasons[#reasons + 1] = "skipped_or_eligible:" .. rName .. "@" .. fName
+            end
+          else
+            reasons[#reasons + 1] = "no_pos"
+          end
+        end
+      end
+    end
+    return rawCount, (#reasons > 0) and table.concat(reasons, "; ") or "gone"
+  end
+
   local function findAllSproutsForScout()
     local sproutsFolder = workspace and workspace:FindFirstChild("Sprouts")
     local list = {}
     if not sproutsFolder then
       return list
+    end
+    local hasMondo = false
+    local monsters = workspace and workspace:FindFirstChild("Monsters")
+    if monsters then
+      for _, m in ipairs(monsters:GetChildren()) do
+        if m and type(m.Name) == "string" and string.find(m.Name, "Mondo Chick", 1, true) then
+          hasMondo = true
+          break
+        end
+      end
     end
     for _, child in ipairs(sproutsFolder:GetChildren()) do
       if child and child.Parent and child.Name == "Sprout" then
@@ -968,6 +1104,7 @@ return function(Atlas)
             rarity = rarity,
             rarityName = rarityName,
             reqBees = reqB,
+            mondo = (fieldName == "Mountain Top Field" and hasMondo) or false,
           }
         end
       end
@@ -1206,6 +1343,11 @@ return function(Atlas)
     setPhase(verb .. " -> " .. rarityName .. " (" .. fieldName .. ")")
     consoleStatus("AutoHop:", verb, "to", rarityName, "Sprout in", fieldName)
     setLiveAction("AutoHop: " .. rarityName .. " Sprout (" .. fieldName .. ")", "farm")
+    reportHopEvent("main_farm_start", verb .. " -> " .. rarityName .. " @ " .. fieldName, {
+      field = fieldName,
+      rarityName = rarityName,
+      movement = moveMode,
+    })
 
     if Atlas.State then
       Atlas.State.CurrentField = fieldName
@@ -1220,6 +1362,11 @@ return function(Atlas)
     end
     if not arrived then
       consoleWarn("[AutoHop] Could not reach", rarityName, "Sprout in", fieldName)
+      reportHopEvent("main_walk_fail", "WalkTo failed -> " .. rarityName .. " @ " .. fieldName, {
+        field = fieldName,
+        rarityName = rarityName,
+        movement = moveMode,
+      })
       return false
     end
 
@@ -1279,6 +1426,10 @@ return function(Atlas)
     -- If sprout is still alive after MAX_SPROUT_SEC timeout, bail out so we don't freeze forever
     if sproutObj and sproutObj.Parent then
       consoleWarn("[AutoHop] Sprout timed out after", MAX_SPROUT_SEC, "s in", fieldName)
+      reportHopEvent("main_sprout_timeout", rarityName .. " @ " .. fieldName .. " timed out after " .. tostring(MAX_SPROUT_SEC) .. "s", {
+        field = fieldName,
+        rarityName = rarityName,
+      })
       return false
     end
 
@@ -1333,16 +1484,23 @@ return function(Atlas)
     local afterSnap = snapshotInventory()
     local gained = computeAndRecordDelta(beforeSnap, afterSnap, rarityName)
 
+    local topSummary = ""
     if #gained > 0 then
       table.sort(gained, function(a, b) return a.count > b.count end)
       local topParts = {}
       for i = 1, math.min(#gained, 5) do
         topParts[#topParts + 1] = gained[i].name .. " +" .. tostring(gained[i].count)
       end
-      consoleLog("[AutoHop] Popped", rarityName, "in", fieldName, "->", table.concat(topParts, ", "))
+      topSummary = table.concat(topParts, ", ")
+      consoleLog("[AutoHop] Popped", rarityName, "in", fieldName, "->", topSummary)
     else
       consoleLog("[AutoHop] Popped", rarityName, "in", fieldName)
     end
+    reportHopEvent(
+      "main_sprout_popped",
+      "Popped " .. rarityName .. " @ " .. fieldName .. ((#topSummary > 0) and (" (" .. topSummary .. ")") or ""),
+      { field = fieldName, rarityName = rarityName, durSec = math.floor(os.clock() - fightStart) }
+    )
     notifyUiStatus()
     return true
   end
@@ -1443,8 +1601,10 @@ return function(Atlas)
       end
     end
     shuffle(tier1); shuffle(tier2); shuffle(tier3)
+    local isScout = tostring((Atlas.Config and Atlas.Config.autohop and Atlas.Config.autohop.mode) or "Solo") == "Scout (Twink)"
+    local tierLists = (isScout and (#tier1 + #tier2) > 0) and { tier1, tier2 } or { tier1, tier2, tier3 }
     local collected = {}
-    for _, list in ipairs({ tier1, tier2, tier3 }) do
+    for _, list in ipairs(tierLists) do
       for _, sid in ipairs(list) do
         collected[#collected + 1] = sid
       end
@@ -1584,7 +1744,7 @@ return function(Atlas)
   -- --------------------------------------------------------------------------
   -- Main Standalone AutoHop Loop
   -- --------------------------------------------------------------------------
-  local function teleportToTargetServer(ctx, placeId, targetJobId, label)
+  local function teleportToTargetServer(ctx, placeId, targetJobId, label, targetInfo)
     local ts = Atlas.Services and Atlas.Services.TeleportService
     local lp = Atlas.Player and Atlas.Player.LocalPlayer
     if not (ts and lp and type(targetJobId) == "string" and #targetJobId >= 8) then
@@ -1596,44 +1756,80 @@ return function(Atlas)
       Atlas.State._autoHopTeleporting = true
     end
     Atlas.Movement.SafeMove(0, 0)
+    state.pendingClaim = {
+      jobId = targetJobId,
+      field = tostring((type(targetInfo) == "table" and targetInfo.field) or ""),
+      rarityName = tostring((type(targetInfo) == "table" and targetInfo.rarityName) or ""),
+      claimedAt = os.time(),
+    }
     saveStateToDisk()
 
     local tpFailedLocal = false
     local tpErrMsg = nil
+    local tpResultName = ""
     local failConn = nil
     if ts.TeleportInitFailed then
       failConn = ts.TeleportInitFailed:Connect(function(plr, tpRes, msg)
         if plr == lp then
           tpFailedLocal = true
-          tpErrMsg = tostring(tpRes) .. " " .. tostring(msg or "")
+          tpResultName = tostring(tpRes or "")
+          tpErrMsg = tpResultName .. " " .. tostring(msg or "")
         end
       end)
     end
 
-    queueBootstrapForHop()
-    pcall(function() ts:TeleportCancel() end)
-    setPhase("Joining " .. tostring(label or "sprout"))
-    setLiveAction("AutoHop Main: Joining " .. tostring(label or "sprout") .. "...", "move")
-    consoleLog("[AutoHop Main] Joining server", string.sub(targetJobId, 1, 8), "(" .. tostring(label or "") .. ")")
-    local okTp, errTp = pcall(function()
-      ts:TeleportToPlaceInstance(tonumber(placeId) or game.PlaceId, targetJobId, lp)
-    end)
-    if not okTp then
-      consoleWarn("[AutoHop Main] TeleportToPlaceInstance error:", tostring(errTp))
-      tpFailedLocal = true
-    end
+    for attempt = 1, 2 do
+      if ctx and ctx.cancelled then break end
+      tpFailedLocal = false
+      tpErrMsg = nil
+      tpResultName = ""
+      queueBootstrapForHop()
+      pcall(function() ts:TeleportCancel() end)
+      setPhase((attempt == 1 and "Joining " or "Retrying ") .. tostring(label or "sprout"))
+      setLiveAction("AutoHop Main: Joining " .. tostring(label or "sprout") .. "...", "move")
+      consoleLog("[AutoHop Main] Joining server", string.sub(targetJobId, 1, 8), "(" .. tostring(label or "") .. ", try " .. tostring(attempt) .. "/2)")
+      local okTp, errTp = pcall(function()
+        ts:TeleportToPlaceInstance(tonumber(placeId) or game.PlaceId, targetJobId, lp)
+      end)
+      if not okTp then
+        consoleWarn("[AutoHop Main] TeleportToPlaceInstance error:", tostring(errTp))
+        tpFailedLocal = true
+        tpErrMsg = "pcall: " .. tostring(errTp)
+      end
 
-    local wStart = os.clock()
-    while not (ctx and ctx.cancelled) and (os.clock() - wStart) < 9.0 do
-      if tpFailedLocal then
-        consoleWarn("[AutoHop Main] Join failed:", tostring(tpErrMsg))
+      local wStart = os.clock()
+      while not (ctx and ctx.cancelled) and (os.clock() - wStart) < 10.0 do
+        if tpFailedLocal then
+          consoleWarn("[AutoHop Main] Join failed:", tostring(tpErrMsg))
+          break
+        end
+        task.wait(0.15)
+      end
+
+      -- Retry ONCE after 2.5s if the server was momentarily GameFull while Scout exited slot 6/6!
+      local isFullErr = string.find(string.lower(tostring(tpErrMsg or "")), "full", 1, true) ~= nil
+      if attempt == 1 and isFullErr and not (ctx and ctx.cancelled) then
+        setPhase("Server 6/6, retry in 2.5s...")
+        task.wait(2.5)
+      else
         break
       end
-      task.wait(0.15)
     end
+
     if failConn then pcall(function() failConn:Disconnect() end) end
     if Atlas.State then
       Atlas.State._autoHopTeleporting = nil
+    end
+    if not (ctx and ctx.cancelled) then
+      state.pendingClaim = nil
+      saveStateToDisk()
+      reportHopEvent(
+        "main_join_fail",
+        "Failed joining " .. tostring(label or targetJobId) .. ": " .. tostring(tpErrMsg or "10s timeout"),
+        { targetJobId = string.sub(targetJobId, 1, 12), err = tostring(tpErrMsg or "timeout") },
+        "main",
+        false
+      )
     end
     return false
   end
@@ -1664,7 +1860,7 @@ return function(Atlas)
     end
   end
 
-  local function stopAutoHop()
+  local function stopAutoHop(skipDiskSync)
     runtimeStatus.running = false
     if _activeCtx then
       _activeCtx.cancelled = true
@@ -1679,7 +1875,9 @@ return function(Atlas)
     if Atlas.Movement and Atlas.Movement.SafeMove then
       pcall(Atlas.Movement.SafeMove, 0, 0)
     end
-    syncFastConfig(true)
+    if not skipDiskSync then
+      syncFastConfig(true)
+    end
     clearLiveAction()
     setPhase("Idle")
   end
@@ -1687,7 +1885,7 @@ return function(Atlas)
   local function startAutoHop()
     local cfg = Atlas.Config and Atlas.Config.autohop
     if not (cfg and cfg.enabled == true) then
-      stopAutoHop()
+      stopAutoHop(false)
       return
     end
     if runtimeStatus.running and Atlas.ThreadManager and Atlas.ThreadManager:Get("autohop") then
@@ -1695,7 +1893,7 @@ return function(Atlas)
       return
     end
     disableMainAutofarmIfNeeded()
-    stopAutoHop()
+    stopAutoHop(true)
     syncFastConfig(false)
 
     local ctx = { cancelled = false }
@@ -1732,6 +1930,8 @@ return function(Atlas)
       pcall(maybeSendPeriodicReport, false)
 
       local skippedSprouts = {}
+      local mainBootLogged = false
+      local mainFirstScanDone = false
       while not ctx.cancelled and Atlas.State and Atlas.State.SyncCounter ~= nil do
         local ahCfg = Atlas.Config and Atlas.Config.autohop
         if not (ahCfg and ahCfg.enabled == true) then
@@ -1773,6 +1973,7 @@ return function(Atlas)
             jobId = tostring(game.JobId or ""),
             players = plrsSvc and #plrsSvc:GetPlayers() or 1,
             maxPlayers = (plrsSvc and plrsSvc.MaxPlayers) or 6,
+            build = tostring(Atlas.BUILD_TAG or ""),
             sprouts = scoutSprouts,
           })
           if okRep and type(resRep) == "table" and type(resRep.recentVisited) == "table" then
@@ -1790,9 +1991,72 @@ return function(Atlas)
           hopToRandomServer(ctx, "scout hop")
           task.wait(1.5)
         elseif ahMode == "Main" then
-          -- Main Account Sniper: farm any local sprout first, then poll HopRoom every 2s for Scout targets!
+          -- Main Account Sniper: wait briefly on arrival for Sprouts replication, farm local sprouts first,
+          -- then poll HopRoom every 2s for Scout targets with boss/bee filtering and live diagnostics!
+          local curJobNow = tostring(game.JobId or "")
+          local pend = state.pendingClaim
+          local claimedMatch = (type(pend) == "table" and pend.jobId == curJobNow)
+          if not mainBootLogged then
+            mainBootLogged = true
+            local bCnt = getSafeBeeCount()
+            local blkList = getBlockedFieldsList()
+            local rawCnt, rawDiag = diagnoseLocalSprouts()
+            reportHopEvent(
+              "main_boot",
+              string.format(
+                "Main online (bees:%d, claimedMatch:%s, rawSpr:%d, move:%s)",
+                bCnt,
+                tostring(claimedMatch),
+                rawCnt,
+                tostring(Atlas.Config and Atlas.Config.vars and Atlas.Config.vars.movement or "Walk")
+              ),
+              {
+                bees = bCnt,
+                minRarity = tostring(ahCfg.min_rarity or "Any"),
+                blocked = blkList,
+                claimedMatch = claimedMatch,
+                claimedField = claimedMatch and pend.field or nil,
+                rawSprouts = rawCnt,
+                diag = rawDiag,
+              },
+              "main",
+              false
+            )
+          end
+
           local foundObj, foundInfo = findBestSprout(skippedSprouts)
+          if not foundObj and not mainFirstScanDone then
+            mainFirstScanDone = true
+            local arrivalWait = claimedMatch and 3.5 or 1.0
+            setPhase(claimedMatch and ("Checking claimed " .. tostring(pend.field or "sprout") .. "...") or "Scanning arrival sprouts...")
+            local arrStart = os.clock()
+            while not foundObj and not ctx.cancelled and Atlas.State.IsRunning and (os.clock() - arrStart) < arrivalWait do
+              task.wait(0.15)
+              foundObj, foundInfo = findBestSprout(skippedSprouts)
+            end
+            if ctx.cancelled then break end
+            if not foundObj and claimedMatch then
+              local rawCnt, rawDiag = diagnoseLocalSprouts()
+              consoleWarn("[AutoHop Main] Claimed sprout unavailable on arrival:", tostring(pend.rarityName), tostring(pend.field), "->", rawDiag)
+              reportHopEvent(
+                "main_arrived_gone",
+                string.format("Claimed %s @ %s missing on arrival (raw:%d -> %s)", tostring(pend.rarityName or "?"), tostring(pend.field or "?"), rawCnt, rawDiag),
+                { field = pend.field, rarityName = pend.rarityName, rawCount = rawCnt, reason = rawDiag },
+                "main",
+                false
+              )
+              state.pendingClaim = nil
+              saveStateToDisk()
+            end
+          else
+            mainFirstScanDone = true
+          end
+
           if foundObj and foundInfo then
+            if claimedMatch then
+              state.pendingClaim = nil
+              saveStateToDisk()
+            end
             local okFarm = farmAndLootSprout(ctx, foundObj, foundInfo)
             if not okFarm and foundObj and foundObj.Parent then
               skippedSprouts[foundObj] = true
@@ -1800,27 +2064,38 @@ return function(Atlas)
           else
             local lp = Atlas.Player and Atlas.Player.LocalPlayer
             local uid = (lp and lp.UserId) or 0
+            local safeBees = getSafeBeeCount()
             local okCl, resCl, errCl = relayRequest("POST", "/v1/hop/claim", {
               room = roomCode,
               mainId = "m_" .. tostring(uid),
-              curJobId = tostring(game.JobId or ""),
+              curJobId = curJobNow,
               minRarity = parseMinRarity(ahCfg.min_rarity),
-              beeCount = tonumber(Atlas.Player and Atlas.Player.BeeCount) or 50,
+              beeCount = (safeBees > 0) and safeBees or 50,
+              blockedFields = getBlockedFieldsList(),
+              build = tostring(Atlas.BUILD_TAG or ""),
+              phase = tostring(runtimeStatus.phase or "polling"),
+              popped = math.floor(tonumber(state.sproutsPopped) or 0),
             })
             if okCl and type(resCl) == "table" and resCl.found == true and type(resCl.target) == "table" then
               local tgt = resCl.target
               local lbl = tostring(tgt.rarityName or "Sprout") .. " (" .. tostring(tgt.field or "?") .. ", " .. tostring(tgt.ageSec or 0) .. "s)"
-              teleportToTargetServer(ctx, tgt.placeId, tgt.jobId, lbl)
+              teleportToTargetServer(ctx, tgt.placeId, tgt.jobId, lbl, tgt)
               task.wait(1.0)
             else
               local scOn = tonumber(runtimeStatus.scoutsOnline) or 0
               local qSz = tonumber(runtimeStatus.queueSize) or 0
-              local statusTxt = okCl
-                and string.format("Main [%s] · Waiting · Scouts:%d Q:%d", roomCode, scOn, qSz)
-                or ("Main [" .. roomCode .. "] · Relay err: " .. tostring(errCl))
+              local heldN = (okCl and type(resCl) == "table" and tonumber(resCl.heldCount)) or 0
+              local statusTxt
+              if not okCl then
+                statusTxt = "Main [" .. roomCode .. "] · Relay err: " .. tostring(errCl)
+              elseif heldN > 0 then
+                statusTxt = string.format("Main [%s] · Waiting 6/6 exit (%d)...", roomCode, heldN)
+              else
+                statusTxt = string.format("Main [%s] · Waiting · Scouts:%d Q:%d", roomCode, scOn, qSz)
+              end
               setPhase(statusTxt)
               setLiveAction("AutoHop " .. statusTxt, "farm")
-              local wEnd = os.clock() + 2.0
+              local wEnd = os.clock() + ((heldN > 0) and 1.2 or 2.0)
               while not ctx.cancelled and Atlas.State.IsRunning and os.clock() < wEnd do
                 if findBestSprout(skippedSprouts) ~= nil then
                   break
@@ -1886,11 +2161,13 @@ return function(Atlas)
       local ok, res, err = relayRequest("GET", "/v1/hop/status?room=" .. rm, nil)
       if ok and type(res) == "table" then
         local txt = string.format(
-          "Room [%s] OK · Scouts:%d · Queue:%d · Scanned:%d",
+          "Room [%s] OK · Scouts:%d Mains:%d · Q:%d · Srv:%d Claims:%d",
           rm,
           tonumber(res.scoutsOnline) or 0,
+          tonumber(res.mainsOnline) or 0,
           tonumber(res.queueSize) or 0,
-          tonumber(res.serversScanned) or 0
+          tonumber(res.serversScanned) or 0,
+          tonumber(res.claimsTotal) or 0
         )
         runtimeStatus.roomStatusText = txt
         notifyUiStatus()
@@ -1976,8 +2253,10 @@ return function(Atlas)
         sproutsPopped = math.floor(tonumber(state.sproutsPopped) or 0),
         periodSprouts = math.floor(tonumber(state.periodSprouts) or 0),
         scoutsOnline = math.floor(tonumber(runtimeStatus.scoutsOnline) or 0),
+        mainsOnline = math.floor(tonumber(runtimeStatus.mainsOnline) or 0),
         queueSize = math.floor(tonumber(runtimeStatus.queueSize) or 0),
         roomScanned = math.floor(tonumber(runtimeStatus.roomScanned) or 0),
+        claimsTotal = math.floor(tonumber(runtimeStatus.claimsTotal) or 0),
         roomStatusText = runtimeStatus.roomStatusText,
         tgLastStatus = runtimeStatus.tgLastStatus,
         tgLastOk = runtimeStatus.tgLastOk,
